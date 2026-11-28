@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.mixin.refinedstorage.CraftingTaskOutputWritebackMixin;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -11,7 +13,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,10 +28,9 @@ class RSStorageInjectionContractTest {
     private static final String RS = "com/refinedmods/refinedstorage/";
 
     @Test
-    void receptionHooksMatchRealInsertionAndEveryNativeCraftWriteback() throws IOException {
+    void receptionHooksMatchRealInsertion() throws IOException {
         ClassNode network = read(RS + "apiimpl/network/Network");
         ClassNode api = read(RS + "api/network/INetwork");
-        ClassNode task = read(RS + "apiimpl/autocrafting/task/v6/CraftingTask");
         method(network, "onRemoved", "()V");
         method(network, "update", "()V");
         for (String type : List.of("Item", "Fluid")) {
@@ -43,17 +47,27 @@ class RSStorageInjectionContractTest {
                         && (call.name.equals("track") || call.name.equals(insert))) calls.add(call.name);
             }
             assertEquals(List.of("track", insert), calls);
-            int writes = 0;
-            for (MethodNode target : task.methods) {
-                for (AbstractInsnNode instruction : target.instructions) {
-                    if (instruction instanceof MethodInsnNode call && call.owner.equals(RS + "api/network/INetwork")
-                            && call.name.equals(insert) && call.desc.equals(descriptor)) {
-                        assertTrue(List.of("update", "onCancelled", "onTrackedInsert").contains(target.name));
-                        writes++;
-                    }
-                }
-            }
-            assertEquals(3, writes);
+        }
+    }
+
+    @Test
+    void nativeWritebackHooksMatchTaskSignaturesWithoutDependingOnMethodBodies() throws IOException {
+        var selectors = new ArrayList<String>();
+        for (var handler : CraftingTaskOutputWritebackMixin.class.getDeclaredMethods()) {
+            WrapMethod wrap = handler.getAnnotation(WrapMethod.class);
+            if (wrap == null) continue;
+            assertEquals(1, wrap.require());
+            selectors.addAll(Arrays.asList(wrap.method()));
+        }
+        Set<String> expected = Set.of("update()Z", "onCancelled()V",
+                "onTrackedInsert(Lnet/minecraft/world/item/ItemStack;I)I",
+                "onTrackedInsert(Lnet/minecraftforge/fluids/FluidStack;I)I");
+        assertEquals(expected.size(), selectors.size());
+        assertEquals(expected, Set.copyOf(selectors));
+        for (ClassNode task : List.of(read(RS + "apiimpl/autocrafting/task/v6/CraftingTask"),
+                readRelease(RS + "apiimpl/autocrafting/task/v6/CraftingTask"))) {
+            Set<String> methods = task.methods.stream().map(m -> m.name + m.desc).collect(Collectors.toSet());
+            assertTrue(methods.containsAll(expected));
         }
     }
 
@@ -149,11 +163,15 @@ class RSStorageInjectionContractTest {
     @Test
     void saveHookExistsUnderDevelopmentAndReleaseMappings() throws IOException {
         method(read(RS + "apiimpl/util/RSSavedData"), "save", "(Ljava/io/File;)V");
+        method(readRelease(RS + "apiimpl/util/RSSavedData"), "m_77757_", "(Ljava/io/File;)V");
+    }
+
+    private static ClassNode readRelease(String type) throws IOException {
         try (JarFile jar = new JarFile(Path.of("libs", "refinedstorage-1.12.4.jar").toFile());
-             InputStream input = jar.getInputStream(jar.getJarEntry(RS + "apiimpl/util/RSSavedData.class"))) {
+             InputStream input = jar.getInputStream(jar.getJarEntry(type + ".class"))) {
             ClassNode release = new ClassNode();
             new ClassReader(input).accept(release, 0);
-            method(release, "m_77757_", "(Ljava/io/File;)V");
+            return release;
         }
     }
 

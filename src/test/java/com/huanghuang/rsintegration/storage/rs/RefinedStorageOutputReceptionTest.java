@@ -77,13 +77,13 @@ class RefinedStorageOutputReceptionTest extends BootstrapTest {
                             return ItemStack.EMPTY;
                         }));
         CraftingTaskOutputWritebackMixin scope = mock(CraftingTaskOutputWritebackMixin.class, CALLS_REAL_METHODS);
-        Method write = CraftingTaskOutputWritebackMixin.class.getDeclaredMethod("rsi$writeItem",
-                INetwork.class, ItemStack.class, int.class, Action.class, Operation.class);
+        Method write = CraftingTaskOutputWritebackMixin.class.getDeclaredMethod("rsi$trackItem",
+                ItemStack.class, int.class, Operation.class);
         write.setAccessible(true);
-        Operation<ItemStack> original = args -> ((INetwork) args[0]).insertItem(
-                (ItemStack) args[1], (Integer) args[2], (Action) args[3]);
+        Operation<Integer> original = args -> network.insertItem(
+                (ItemStack) args[0], (Integer) args[1], Action.PERFORM).getCount();
         try (var session = waiting(network, 5)) {
-            assertTrue(((ItemStack) write.invoke(scope, network, iron, 3, Action.PERFORM, original)).isEmpty());
+            assertEquals(0, write.invoke(scope, iron, 3, original));
             assertEquals(3, stored.get());
             assertEquals(0, session.received(TaskOutputReception.resource(iron)));
             assertTrue(network.insertItem(iron, 3, Action.PERFORM).isEmpty());
