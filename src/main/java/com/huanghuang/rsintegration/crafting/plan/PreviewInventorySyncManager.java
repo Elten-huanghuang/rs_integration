@@ -68,16 +68,17 @@ public final class PreviewInventorySyncManager {
     /** 按玩家和请求保留已发送的结果；仅当前打开的窗口挂原生监听器。 */
     public static void offer(ServerPlayer player, PlanResponse plan, long requestId, long generation,
                              MaterialSourceSelection materialSources) {
-        if (!enabled() || plan.graph() == null || plan.recipeId().isEmpty()
-                || plan.outcome().incomplete()) return;
-        offer(player.getUUID(), new PublishedPlan(plan, generation, materialSources), requestId, player.getServer().getTickCount());
-        prune(player.getServer().getTickCount(),
+        if (!enabled()) return;
+        int tick = player.getServer().getTickCount();
+        if (offer(player.getUUID(), new PublishedPlan(plan, generation, materialSources), requestId, tick) == null) return;
+        prune(tick,
                 RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PREVIEW_INVENTORY_PENDING_TICKS),
                 RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PLAN_CACHE_MAX_ENTRIES),
                 RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PLAN_CACHE_MAX_NODES));
     }
 
     static Session offer(UUID playerId, PublishedPlan published, long requestId, int tick) {
+        if (!published.plan().supportsLiveInventory()) return null;
         SessionKey key = new SessionKey(playerId, requestId);
         Session existing = SESSIONS.get(key);
         if (existing != null) return existing;
@@ -120,7 +121,7 @@ public final class PreviewInventorySyncManager {
             if (state == null) {
                 // 闲置订阅清理不等于计划失效；从服务端保留的结果恢复并重新对账，不调用求解器。
                 PublishedPlan plan = retainedPlan.get();
-                if (plan != null && plan.plan().graph() != null) state = offer(playerId, plan, packet.requestId(), tick);
+                if (plan != null) state = offer(playerId, plan, packet.requestId(), tick);
             }
             if (state == null) {
                 sender.accept(new PlanInventoryUpdatePacket(packet.requestId(), packet.watchId(), 1L, true,

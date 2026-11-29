@@ -18,14 +18,11 @@ import dev.ftb.mods.ftbquests.quest.task.ItemTask;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.List;
-import java.util.stream.Stream;
 
-/** Atomically owns inventory-first item consumption for an explicit FTB submit click. */
 public final class NativeItemTaskSubmissionService {
     private NativeItemTaskSubmissionService() {}
 
@@ -45,7 +42,7 @@ public final class NativeItemTaskSubmissionService {
         }
     }
 
-    /** Returns true when the native submit callback must be cancelled. */
+    /** 返回 true 表示调用方必须取消 FTB 原生提交回调。 */
     public static boolean handleExplicitSubmission(ItemTask task, TeamData data, ServerPlayer player) {
         boolean locked = data == null || data.isLocked();
         boolean completed = data != null && data.isCompleted(task);
@@ -77,11 +74,7 @@ public final class NativeItemTaskSubmissionService {
                 "[RSI-FTBQuests] Explicit transaction task={} progress={}, remaining={}",
                 FtbQuestObjectId.getId(task), data.getProgress(task), remaining);
 
-        ItemStack display = displayStack(task);
-        // A dedicated server may not have the item-filter display cache
-        // populated yet. In that case the native FTB callback is still
-        // able to scan the player's inventory with ItemTask#test; do not
-        // cancel it just because RSI cannot produce a missing-item preview.
+        ItemStack display = task.getItemStack().copyWithCount(1);
         if (display.isEmpty()) {
             RSIntegrationMod.LOGGER.info(
                     "[RSI-FTBQuests] Native fallback task={} reason=no-display-item",
@@ -97,8 +90,6 @@ public final class NativeItemTaskSubmissionService {
         try {
             endpoint = StorageRestockSupport.resolve(player).orElse(null);
         } catch (RuntimeException | LinkageError exception) {
-            // Storage discovery is optional for explicit FTB submission. Keep
-            // the inventory transaction available when a backend is broken.
             RSIntegrationMod.LOGGER.error(
                     "[RSI-FTBQuests] Storage discovery failed for task {}; using inventory only",
                     FtbQuestObjectId.getId(task), exception);
@@ -114,18 +105,15 @@ public final class NativeItemTaskSubmissionService {
         if (endpoint != null && "refinedstorage".equals(
                 endpoint.session().reference().backendId().value())
                 && (network == null || !canExtract(network, player))) {
-            // Do not leave an RS endpoint attached after the native permission
-            // check rejects extraction; otherwise the endpoint-aware ledger
-            // could bypass the intended inventory-only fallback.
+            // 提取权限不足时移除 RS 端点，防止账本绕过仅使用玩家物品栏的限制。
             transactionEndpoint = null;
-            network = null;
         }
         SubmissionResult direct = submitTransaction(task, data, player, transactionEndpoint,
                 (int) remaining, display);
         if (NativeSubmissionRecoveryPolicy.shouldCraftRemainder(
                 direct.handled(), direct.canCraftRemaining(), direct.remaining())) {
             return startRecursiveSubmission(task, data, player, transactionEndpoint,
-                    network, display, direct.handled());
+                    display, direct.handled());
         }
         if (direct.remaining() > 0L) {
             sendMissing(player, display, direct.remaining());
@@ -133,14 +121,10 @@ public final class NativeItemTaskSubmissionService {
         return direct.handled();
     }
 
-    /**
-     * Native FTB submission only consumes items already available. If that fails,
-     * retain the explicit submit intent and build the same recursive graph used by
-     * the quest submission planner before falling back to FTB's missing-item hint.
-     */
+    /** 原生提交只消耗现有物品；不足时沿用玩家主动提交的意图，先尝试递归合成再提示缺料。 */
     private static boolean startRecursiveSubmission(
             ItemTask task, TeamData data, ServerPlayer player,
-            @Nullable CraftStorageEndpoint endpoint, @Nullable INetwork network,
+            @Nullable CraftStorageEndpoint endpoint,
             ItemStack display, boolean handledBeforePlanning) {
         QuestItemRequirement requirement = new QuestItemRequirement(
                 FtbQuestObjectId.getId(task), display.copyWithCount(1), List.of(display.copyWithCount(1)),
@@ -156,7 +140,7 @@ public final class NativeItemTaskSubmissionService {
 
         QuestSubmissionPlan plan;
         try {
-            plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint, network);
+            plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
         } catch (CraftingPlanningTimeoutException timeout) {
             player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_timeout"));
             return true;
@@ -228,7 +212,7 @@ public final class NativeItemTaskSubmissionService {
         try (ExtractionLedger ledger = ExtractionLedger.external()) {
             ledger.setStorageEndpoint(endpoint);
             int mark = ledger.reservationMark();
-            Ingredient ingredient = new ItemTaskIngredient(task, display);
+            var ingredient = new QuestTaskIngredient(task, List.of(display));
             int reserved = ledger.reserveUpToFromMainInventoryThenEndpoint(
                     ingredient, count, player, endpoint);
             if (reserved <= 0) {
@@ -256,12 +240,21 @@ public final class NativeItemTaskSubmissionService {
                         Math.max(0L, task.getMaxProgress() - data.getProgress(task)));
             }
 
-            // Inventory extraction can synchronously trigger other FTB callbacks. Re-check
-            // the lock after commit because TeamData#setProgress silently ignores writes
-            // while locked; without this guard the paid items would be settled at 0 progress.
-            if (data.isLocked()) {
+            // 扣料可能同步触发其他 FTB 回调；写入前重新检查任务和实际扣出的物品。
+            boolean canSettle;
+            try {
+                List<ItemStack> extracted = ledger.committedStacks(token);
+                canSettle = !data.isLocked() && !data.isCompleted(task)
+                        && extracted.stream().mapToLong(ItemStack::getCount).sum() == reserved
+                        && extracted.stream().allMatch(ingredient::test);
+            } catch (RuntimeException | LinkageError failure) {
+                canSettle = false;
+                RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Could not validate task {} after extraction",
+                        FtbQuestObjectId.getId(task), failure);
+            }
+            if (!canSettle) {
                 RSIntegrationMod.LOGGER.warn(
-                        "[RSI-FTBQuests] Team data locked after reserving task {}; refunding {} item(s)",
+                        "[RSI-FTBQuests] Task {} became locked or rejected extracted materials; refunding {} item(s)",
                         FtbQuestObjectId.getId(task), reserved);
                 ledger.refundCommittedToEndpoint(token, endpoint, player);
                 return new SubmissionResult(SubmissionStatus.HANDLED,
@@ -297,8 +290,7 @@ public final class NativeItemTaskSubmissionService {
                     return new SubmissionResult(SubmissionStatus.HANDLED,
                             Math.max(0L, task.getMaxProgress() - after));
                 }
-                // Preserve the established partial-progress behavior. The task
-                // has already accepted part of the reservation.
+                // 任务已接受部分材料，不能整笔退回。
                 ledger.settleCommitted(token);
                 return new SubmissionResult(SubmissionStatus.HANDLED,
                         Math.max(0L, task.getMaxProgress() - after));
@@ -308,8 +300,7 @@ public final class NativeItemTaskSubmissionService {
                     "[RSI-FTBQuests] Settled task={} progress={} -> {} completed={}",
                     FtbQuestObjectId.getId(task), before, after, reachedCompletion);
             if (reachedCompletion) {
-                // Run FTB's normal auto-claim/reset only after the ledger has
-                // irrevocably settled the consumed items.
+                // 先结算扣料，再让 FTB 自动领奖或重置任务。
                 data.checkAutoCompletion(task.getQuest());
             }
             long stillMissing = reachedCompletion
@@ -333,37 +324,10 @@ public final class NativeItemTaskSubmissionService {
         return security == null || security.hasPermission(Permission.EXTRACT, player);
     }
 
-    private static ItemStack displayStack(ItemTask task) {
-        try {
-            List<ItemStack> valid = task.getValidDisplayItems();
-            for (ItemStack stack : valid) if (!stack.isEmpty()) return stack.copyWithCount(1);
-        } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug(
-                    "[RSI-FTBQuests] Failed to resolve display items for task {}; using native submit",
-                    FtbQuestObjectId.getId(task), exception);
-        }
-        ItemStack configured = task.getItemStack();
-        return configured.isEmpty() ? ItemStack.EMPTY : configured.copyWithCount(1);
-    }
-
     private static void sendMissing(ServerPlayer player, ItemStack display, long count) {
         if (display.isEmpty() || count <= 0L) return;
         NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                 new QuestMissingBookmarkPacket(display, count));
     }
 
-    /** Uses FTB Quests' matcher, including item filters and its configured NBT semantics. */
-    private static final class ItemTaskIngredient extends Ingredient {
-        private final ItemTask task;
-
-        private ItemTaskIngredient(ItemTask task, ItemStack display) {
-            super(Stream.of(new ItemValue(display)));
-            this.task = task;
-        }
-
-        @Override
-        public boolean test(@Nullable ItemStack stack) {
-            return stack != null && task.test(stack);
-        }
-    }
 }

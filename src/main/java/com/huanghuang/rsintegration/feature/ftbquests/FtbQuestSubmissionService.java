@@ -13,9 +13,7 @@ import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
-import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;
-import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +21,6 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Coordinates recursive material production before the quest submission transaction. */
 public final class FtbQuestSubmissionService {
 
     private FtbQuestSubmissionService() {}
@@ -43,12 +40,9 @@ public final class FtbQuestSubmissionService {
             return;
         }
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
-        INetwork network = endpoint != null && "refinedstorage".equals(
-                endpoint.session().reference().backendId().value())
-                ? RSIntegrationNetwork.resolveNetworkFromPlayer(player) : null;
         QuestSubmissionPlan questPlan;
         try {
-            questPlan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint, network);
+            questPlan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
         } catch (CraftingPlanningTimeoutException timeout) {
             sendPreviewFailure(player, questId, repeatCount, snapshot,
                     Component.translatable("rsi.plan.failure.planning_timeout"));
@@ -94,12 +88,9 @@ public final class FtbQuestSubmissionService {
             player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.not_eligible"));
             return;
         }
-        INetwork network = endpoint != null && "refinedstorage".equals(
-                endpoint.session().reference().backendId().value())
-                ? RSIntegrationNetwork.resolveNetworkFromPlayer(player) : null;
         QuestSubmissionPlan plan;
         try {
-            plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint, network);
+            plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
         } catch (CraftingPlanningTimeoutException timeout) {
             player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_timeout"));
             return;
@@ -143,8 +134,7 @@ public final class FtbQuestSubmissionService {
     private static void continueIfNeeded(ServerPlayer player, long questId,
                                          CraftStorageEndpoint endpoint, int remaining) {
         if (remaining > 1) {
-            // Keep large repeat requests off the current call stack and let the
-            // next submission observe FTB's repeat-reset state first.
+            // 下一轮另行调度，既避免堆积调用栈，也让 FTB 先重置任务状态。
             var server = player.getServer();
             var playerId = player.getUUID();
             server.execute(() -> {

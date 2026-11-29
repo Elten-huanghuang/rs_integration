@@ -14,20 +14,17 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 
-import javax.annotation.Nullable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Stream;
 
-/** Executes one server-authoritative, consumption-based FTB Quest submission. */
 public final class FtbQuestSubmissionExecutor {
 
     private static final Set<LockKey> ACTIVE = ConcurrentHashMap.newKeySet();
@@ -83,11 +80,8 @@ public final class FtbQuestSubmissionExecutor {
                 ItemTask task = tasks.get(requirement.taskId());
                 if (task == null) return false;
                 int remaining = Math.toIntExact(requirement.remaining());
-                // FTB task filters can encode NBT, tags, and custom predicates
-                // that are not represented by the JEI/display item list.
-                // Reserve with the task's authoritative matcher, just like the
-                // native single-task submit path does.
-                Ingredient ingredient = new TaskIngredient(task, requirement.displayStack());
+                // 展示列表不能完整表达 NBT、标签和自定义条件，扣料必须使用 FTB 原生匹配器。
+                var ingredient = new QuestTaskIngredient(task, List.of(requirement.displayStack()));
                 if (!escrow.reserve(FtbQuestObjectId.getId(task), ingredient, remaining)) {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",
@@ -110,15 +104,24 @@ public final class FtbQuestSubmissionExecutor {
                     ItemTask task = tasks.get(requirement.taskId());
                     QuestSubmissionEscrow.Entry entry = escrow.entry(FtbQuestObjectId.getId(task));
                     long before = data.getProgress(task);
-                    ItemStack remainder = task.insert(data, entry.stack(), false);
-                    long consumed = entry.stack().getCount() - remainder.getCount();
                     long expected = QuestProgressSettlement.expectedAccepted(
-                            before, task.getMaxProgress(), entry.stack().getCount());
-                    if (expected <= 0L || consumed != expected) {
-                        throw new IllegalStateException("FTB Quest task rejected escrowed items: "
-                                + FtbQuestObjectId.getId(task));
+                            before, task.getMaxProgress(), entry.count());
+                    List<ItemStack> extracted = escrow.committedStacks(entry);
+                    if (data.isLocked() || data.isCompleted(task) || expected != entry.count()
+                            || extracted.stream().mapToLong(ItemStack::getCount).sum() != entry.count()
+                            || extracted.stream().anyMatch(stack -> !task.test(stack))) {
+                        player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                        return false;
                     }
-                    escrow.settle(entry, remainder);
+                    // 所有实物通过原生匹配后一次回写进度，不把不同变体伪装成同一个栈。
+                    data.addProgress(task, entry.count());
+                    long accepted = data.getProgress(task) - before;
+                    boolean completed = data.isCompleted(task);
+                    if (accepted > 0L || completed) escrow.settle(entry);
+                    if (accepted != entry.count() && !completed) {
+                        player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                        return false;
+                    }
                 }
                 questCompleted = data.isCompleted(quest);
             }
@@ -131,14 +134,6 @@ public final class FtbQuestSubmissionExecutor {
         claimSafeRewards(player, data, quest);
         player.sendSystemMessage(Component.translatable("rsi.ftb_quest.complete", snapshot.title()));
         return true;
-    }
-
-    private static ItemStack submitEntry(ServerQuestFile file, ItemTask task, TeamData data,
-                                          ServerPlayer player, ItemStack stack) {
-        final ItemStack[] remainder = {stack.copy()};
-        file.withPlayerContext(player,
-                () -> task.submitTask(data, player, remainder[0]));
-        return remainder[0];
     }
 
     private static void claimSafeRewards(ServerPlayer player, TeamData data, Quest quest) {
@@ -174,7 +169,7 @@ public final class FtbQuestSubmissionExecutor {
         }
     }
 
-    /** FTB Quests 2001.4.10/13 return void; 2001.4.20/22 return boolean. */
+    /** FTB Quests 2001.4.10/13 返回 void，2001.4.20/22 返回 boolean。 */
     private static void checkRepeatable(Quest quest, TeamData data, UUID playerId) {
         try {
             CHECK_REPEATABLE.invoke(quest, data, playerId);
@@ -190,17 +185,4 @@ public final class FtbQuestSubmissionExecutor {
 
     private record LockKey(UUID teamId, long questId) {}
 
-    private static final class TaskIngredient extends Ingredient {
-        private final ItemTask task;
-
-        private TaskIngredient(ItemTask task, ItemStack display) {
-            super(Stream.of(new ItemValue(display.copyWithCount(1))));
-            this.task = task;
-        }
-
-        @Override
-        public boolean test(ItemStack stack) {
-            return stack != null && task.test(stack);
-        }
-    }
 }

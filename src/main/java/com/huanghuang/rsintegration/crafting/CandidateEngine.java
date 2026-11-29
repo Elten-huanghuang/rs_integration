@@ -793,6 +793,9 @@ final class CandidateEngine {
                                               Ingredient ingredient, boolean ingredientAllNbt,
                                               boolean nbtStrict,
                                               @Nullable List<CandidateDiagnostic> diag) {
+        if (ingredient instanceof IngredientMatcher.AuthoritativePredicate) {
+            return !output.isEmpty() && ingredient.test(output);
+        }
         if (output.isEmpty() || (!IngredientMatcher.test(ingredient, output)
                 && !matchesSemanticSpellScroll(ingredient, output))) {
             boolean slashBladeChain = !output.isEmpty()

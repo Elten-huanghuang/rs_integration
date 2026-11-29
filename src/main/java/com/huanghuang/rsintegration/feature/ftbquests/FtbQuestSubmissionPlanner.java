@@ -1,63 +1,79 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
-import com.refinedmods.refinedstorage.api.network.INetwork;
+import dev.ftb.mods.ftbquests.integration.item_filtering.ItemMatchingSystem;
+import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
+import dev.ftb.mods.ftbquests.quest.task.ItemTask;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-/** Builds a multi-root recursive crafting preview for one eligible quest. */
 public final class FtbQuestSubmissionPlanner {
 
     private FtbQuestSubmissionPlanner() {}
 
     public static QuestSubmissionPlan plan(ServerPlayer player,
                                             QuestSubmissionSnapshot snapshot,
-                                            INetwork network) {
-        return plan(player, snapshot,
-                network == null ? null : CraftStorageEndpoints.fromResolvedNetwork(network), network);
-    }
-
-    public static QuestSubmissionPlan plan(ServerPlayer player,
-                                            QuestSubmissionSnapshot snapshot,
-                                            CraftStorageEndpoint endpoint,
-                                            INetwork network) {
+                                            CraftStorageEndpoint endpoint) {
+        var level = player.serverLevel();
+        var file = ServerQuestFile.INSTANCE;
+        Map<CraftingResolver.StackKey, Long> available =
+                MaterialSources.listAllAvailable(player, endpoint);
         List<IngredientSpec> specs = new ArrayList<>();
         List<ItemStack> displays = new ArrayList<>();
         List<String> overflow = new ArrayList<>();
+        Set<CraftingResolver.StackKey> filterProbes = null;
         for (QuestItemRequirement requirement : snapshot.requirements()) {
-            // descriptionId, not a rendered name: `missing` is a translation-key
-            // channel resolved on the client (a server has no lang table).
+            if (!(file.getTask(requirement.taskId()) instanceof ItemTask task)) {
+                throw new IllegalStateException("FTB item task no longer exists: " + requirement.taskId());
+            }
             int remaining = boundedCount(requirement.remaining(), overflow,
                     requirement.displayStack().getDescriptionId());
             if (remaining <= 0) continue;
-            Ingredient ingredient = requirement.validDisplayItems().isEmpty()
-                    ? Ingredient.of(requirement.displayStack())
-                    : Ingredient.of(requirement.validDisplayItems().stream());
+            ItemStack configured = task.getItemStack();
+            List<ItemStack> candidates = List.of(configured);
+            if (ItemMatchingSystem.INSTANCE.isItemFilter(configured)) {
+                if (filterProbes == null) {
+                    // 只读服务端已有的产物索引，不触发创造模式标签页或重新遍历配方。
+                    Set<CraftingResolver.StackKey> probes = new LinkedHashSet<>(available.keySet());
+                    for (Item item : RecipeIndex.get(level).keySet()) {
+                        probes.add(new CraftingResolver.StackKey(item, null));
+                    }
+                    for (var output : ImmutableRecipeGraphProjector.capture(level).recipesByOutput().keySet()) {
+                        if (!output.isItem() || output.runtimeNbt()) continue;
+                        BuiltInRegistries.ITEM.getOptional(output.itemId()).ifPresent(item ->
+                                probes.add(new CraftingResolver.StackKey(item, output.nbt())));
+                    }
+                    filterProbes = probes;
+                }
+                candidates = QuestTaskIngredient.matchingCandidates(configured, task, filterProbes.stream());
+            }
+            var ingredient = new QuestTaskIngredient(task, candidates);
             specs.add(new IngredientSpec(ingredient, remaining));
-            displays.add(requirement.displayStack());
+            displays.add(candidates.get(0));
         }
 
-        Map<CraftingResolver.StackKey, Long> available =
-                MaterialSources.listAllAvailable(player, endpoint);
         List<String> missing = new ArrayList<>(overflow);
         var graph = CraftingResolver.resolveGraphForSpecsWithTypes(specs, available,
-                player.serverLevel(), player, endpoint, missing, null, false,
+                level, player, endpoint, missing, null, false,
                 RSIntegrationConfig.CRAFTING_RESOLVE_TIMEOUT_MS.get());
 
         Map<IngredientKey, PlanResponse.Availability> materials = new LinkedHashMap<>();
@@ -75,12 +91,7 @@ public final class FtbQuestSubmissionPlanner {
                 materials, missing.stream().distinct().toList());
     }
 
-    /**
-     * Clamps an absurd quest requirement to int range, recording the item in
-     * {@code errors}. The recorded value must stay a bare translation key so the
-     * client can resolve it; the count is deliberately omitted rather than
-     * appended, which would defeat the key lookup.
-     */
+    /** 数量超出 int 范围时只记录物品翻译键；附加数量会导致客户端无法查找翻译。 */
     private static int boundedCount(long count, List<String> errors, String descriptionId) {
         if (count > Integer.MAX_VALUE) {
             errors.add(descriptionId);

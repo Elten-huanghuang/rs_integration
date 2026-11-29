@@ -29,6 +29,7 @@ class QuestSubmissionPreviewResponseTest extends BootstrapTest {
 
         assertFalse(decoded.success());
         assertTrue(decoded.executionBlocked());
+        assertFalse(decoded.canConfirmExecution());
         assertEquals(questId, QuestSubmissionTargetIds.questId(
                 ResourceLocation.tryParse(decoded.recipeId())));
         assertEquals("测试任务", decoded.targetName());

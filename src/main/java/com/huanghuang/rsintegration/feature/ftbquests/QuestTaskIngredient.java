@@ -1,0 +1,47 @@
+package com.huanghuang.rsintegration.feature.ftbquests;
+
+import com.google.gson.JsonElement;
+import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+
+import javax.annotation.Nullable;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+/** 展示候选只用来查找配方；物品和 NBT 是否符合任务由 FTB 决定。 */
+final class QuestTaskIngredient extends Ingredient implements IngredientMatcher.AuthoritativePredicate {
+    private final Predicate<ItemStack> matcher;
+
+    QuestTaskIngredient(Predicate<ItemStack> matcher, List<ItemStack> candidates) {
+        super(candidates.stream().map(stack -> new ItemValue(stack.copyWithCount(1))));
+        this.matcher = matcher;
+    }
+
+    static List<ItemStack> displayItems(ItemStack configured, boolean clientDisplay,
+                                        Supplier<List<ItemStack>> clientItems) {
+        // FTB 的过滤器展示缓存需要客户端创造模式物品栏，不能在服务端查询。
+        return clientDisplay ? clientItems.get() : List.of(configured);
+    }
+
+    static List<ItemStack> matchingCandidates(ItemStack configured, Predicate<ItemStack> matcher,
+                                              Stream<StackKey> probes) {
+        List<ItemStack> candidates = probes.map(StackKey::toStack)
+                .filter(stack -> !stack.isEmpty() && matcher.test(stack)).toList();
+        return candidates.isEmpty() ? List.of(configured) : candidates;
+    }
+
+    @Override
+    public boolean test(@Nullable ItemStack stack) {
+        return stack != null && !stack.isEmpty() && matcher.test(stack);
+    }
+
+    @Override
+    public JsonElement toJson() {
+        // 相同展示物品的任务可能有不同匹配规则，不能通过展示序列化来合并需求。
+        throw new UnsupportedOperationException("FTB quest task predicates are not recipe ingredients");
+    }
+}

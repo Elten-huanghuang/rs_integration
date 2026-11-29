@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
@@ -12,7 +13,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +28,17 @@ import static org.mockito.Mockito.*;
 class PlanBackgroundReuseTest extends BootstrapTest {
     private static final ResourceLocation RECIPE = new ResourceLocation("test", "same_recipe");
     private static final StorageReference NETWORK = new StorageReference(new StorageBackendId("rs"), "first");
+
+    @BeforeAll
+    static void initializeModContext() {
+        // 回包处理器使用模组日志；单测没有 Forge 启动器提供事件总线。
+        var context = mock(FMLJavaModLoadingContext.class);
+        when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
+        try (var loading = mockStatic(FMLJavaModLoadingContext.class)) {
+            loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
+            assertNotNull(RSIntegrationMod.LOGGER);
+        }
+    }
 
     @BeforeEach @AfterEach
     void clear() {

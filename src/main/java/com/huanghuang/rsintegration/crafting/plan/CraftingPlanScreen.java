@@ -121,8 +121,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void watchInventory() {
-        if (externalRequest != null || plan.graph() == null || responseRequests.waitingForPreview()
-                || plan.outcome().incomplete()) return;
+        if (externalRequest != null || !plan.supportsLiveInventory() || responseRequests.waitingForPreview()) return;
         if (inventoryState != null && inventoryState.needsResync()) stopInventoryWatch();
         if (inventoryState != null) return;
         inventoryState = new PlanInventoryClientState(responseRequests.activeRequestId(), PlanningRequestIds.next(), plan);
@@ -267,8 +266,9 @@ public final class CraftingPlanScreen extends Screen {
 
     public CraftingPlanScreen(PlanResponse plan, long requestId,
                               RequestHandler externalRequest, Runnable returnToParent) {
-        super(Component.translatable("rsi.plan.title",
-                plan.targetResult().getHoverName().getString()));
+        super(plan.isQuestSubmission()
+                ? Component.translatable("rsi.ftb_quest.plan_title", plan.targetName())
+                : Component.translatable("rsi.plan.title", plan.targetResult().getHoverName().getString()));
         this.plan = plan;
         this.executionPreview = plan;
         this.externalRequest = externalRequest;
@@ -589,6 +589,7 @@ public final class CraftingPlanScreen extends Screen {
         }
         if (partialPreparation) return Component.translatable("rsi.plan.prepare.action");
         if (inventoryAction.labelKey != null) return Component.translatable(inventoryAction.labelKey);
+        if (plan.isQuestSubmission()) return Component.translatable("rsi.ftb_quest.submit");
         return Component.translatable(selectedPath.isDirty()
                 ? "rsi.plan.confirm_branches" : "rsi.plan.confirm");
     }
@@ -807,10 +808,7 @@ public final class CraftingPlanScreen extends Screen {
             return;
         }
         if (preview && QuestSubmissionTargetIds.isQuestSubmission(rid)) {
-            // Quest previews use their own planner and return an uncorrelated
-            // PlanResponsePacket. Starting the ordinary planning HUD here would
-            // leave it waiting forever because GenericCraftPacket never handles
-            // synthetic quest target IDs.
+            // FTB 预览不会返回普通规划 HUD 所等待的关联响应，因此这里不能启动它。
             PlanningProgressTracker.responseReceived(requestId);
             BatchCraftNetworkHandler.CHANNEL.sendToServer(
                     new QuestSubmissionRequestPacket(
@@ -1323,7 +1321,7 @@ public final class CraftingPlanScreen extends Screen {
             chrome.button(g, new Rect(x, y, 16, 18), "▾", quantityMenuOpen, true, mouseX, mouseY,
                     () -> quantityMenuOpen = !quantityMenuOpen); x += 22;
         } else { countPillW = countPillH = 0; }
-        boolean quest = QuestSubmissionTargetIds.isQuestSubmission(ResourceLocation.tryParse(plan.recipeId()));
+        boolean quest = plan.isQuestSubmission();
         if (!quest && externalRequest == null) {
             if (width >= 900) {
                 chrome.label(g, workspaceText("mode_label").getString(), x, textY, 45, Color.MUTED);
@@ -1516,7 +1514,6 @@ public final class CraftingPlanScreen extends Screen {
     private void renderEmbersPedestalArea(GuiGraphics gfx, Font font, int left, int contentW) {
         int top = embersPedestalY;
 
-        // Background with emerald left accent
         PlanUiDraw.roundedGradient(gfx, left, top, contentW, embersPedestalH, 6f,
                 Color.SURFACE.value(), Color.SURFACE.value());
         gfx.fill(left + 1, top + 2, left + 4, top + embersPedestalH - 2, Color.ACCENT.value());
@@ -1531,7 +1528,6 @@ public final class CraftingPlanScreen extends Screen {
             String hdr = Component.translatable("rsi.embers.pedestal_layout").getString();
             PlanUiDraw.textBackdrop(gfx, font, left + 10, y, hdr, Color.TEXT_BACKDROP.value());
             gfx.drawString(font, hdr, left + 10, y, Color.ACCENT.value());
-            // Show "from prior inference" badge when code was loaded from cache
             if (plan.embersCodeFromCache()) {
                 String cachedNote = Component.translatable("rsi.embers.code_from_cache").getString();
                 int noteW = font.width(cachedNote);
@@ -1553,10 +1549,8 @@ public final class CraftingPlanScreen extends Screen {
                 int px = cx + col * (cardW + cardGap);
                 int py = y + row * (cardH + cardGap);
 
-                // Card background
                 PlanUiDraw.rounded(gfx, px, py, cardW, cardH, 4f, Color.SURFACE.value());
 
-                // Input name (top)
                 String inputName = i < inputs.length ? inputs[i].getString() : "?";
                 int maxNameW = cardW - 8;
                 if (font.width(inputName) > maxNameW) {
@@ -1565,7 +1559,6 @@ public final class CraftingPlanScreen extends Screen {
                 int nameX = px + cardW / 2 - font.width(inputName) / 2;
                 gfx.drawString(font, inputName, nameX, py + 2, Color.TEXT.value());
 
-                // Aspect name (bottom)
                 String aspectName = i < aspects.length ? aspects[i].getString() : "?";
                 if (font.width(aspectName) > maxNameW) {
                     aspectName = font.plainSubstrByWidth(aspectName, maxNameW - font.width("...")) + "...";
@@ -1573,17 +1566,15 @@ public final class CraftingPlanScreen extends Screen {
                 int aspX = px + cardW / 2 - font.width(aspectName) / 2;
                 gfx.drawString(font, aspectName, aspX, py + cardH - font.lineHeight - 2, Color.ACCENT.value());
 
-                // Separator line
                 int sepY = py + cardH / 2;
                 gfx.fill(px + 6, sepY - 1, px + cardW - 6, sepY, Color.HOVER_OVERLAY.value());
 
-                // Pedestal number
                 String num = String.valueOf(i + 1);
                 gfx.drawString(font, num, px + cardW - font.width(num) - 3, py + cardH - font.lineHeight - 1, Color.READY.value());
             }
         }
 
-        // Seed indicator at bottom-right (only with cards, so it doesn't overlap toggle)
+        // 没有基座卡片时不显示种子，避免和模式切换按钮重叠。
         if (hasCards && plan.embersSeed() != 0) {
             String seedStr = Component.translatable("rsi.embers.seed_label", plan.embersSeed()).getString();
             int seedW = font.width(seedStr);
@@ -1592,7 +1583,6 @@ public final class CraftingPlanScreen extends Screen {
             gfx.drawString(font, seedStr, seedX, seedY, Color.DISABLED.value());
         }
 
-        // ── Mode toggle (Calculate / Infer) ──────────────────────────
         if (showEmbersModeToggle) {
             String modeLabel = Component.translatable("rsi.embers.mode_label").getString();
             int labelW = font.width(modeLabel);
@@ -1604,10 +1594,8 @@ public final class CraftingPlanScreen extends Screen {
             int rowStartX = rowCenterX - totalW / 2;
             int btnTop = embersModeY + 6;
 
-            // Label — match section header color
             gfx.drawString(font, modeLabel, rowStartX, btnTop + (btnH - font.lineHeight) / 2, Color.ACCENT.value());
 
-            // Calculate button — same color scheme as repeat row buttons
             int calcX = rowStartX + labelW + 6;
             embersModeCalcX = calcX; embersModeCalcY = btnTop;
             embersModeCalcW = btnW; embersModeCalcH = btnH;
@@ -1616,7 +1604,6 @@ public final class CraftingPlanScreen extends Screen {
             boolean isCalc = !embersInferMode;
             int calcBg = isCalc ? Color.HOVER.value() : (hoverCalc ? Color.SURFACE.value() : Color.SURFACE.value());
             int calcFg = isCalc ? Color.TEXT.value() : (hoverCalc ? Color.READY.value() : Color.READY.value());
-            // Double-layer inset (matching repeat row buttons)
             PlanUiDraw.rounded(gfx, calcX, btnTop, btnW, btnH, 4f, calcBg);
             PlanUiDraw.rounded(gfx, calcX + 1, btnTop + 1, btnW - 2, btnH - 2, 3f, Color.SURFACE.value());
             String calcLabel = Component.translatable("rsi.embers.mode_calc").getString();
@@ -1624,7 +1611,6 @@ public final class CraftingPlanScreen extends Screen {
                     calcX + btnW / 2 - font.width(calcLabel) / 2,
                     btnTop + (btnH - font.lineHeight) / 2, calcFg);
 
-            // Infer button
             int inferX = calcX + btnW + gap;
             embersModeInferX = inferX; embersModeInferY = btnTop;
             embersModeInferW = btnW; embersModeInferH = btnH;

@@ -536,6 +536,8 @@
   "rsi.jei.ftb_quest_repeatable": "Repeatable Quest",
   "rsi.jei.ftb_quest_once": "One-Time Quest",
   "rsi.jei.ftb_quest_tooltip": "%s item requirement(s), %s reward(s)",
+  "rsi.ftb_quest.plan_title": "FTB Quest Submission: %s",
+  "rsi.ftb_quest.submit": "Submit Quest",
   "rsi.ftb_quest.complete": "§aQuest ‘%s’ submitted successfully and eligible rewards were claimed",
   "rsi.ftb_quest.error.not_eligible": "§cThis quest cannot be submitted recursively right now; it may be locked, completed, or contain unsupported tasks",
   "rsi.ftb_quest.error.no_network": "§cNo usable storage network was found. Select or bind an accessible network first",

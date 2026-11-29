@@ -75,7 +75,7 @@ final class PlanResponseClientPacketHandler {
             return;
         }
         List<String> missing = localizeItemNames(plan.missing());
-        String targetName = plan.targetResult().isEmpty()
+        String targetName = plan.isQuestSubmission() || plan.targetResult().isEmpty()
                 ? plan.targetName()
                 : plan.targetResult().getHoverName().getString();
         PlanResponse localized = new PlanResponse(
@@ -134,8 +134,7 @@ final class PlanResponseClientPacketHandler {
             ResourceLocation itemId = ResourceLocation.tryParse(key);
             var registeredItem = itemId != null ? ForgeRegistries.ITEMS.getValue(itemId) : null;
             if (descriptionItemId != null) {
-                // Keep a machine-readable identity until the bookmark list turns it
-                // into a localized ItemStack label. Localizing here loses the item id.
+                // 保留物品 ID，避免提前翻译导致收藏列表无法还原物品。
                 translated = descriptionItemId + suffix;
             } else if (registeredItem != null && !new ItemStack(registeredItem).isEmpty()) {
                 translated = itemId + suffix;

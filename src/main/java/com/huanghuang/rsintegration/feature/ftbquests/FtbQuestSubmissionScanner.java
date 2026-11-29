@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** Scans FTB Quests into immutable recursive-submission snapshots. */
 public final class FtbQuestSubmissionScanner {
 
     private FtbQuestSubmissionScanner() {}
@@ -39,7 +38,7 @@ public final class FtbQuestSubmissionScanner {
         if (file == null || file.isLoading() || data == null || data.isLocked()) return List.of();
         List<QuestSubmissionSnapshot> result = new ArrayList<>();
         file.forAllQuests(quest -> {
-            QuestSubmissionSnapshot snapshot = inspect(quest, data, requireVisibility);
+            QuestSubmissionSnapshot snapshot = inspect(quest, data, requireVisibility, !file.isServerSide());
             if (snapshot.eligible()) result.add(snapshot);
         });
         result.sort(Comparator.comparing(QuestSubmissionSnapshot::title)
@@ -59,6 +58,11 @@ public final class FtbQuestSubmissionScanner {
 
     public static QuestSubmissionSnapshot inspect(Quest quest, TeamData data,
                                                    boolean requireVisibility) {
+        return inspect(quest, data, requireVisibility, false);
+    }
+
+    private static QuestSubmissionSnapshot inspect(Quest quest, TeamData data,
+                                                   boolean requireVisibility, boolean clientDisplay) {
         List<QuestItemRequirement> requirements = new ArrayList<>();
         QuestSubmissionEligibility eligibility = baseEligibility(quest, data, requireVisibility);
 
@@ -82,9 +86,9 @@ public final class FtbQuestSubmissionScanner {
                 long required = itemTask.getMaxProgress();
                 long progress = data.getProgress(itemTask);
                 if (progress >= required) continue;
-                List<ItemStack> valid = itemTask.getValidDisplayItems();
                 ItemStack display = itemTask.getItemStack();
-                if (display.isEmpty() && !valid.isEmpty()) display = valid.get(0);
+                List<ItemStack> valid = QuestTaskIngredient.displayItems(
+                        display, clientDisplay, itemTask::getValidDisplayItems);
                 requirements.add(new QuestItemRequirement(FtbQuestObjectId.getId(itemTask), display, valid,
                         required, progress, true, false, false,
                         isOptionalForProgression(itemTask, data)));
@@ -127,7 +131,7 @@ public final class FtbQuestSubmissionScanner {
         return icon.isEmpty() ? "#" + Long.toHexString(questId) : icon.getHoverName().getString();
     }
 
-    /** Supports both FTB Quests 2001.4.13's no-arg API and 2001.4.22's TeamData API. */
+    /** 兼容 FTB Quests 2001.4.13 的无参接口和 2001.4.22 的 TeamData 接口。 */
     private static boolean isOptionalForProgression(Task task, TeamData data) {
         try {
             Method method;
@@ -161,8 +165,7 @@ public final class FtbQuestSubmissionScanner {
         if (task.isTaskScreenOnly()) return QuestSubmissionEligibility.TASK_SCREEN_ONLY;
         if (task.isOnlyFromCrafting()) return QuestSubmissionEligibility.CRAFTING_ONLY_TASK_UNSUPPORTED;
         if (!task.consumesResources()) return QuestSubmissionEligibility.NON_CONSUMING_TASK_UNSUPPORTED;
-        if (task.getMaxProgress() <= 0L || task.getItemStack().isEmpty()
-                && task.getValidDisplayItems().isEmpty()) {
+        if (task.getMaxProgress() <= 0L || task.getItemStack().isEmpty()) {
             return QuestSubmissionEligibility.INVALID_ITEM_TASK;
         }
         return QuestSubmissionEligibility.ELIGIBLE;

@@ -480,7 +480,6 @@ public final class ExtractionLedger implements AutoCloseable {
         state = to;
     }
 
-    /** Record a per-entry diagnostic before adding it to the list. */
     private void recordEntry(Entry e) {
         ResourceLocation rl = BuiltInRegistries.ITEM.getKey(e.template.getItem());
         String itemId = rl != null ? rl.toString()
@@ -493,8 +492,7 @@ public final class ExtractionLedger implements AutoCloseable {
 
     // ── reservations ─────────────────────────────────────────────
 
-    /** Reserve one exact item/NBT identity while retaining the original source for refund. */
-    /** Endpoint-only exact reservation used by backend-neutral callers. */
+    /** 按物品和 NBT 精确预留，并保留来源以便退款。 */
     @Nonnull
     public ItemStack reserveExactToEndpoint(
             @Nonnull ItemStack template, int count,
@@ -535,7 +533,6 @@ public final class ExtractionLedger implements AutoCloseable {
         return ItemStack.EMPTY;
     }
 
-    /** Backend-neutral reservation with the same inventory fallback semantics. */
     public ItemStack reserve(Ingredient ingredient, int count,
                              @Nullable CraftStorageEndpoint endpoint, ServerPlayer player,
                              @Nullable ResourceKey<Level> altarDim, @Nullable BlockPos altarPos) {
@@ -796,7 +793,7 @@ public final class ExtractionLedger implements AutoCloseable {
         return template;
     }
 
-    /** Reserve an ingredient from an already-authorized backend-neutral endpoint. */
+    /** 调用方必须先验证端点的提取权限。 */
     @Nonnull
     public ItemStack reserveFromEndpoint(@Nonnull Ingredient ingredient, int count,
                                          @Nonnull CraftStorageEndpoint endpoint,
@@ -815,8 +812,7 @@ public final class ExtractionLedger implements AutoCloseable {
         EndpointReservation reservation = reserveEndpointMatches(
                 snapshot.match(ingredient).items(), count, pendingNet);
         if (reservation.template().isEmpty()) return ItemStack.EMPTY;
-        // Keep the original Ingredient so commit-time extraction may consume
-        // several concrete variants that together satisfy a tag or predicate.
+        // 保留原始匹配条件，提交时可从多个符合标签或谓词的变体中扣料。
         ItemStack reserved = reservation.template();
         Entry entry = new Entry(Source.NETWORK, ingredient, reserved.copy(), null, null,
                 null, endpoint, GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient));
@@ -837,8 +833,7 @@ public final class ExtractionLedger implements AutoCloseable {
             if (remaining <= 0) break;
             ItemStack stack = stored.stack();
             CraftingResolver.StackKey key = CraftingResolver.StackKey.of(stack, true);
-            // Backend identities may share one crafting key. Charge existing
-            // reservations once against their cumulative physical quantity.
+            // 后端中多个物品键可能对应同一个合成键；从累计库存中只扣一次已有预留。
             long available = seenAmounts.merge(key, stored.amount(), ExtractionLedger::saturatedAdd);
             long unreserved = Math.max(0L,
                     available - pending.getOrDefault(key, 0L)
@@ -850,7 +845,6 @@ public final class ExtractionLedger implements AutoCloseable {
             remaining -= contribution;
             if (remaining == 0) break;
         }
-        // Failed reservations must not publish provisional allocations.
         if (remaining > 0) return EndpointReservation.EMPTY;
         allocations.forEach((key, amount) ->
                 pending.merge(key, amount, ExtractionLedger::saturatedAdd));
@@ -895,14 +889,16 @@ public final class ExtractionLedger implements AutoCloseable {
         return false;
     }
 
-    /**
-     * Reserve as much as possible, preferring the player's main inventory and
-     * using the RS network only for the remainder. Every exact item/NBT variant
-     * gets its own ledger entry so a broad ingredient cannot flatten variants.
-     */
     public int reserveUpToFromMainInventoryThenEndpoint(
             @Nonnull Ingredient ingredient, int limit, @Nonnull ServerPlayer player,
             @Nullable CraftStorageEndpoint endpoint) {
+        return reserveUpToFromInventoryThenEndpoint(ingredient, limit, player, endpoint, false);
+    }
+
+    /** 每种实际匹配的变体独立预留，也可从已启用的背包中取料。 */
+    public int reserveUpToFromInventoryThenEndpoint(
+            @Nonnull Ingredient ingredient, int limit, @Nonnull ServerPlayer player,
+            @Nullable CraftStorageEndpoint endpoint, boolean includeBackpacks) {
         requireState(State.IDLE, State.RESERVING);
         if (limit <= 0 || ingredient.isEmpty()) return 0;
         if (materialAccount != null) {
@@ -917,7 +913,19 @@ public final class ExtractionLedger implements AutoCloseable {
 
         LinkedHashMap<CraftingResolver.StackKey, ItemStack> inventoryTemplates = new LinkedHashMap<>();
         LinkedHashMap<CraftingResolver.StackKey, Long> inventoryCounts = new LinkedHashMap<>();
-        collectMatchingAvailability(selectedMainInventory(player), ingredient, pendingInv,
+        List<ItemStack> inventory = selectedMainInventory(player);
+        if (includeBackpacks) {
+            inventory = new ArrayList<>(inventory);
+            for (IItemHandler backpack : selectedBackpackInventories(player)) {
+                for (int slot = 0; slot < backpack.getSlots(); slot++) {
+                    ItemStack stack = readBackpackSlot(backpack, slot);
+                    if (!stack.isEmpty() && InventoryProtectionPolicy.mayUseFromBackpack(stack, ingredient)) {
+                        inventory.add(stack);
+                    }
+                }
+            }
+        }
+        collectMatchingAvailability(inventory, ingredient, pendingInv,
                 inventoryTemplates, inventoryCounts);
 
         LinkedHashMap<CraftingResolver.StackKey, ItemStack> networkTemplates = new LinkedHashMap<>();
@@ -1436,6 +1444,12 @@ public final class ExtractionLedger implements AutoCloseable {
         for (Entry entry : owned) entriesById.remove(entry.id);
     }
 
+    public List<ItemStack> committedStacks(ReservationToken token) {
+        requireState(State.COMMITTED);
+        return requireOwnedEntries(token).stream().flatMap(entry -> entry.extracted.stream())
+                .map(ItemStack::copy).toList();
+    }
+
     /** Refund only the committed entries owned by operations that never dispatched. */
     public void refundCommittedToEndpoint(ReservationToken token,
                                           @Nullable CraftStorageEndpoint endpoint,
@@ -1660,6 +1674,7 @@ public final class ExtractionLedger implements AutoCloseable {
                     : sourceEndpoint.extractMatching(
                             player, entry.originalIngredient, entry.count, false);
             if (entry.exactIdentity && acquisitionItemTypes == null
+                    && !(entry.originalIngredient instanceof IngredientMatcher.AuthoritativePredicate)
                     && result.status() == StorageOperationStatus.NOT_FOUND) {
                 // 机器输入只要求“能放进机器”，显示输入的 NBT 可能在规划后漂移。
                 // 精确身份失败时先按配方原料匹配，仍失败再按物品类型兜底；机器

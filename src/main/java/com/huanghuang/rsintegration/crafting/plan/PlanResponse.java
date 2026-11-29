@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -19,9 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Full crafting plan sent from server to client.
- */
 public record PlanResponse(
         boolean success,
         String targetName,
@@ -35,10 +33,7 @@ public record PlanResponse(
         int executionPosX,
         int executionPosY,
         int executionPosZ,
-        // Mod-specific validation warnings (Goety research/structure, FA essences).
-        // MUST stay unresolved Components: a dedicated server never loads
-        // assets/rs_integration/lang/*.json, so rendering these to String
-        // server-side yields raw translation keys on the client.
+        // 专用服务端不加载模组语言文件，警告必须保留为 Component，由客户端翻译。
         List<Component> modWarnings,
         int repeatCount,
         // ── Embers Alchemy pedestal layout (null/missing when not applicable) ──
@@ -179,6 +174,16 @@ public record PlanResponse(
                         || materials.values().stream().anyMatch(material -> material.missingCount() > 0));
     }
 
+    boolean isQuestSubmission() {
+        return recipeId != null && QuestSubmissionTargetIds.isQuestSubmission(ResourceLocation.tryParse(recipeId));
+    }
+
+    /** FTB 材料表按任务过滤器合并变体，不能按固定物品键同步库存；提交时由服务端重新核对。 */
+    boolean supportsLiveInventory() {
+        return graph != null && recipeId != null && !recipeId.isEmpty()
+                && !outcome.incomplete() && !isQuestSubmission();
+    }
+
     /** 客户端可确认的路线；服务端仍需验证实际分配、库存和机器。 */
     public boolean canConfirmExecution() {
         if (executionBlocked || outcome.incomplete()
@@ -216,7 +221,6 @@ public record PlanResponse(
                 storageNetworks, outcome, diagnostics);
     }
 
-    /** Backward-compat: plans without per-step prerequisite diagnostics. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,
@@ -238,7 +242,6 @@ public record PlanResponse(
                 machineCandidates, Map.of(), null, List.of());
     }
 
-    /** Backward-compatible constructor for callers that already provide step issues. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,
@@ -264,9 +267,7 @@ public record PlanResponse(
     public Availability availability(ItemStack stack) {
         Availability exact = materials.get(IngredientKey.of(stack));
         if (exact != null || !stack.hasTag()) return exact;
-        // Non-strict ingredients are represented by a tagless material card even
-        // when the tree keeps a real stored variant for display.  Preserve the
-        // lookup for that tree node without weakening strict-NBT cards.
+        // 配方树可能展示带 NBT 的库存变体，但只有非严格匹配的材料卡才允许回退到无 NBT 键。
         return materials.get(IngredientKey.of(new ItemStack(stack.getItem())));
     }
 
@@ -276,7 +277,7 @@ public record PlanResponse(
         return materials.get(IngredientKey.of(new ItemStack(key.item())));
     }
 
-    /** Gross tree demand and real stock are separate from the net external shortage. */
+    /** 配方树总需求、实际库存和需从外部补足的净缺口分别计数。 */
     public record Availability(long needed, long available, long missingCount) {
         public Availability(long needed, long available) {
             this(needed, available, Math.max(0L, needed - available));
@@ -290,7 +291,6 @@ public record PlanResponse(
         public boolean isPartial() { return available > 0 && available < needed; }
     }
 
-    /** Backward-compat: plans without an explicit hard prerequisite gate. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,
@@ -310,7 +310,6 @@ public record PlanResponse(
                 baseItem, boundMachineTypes, leftovers, clickedOutput, graph, false, List.of(), Map.of(), null, List.of());
     }
 
-    /** Backward-compat: plans without target-machine candidate snapshots. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,
@@ -332,7 +331,6 @@ public record PlanResponse(
                 List.of(), Map.of(), null, List.of());
     }
 
-    /** Backward-compat: no execution routing info (vanilla/generic path). */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId) {
@@ -342,7 +340,6 @@ public record PlanResponse(
                 Collections.emptyMap(), null, null, false, List.of(), Map.of(), null, List.of());
     }
 
-    /** Backward-compat: no mod warnings. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,
@@ -356,7 +353,6 @@ public record PlanResponse(
                 Collections.emptyMap(), null, null, false, List.of(), Map.of(), null, List.of());
     }
 
-    /** Backward-compat: no embers data. */
     public PlanResponse(boolean success, String targetName, ItemStack targetResult,
                         List<PlanStep> steps, Map<IngredientKey, Availability> materials,
                         List<String> missing, String recipeId,

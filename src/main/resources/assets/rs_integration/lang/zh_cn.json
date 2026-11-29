@@ -536,6 +536,8 @@
   "rsi.jei.ftb_quest_repeatable": "可重复任务",
   "rsi.jei.ftb_quest_once": "一次性任务",
   "rsi.jei.ftb_quest_tooltip": "%s 项物品需求，%s 项奖励",
+  "rsi.ftb_quest.plan_title": "FTB 任务提交：%s",
+  "rsi.ftb_quest.submit": "提交任务",
   "rsi.ftb_quest.complete": "§a任务“%s”已提交完成，奖励已自动领取",
   "rsi.ftb_quest.error.not_eligible": "§c该任务当前不能递归提交：可能尚未解锁、已完成或包含不支持的任务类型",
   "rsi.ftb_quest.error.no_network": "§c未找到可用的存储网络，请先选择或绑定一个可访问的网络",

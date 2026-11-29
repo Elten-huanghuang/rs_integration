@@ -37,6 +37,9 @@ public final class IngredientMatcher {
 
     private IngredientMatcher() {}
 
+    /** 由外部系统验证的匹配器，不适用 RSI 的物品语义补偿。 */
+    public interface AuthoritativePredicate {}
+
     public static boolean hasCompleteItemList(Ingredient ingredient) {
         Class<?> type = ingredient.getClass();
         if (type == CompoundIngredient.class) {
@@ -85,6 +88,7 @@ public final class IngredientMatcher {
      */
     public static boolean test(Ingredient ingredient, MaterialKey actual) {
         Objects.requireNonNull(actual, "actual");
+        if (ingredient instanceof AuthoritativePredicate) return ingredient.test(actual.toStack(1));
         return test(ingredient, actual.toStack(1))
                 || SlashBladeRecipeHandler.matchesMaterialKey(ingredient, actual);
     }
@@ -95,6 +99,7 @@ public final class IngredientMatcher {
     }
 
     public static boolean test(Ingredient ingredient, ItemStack actual) {
+        if (ingredient instanceof AuthoritativePredicate) return ingredient.test(actual);
         boolean statefulTool = false;
         for (ItemStack template : ingredient.getItems()) {
             if (matchesWaterBottleIgnoringPurity(template, actual)) return true;
