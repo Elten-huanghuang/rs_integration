@@ -110,7 +110,7 @@ public final class FtbQuestSubmissionScanner {
                 requirements, itemRewards, quest.getRewards().size(), hasChoice);
     }
 
-    private static String resolveTitle(Quest quest, long questId, ItemStack icon) {
+    static String resolveTitle(Quest quest, long questId, ItemStack icon) {
         // FTB 的 getTitle() 会被 Forge 从独立服务端移除。
         if (FMLEnvironment.dist.isClient()) return quest.getTitle().getString();
 

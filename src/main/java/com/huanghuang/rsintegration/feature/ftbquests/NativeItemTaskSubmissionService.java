@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
+import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.TeamData;
 import dev.ftb.mods.ftbquests.quest.task.ItemTask;
 import net.minecraft.network.chat.Component;
@@ -145,8 +146,10 @@ public final class NativeItemTaskSubmissionService {
                 FtbQuestObjectId.getId(task), display.copyWithCount(1), List.of(display.copyWithCount(1)),
                 task.getMaxProgress(), data.getProgress(task), true,
                 false, false, false);
+        Quest quest = task.getQuest();
+        long questId = FtbQuestObjectId.getId(quest);
         QuestSubmissionSnapshot snapshot = new QuestSubmissionSnapshot(
-                FtbQuestObjectId.getId(task.getQuest()), task.getQuest().getTitle().getString(),
+                questId, FtbQuestSubmissionScanner.resolveTitle(quest, questId, display),
                 display.copyWithCount(1), false, false,
                 QuestSubmissionEligibility.ELIGIBLE, List.of(requirement),
                 List.of(), 0, false);
