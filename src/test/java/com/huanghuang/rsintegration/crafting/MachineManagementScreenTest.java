@@ -12,25 +12,33 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -39,6 +47,44 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MachineManagementScreenTest extends BootstrapTest {
+    @ParameterizedTest
+    @CsvSource({
+            "en_us, Overworld, Nether, The End",
+            "zh_cn, 主世界, 下界, 末地"
+    })
+    void dimensionNamesUseTheLoadedLanguageOrShowTheId(String locale, String overworld, String nether, String end)
+            throws IOException {
+        Language language = loadLocale(locale);
+        try (var translations = mockStatic(Language.class)) {
+            translations.when(Language::getInstance).thenReturn(language);
+            assertEquals(overworld, MachineManagementScreen.dimensionLabel(ResourceLocation.parse("minecraft:overworld")));
+            assertEquals(nether, MachineManagementScreen.dimensionLabel(ResourceLocation.parse("minecraft:the_nether")));
+            assertEquals(end, MachineManagementScreen.dimensionLabel(ResourceLocation.parse("minecraft:the_end")));
+            assertEquals("test:untitled", MachineManagementScreen.dimensionLabel(ResourceLocation.parse("test:untitled")));
+        }
+    }
+
+    @Test
+    void searchAcceptsTheTranslatedDimensionAndItsId() throws Exception {
+        BindingInfo machine = new BindingInfo("test:terminal", ResourceLocation.parse("minecraft:the_end"),
+                new BlockPos(1, 64, 0), "test:machine", "Machine", null, null);
+        var screen = new MachineManagementScreen(null, MachineManagementScreen.View.ALL_BOUND);
+        try (var handler = mockStatic(MachineTabHandler.class)) {
+            handler.when(MachineTabHandler::getAllBoundMachinesForManagement).thenReturn(List.of(machine));
+            screen.init(client(), 555, 252);
+        }
+        EditBox search = screen.children().stream().filter(EditBox.class::isInstance)
+                .map(EditBox.class::cast).findFirst().orElseThrow();
+        Language language = loadLocale("zh_cn");
+        try (var translations = mockStatic(Language.class)) {
+            translations.when(Language::getInstance).thenReturn(language);
+            for (String query : List.of("末地", "minecraft:the_end")) {
+                search.setValue(query);
+                assertEquals(List.of(machine), entries(screen));
+            }
+        }
+    }
+
     @Test
     void unbindUsesTheResizedCardActionArea() throws Exception {
         MachineManagementScreen screen = layout(960, 520, MachineManagementScreen.View.ALL_BOUND);
@@ -203,6 +249,20 @@ class MachineManagementScreenTest extends BootstrapTest {
         Minecraft minecraft = mock(Minecraft.class);
         when(minecraft.getNarrator()).thenReturn(mock(GameNarrator.class));
         return minecraft;
+    }
+
+    private static Language loadLocale(String locale) throws IOException {
+        Map<String, String> translations = new HashMap<>();
+        try (var stream = Objects.requireNonNull(MachineManagementScreenTest.class.getResourceAsStream(
+                "/assets/rs_integration/lang/" + locale + ".json"))) {
+            Language.loadFromJson(stream, translations::put);
+        }
+        Language language = mock(Language.class);
+        when(language.getOrDefault(anyString())).thenAnswer(call ->
+                translations.getOrDefault(call.getArgument(0), call.getArgument(0)));
+        when(language.getOrDefault(anyString(), anyString())).thenAnswer(call ->
+                translations.getOrDefault(call.getArgument(0), call.getArgument(1)));
+        return language;
     }
 
     private static Button button(Screen screen, String translationKey) {

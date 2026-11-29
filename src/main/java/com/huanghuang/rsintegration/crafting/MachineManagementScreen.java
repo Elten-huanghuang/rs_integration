@@ -23,7 +23,9 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -190,7 +192,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             String name = displayName(info);
             String searchable = name + " " + info.displayName() + " "
                     + MachineDisplayNameResolver.defaultDisplayName(info).getString() + " "
-                    + info.blockKey() + " " + info.dim() + " " + info.pos().toShortString();
+                    + info.blockKey() + " " + dimensionLabel(info.dim()) + " "
+                    + info.dim() + " " + info.pos().toShortString();
             if (matches(query, searchable, name)) filtered.add(info);
         }
         clampScroll();
@@ -331,7 +334,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         boolean showBlocked = blocked && view == View.ALL_BOUND;
         String status = showBlocked
                 ? Component.translatable("rsi.control_center.flag.blocked_short").getString()
-                : dimensionLabel(info);
+                : dimensionLabel(info.dim());
         graphics.drawString(font, CraftingUiStyle.fit(font, status, tileWidth - 50),
                 textX, y + 24, showBlocked ? CraftingUiStyle.danger() : CraftingUiStyle.muted(), false);
 
@@ -374,8 +377,13 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             lines.add(MachineDisplayNameResolver.defaultDisplayName(hovered)
                     .copy().withStyle(ChatFormatting.GRAY));
         }
-        lines.add(Component.literal(hovered.dim() + " " + hovered.pos().toShortString())
+        String dimensionId = hovered.dim().toString();
+        String dimensionName = dimensionLabel(hovered.dim());
+        lines.add(Component.literal(dimensionName + " " + hovered.pos().toShortString())
                 .withStyle(ChatFormatting.DARK_GRAY));
+        if (!dimensionName.equals(dimensionId)) {
+            lines.add(Component.literal(dimensionId).withStyle(ChatFormatting.DARK_GRAY));
+        }
         boolean blocked = MachinePreferenceClient.isBlocked(hovered);
         if (canRename(hovered)) {
             lines.add(Component.translatable("rsi.control_center.hint.rename")
@@ -606,10 +614,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         return Math.max(gridY, Math.min(gridY + gridHeight, y));
     }
 
-    private String dimensionLabel(BindingInfo info) {
-        return "minecraft".equals(info.dim().getNamespace())
-                ? info.dim().getPath()
-                : info.dim().toString();
+    static String dimensionLabel(ResourceLocation dimension) {
+        return Language.getInstance().getOrDefault(dimension.toLanguageKey("dimension"), dimension.toString());
     }
 
     private Component displayComponent(BindingInfo info) {
