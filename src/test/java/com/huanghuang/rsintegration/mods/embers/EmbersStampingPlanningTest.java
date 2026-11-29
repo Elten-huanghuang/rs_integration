@@ -70,15 +70,16 @@ class EmbersStampingPlanningTest extends BootstrapTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void recursiveNecklacePreviewKeepsMeltingAndStampingEvenWithAnotherRawShortage(boolean missingOther) {
-        // 使用原生标签输出配方；普通物品代替测试环境未注册的模组物品。
+        // 用不在默认补货清单里的原版锭代替铅锭，避免缺料时提前停止展开。
         try (var selected = mockStatic(Misc.class); var tokens = EmbersBoilingRecipeHandlerTest.tokens()) {
-            selected.when(() -> Misc.getTaggedItem(LEAD)).thenReturn(Items.IRON_INGOT);
+            selected.when(() -> Misc.getTaggedItem(LEAD)).thenReturn(Items.NETHERITE_INGOT);
             StampingRecipe recipe = recipe(1);
             assertTrue(handler.supportsIntermediateProjection(recipe));
             RecipeNode stamp = project(recipe);
             MaterialRef fluid = stamp.inputs().get(0).alternatives().get(0);
             MaterialRef ore = material("iron_ore");
             MaterialRef other = material("echo_shard");
+            IngredientRef otherDemand = new IngredientRef(List.of(other), 1);
             RecipeNode melting = new RecipeNode(new ResourceLocation("embers:melting/ores/lead_silver"),
                     fluid, 240, List.of(new IngredientRef(List.of(ore), 1)));
             ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
@@ -87,15 +88,13 @@ class EmbersStampingPlanningTest extends BootstrapTest {
                     ? Map.of(ore, 1L, material("brick"), 1L)
                     : Map.of(ore, 1L, material("brick"), 1L, other, 1L);
             var plan = PureRecipePlanner.resolve(graph, stock, List.of(
-                    new IngredientRef(List.of(other), 1),
-                    new IngredientRef(List.of(stamp.output()), 2)), 100);
+                    otherDemand, new IngredientRef(List.of(stamp.output()), 2)), 100);
             assertEquals(!missingOther, plan.feasible());
-            assertTrue(plan.steps().stream().anyMatch(step -> step.recipeId().equals(melting.recipeId())));
+            assertEquals(1, plan.steps().stream().filter(step -> step.recipeId().equals(melting.recipeId()))
+                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum(), plan::toString);
             assertEquals(2, plan.steps().stream().filter(step -> step.recipeId().equals(stamp.recipeId()))
                     .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-            assertTrue(plan.missing().stream().noneMatch(input -> input.alternatives().contains(stamp.output())));
-            if (missingOther) assertTrue(plan.missing().stream()
-                    .anyMatch(input -> input.alternatives().contains(other)));
+            assertEquals(missingOther ? List.of(otherDemand) : List.of(), plan.missing());
         }
     }
 
