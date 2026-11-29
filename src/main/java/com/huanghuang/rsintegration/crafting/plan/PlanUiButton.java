@@ -1,17 +1,30 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
-/** 和递归树主题共用颜色的按钮，保留原版焦点、提示和无障碍行为。 */
+/** 和递归树主题共用颜色的三态立体工业按钮，保留原版焦点、提示和无障碍行为。 */
 final class PlanUiButton extends Button {
-    private boolean primary;
-    PlanUiButton primary() { primary = true; return this; }
+    enum Tone { DEFAULT, READY, AMBER, BLOCKED }
+
+    private Tone tone = Tone.DEFAULT;
+
+    PlanUiButton primary() {
+        tone = Tone.READY;
+        return this;
+    }
+
+    PlanUiButton tone(Tone tone) {
+        this.tone = tone == null ? Tone.DEFAULT : tone;
+        return this;
+    }
+
     PlanUiButton(int x, int y, int width, int height, Component message, OnPress press) {
         super(x, y, width, height, message, press, DEFAULT_NARRATION);
     }
@@ -19,18 +32,42 @@ final class PlanUiButton extends Button {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         int x = getX(), y = getY(), width = getWidth(), height = getHeight();
-        int border = (primary && active ? Color.PRIMARY_BORDER : isHoveredOrFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value();
-        int fill = (primary && active ? Color.PRIMARY : isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value();
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE) == CraftingUiTheme.VANILLA) {
+        boolean hovered = isHoveredOrFocused() && active;
+        int fill;
+        int border;
+        int textColor;
+
+        if (!active || tone == Tone.BLOCKED) {
+            fill = PlanUiDraw.darken(Color.BUTTON.value(), 0.14f);
+            border = Color.BORDER.value();
+            textColor = Color.DISABLED.value();
+        } else if (tone == Tone.READY) {
+            int base = Color.PRIMARY.value();
+            fill = hovered ? PlanUiDraw.lighten(base, 0.10f) : base;
+            border = hovered ? Color.ACCENT.value() : Color.PRIMARY_BORDER.value();
+            textColor = PlanUiDraw.isLight(fill) ? 0xFF152019 : 0xFFFFFFFF;
+        } else if (tone == Tone.AMBER) {
+            int base = PlanUiDraw.blend(Color.WARNING_SURFACE.value(), Color.WARNING.value(), 0.52f);
+            fill = hovered ? PlanUiDraw.lighten(base, 0.10f) : base;
+            border = hovered ? Color.WARNING.value() : Color.WARNING_BORDER.value();
+            textColor = PlanUiDraw.isLight(fill) ? 0xFF1F1608 : 0xFFFFFFFF;
+        } else {
+            fill = hovered ? Color.HOVER.value() : Color.BUTTON.value();
+            border = hovered ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+            textColor = Color.TEXT.value();
+        }
+
+        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) {
             CraftingUiStyle.raised(graphics, x, y, width, height, fill, border, 0xFFFFFFFF, Color.BACKGROUND.value());
         } else {
-            PlanUiDraw.framed(graphics, x, y, width, height, 3, fill, border);
+            PlanUiDraw.bevelButton(graphics, x, y, width, height, fill, border, !active);
         }
-        PlanWorkspaceChrome chrome = new PlanWorkspaceChrome(Minecraft.getInstance().font);
-        String label = chrome.fit(getMessage().getString(), width - 10);
-        graphics.drawString(Minecraft.getInstance().font, label,
-                x + (width - Minecraft.getInstance().font.width(label)) / 2,
-                y + (height - Minecraft.getInstance().font.lineHeight) / 2,
-                (active ? Color.TEXT : Color.DISABLED).value(), false);
+        Font font = Minecraft.getInstance().font;
+        String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(), width - 8);
+        boolean shadow = active && (tone == Tone.READY || tone == Tone.AMBER) && !PlanUiDraw.isLight(fill);
+        graphics.drawString(font, label,
+                x + (width - font.width(label)) / 2,
+                PlanUiDraw.textCenterY(font, y, height),
+                textColor, shadow);
     }
 }

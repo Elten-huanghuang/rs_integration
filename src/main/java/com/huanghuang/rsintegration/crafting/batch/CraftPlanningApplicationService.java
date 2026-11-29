@@ -2618,8 +2618,22 @@ final class CraftPlanningApplicationService {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.no_bound_machine"));
             } else if (CraftPlanDecisionRules.hasCyclicPureFailure(responsePurePlan)) {
-                modWarnings.add(Component.translatable(
-                        "rsi.plan.failure.cyclic_dependency"));
+                PureRecipePlanner.CycleTrace cycleTrace = responsePurePlan.cycleTrace();
+                Component cycleWarning = buildCycleWarning(cycleTrace);
+                modWarnings.add(cycleWarning);
+                ResourceLocation cycleStepId = resolveCycleIssueRecipe(
+                        cycleTrace, steps, planGraphView, recipeId);
+                if (cycleStepId != null) {
+                    stepIssues.merge(cycleStepId,
+                            new PlanResponse.StepIssue(List.of(cycleWarning), true),
+                            (existing, added) -> {
+                                List<Component> merged = new ArrayList<>(existing.warnings());
+                                for (Component w : added.warnings()) {
+                                    if (!merged.contains(w)) merged.add(w);
+                                }
+                                return new PlanResponse.StepIssue(merged, existing.blocked() || added.blocked());
+                            });
+                }
             } else if (nbtMismatch) {
                 modWarnings.add(Component.translatable(
                         "rsi.plan.failure.nbt_mismatch"));
@@ -2764,6 +2778,66 @@ final class CraftPlanningApplicationService {
     private static Map<ImmutableRecipeGraph.MaterialRef, Long> routingAvailability(
             Map<StackKey, Long> available) {
         return ImmutableRecipeGraphProjector.projectAvailability(available);
+    }
+
+    static Component buildCycleWarning(@Nullable PureRecipePlanner.CycleTrace trace) {
+        if (trace != null && trace.materialChain().size() >= 2) {
+            var chain = Component.empty();
+            for (int i = 0; i < trace.materialChain().size(); i++) {
+                if (i > 0) chain.append(Component.literal(" → "));
+                chain.append(cycleMaterialName(trace.materialChain().get(i)));
+            }
+            return Component.translatable("rsi.plan.failure.cyclic_dependency_chain", chain);
+        }
+        if (trace != null && trace.blockedMaterial() != null) {
+            return Component.translatable("rsi.plan.failure.cyclic_dependency_item",
+                    cycleMaterialName(trace.blockedMaterial()));
+        }
+        return Component.translatable("rsi.plan.failure.cyclic_dependency");
+    }
+
+    private static Component cycleMaterialName(ImmutableRecipeGraph.MaterialRef ref) {
+        Item item = BuiltInRegistries.ITEM.get(ref.itemId());
+        if (item != null && item != Items.AIR) {
+            return Component.translatable(item.getDescriptionId());
+        }
+        return Component.literal(ref.itemId().getPath());
+    }
+
+    @Nullable
+    private static ResourceLocation resolveCycleIssueRecipe(
+            @Nullable PureRecipePlanner.CycleTrace trace,
+            List<PlanStep> steps,
+            @Nullable PlanGraphView graphView,
+            @Nullable ResourceLocation rootRecipeId) {
+        Set<ResourceLocation> visibleRecipes = new LinkedHashSet<>();
+        for (PlanStep step : steps) visibleRecipes.add(step.recipeId());
+        if (graphView != null) {
+            for (PlanGraphView.NodeView node : graphView.nodes()) visibleRecipes.add(node.recipeId());
+        }
+        if (trace != null) {
+            for (ResourceLocation involved : trace.involvedRecipes()) {
+                if (visibleRecipes.contains(involved)) return involved;
+            }
+            if (trace.blockedMaterial() != null) {
+                ResourceLocation blockedItemId = trace.blockedMaterial().itemId();
+                for (PlanStep step : steps) {
+                    if (!step.output().isEmpty()
+                            && blockedItemId.equals(BuiltInRegistries.ITEM.getKey(step.output().getItem()))) {
+                        return step.recipeId();
+                    }
+                }
+                if (graphView != null) {
+                    for (PlanGraphView.NodeView node : graphView.nodes()) {
+                        if (!node.primaryOutput().isEmpty()
+                                && blockedItemId.equals(BuiltInRegistries.ITEM.getKey(node.primaryOutput().getItem()))) {
+                            return node.recipeId();
+                        }
+                    }
+                }
+            }
+        }
+        return rootRecipeId;
     }
 
 }

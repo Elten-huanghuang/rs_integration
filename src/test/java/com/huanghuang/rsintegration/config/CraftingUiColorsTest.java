@@ -40,12 +40,13 @@ class CraftingUiColorsTest extends BootstrapTest {
 
     @Test
     void loadedAndReloadedColorsReachAlreadyInitializedUiAndMaterialStyles() {
-        assertEquals(0xFFD0CFD6, CraftingUiStyle.panel());
-        assertEquals(0xFF88B0AD, MaterialCellStyle.RUNNING.color());
-        assertEquals(0xFF88B0AD, MonitorGridStyle.RUNNING.color());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
+        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MaterialCellStyle.RUNNING.color());
+        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorGridStyle.RUNNING.color());
 
         CommentedConfig first = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(first);
+        first.set("craftingUi.theme", "CUSTOM");
         first.set("craftingUi.panel", "#123456");
         first.set("craftingUi.materialRunning", "#80402010");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(first);
@@ -55,6 +56,7 @@ class CraftingUiColorsTest extends BootstrapTest {
 
         CommentedConfig second = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(second);
+        second.set("craftingUi.theme", "CUSTOM");
         second.set("craftingUi.panel", "#ABCDEF");
         second.set("craftingUi.materialRunning", "#112233");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(second);
@@ -63,14 +65,15 @@ class CraftingUiColorsTest extends BootstrapTest {
         assertEquals(0xFF112233, MonitorGridStyle.RUNNING.color());
 
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        assertEquals(0xFFD0CFD6, CraftingUiStyle.panel());
-        assertEquals(0xFF88B0AD, MonitorGridStyle.RUNNING.color());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
+        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorGridStyle.RUNNING.color());
     }
 
     @Test
     void configEditorValidatesColorsAndAppliesThemToBothMaterialViews() {
         CommentedConfig values = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(values);
+        values.set("craftingUi.theme", "CUSTOM");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
         var file = new ConfigFile("client", "rs_integration/client.toml", RSIntegrationConfig.CLIENT_SPEC, false);
         var model = new ConfigEditorModel(List.of(file));
@@ -89,6 +92,7 @@ class CraftingUiColorsTest extends BootstrapTest {
     @Test
     void invalidFileColorsAreCorrectedWithoutChangingValidOverrides() {
         CommentedConfig values = CommentedConfig.inMemory();
+        values.set("craftingUi.theme", "CUSTOM");
         values.set("craftingUi.panel", "#bad-color");
         values.set("craftingUi.text", "#ffffff");
         RSIntegrationConfig.CLIENT_SPEC.correct(values);

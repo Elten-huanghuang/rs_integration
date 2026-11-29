@@ -1,16 +1,17 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
 
-/** 使用原版 GUI 批次绘制，避免即时三角扇受整合包的深度/剔除状态影响而消失。 */
+/** 使用原版 GUI 批次绘制 5 层明度工业斜角材质，避免即时三角扇受整合包深度/剔除状态影响而消失。 */
 public final class PlanUiDraw {
     private PlanUiDraw() {}
 
     public static void rounded(GuiGraphics g, float x, float y, float w, float h, float radius, int color) {
         if (w <= 0 || h <= 0) return;
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE) == CraftingUiTheme.VANILLA) radius = 0;
+        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) radius = 0;
         int left = Math.round(x), top = Math.round(y), right = Math.round(x + w), bottom = Math.round(y + h);
         int r = Math.max(0, Math.min(Math.round(radius), Math.min((right - left) / 2, (bottom - top) / 2)));
         if (r <= 1) { g.fill(left, top, right, bottom, color); return; }
@@ -28,31 +29,206 @@ public final class PlanUiDraw {
         rounded(g, x, y, w, h, radius, top);
     }
 
-    /** 边框只占外圈，不在半透明面板下面再铺一层实色。 */
+    /** 锐利 1px 直角边框：无缺角锯齿，且在半透明玻璃主题下不在底板下重复铺色。 */
     public static void framed(GuiGraphics g, float x, float y, float w, float h,
                               float radius, int fill, int border) {
-        if (!CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).isGlass()) {
-            rounded(g, x, y, w, h, radius, border);
-            rounded(g, x + 1, y + 1, w - 2, h - 2, Math.max(0, radius - 1), fill);
-            return;
-        }
+        if (w <= 0 || h <= 0) return;
         int left = Math.round(x), top = Math.round(y), right = Math.round(x + w), bottom = Math.round(y + h);
-        int r = Math.max(1, Math.min(Math.round(radius), Math.min((right - left) / 2, (bottom - top) / 2)));
-        for (int row = 0; row < bottom - top; row++) {
-            int edge = Math.min(row, bottom - top - row - 1);
-            double dy = r - Math.min(edge, r) - 0.5;
-            int inset = edge < r ? (int) Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))) : 0;
-            int l = left + inset, rr = right - inset;
-            if (row == 0 || row == bottom - top - 1) g.fill(l, top + row, rr, top + row + 1, border);
-            else {
-                g.fill(l, top + row, l + 1, top + row + 1, border);
-                g.fill(rr - 1, top + row, rr, top + row + 1, border);
-                g.fill(l + 1, top + row, rr - 1, top + row + 1, fill);
+        if (right <= left || bottom <= top) return;
+        g.fill(left, top, right, top + 1, border);
+        g.fill(left, bottom - 1, right, bottom, border);
+        if (bottom - top > 2) {
+            g.fill(left, top + 1, left + 1, bottom - 1, border);
+            g.fill(right - 1, top + 1, right, bottom - 1, border);
+            if (right - left > 2) {
+                g.fill(left + 1, top + 1, right - 1, bottom - 1, fill);
             }
         }
     }
 
+    /** 第 3 层：内凹容器 (MC Well) —— 左上深阴影 + 右下微光，建立仓储工业纵深。 */
+    public static void well(GuiGraphics g, int x, int y, int w, int h) {
+        if (w <= 2 || h <= 2) return;
+        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        int bg = Color.BACKGROUND.value();
+        if (theme.isGlass()) {
+            framed(g, x, y, w, h, 2, bg, Color.BORDER.value());
+            return;
+        }
+        boolean light = isLight(bg);
+        int wellFill = darken(bg, light ? 0.08f : 0.22f);
+        int topLeft = darken(bg, light ? 0.36f : 0.55f);
+        int bottomRight = light ? lighten(bg, 0.28f) : withAlpha(0xFFFFFFFF, 0x16);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, wellFill);
+        g.fill(x, y, x + w, y + 1, topLeft);
+        g.fill(x, y + 1, x + 1, y + h, topLeft);
+        g.fill(x + 1, y + h - 1, x + w, y + h, bottomRight);
+        g.fill(x + w - 1, y + 1, x + w, y + h - 1, bottomRight);
+    }
+
+    /** 第 5 层：1px 深凹物品槽 (MC Slot)，彻底替代亮白底板；可选语义边圈用于催化/燃料/输出槽。 */
+    public static void slot(GuiGraphics g, int x, int y, int w, int h) {
+        slot(g, x, y, w, h, 0);
+    }
+
+    public static void slot(GuiGraphics g, int x, int y, int w, int h, int rimColor) {
+        if (w <= 2 || h <= 2) return;
+        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        int bg = Color.BACKGROUND.value();
+        boolean light = isLight(bg);
+        int slotFill = theme.isGlass()
+                ? withAlpha(darken(bg, 0.35f), 0xB8)
+                : darken(bg, light ? 0.20f : 0.42f);
+        int topLeft = darken(bg, light ? 0.52f : 0.72f);
+        int bottomRight = light ? 0xCCFFFFFF : withAlpha(0xFFFFFFFF, 0x20);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, slotFill);
+        if (rimColor != 0) {
+            int rim = withAlpha(rimColor, 0xCC);
+            g.fill(x, y, x + w, y + 1, rim);
+            g.fill(x, y + h - 1, x + w, y + h, rim);
+            g.fill(x, y + 1, x + 1, y + h - 1, rim);
+            g.fill(x + w - 1, y + 1, x + w, y + h - 1, rim);
+        } else {
+            g.fill(x, y, x + w, y + 1, topLeft);
+            g.fill(x, y + 1, x + 1, y + h, topLeft);
+            g.fill(x + 1, y + h - 1, x + w, y + h, bottomRight);
+            g.fill(x + w - 1, y + 1, x + w, y + h - 1, bottomRight);
+        }
+    }
+
+    /** 第 4 层：微凸物料/步骤卡片，支持左侧 2px 状态色条。 */
+    public static void card(GuiGraphics g, int x, int y, int w, int h,
+                            int fill, int border, int accentStripe) {
+        if (w <= 2 || h <= 2) return;
+        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        boolean light = isLight(fill);
+        if (theme.isGlass()) {
+            framed(g, x, y, w, h, 2, fill, border);
+        } else {
+            g.fill(x, y, x + w, y + 1, border);
+            g.fill(x, y + h - 1, x + w, y + h, border);
+            g.fill(x, y + 1, x + 1, y + h - 1, border);
+            g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+            int hi = light ? 0x60FFFFFF : 0x14FFFFFF;
+            int lo = light ? 0x24000000 : 0x45000000;
+            g.fill(x + 1, y + 1, x + w - 1, y + 2, hi);
+            g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, lo);
+        }
+        if (accentStripe != 0 && w > 4 && h > 4) {
+            g.fill(x + 1, y + 1, x + 3, y + h - 1, accentStripe);
+        }
+    }
+
+    /** 工业立体斜角按钮（支持选中凹陷/微凸光泽）。 */
+    public static void bevelButton(GuiGraphics g, int x, int y, int w, int h,
+                                   int fill, int border, boolean pressed) {
+        if (w <= 2 || h <= 2) return;
+        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        if (theme.isGlass()) {
+            framed(g, x, y, w, h, 2, fill, border);
+            return;
+        }
+        boolean light = isLight(fill);
+        g.fill(x, y, x + w, y + 1, border);
+        g.fill(x, y + h - 1, x + w, y + h, border);
+        g.fill(x, y + 1, x + 1, y + h - 1, border);
+        g.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+        int topEdge = pressed ? 0x38000000 : (light ? 0x70FFFFFF : 0x1FFFFFFF);
+        int botEdge = pressed ? 0x16FFFFFF : (light ? 0x28000000 : 0x4A000000);
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, topEdge);
+        g.fill(x + 1, y + 2, x + 2, y + h - 1, topEdge);
+        g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, botEdge);
+        g.fill(x + w - 2, y + 2, x + w - 1, y + h - 2, botEdge);
+    }
+
     public static void textBackdrop(GuiGraphics g, Font font, int x, int y, String text, int color) {
         g.fill(x - 2, y - 1, x + font.width(text) + 2, y + font.lineHeight + 1, color);
+    }
+
+    /**
+     * Minecraft 字体行高 9px 但实际字形视觉高度为 8px（含汉字与大写字母）。
+     * 使用 (boxHeight - 8) / 2 确保所有按钮、胶囊、输入框、状态点与标题严格处于同一光学水平基线。
+     */
+    public static int textCenterY(Font font, int boxY, int boxHeight) {
+        return textCenterY(font == null ? 9 : font.lineHeight, boxY, boxHeight);
+    }
+
+    public static int textCenterY(int lineHeight, int boxY, int boxHeight) {
+        int glyphH = Math.max(1, lineHeight - 1);
+        return boxY + (boxHeight - glyphH) / 2;
+    }
+
+    /** 单层克制像素投影，避免在浅色界面上堆叠出多层灰色阶梯外框。 */
+    public static void dropShadow(GuiGraphics g, int x, int y, int w, int h, int layers) {
+        if (w <= 0 || h <= 0 || layers <= 0) return;
+        boolean light = isLight(Color.PANEL.value());
+        int offset = Math.max(1, Math.min(layers, 3));
+        int alpha = light ? 0x22 : 0x4A;
+        g.fill(x + offset, y + offset, x + w + offset, y + h + offset, alpha << 24);
+    }
+
+    /** 指向右侧触发控件的 4px 像素指示三角，增强二级浮层与触发行的视觉归属感。 */
+    public static void popoverCaretRight(GuiGraphics g, int rightX, int centerY, int fill, int border) {
+        for (int i = 0; i < 4; i++) {
+            int half = 3 - i;
+            g.fill(rightX + i, centerY - half - 1, rightX + i + 1, centerY + half + 2, border);
+            if (half > 0) {
+                g.fill(rightX + i, centerY - half, rightX + i + 1, centerY + half + 1, fill);
+            }
+        }
+    }
+
+    /** 指向正上方或正下方触发按钮的 4px 像素指示三角。 */
+    public static void popoverCaretVertical(GuiGraphics g, int centerX, int edgeY, boolean pointingUp, int fill, int border) {
+        int dir = pointingUp ? -1 : 1;
+        for (int i = 0; i < 4; i++) {
+            int half = 3 - i;
+            int py = edgeY + dir * i;
+            g.fill(centerX - half - 1, py, centerX + half + 2, py + 1, border);
+            if (half > 0) {
+                g.fill(centerX - half, py, centerX + half + 1, py + 1, fill);
+            }
+        }
+    }
+
+    public static boolean isLight(int argb) {
+        int r = (argb >>> 16) & 0xFF;
+        int gr = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return (r * 299 + gr * 587 + b * 114) / 1000 > 138;
+    }
+
+    public static int darken(int argb, float amount) {
+        float keep = Math.max(0f, Math.min(1f, 1f - amount));
+        int a = (argb >>> 24) & 0xFF;
+        int r = Math.round(((argb >>> 16) & 0xFF) * keep);
+        int gr = Math.round(((argb >>> 8) & 0xFF) * keep);
+        int b = Math.round((argb & 0xFF) * keep);
+        return (a << 24) | (r << 16) | (gr << 8) | b;
+    }
+
+    public static int lighten(int argb, float amount) {
+        float k = Math.max(0f, Math.min(1f, amount));
+        int a = (argb >>> 24) & 0xFF;
+        int r = Math.min(255, Math.round(((argb >>> 16) & 0xFF) + (255 - ((argb >>> 16) & 0xFF)) * k));
+        int gr = Math.min(255, Math.round(((argb >>> 8) & 0xFF) + (255 - ((argb >>> 8) & 0xFF)) * k));
+        int b = Math.min(255, Math.round((argb & 0xFF) + (255 - (argb & 0xFF)) * k));
+        return (a << 24) | (r << 16) | (gr << 8) | b;
+    }
+
+    public static int blend(int base, int tint, float ratio) {
+        float t = Math.max(0f, Math.min(1f, ratio));
+        float inv = 1f - t;
+        int a = (base >>> 24) & 0xFF;
+        int r = Math.round(((base >>> 16) & 0xFF) * inv + ((tint >>> 16) & 0xFF) * t);
+        int gr = Math.round(((base >>> 8) & 0xFF) * inv + ((tint >>> 8) & 0xFF) * t);
+        int b = Math.round((base & 0xFF) * inv + (tint & 0xFF) * t);
+        return (a << 24) | (r << 16) | (gr << 8) | b;
+    }
+
+    public static int withAlpha(int argb, int alpha) {
+        return (argb & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 }

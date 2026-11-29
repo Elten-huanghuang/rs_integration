@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.hua
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -115,6 +116,8 @@ public final class CraftProgressTracker {
     }
 
     private static void requestStaleStatuses() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getConnection() == null) return;
         long now = System.currentTimeMillis();
         for (Map.Entry<UUID, CraftProgressSnapshot> entry : List.copyOf(ACTIVE.entrySet())) {
             if (entry.getValue().isTerminal()) continue;
@@ -140,6 +143,7 @@ public final class CraftProgressTracker {
 
     public static Collection<CraftProgressSnapshot> taskSnapshots() {
         expireTerminal();
+        requestStaleStatuses();
         Map<UUID, CraftProgressSnapshot> tasks = new LinkedHashMap<>(ACTIVE);
         for (var failure : FAILURES.snapshots()) tasks.putIfAbsent(failure.craftId(), failure);
         return List.copyOf(tasks.values());

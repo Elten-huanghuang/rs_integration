@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.client.gui.CraftingUiStyle.ActionButton;
 import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
 import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.mods.rs.monitor.MonitorNavigationAccess;
 import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
@@ -38,11 +39,11 @@ import com.refinedmods.refinedstorage.api.render.IElementDrawers;
 import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
 import com.refinedmods.refinedstorage.screen.widget.ScrollbarWidget;
 import com.refinedmods.refinedstorage.screen.widget.TabListWidget;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -177,8 +178,18 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
         cancelAllButton = addRenderableWidget(new ActionButton(x + 15 + 2 * actionWidth, footerY, actionWidth, 20,
                 Component.translatable("rsi.monitor.cancel_all_rs"), false, button -> nativeCancelAll.onPress()));
         if (rsi$page != null) rsi$page.init(Minecraft.getInstance(), rsi$screen().width, rsi$screen().height);
-        cancelAllButton.setTooltip(Tooltip.create(Component.translatable("rsi.monitor.cancel_all_rs_hint")));
-        cancelButton.setTooltip(Tooltip.create(Component.translatable("rsi.monitor.cancel_selected")));
+        rsi$plansAction.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
+                "rsi.monitor.open_plans",
+                "rsi.control_center.nav.plans.body",
+                "rsi.control_center.nav.switch_hint")));
+        cancelButton.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.of(
+                PlanTooltips.title(ChatFormatting.GOLD, "rsi.monitor.cancel_selected"),
+                PlanTooltips.body("rsi.monitor.cancel_selected.body"),
+                PlanTooltips.hint("rsi.progress.cancel.hint"))));
+        cancelAllButton.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.of(
+                PlanTooltips.title(ChatFormatting.RED, "rsi.monitor.cancel_all_rs"),
+                PlanTooltips.body("rsi.monitor.cancel_all_rs_hint"),
+                PlanTooltips.hint("rsi.monitor.cancel_all_rs.tip_hint"))));
         String query = rsi$details == null ? "" : rsi$details.query();
         var detailsState = rsi$details == null ? null : rsi$details.viewState();
         boolean activeOnly = rsi$details == null || rsi$details.onlyActive();
@@ -198,13 +209,14 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
             rsi$updateDetailsVisibility();
         }));
         rsi$updateDetailsVisibility();
-        rsi$taskList = new MonitorTaskList(Math.max(1, x - rsi$layout.railWidth() - 4), y, rsi$layout.railWidth(), imageHeight, drawers, id -> {
+        int taskListX = Math.max(1, x - rsi$layout.railWidth() - 4);
+        rsi$taskList = new MonitorTaskList(taskListX, y, rsi$layout.railWidth(), imageHeight, drawers, id -> {
             if (RsMonitorClient.select(craftingMonitor, id)) {
                 scrollbar.setOffset(0);
                 updateScrollbar();
             }
         }, widget -> addRenderableWidget(widget));
-        rsi$themeButton = addRenderableWidget(new CraftingThemeButton(Math.max(1, x - rsi$layout.railWidth() - 1), y + 1, false));
+        rsi$themeButton = addRenderableWidget(new CraftingThemeButton(taskListX + 2, y + 1, false));
         rsi$themeButton.setWheelViewport(width, height);
         // 左边留给任务选择，原生红石和 RSI 功能按钮统一移至右边，避免互相遮挡。
         for (var side : getSideButtons()) side.setX(x + imageWidth + 3);

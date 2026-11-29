@@ -26,21 +26,50 @@ public record PlanNodeSelection(IngredientKey key, @Nullable String materialLock
     }
 
     public PlanTreeNode resolve(PlanTreeNode root) {
+        return resolve(root, false);
+    }
+
+    /** 重算后恢复查看位置；若之前选中的是生产步骤，优先命中非引用的真实生产节点，避免落到库存叶或引用节点上。 */
+    public PlanTreeNode resolve(PlanTreeNode root, boolean preferProducer) {
         PlanTreeNode atPath = root;
         for (int index : path) {
             if (index >= atPath.children.size()) { atPath = null; break; }
             atPath = atPath.children.get(index);
+        }
+        if (preferProducer) {
+            if (matchesProducer(atPath, true)) return atPath;
+            PlanTreeNode producer = findProducer(root, true);
+            if (producer != null) return producer;
         }
         if (matches(atPath, true)) return atPath;
         PlanTreeNode match = find(root, true);
         if (match != null) return match;
         // 自动选材可能换成另一种物品，仍跟随同一配方中的同一材料需求。
         if (materialLockKey != null) {
+            if (preferProducer) {
+                if (matchesProducer(atPath, false)) return atPath;
+                PlanTreeNode producer = findProducer(root, false);
+                if (producer != null) return producer;
+            }
             if (matches(atPath, false)) return atPath;
             match = find(root, false);
             if (match != null) return match;
         }
         return root;
+    }
+
+    private boolean matchesProducer(@Nullable PlanTreeNode node, boolean requireKey) {
+        return matches(node, requireKey) && node.step != null && !node.referenceOnly;
+    }
+
+    @Nullable
+    private PlanTreeNode findProducer(PlanTreeNode node, boolean requireKey) {
+        if (matchesProducer(node, requireKey)) return node;
+        for (PlanTreeNode child : node.children) {
+            PlanTreeNode found = findProducer(child, requireKey);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private boolean matches(@Nullable PlanTreeNode node, boolean requireKey) {

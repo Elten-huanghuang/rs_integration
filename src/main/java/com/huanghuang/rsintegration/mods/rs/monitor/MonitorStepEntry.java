@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
@@ -119,10 +120,30 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
     }
 
     public static List<MonitorStepEntry> filterInOrder(List<MonitorStepEntry> source, String query, boolean onlyActive) {
-        String normalized = query.strip().toLowerCase(Locale.ROOT);
-        return source.stream().filter(entry -> !onlyActive || entry.active())
-                .filter(entry -> entry.searchText().toLowerCase(Locale.ROOT).contains(normalized))
+        String normalized = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return onlyActive ? source.stream().filter(MonitorStepEntry::active).toList() : List.copyOf(source);
+        }
+        String[] terms = normalized.split("\\s+");
+        return source.stream()
+                .filter(entry -> !onlyActive || entry.active())
+                .filter(entry -> matchesSearch(entry.searchText(), terms))
                 .toList();
+    }
+
+    private static boolean matchesSearch(String rawText, String[] terms) {
+        String lower = rawText == null ? "" : rawText.toLowerCase(Locale.ROOT);
+        String pinyin = null;
+        String initials = null;
+        for (String term : terms) {
+            if (term.isEmpty() || lower.contains(term)) continue;
+            if (pinyin == null) {
+                pinyin = PinyinUtil.toPinyin(lower);
+                initials = PinyinUtil.toPinyinInitials(lower);
+            }
+            if (!pinyin.contains(term) && !initials.contains(term)) return false;
+        }
+        return true;
     }
 
     /** 首次按重要程度排列；后续状态更新保留旧位置，新步骤追加到末尾。 */

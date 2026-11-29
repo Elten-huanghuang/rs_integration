@@ -258,6 +258,49 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
         assertTrue(CraftingPlanPreferences.load(tempDir.resolve("embedded.json")).recipeChoices().isEmpty());
     }
 
+    @Test
+    void switchingRoutePreservesCandidateCardOrderInsteadOfMovingSelectionToTop() {
+        AtomicReference<ResourceLocation> selected = new AtomicReference<>();
+        RecipeCandidatePanel panel = embeddedPanel(selected);
+        assertEquals(List.of(CURRENT, FIRST_ALTERNATIVE),
+                panel.visibleCandidates().stream().map(RecipeCandidatePickerModel.Candidate::recipeId).toList());
+        assertEquals(CURRENT, panel.displayedActiveRecipeId());
+
+        // 点击/确认切换替代路线后，即时展示切换中的目标配方，等待服务端确认
+        panel.keyPressed(GLFW.GLFW_KEY_DOWN, 0, 0);
+        panel.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+        assertEquals(FIRST_ALTERNATIVE, selected.get());
+        assertEquals(FIRST_ALTERNATIVE, panel.displayedActiveRecipeId());
+
+        // 服务端返回新计划后，列表顺序保持不变，且选中态准确落在目标配方上
+        ItemStack output = new ItemStack(Items.OAK_PLANKS);
+        PlanStep switched = new PlanStep(FIRST_ALTERNATIVE, output, 1, List.of(), List.of(CURRENT), null, 1, true);
+        panel.open(new PlanTreeNode(IngredientKey.of(output), output, 1, 1, switched), Set.of());
+
+        assertEquals(List.of(CURRENT, FIRST_ALTERNATIVE),
+                panel.visibleCandidates().stream().map(RecipeCandidatePickerModel.Candidate::recipeId).toList());
+        assertEquals(FIRST_ALTERNATIVE, panel.displayedActiveRecipeId());
+    }
+
+    @Test
+    void switchingSameNodePreservesSearchFilterWithoutFalseFirstCardSelection() {
+        AtomicReference<ResourceLocation> selected = new AtomicReference<>();
+        RecipeCandidatePanel panel = embeddedPanel(selected);
+        panel.searchBox().setValue("first_alternative");
+        assertEquals(List.of(FIRST_ALTERNATIVE),
+                panel.visibleCandidates().stream().map(RecipeCandidatePickerModel.Candidate::recipeId).toList());
+        // 当前服务端生效配方为 CURRENT，筛选列表里只有 FIRST_ALTERNATIVE 时，不应误标首项为当前选中
+        assertEquals(CURRENT, panel.displayedActiveRecipeId());
+
+        // 同一产物重开后应保留筛选结果，不会突然变回未筛选全表
+        ItemStack output = new ItemStack(Items.OAK_PLANKS);
+        PlanStep switched = new PlanStep(FIRST_ALTERNATIVE, output, 1, List.of(), List.of(CURRENT), null, 1, true);
+        panel.open(new PlanTreeNode(IngredientKey.of(output), output, 1, 1, switched), Set.of());
+        assertEquals(List.of(FIRST_ALTERNATIVE),
+                panel.visibleCandidates().stream().map(RecipeCandidatePickerModel.Candidate::recipeId).toList());
+        assertEquals(FIRST_ALTERNATIVE, panel.displayedActiveRecipeId());
+    }
+
     private RecipeCandidatePanel embeddedPanel(AtomicReference<ResourceLocation> selected) {
         Font font = mock(Font.class);
         when(font.plainSubstrByWidth(anyString(), anyInt()))
@@ -265,8 +308,10 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
         when(font.plainSubstrByWidth(anyString(), anyInt(), anyBoolean()))
                 .thenAnswer(call -> call.getArgument(0));
         RecipePreviewRenderer preview = mock(RecipePreviewRenderer.class);
-        when(preview.candidateDetails(any(), any())).thenReturn(
-                new RecipePreviewRenderer.CandidateDetails("candidate", ""));
+        when(preview.candidateDetails(any(), any())).thenAnswer(call -> {
+            ResourceLocation rid = call.getArgument(0);
+            return new RecipePreviewRenderer.CandidateDetails(rid.getPath(), rid.getPath());
+        });
         when(preview.categoryTitle(any())).thenReturn(Optional.of(Component.literal("machine")));
         when(preview.previewBounds(any())).thenReturn(new RecipePreviewRenderer.PreviewBounds(80, 40));
         RecipeCandidatePanel panel = new RecipeCandidatePanel(font, preview,

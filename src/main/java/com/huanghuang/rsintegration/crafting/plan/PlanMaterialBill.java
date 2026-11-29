@@ -24,7 +24,7 @@ public final class PlanMaterialBill {
     private PlanMaterialBill() {}
 
     /** 草稿只统计树上已有的未分配端口；展示变体不是整单缺料或可执行供料的证明。 */
-    static Map<IngredientKey, Long> draftGaps(PlanResponse plan) {
+    public static Map<IngredientKey, Long> draftGaps(PlanResponse plan) {
         if (!plan.outcome().incomplete() || plan.graph() == null) return Map.of();
         Map<IngredientKey, Long> gaps = new LinkedHashMap<>();
         plan.graph().visitUnresolvedDemand((stack, quantity) -> mergeDemand(gaps, stack, quantity));

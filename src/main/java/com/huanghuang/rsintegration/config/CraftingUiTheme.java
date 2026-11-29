@@ -4,104 +4,129 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.Objects;
 
-/** 两类界面独立选择本地主题；预设不改写玩家的自定义色值。 */
+/** 合成计划、合成树与控制中心共用一套本地主题；默认使用石英终端，预设不改写玩家的自定义色值。 */
 public enum CraftingUiTheme {
-    CUSTOM(null),
-    FOREST(new Palette(
-            0xFF111E17, 0xFF17251E, 0xFF1B2D22, 0xFF294332, 0xFF203D2B, 0xFF314939,
-            0xFF8BE3AC, 0xFFE5EEE8, 0xFFA2B8AC, 0xFF6D8375, 0xFF245E42,
-            0xFF86D6A2, 0xFFE9C875, 0xFFEB9B92, 0xFF91BCD8, 0xFFC3A0DC)),
-    OCEAN(new Palette(
-            0xFFDCE9F0, 0xFFECF3F7, 0xFFF7FCFF, 0xFFD6E5F0, 0xFFC8DBE8, 0xFF7694AA,
-            0xFF285571, 0xFF243747, 0xFF526A7C, 0xFF8A9AA7, 0xFF285571,
-            0xFF286043, 0xFF80551D, 0xFFA34242, 0xFF3E6290, 0xFF855880)),
-    AMETHYST(new Palette(
-            0xFFE9E0EE, 0xFFF5EFF8, 0xFFFDF9FF, 0xFFE8DBF0, 0xFFDDCCE7, 0xFFA48BAD,
-            0xFF67416F, 0xFF392B41, 0xFF715E7A, 0xFFA38FAA, 0xFF67416F,
-            0xFF386447, 0xFF80531D, 0xFFA43D5C, 0xFF4A6388, 0xFF8B4C8B)),
-    WARM_PAPER(new Palette(
-            0xFFE7DDCB, 0xFFF3EBDD, 0xFFFFF9EE, 0xFFECE0CB, 0xFFE4D1AD, 0xFFA18B6C,
-            0xFF795330, 0xFF3D3328, 0xFF6F604E, 0xFF998A76, 0xFF795330,
-            0xFF356947, 0xFF80591C, 0xFFA3443E, 0xFF3D6589, 0xFF79518F)),
-    VANILLA(new Palette(
-            0xFFA8A8A8, 0xFFC6C6C6, 0xFFDCDCDC, 0xFFCDCDCD, 0xFFB9C4AB, 0xFF373737,
-            0xFF303B2B, 0xFF202020, 0xFF454545, 0xFF7A7A7A, 0xFF535353,
-            0xFF255A2E, 0xFF674400, 0xFF8C2525, 0xFF2E4A6D, 0xFF65436D), true),
-    BRASS(new Palette(
-            0xFF21180F, 0xFF332617, 0xFF42301B, 0xFF5A4325, 0xFF5A4221, 0xFF927344,
-            0xFFE3B65E, 0xFFF5E8CD, 0xFFC7AD7C, 0xFF8C7654, 0xFF715020,
-            0xFFD8D3A1, 0xFFEFC372, 0xFFE6A087, 0xFFB6C2D3, 0xFFC4A7B9)),
-    ARCANE(new Palette(
-            0xFF1A111E, 0xFF2B192B, 0xFF3E2438, 0xFF573149, 0xFF523049, 0xFF8B697C,
-            0xFFE6CCA1, 0xFFF5EDE5, 0xFFCEB3BD, 0xFF9C7D8E, 0xFF6A3E59,
-            0xFFB9C7F3, 0xFFF2BE7D, 0xFFF0A6B9, 0xFFD5AADF, 0xFFD6B6C5)),
+    // ── 第 1 页：明亮工业终端、经典质感与透光霜玻 ───────────────────────────────
     QUARTZ(new Palette(
-            0xFFE2E3EB, 0xFFF0F0F4, 0xFFDADBE4, 0xFFE2E2EB, 0xFFCECEDF, 0xFF8B8FA4,
+            0xFFF6F6F8, 0xFFE2E3EB, 0xFFF0F0F4, 0xFFDADBE4, 0xFFE2E2EB, 0xFFCECEDF, 0xFF8B8FA4,
             0xFF54536E, 0xFF30313F, 0xFF5C5F72, 0xFF9497A8, 0xFFD6D6E0,
             0xFF355F43, 0xFF77501A, 0xFF9C3E42, 0xFF415E87, 0xFF7E5095)),
-    ROSE(new Palette(
-            0xFFF0DFE2, 0xFFFAEFF0, 0xFFFFF9F9, 0xFFEED9DF, 0xFFE6C8D3, 0xFFB68B9A,
-            0xFF7F3E56, 0xFF462C36, 0xFF7D606C, 0xFFAA8F9B, 0xFF7F3E56,
-            0xFF3F694F, 0xFF80551D, 0xFFA03E49, 0xFF4B6787, 0xFF875B94)),
-    EMBER(new Palette(
-            0xFF1A1716, 0xFF544A47, 0xFF605552, 0xFF5F534F, 0xFF584C46, 0xFF837874,
-            0xFFF2C796, 0xFFFAF2E9, 0xFFBFB5B1, 0xFF948884, 0xFF544A47,
-            0xFFE5CEAA, 0xFFE0AF7B, 0xFFDD9A85, 0xFFD68A59, 0xFFBCABA5)),
-    GRAPHITE(new Palette(
-            0xFF171A1D, 0xFF22272B, 0xFF2B3237, 0xFF3A444B, 0xFF384950, 0xFF57636B,
-            0xFF9AD4D3, 0xFFEDF2F3, 0xFFB1BEC4, 0xFF7F909B, 0xFF31585B,
-            0xFFA6D2A0, 0xFFE5C886, 0xFFF0A4A4, 0xFFA9C6E7, 0xFFC3ADDE)),
+    VANILLA(new Palette(
+            0xFFD8D8D8, 0xFFB0B0B0, 0xFFC6C6C6, 0xFFD2D2D2, 0xFFDFDFDF, 0xFFBCCBB6, 0xFF555555,
+            0xFF285431, 0xFF1F1F1F, 0xFF4A4A4A, 0xFF7A7A7A, 0xFF3E6947,
+            0xFF19522B, 0xFF663E00, 0xFF8A1E24, 0xFF1D426E, 0xFF5A2F6E),
+            true, false, false, Decoration.NONE),
+    PARCHMENT(new Palette(
+            0xFFFBF6EC, 0xFFE4D7BE, 0xFFF4ECDC, 0xFFE9DEC8, 0xFFDFD1B5, 0xFFD9C49F, 0xFF967F5E,
+            0xFF6E431B, 0xFF2E2318, 0xFF5A4937, 0xFF918069, 0xFF6E431B,
+            0xFF225C3C, 0xFF7A4B0A, 0xFF9C2C32, 0xFF26527E, 0xFF693B7E)),
+    ARCTIC_BLUEPRINT(new Palette(
+            0xFFF2F7FB, 0xFFD2E0EC, 0xFFE6EFF6, 0xFFDCE8F2, 0xFFCDDDE9, 0xFFBDD4E6, 0xFF7893A8,
+            0xFF1A4F73, 0xFF1B2B38, 0xFF445B6E, 0xFF8498A8, 0xFF1A4F73,
+            0xFF1D5E41, 0xFF784B0E, 0xFF9E2B38, 0xFF215285, 0xFF653E85)),
+    CELADON(new Palette(
+            0xFFF2F7F4, 0xFFD3E2D9, 0xFFE6F0EA, 0xFFDCE9E1, 0xFFCDE0D4, 0xFFBDD7C8, 0xFF7B9887,
+            0xFF1E5A42, 0xFF1B2D24, 0xFF445D50, 0xFF83998D, 0xFF1E5A42,
+            0xFF1B5E3A, 0xFF784D0C, 0xFF9C2E3A, 0xFF235480, 0xFF663E82)),
+    SAKURA_PORCELAIN(new Palette(
+            0xFFFAF4F5, 0xFFE4D4D9, 0xFFF3E9EC, 0xFFECE0E4, 0xFFE1CFD5, 0xFFD9BFC8, 0xFFA4828E,
+            0xFF7A2A46, 0xFF332028, 0xFF614752, 0xFF9B838D, 0xFF7A2A46,
+            0xFF235D41, 0xFF7A4C0E, 0xFF9E2538, 0xFF2A5282, 0xFF6E3B84)),
     FROSTED_GLASS(new Palette(
-            0x10DFE9EF, 0x9CF1F8FB, 0xB0F9FDFF, 0xC4E4F2F8, 0xD0C9E5EE, 0x48778D97,
-            0xFF244957, 0xFF192F3B, 0xFF395B68, 0xFF718C98, 0xE8325869,
-            0xFF21533F, 0xFF70501C, 0xFF8E3345, 0xFF365582, 0xFF705184)),
-    BLACK_GLASS(new Palette(
-            0x24090D12, 0x900D141C, 0xA6151F2A, 0xBA2B3A48, 0xC8405360, 0x38556777,
-            0xFFBDEAF6, 0xFFF2F8FC, 0xFFBDCDD8, 0xFF8195A6, 0xD8294B59,
-            0xFFACE3BE, 0xFFF0D397, 0xFFFFB3BD, 0xFFB8D6FA, 0xFFD9BFF5)),
-    DEEP_SPACE(new Palette(
-            0xFF080D1C, 0xFF101B32, 0xFF182640, 0xFF293657, 0xFF302F54, 0xFF4E5E85,
-            0xFF9BCAF3, 0xFFEAF0FF, 0xFFA6B6D6, 0xFF697C9F, 0xFF344B73,
-            0xFF9FDCDA, 0xFFEACF93, 0xFFF2A8BE, 0xFFC7B1F4, 0xFFD7B5E6));
+            0xB8EAF2F7, 0x90D6E5EE, 0xC8F1F7FB, 0xDCEAF3F9, 0xE6D7E9F3, 0xECC4DDEA, 0x90607D8F,
+            0xFF184861, 0xFF152833, 0xFF365160, 0xFF6B8492, 0xEB1C516B,
+            0xFF1A5A3E, 0xFF75490B, 0xFF992738, 0xFF1F4E80, 0xFF633B82),
+            false, true, true, Decoration.NONE),
+    CUSTOM(null),
+
+    // ── 第 2 页：深色工程控制台、材质工坊与氛围美学 ──────────────────────────────
+    OBSIDIAN(new Palette(
+            0xFF1D222B, 0xFF0F1319, 0xFF161B23, 0xFF212834, 0xFF2B3444, 0xFF21374A, 0xFF3E4B5E,
+            0xFF6AC8E8, 0xFFECF1F7, 0xFF9BA9BC, 0xFF627083, 0xFF226685,
+            0xFF6EE09F, 0xFFF2C96B, 0xFFF58B94, 0xFF7CC0F8, 0xFFC9A4F5)),
+    MIDNIGHT_CAD(new Palette(
+            0xFF172133, 0xFF0B1220, 0xFF121B2B, 0xFF1B2840, 0xFF243554, 0xFF1E3B63, 0xFF3A5076,
+            0xFF7EC2FF, 0xFFEAF2FF, 0xFF93ACD0, 0xFF5B7194, 0xFF245C99,
+            0xFF6EE0A8, 0xFFF2CA70, 0xFFF58E9A, 0xFF8CC8FF, 0xFFCBA8FA)),
+    EMERALD_PINE(new Palette(
+            0xFF16231D, 0xFF0B1410, 0xFF111D17, 0xFF1B2C24, 0xFF243B30, 0xFF1E3E2F, 0xFF395747,
+            0xFF73DEA2, 0xFFE8F4ED, 0xFF95B4A3, 0xFF5C7868, 0xFF236647,
+            0xFF7EE6A8, 0xFFF0CC72, 0xFFF29296, 0xFF82C4EC, 0xFFC8A8F0)),
+    BRASS_WORKS(new Palette(
+            0xFF261E16, 0xFF140F0B, 0xFF1E1711, 0xFF2F241A, 0xFF3D2F21, 0xFF45341E, 0xFF735A3C,
+            0xFFECC26B, 0xFFF6ECDC, 0xFFC2AE8E, 0xFF827057, 0xFF78541F,
+            0xFF8CD99B, 0xFFF4C86A, 0xFFF29688, 0xFF92C4E8, 0xFFD2AAE6),
+            false, false, false, Decoration.BRASS_RIVETS),
+    FORGE_BASALT(new Palette(
+            0xFF241D1B, 0xFF120E0D, 0xFF1B1615, 0xFF2B2220, 0xFF382C29, 0xFF452D24, 0xFF6B534B,
+            0xFFF3A26D, 0xFFF8EEE8, 0xFFC2ABA0, 0xFF836E65, 0xFF8C4422,
+            0xFF82DB9C, 0xFFF5C96C, 0xFFF78E8E, 0xFF8CC4F0, 0xFFD4A8EC)),
+    ARCANE_CODEX(new Palette(
+            0xFF211829, 0xFF110B17, 0xFF1A1221, 0xFF2A1E35, 0xFF372845, 0xFF3E2A52, 0xFF6A5280,
+            0xFFE9C77A, 0xFFF4EEF9, 0xFFBCACC9, 0xFF7D6C8C, 0xFF5E3A7A,
+            0xFF82DFA8, 0xFFF4CB74, 0xFFF593AC, 0xFF9BC6FA, 0xFFDAAEF5),
+            false, false, false, Decoration.RUNE_SIGIL),
+    DEEP_COSMOS(new Palette(
+            0xFF12182B, 0xFF080C18, 0xFF0D1323, 0xFF18213A, 0xFF212E4F, 0xFF25345E, 0xFF425482,
+            0xFF94C5FF, 0xFFECF2FF, 0xFF9BAED4, 0xFF607299, 0xFF2F4E8A,
+            0xFF7BE0B8, 0xFFF2CE7A, 0xFFF593B0, 0xFF9EC2FF, 0xFFD2AEFA),
+            false, false, false, Decoration.STARFIELD),
+    SMOKED_GLASS(new Palette(
+            0xBC10161E, 0x940A0F16, 0xCC121A24, 0xDC1B2634, 0xE6253547, 0xEC243F54, 0x885A748A,
+            0xFF8CE0F5, 0xFFF2F8FC, 0xFFB0C5D6, 0xFF72899C, 0xEB225B73,
+            0xFF7CE6AB, 0xFFF4D078, 0xFFFF98A6, 0xFF90CAFC, 0xFFD5B0FA),
+            false, true, false, Decoration.NONE);
 
     private static ForgeConfigSpec.EnumValue<CraftingUiTheme> config;
-    private static ForgeConfigSpec.EnumValue<CraftingUiTheme> treeConfig;
-    private static ForgeConfigSpec.IntValue themeVersion;
     public enum Scope { TREE, MONITOR }
+    public enum Decoration { NONE, RUNE_SIGIL, STARFIELD, BRASS_RIVETS }
+
+    private final boolean vanillaEdges;
+    private final boolean glass;
+    private final boolean frostBlur;
+    private final Decoration decoration;
+    private final boolean lightTheme;
     private final int[] treeColors;
     private final int[] craftingColors;
 
     CraftingUiTheme(Palette palette) {
-        this(palette, false);
+        this(palette, false, false, false, Decoration.NONE);
     }
 
-    CraftingUiTheme(Palette palette, boolean vanillaEdges) {
+    CraftingUiTheme(Palette palette, boolean vanillaEdges, boolean glass, boolean frostBlur, Decoration decoration) {
+        this.vanillaEdges = vanillaEdges;
+        this.glass = glass;
+        this.frostBlur = frostBlur;
+        this.decoration = decoration;
+        this.lightTheme = palette != null && isLightColor(palette.panel);
         // 预先展开完整色板，绘制每个节点和材料格时只做数组查询。
-        treeColors = new int[PlanUiConfig.Color.values().length];
-        craftingColors = new int[CraftingUiColors.values().length];
+        this.treeColors = new int[PlanUiConfig.Color.values().length];
+        this.craftingColors = new int[CraftingUiColors.values().length];
         if (palette != null) {
             for (PlanUiConfig.Color color : PlanUiConfig.Color.values()) {
-                treeColors[color.ordinal()] = palette.treeColor(color);
+                treeColors[color.ordinal()] = palette.treeColor(color, lightTheme);
             }
             for (CraftingUiColors color : CraftingUiColors.values()) {
-                craftingColors[color.ordinal()] = palette.craftingColor(color, vanillaEdges);
+                craftingColors[color.ordinal()] = palette.craftingColor(color, vanillaEdges, lightTheme);
             }
         }
-        // 玻璃的线条、状态和层叠底板保持透光；文字与主按钮仍有足够对比度。
-        if (name().endsWith("GLASS")) {
-            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x08000000;
-            treeColors[PlanUiConfig.Color.GRID.ordinal()] = withAlpha(palette.border, 0x24);
+        // 玻璃主题保持线条与投影通透，同时确保文字与主按钮具备清晰对比度。
+        if (glass && palette != null) {
+            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x12000000;
+            treeColors[PlanUiConfig.Color.GRID.ordinal()] = withAlpha(palette.border, 0x30);
             treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = palette.border;
-            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x08000000;
-            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = withAlpha(palette.border, 0x24);
+            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x12000000;
+            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = withAlpha(palette.border, 0x30);
             craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = palette.border;
         }
-        // 石英终端使用亮白机壳、灰紫槽位和深色字，按钮随面板提亮。
+        // 完整保留石英终端的标志性亮白机壳、灰紫槽位与深色按钮文字，作为默认配色。
         if (name().equals("QUARTZ")) {
             treeColors[PlanUiConfig.Color.FRAME.ordinal()] = 0xFFF6F6F8;
             treeColors[PlanUiConfig.Color.GRID.ordinal()] = 0xFFCFD0DA;
             treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = palette.border;
             treeColors[PlanUiConfig.Color.CONNECTOR.ordinal()] = 0xFF7C7F98;
+            treeColors[PlanUiConfig.Color.PRIMARY.ordinal()] = blend(palette.surface, palette.accent, 20);
+            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x50000000;
             craftingColors[CraftingUiColors.BUTTON_TEXT.ordinal()] = palette.text;
             craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = 0xFFFFFFFF;
             craftingColors[CraftingUiColors.PANEL_TOP_EDGE.ordinal()] = 0xFFFFFFFF;
@@ -111,55 +136,41 @@ public enum CraftingUiTheme {
             craftingColors[CraftingUiColors.INPUT.ordinal()] = 0xFFD0D1DF;
             craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x18000000;
         }
-        // 余烬手册的暖灰石板与火线分开取色，降低红棕和荧橙的饱和度。
-        if (name().equals("EMBER")) {
-            treeColors[PlanUiConfig.Color.FRAME.ordinal()] = 0xFF6B615E;
-            treeColors[PlanUiConfig.Color.GRID.ordinal()] = 0xFF24201F;
-            treeColors[PlanUiConfig.Color.CONNECTOR.ordinal()] = palette.reference;
-            treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = palette.border;
-            treeColors[PlanUiConfig.Color.ACTIVE_BORDER.ordinal()] = 0xFFDFAB7B;
-            craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = 0xFF736865;
-            craftingColors[CraftingUiColors.PANEL_TOP_EDGE.ordinal()] = palette.border;
-            craftingColors[CraftingUiColors.PANEL_LEFT_EDGE.ordinal()] = palette.border;
-            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = 0xFF282321;
-        }
     }
 
     static void define(ForgeConfigSpec.Builder builder) {
-        config = builder.comment("监控器主题",
-                        "只切换合成监控器和计划列表，无需重启；递归树使用独立的 treeTheme。",
-                        "CUSTOM：使用下方颜色和 plan_ui.toml 的自定义配色（保留已有设置）。",
-                        "FOREST：森林绿；OCEAN：冰川蓝；AMETHYST：丁香紫；WARM_PAPER：暖纸色。",
-                        "VANILLA：原版灰；BRASS：黄铜工坊；ARCANE：绯月秘法；QUARTZ：石英终端。",
-                        "ROSE：樱霞；EMBER：余烬；GRAPHITE：石墨。",
-                        "FROSTED_GLASS：高透磨砂玻璃；BLACK_GLASS：高透黑玻璃。",
-                        "DEEP_SPACE：宇宙深空。",
+        config = builder.comment("界面主题（默认 QUARTZ：石英终端）",
+                        "统一应用于合成计划、合成树、计划列表、运行监控与绑定机器界面，无需重启。",
+                        "明亮与经典：QUARTZ（石英终端·默认）、VANILLA（原版石板）、PARCHMENT（羊皮卷轴）、",
+                        "  ARCTIC_BLUEPRINT（极地蓝图）、CELADON（青瓷工坊）、SAKURA_PORCELAIN（绯樱瓷韵）、",
+                        "  FROSTED_GLASS（霜雾玻璃）、CUSTOM（自定义配色，使用下方颜色和 plan_ui.toml）。",
+                        "深色与氛围：OBSIDIAN（黑曜终端）、MIDNIGHT_CAD（深海蓝图）、EMERALD_PINE（幽林翠松）、",
+                        "  BRASS_WORKS（机械黄铜）、FORGE_BASALT（熔炉玄武）、ARCANE_CODEX（星月秘典）、",
+                        "  DEEP_COSMOS（沉星深空）、SMOKED_GLASS（熏黑玻璃）。",
                         "预设模式下暂不使用自定义颜色；切回 CUSTOM 即可恢复，布局不受影响。")
-                .defineEnum("theme", CUSTOM);
-        treeConfig = builder.comment("递归树主题", "只影响递归树、材料表及树内控件，不改变监控器配色。")
-                .defineEnum("treeTheme", CUSTOM);
-        themeVersion = builder.comment("独立主题配置迁移版本；由程序维护。")
-                .defineInRange("themeSchema", 0, 0, 1);
+                .defineEnum("theme", QUARTZ);
     }
 
     public static CraftingUiTheme current() {
-        return current(Scope.MONITOR);
+        if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return QUARTZ;
+        return config.get();
     }
 
     public static CraftingUiTheme current(Scope scope) {
-        if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return CUSTOM;
-        return scope == Scope.TREE ? treeConfig.get() : config.get();
+        return current();
     }
 
-    /** 首次升级沿用旧的共用主题，之后不再联动；返回是否需要保存配置。 */
+    /** 主题已统一为单一配置项；保留入口兼容历史加载钩子。 */
     public static boolean migrateIndependentThemes() {
-        if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded() || themeVersion.get() >= 1) return false;
-        if (treeConfig.get() == CUSTOM) treeConfig.set(config.get());
-        themeVersion.set(1);
-        return true;
+        return false;
     }
 
-    public boolean isGlass() { return this == FROSTED_GLASS || this == BLACK_GLASS; }
+    public boolean isGlass() { return glass; }
+    public boolean isLightGlass() { return glass && lightTheme; }
+    public boolean isDarkGlass() { return glass && !lightTheme; }
+    public boolean usesFrostBlur() { return frostBlur; }
+    public boolean usesVanillaEdges() { return vanillaEdges; }
+    public Decoration decoration() { return decoration; }
 
     public int swatch() { return this == CUSTOM ? 0xFFE7C88E : treeColors[PlanUiConfig.Color.SURFACE.ordinal()] | 0xFF000000; }
     public int swatchAccent() { return this == CUSTOM ? 0xFF8861BA : treeColors[PlanUiConfig.Color.ACCENT.ordinal()]; }
@@ -176,42 +187,38 @@ public enum CraftingUiTheme {
 
     /** 界面快捷切换立即保存；失败时恢复原主题，不修改任何自定义色值。 */
     public static boolean select(CraftingUiTheme theme) {
-        return select(Scope.MONITOR, theme);
-    }
-
-    public static boolean select(Scope scope, CraftingUiTheme theme) {
-        Objects.requireNonNull(scope, "界面不能为空");
         Objects.requireNonNull(theme, "主题不能为空");
         if (config == null || !RSIntegrationConfig.CLIENT_SPEC.isLoaded()) return false;
-        CraftingUiTheme previous = current(scope);
-        if (previous == theme && themeVersion.get() >= 1) return true;
-        CraftingUiTheme oldMonitor = config.get(), oldTree = treeConfig.get();
-        int oldVersion = themeVersion.get();
-        migrateIndependentThemes();
-        (scope == Scope.TREE ? treeConfig : config).set(theme);
+        CraftingUiTheme previous = config.get();
+        if (previous == theme) return true;
+        config.set(theme);
         try {
             RSIntegrationConfig.saveClientConfig();
         } catch (RuntimeException failure) {
-            config.set(oldMonitor);
-            treeConfig.set(oldTree);
-            themeVersion.set(oldVersion);
+            config.set(previous);
             throw failure;
         }
         return true;
     }
 
+    public static boolean select(Scope scope, CraftingUiTheme theme) {
+        Objects.requireNonNull(scope, "界面不能为空");
+        return select(theme);
+    }
+
     int treeColor(PlanUiConfig.Color color) { return treeColors[color.ordinal()]; }
     int craftingColor(CraftingUiColors color) { return craftingColors[color.ordinal()]; }
 
-    private record Palette(int background, int panel, int surface, int hover, int selected, int border,
+    private record Palette(int frame, int background, int panel, int surface, int hover, int selected, int border,
                            int accent, int text, int muted, int disabled, int primary,
                            int success, int warning, int danger, int reference, int stopping) {
-        int treeColor(PlanUiConfig.Color color) {
+        int treeColor(PlanUiConfig.Color color, boolean light) {
             return switch (color) {
-                case BACKGROUND, FRAME -> background;
+                case FRAME -> frame;
+                case BACKGROUND -> background;
                 case PANEL, HEADER -> panel;
                 case SURFACE, ROOT, STEP, BUTTON -> surface;
-                case LEAF -> blend(background, surface, 75);
+                case LEAF -> blend(background, surface, 72);
                 case HOVER -> hover;
                 case SELECTED -> selected;
                 case BORDER -> border;
@@ -222,24 +229,24 @@ public enum CraftingUiTheme {
                 case READY -> success;
                 case WARNING -> warning;
                 case ERROR -> danger;
-                case ERROR_SURFACE -> blend(surface, danger, 18);
-                case CONNECTOR -> blend(accent, success, 30);
+                case ERROR_SURFACE -> blend(surface, danger, light ? 12 : 18);
+                case CONNECTOR -> blend(border, accent, 55);
                 case CONNECTOR_PENDING -> blend(background, muted, 55);
                 case REFERENCE -> reference;
                 case REFERENCE_OVERLAY -> withAlpha(background, 0x33);
-                case SHADOW -> 0x50000000;
+                case SHADOW -> light ? 0x1C000000 : 0x50000000;
                 case TEXT_BACKDROP -> withAlpha(background, 0xE0);
-                case HOVER_OVERLAY -> withAlpha(accent, 0x30);
-                case NODE_BORDER -> blend(border, accent, 30);
-                case ACTIVE_BORDER -> blend(border, accent, 60);
-                case WARNING_SURFACE -> blend(surface, warning, 16);
-                case WARNING_BORDER -> blend(border, warning, 50);
-                case PRIMARY -> blend(surface, accent, 20);
-                case GRID -> blend(background, border, 35);
+                case HOVER_OVERLAY -> withAlpha(accent, 0x2E);
+                case NODE_BORDER -> light ? border : blend(border, accent, 22);
+                case ACTIVE_BORDER -> blend(border, accent, 65);
+                case WARNING_SURFACE -> blend(surface, warning, light ? 12 : 16);
+                case WARNING_BORDER -> blend(border, warning, 55);
+                case PRIMARY -> primary;
+                case GRID -> blend(background, border, light ? 28 : 34);
             };
         }
 
-        int craftingColor(CraftingUiColors color, boolean vanillaEdges) {
+        int craftingColor(CraftingUiColors color, boolean vanillaEdges, boolean light) {
             return switch (color) {
                 case PANEL -> panel;
                 case CANVAS, MATERIAL_STORED -> background;
@@ -251,21 +258,23 @@ public enum CraftingUiTheme {
                 case WARNING -> warning;
                 case DANGER -> danger;
                 case HIGHLIGHT, PANEL_TOP_EDGE, PANEL_LEFT_EDGE -> vanillaEdges
-                        ? 0xFFFFFFFF : blend(surface, accent, 18);
-                case GRID_LINE -> blend(background, border, 50);
-                case PANEL_SHADOW -> 0x50000000;
-                case EDGE_SHADOW -> background;
-                case ICON_PAPER, MONITOR_ICON_PAPER, ROW, INPUT -> surface;
+                        ? 0xFFFFFFFF
+                        : (light ? blend(panel, 0xFFFFFFFF, 68) : blend(surface, accent, 18));
+                case GRID_LINE -> blend(background, border, light ? 36 : 48);
+                case PANEL_SHADOW -> light ? 0x1C000000 : 0x50000000;
+                case EDGE_SHADOW -> light ? blend(border, background, 25) : background;
+                case ICON_PAPER, MONITOR_ICON_PAPER, ROW -> surface;
+                case INPUT -> light ? blend(background, surface, 45) : blend(background, surface, 65);
                 case BUTTON -> primary;
                 case BUTTON_HOVER, BUTTON_PRIMARY_HOVER -> blend(primary, 0xFFFFFFFF, 12);
                 case BUTTON_DISABLED -> blend(panel, border, 35);
-                case BUTTON_TEXT -> 0xFFF7F7FA;
+                case BUTTON_TEXT -> isLightColor(primary) ? text : 0xFFF7F7FA;
                 case SIDE_BUTTON_HOVER, ROW_HOVER -> hover;
                 case SELECTED_ROW -> selected;
-                case SCROLLBAR -> blend(border, accent, 35);
-                case SCROLLBAR_HOVER -> blend(border, accent, 65);
+                case SCROLLBAR -> blend(border, accent, 32);
+                case SCROLLBAR_HOVER -> blend(border, accent, 62);
                 case SCROLLBAR_DISABLED -> blend(panel, border, 35);
-                case SCROLLBAR_GRIP -> text;
+                case SCROLLBAR_GRIP -> isLightColor(blend(border, accent, 32)) ? text : 0xFFF2F6FA;
                 case SCROLLBAR_DISABLED_GRIP -> disabled;
                 case MATERIAL_RUNNING -> blend(background, reference, 30);
                 case MATERIAL_SCHEDULED -> blend(background, warning, 30);
@@ -274,6 +283,13 @@ public enum CraftingUiTheme {
                 case MATERIAL_COMPLETED -> blend(background, success, 30);
             };
         }
+    }
+
+    private static boolean isLightColor(int argb) {
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return (r * 299 + g * 587 + b * 114) / 1000 > 138;
     }
 
     private static int withAlpha(int color, int alpha) { return color & 0x00FFFFFF | alpha << 24; }

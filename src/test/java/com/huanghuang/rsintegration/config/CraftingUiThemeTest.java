@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.config;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.electronwill.nightconfig.toml.TomlParser;
+import com.huanghuang.rsintegration.client.gui.CraftingThemeWheel;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
@@ -10,7 +11,11 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -23,16 +28,19 @@ class CraftingUiThemeTest extends BootstrapTest {
     }
 
     @Test
-    void oldFilesKeepTheirColorsAndSwitchingBackRestoresCustomArgbAndLayout() {
+    void defaultThemeIsQuartzAndSwitchingToCustomPreservesUserColorsAndLayout() {
         CommentedConfig client = new TomlParser().parse("[craftingUi]\npanel = \"#80123456\"\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(client);
         CommentedConfig tree = CommentedConfig.inMemory();
         tree.set("colors.panel", "#90654321");
         tree.set("layout.panelWidth", 333);
         PlanUiConfig.SPEC.setConfig(tree);
-        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
-        assertEquals(0x80123456, CraftingUiStyle.panel());
-        assertEquals(0x90654321, Color.PANEL.value());
+        // 默认启用石英终端并完整保留标志性机壳与文字色值
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+        assertEquals(0xFFF6F6F8, Color.FRAME.value());
+        assertEquals(0xFFF0F0F4, Color.PANEL.value());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
+        assertEquals(0xFF30313F, CraftingUiColors.BUTTON_TEXT.argb());
 
         for (CraftingUiTheme theme : CraftingUiTheme.values()) {
             if (theme == CraftingUiTheme.CUSTOM) continue;
@@ -52,62 +60,67 @@ class CraftingUiThemeTest extends BootstrapTest {
 
     @Test
     void reloadingAndUnloadingClientConfigUpdatesAlreadyInitializedTreeAndMonitor() {
-        assertEquals(0xFF17251E, Color.PANEL.value());
-        assertEquals(0xFFD0CFD6, CraftingUiStyle.panel());
-        for (String theme : List.of("OCEAN", "WARM_PAPER", "AMETHYST", "FOREST")) {
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+        assertEquals(0xFFF0F0F4, Color.PANEL.value());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
+        for (String theme : List.of("OBSIDIAN", "PARCHMENT", "ARCTIC_BLUEPRINT", "BRASS_WORKS", "SMOKED_GLASS")) {
             RSIntegrationConfig.CLIENT_SPEC.setConfig(new TomlParser().parse("[craftingUi]\ntheme = \"" + theme + "\"\n"));
-            assertTrue(CraftingUiTheme.migrateIndependentThemes());
             assertEquals(CraftingUiTheme.valueOf(theme), CraftingUiTheme.current());
+            assertEquals(CraftingUiTheme.valueOf(theme), CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
             assertEquals(Color.PANEL.value(), CraftingUiStyle.panel());
         }
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
-        assertEquals(0xFF17251E, Color.PANEL.value());
-        assertEquals(0xFFD0CFD6, CraftingUiStyle.panel());
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+        assertEquals(0xFFF0F0F4, Color.PANEL.value());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
     }
 
     @Test
-    void invalidThemeFallsBackToCustomWithoutResettingColors() {
-        CommentedConfig client = new TomlParser().parse("[craftingUi]\ntheme = \"UNKNOWN\"\npanel = \"#123456\"\n");
+    void invalidOrLegacyThemeFallsBackToQuartzWithoutResettingCustomColors() {
+        CommentedConfig client = new TomlParser().parse("[craftingUi]\ntheme = \"WARM_PAPER\"\npanel = \"#123456\"\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(client);
-        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+        assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
+        assertEquals("#123456", client.get("craftingUi.panel"));
+        apply(CraftingUiTheme.CUSTOM);
         assertEquals(0xFF123456, CraftingUiStyle.panel());
     }
 
     @Test
     void customPrimaryButtonKeepsFollowingCustomAccent() {
-        CommentedConfig client = new TomlParser().parse("[craftingUi]\naccent = \"#80402010\"\nbutton = \"#112233\"\n");
+        CommentedConfig client = new TomlParser().parse(
+                "[craftingUi]\ntheme = \"CUSTOM\"\naccent = \"#80402010\"\nbutton = \"#112233\"\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(client);
         assertEquals(0x80402010, CraftingUiColors.primaryButtonArgb());
-        apply(CraftingUiTheme.FOREST);
+        apply(CraftingUiTheme.OBSIDIAN);
         assertNotEquals(CraftingUiStyle.accent(), CraftingUiColors.primaryButtonArgb());
         apply(CraftingUiTheme.CUSTOM);
         assertEquals(0x80402010, CraftingUiColors.primaryButtonArgb());
     }
 
     @Test
-    void configEditorCyclesOnlyDraftUntilApplyAndResetRestoresCustom() {
+    void configEditorCyclesOnlyDraftUntilApplyAndResetRestoresQuartz() {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(CommentedConfig.inMemory());
         var model = new ConfigEditorModel(List.of(new ConfigFile("client", "rs_integration/client.toml",
                 RSIntegrationConfig.CLIENT_SPEC, false)));
         Option option = model.entries().stream().filter(entry -> entry.path().equals("craftingUi.theme"))
                 .findFirst().orElseThrow();
         assertFalse(option.requiresRestart());
-        assertEquals("监控器主题", option.displayName());
+        assertEquals("界面主题（默认 QUARTZ：石英终端）", option.displayName());
         for (int index = 0; index < CraftingUiTheme.values().length; index++) {
             CraftingUiTheme next = ((CraftingUiTheme) option.parsed()).next();
             option.setText(next.name());
             assertTrue(option.isValid());
-            assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
+            assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
         }
         assertFalse(model.isDirty());
-        option.setText("OCEAN");
+        option.setText("ARCTIC_BLUEPRINT");
         model.save(ignored -> {});
-        assertEquals(CraftingUiTheme.OCEAN, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.ARCTIC_BLUEPRINT, CraftingUiTheme.current());
         option.resetDefault();
-        assertEquals(CraftingUiTheme.OCEAN, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.ARCTIC_BLUEPRINT, CraftingUiTheme.current());
         model.save(ignored -> {});
-        assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
     }
 
     @Test
@@ -115,63 +128,118 @@ class CraftingUiThemeTest extends BootstrapTest {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(CommentedConfig.inMemory());
         try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
             config.when(RSIntegrationConfig::saveClientConfig).thenAnswer(ignored -> null);
-            assertTrue(CraftingUiTheme.select(CraftingUiTheme.QUARTZ));
-            assertTrue(CraftingUiTheme.select(CraftingUiTheme.QUARTZ));
-            assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+            assertTrue(CraftingUiTheme.select(CraftingUiTheme.OBSIDIAN));
+            assertTrue(CraftingUiTheme.select(CraftingUiTheme.OBSIDIAN));
+            assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current());
             config.verify(RSIntegrationConfig::saveClientConfig, times(1));
             config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟磁盘写入失败"));
-            assertThrows(IllegalStateException.class, () -> CraftingUiTheme.select(CraftingUiTheme.BRASS));
-            assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
+            assertThrows(IllegalStateException.class, () -> CraftingUiTheme.select(CraftingUiTheme.BRASS_WORKS));
+            assertEquals(CraftingUiTheme.OBSIDIAN, CraftingUiTheme.current());
         }
     }
 
     @Test
     void unloadedConfigCannotBeChanged() {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        assertFalse(CraftingUiTheme.select(CraftingUiTheme.ARCANE));
+        assertFalse(CraftingUiTheme.select(CraftingUiTheme.ARCANE_CODEX));
+    }
+
+    @Test
+    void unifiedThemeAppliesToBothTreeAndMonitorScopesTogether() {
+        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"PARCHMENT\"\n");
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE_CODEX));
+        assertEquals(CraftingUiTheme.ARCANE_CODEX, CraftingUiTheme.current());
+        assertEquals(CraftingUiTheme.ARCANE_CODEX, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
+        assertEquals(Color.PANEL.value(), CraftingUiStyle.panel());
+        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.MONITOR, CraftingUiTheme.SMOKED_GLASS));
+        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
+        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
+    }
+
+    @Test
+    void saveFailureRestoresUnifiedTheme() {
+        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"BRASS_WORKS\"\n");
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
+        try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
+            config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟保存失败"));
+            assertThrows(IllegalStateException.class, () -> CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE_CODEX));
+            assertEquals(CraftingUiTheme.BRASS_WORKS, CraftingUiTheme.current());
+            assertEquals(CraftingUiTheme.BRASS_WORKS, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+        }
+    }
+
+    @Test
+    void everyPresetThemeMeetsReadabilityContrastHierarchyAndI18n() throws Exception {
+        assertEquals(16, CraftingUiTheme.values().length);
+        assertEquals(2, CraftingThemeWheel.PAGE_COUNT);
+        String zh = Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/zh_cn.json"), StandardCharsets.UTF_8);
+        String en = Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/en_us.json"), StandardCharsets.UTF_8);
+
+        for (CraftingUiTheme theme : CraftingUiTheme.values()) {
+            String key = "\"config.rs_integration.crafting_theme." + theme.name().toLowerCase(Locale.ROOT) + "\"";
+            assertTrue(zh.contains(key), "zh_cn.json 缺少主题翻译键: " + key);
+            assertTrue(en.contains(key), "en_us.json 缺少主题翻译键: " + key);
+            if (theme == CraftingUiTheme.CUSTOM) continue;
+
+            int frame = theme.treeColor(Color.FRAME);
+            int bg = theme.treeColor(Color.BACKGROUND);
+            int panel = theme.treeColor(Color.PANEL);
+            int surface = theme.treeColor(Color.SURFACE);
+            int selected = theme.treeColor(Color.SELECTED);
+            int text = theme.treeColor(Color.TEXT);
+            int muted = theme.treeColor(Color.MUTED);
+            int accent = theme.treeColor(Color.ACCENT);
+            int ready = theme.treeColor(Color.READY);
+            int warning = theme.treeColor(Color.WARNING);
+            int error = theme.treeColor(Color.ERROR);
+            int reference = theme.treeColor(Color.REFERENCE);
+            int btn = theme.craftingColor(CraftingUiColors.BUTTON);
+            int btnText = theme.craftingColor(CraftingUiColors.BUTTON_TEXT);
+
+            assertNotEquals(frame, bg, theme + ": FRAME 必须与 BACKGROUND 区分以建立外框层级");
+            assertTrue(contrast(text, panel) >= 7.0, theme + ": TEXT/PANEL 对比度不足: " + contrast(text, panel));
+            assertTrue(contrast(text, surface) >= 7.0, theme + ": TEXT/SURFACE 对比度不足: " + contrast(text, surface));
+            assertTrue(contrast(muted, panel) >= 4.2, theme + ": MUTED/PANEL 对比度不足: " + contrast(muted, panel));
+            assertTrue(contrast(muted, surface) >= 4.0, theme + ": MUTED/SURFACE 对比度不足: " + contrast(muted, surface));
+            assertTrue(contrast(accent, panel) >= 4.5, theme + ": ACCENT/PANEL 对比度不足: " + contrast(accent, panel));
+            assertTrue(contrast(accent, selected) >= 4.2, theme + ": ACCENT/SELECTED 对比度不足: " + contrast(accent, selected));
+            assertTrue(contrast(ready, panel) >= 4.5, theme + ": READY/PANEL 对比度不足: " + contrast(ready, panel));
+            assertTrue(contrast(warning, panel) >= 4.5, theme + ": WARNING/PANEL 对比度不足: " + contrast(warning, panel));
+            assertTrue(contrast(error, panel) >= 4.5, theme + ": ERROR/PANEL 对比度不足: " + contrast(error, panel));
+            assertTrue(contrast(reference, panel) >= 4.5, theme + ": REFERENCE/PANEL 对比度不足: " + contrast(reference, panel));
+            assertTrue(contrast(btnText, btn) >= 4.5, theme + ": BUTTON_TEXT/BUTTON 对比度不足: " + contrast(btnText, btn));
+        }
+    }
+
+    private static double contrast(int fgArgb, int bgArgb) {
+        double l1 = relativeLuminance(fgArgb);
+        double l2 = relativeLuminance(bgArgb);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    private static double relativeLuminance(int argb) {
+        double r = linearize(((argb >>> 16) & 0xFF) / 255.0);
+        double g = linearize(((argb >>> 8) & 0xFF) / 255.0);
+        double b = linearize((argb & 0xFF) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearize(double channel) {
+        return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
     }
 
     private static void apply(CraftingUiTheme theme) {
-        CraftingUiTheme.migrateIndependentThemes();
         var model = new ConfigEditorModel(List.of(new ConfigFile("client", "rs_integration/client.toml",
                 RSIntegrationConfig.CLIENT_SPEC, false)));
         Option option = model.entries().stream().filter(entry -> entry.path().equals("craftingUi.theme"))
                 .findFirst().orElseThrow();
         option.setText(theme.name());
-        model.entries().stream().filter(entry -> entry.path().equals("craftingUi.treeTheme"))
-                .findFirst().orElseThrow().setText(theme.name());
         model.save(ignored -> {});
-    }
-
-    @Test
-    void oldThemeMigratesOnceAndBothSelectionsSurviveReloadIndependently() {
-        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"WARM_PAPER\"\n");
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertTrue(CraftingUiTheme.migrateIndependentThemes());
-        assertEquals(CraftingUiTheme.WARM_PAPER, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
-        int paper = CraftingUiStyle.panel();
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE));
-        assertEquals(paper, CraftingUiStyle.panel());
-        int arcane = Color.PANEL.value();
-        assertTrue(CraftingUiTheme.select(CraftingUiTheme.Scope.MONITOR, CraftingUiTheme.BLACK_GLASS));
-        assertEquals(arcane, Color.PANEL.value());
-        assertFalse(CraftingUiTheme.migrateIndependentThemes());
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        assertEquals(CraftingUiTheme.ARCANE, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
-        assertEquals(CraftingUiTheme.BLACK_GLASS, CraftingUiTheme.current(CraftingUiTheme.Scope.MONITOR));
-    }
-
-    @Test
-    void treeSaveFailureRestoresBothScopesAndMigrationState() {
-        CommentedConfig values = new TomlParser().parse("[craftingUi]\ntheme = \"BRASS\"\n");
-        RSIntegrationConfig.CLIENT_SPEC.setConfig(values);
-        try (var config = mockStatic(RSIntegrationConfig.class, CALLS_REAL_METHODS)) {
-            config.when(RSIntegrationConfig::saveClientConfig).thenThrow(new IllegalStateException("模拟保存失败"));
-            assertThrows(IllegalStateException.class, () -> CraftingUiTheme.select(CraftingUiTheme.Scope.TREE, CraftingUiTheme.ARCANE));
-            assertEquals(CraftingUiTheme.BRASS, CraftingUiTheme.current());
-            assertEquals(CraftingUiTheme.CUSTOM, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
-            assertEquals(0, (Integer) values.get("craftingUi.themeSchema"));
-        }
     }
 }

@@ -20,7 +20,6 @@ import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import java.util.ArrayList;
@@ -270,11 +269,12 @@ public final class PureRecipePlanner {
                         ? FailureReason.MISSING_INPUTS
                         : search.deepestFailureReason
                 : FailureReason.NONE;
+        CycleTrace cycleTrace = failureReason == FailureReason.CYCLE ? search.deepestCycleTrace : null;
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
                 search.expandedStates, search.backtracks, search.memoHits,
                 failureReason, status == Status.SUCCESS
-                        ? new MaterialFlow(normalizedRoots, search.flow) : null, previewTrace);
+                        ? new MaterialFlow(normalizedRoots, search.flow) : null, previewTrace, cycleTrace);
     }
 
     public enum Status { SUCCESS, UNRESOLVABLE, STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT }
@@ -342,18 +342,37 @@ public final class PureRecipePlanner {
         }
     }
 
+    /** 触发材料循环的具体定位：受阻材料、涉及的步骤配方（从内层到外层）、以及按顺序排列的材料循环链（如 A → B → A）。 */
+    public record CycleTrace(
+            @Nullable MaterialRef blockedMaterial,
+            List<ResourceLocation> involvedRecipes,
+            List<MaterialRef> materialChain) {
+        public CycleTrace {
+            involvedRecipes = involvedRecipes == null ? List.of() : List.copyOf(involvedRecipes);
+            materialChain = materialChain == null ? List.of() : List.copyOf(materialChain);
+        }
+    }
+
     public record Result(Feasibility feasibility, List<PlannedStep> steps,
                          List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
                          List<MagicResourceCost> magicCosts,
                          Status status, int expandedStates, int backtracks, int memoHits,
                          FailureReason failureReason, @Nullable MaterialFlow materialFlow,
-                         @Nullable PreviewTrace previewTrace) {
+                         @Nullable PreviewTrace previewTrace, @Nullable CycleTrace cycleTrace) {
+        public Result(Feasibility feasibility, List<PlannedStep> steps,
+                      List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
+                      List<MagicResourceCost> magicCosts, Status status, int expandedStates, int backtracks,
+                      int memoHits, FailureReason failureReason, @Nullable MaterialFlow materialFlow,
+                      @Nullable PreviewTrace previewTrace) {
+            this(feasibility, steps, missing, remaining, magicCosts, status, expandedStates, backtracks,
+                    memoHits, failureReason, materialFlow, previewTrace, null);
+        }
         public Result(Feasibility feasibility, List<PlannedStep> steps,
                       List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
                       List<MagicResourceCost> magicCosts, Status status, int expandedStates, int backtracks,
                       int memoHits, FailureReason failureReason, @Nullable MaterialFlow materialFlow) {
             this(feasibility, steps, missing, remaining, magicCosts, status, expandedStates, backtracks,
-                    memoHits, failureReason, materialFlow, null);
+                    memoHits, failureReason, materialFlow, null, null);
         }
         public Result(Feasibility feasibility, List<PlannedStep> steps,
                       List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
@@ -398,13 +417,14 @@ public final class PureRecipePlanner {
                 // 这里的根是最终产物，不是终端配方的输入。保留各步骤自己的证据。
                 return new Result(feasibility, steps, missing, remaining, magicCosts, status,
                         expandedStates, backtracks, memoHits, failureReason, materialFlow,
-                        new PreviewTrace(previewTrace.inputs(), null));
+                        new PreviewTrace(previewTrace.inputs(), null), cycleTrace);
             }
             if (materialFlow == null || materialFlow.outputTarget()
                     && materialFlow.additionalOutput() == additionalOutput) return this;
             return new Result(feasibility, steps, missing, remaining, magicCosts, status,
                     expandedStates, backtracks, memoHits, failureReason,
-                    new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, additionalOutput));
+                    new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, additionalOutput),
+                    previewTrace, cycleTrace);
         }
 
         public Result {
@@ -675,6 +695,7 @@ public final class PureRecipePlanner {
         private final List<FlowEvent> flow = new ArrayList<>();
         private int nextFlowNode;
         private final Set<MaterialRef> resolving = new HashSet<>();
+        private final Set<MaterialRef> activeRootOutputs;
         private final Set<FailureKey> failedStates = new HashSet<>();
         private SeededReachability reachability;
         private final Map<List<MaterialRef>, BroadFamilyAnalysis> broadFamilyAnalyses =
@@ -699,6 +720,8 @@ public final class PureRecipePlanner {
         private int bestFailureStepCount = -1;
         private List<PlannedStep> bestFailureSteps = List.of();
         private FailureReason deepestFailureReason = FailureReason.MISSING_INPUTS;
+        @Nullable
+        private CycleTrace deepestCycleTrace;
         private boolean sawMissingInputFailure;
         private boolean stepLimitReached;
         private PersistentTaskQueue<Task> indexedPending = PersistentTaskQueue.empty();
@@ -734,6 +757,7 @@ public final class PureRecipePlanner {
                 }
             });
             initialStock = Map.copyOf(stock);
+            this.activeRootOutputs = Set.copyOf(activeRootOutputs);
             resolving.addAll(activeRootOutputs);
             if (maxMemoizedFailures > 0) for (MaterialRef material : activeRootOutputs) resolvingState = resolvingState.with(material, true);
             this.maxSteps = Math.max(1, maxSteps);
@@ -820,6 +844,12 @@ public final class PureRecipePlanner {
             private long have;
             private long needed;
             private int deferralPosition = Integer.MAX_VALUE;
+            @Nullable
+            private MaterialRef cycleTarget;
+            @Nullable
+            private RecipeNode cycleRejectedRecipe;
+            @Nullable
+            private RecipeNode cycleForwardRecipe;
 
             private SearchFrame(PersistentTaskQueue<Task> pending) {
                 this.pending = pending;
@@ -962,6 +992,7 @@ public final class PureRecipePlanner {
                         }
                         if (reverseBlocked) {
                             cycleBlocked = true;
+                            noteUnseededReverseCycle(candidate, wanted);
                             continue;
                         }
                         long consumeCount = catalyst ? 0L : ingredient.count();
@@ -1004,6 +1035,7 @@ public final class PureRecipePlanner {
                     }
                     if (resolving.contains(wanted)) {
                         cycleBlocked = true;
+                        if (cycleTarget == null) cycleTarget = wanted;
                         continue;
                     }
                     have = stock.getOrDefault(wanted, 0L);
@@ -1027,18 +1059,73 @@ public final class PureRecipePlanner {
                 if (deferred != null) return deferred;
                 // 已从库存满足的需求只因后续任务失败而回溯，缺料应记录在实际失败的需求上。
                 if (!assignedFromStock) {
-                    recordFailure(ingredient, pending,
-                            cycleBlocked && !noRecipeBlocked && !sawMissingInputFailure
-                                    ? FailureReason.CYCLE : FailureReason.MISSING_INPUTS);
+                    FailureReason reason = cycleBlocked && !noRecipeBlocked && !sawMissingInputFailure
+                            ? FailureReason.CYCLE : FailureReason.MISSING_INPUTS;
+                    recordFailure(ingredient, pending, reason,
+                            reason == FailureReason.CYCLE
+                                    ? buildCycleTrace(ingredient, pending, cycleTarget,
+                                            cycleRejectedRecipe, cycleForwardRecipe)
+                                    : null);
                 }
                 return null;
+            }
+
+            private void noteUnseededReverseCycle(RecipeNode candidate, MaterialRef wanted) {
+                if (cycleTarget != null) return;
+                for (IngredientRef input : normalizedInputs(candidate)) {
+                    if (input.role() == DemandRole.CATALYST) continue;
+                    for (MaterialRef alternative : input.alternatives()) {
+                        List<RecipeNode> producers = graph.recipesByOutput()
+                                .getOrDefault(alternative, List.of());
+                        if (producers.isEmpty()) continue;
+                        for (RecipeNode reverse : producers) {
+                            if (reverse.inputs().stream().anyMatch(ing ->
+                                    SelfAmplifyingRecipePolicy.isSelfInput(ing, wanted))) {
+                                cycleTarget = wanted;
+                                cycleForwardRecipe = candidate;
+                                cycleRejectedRecipe = reverse;
+                                return;
+                            }
+                        }
+                    }
+                }
+                noteRejectedCyclicRecipe(candidate);
+            }
+
+            private void noteRejectedCyclicRecipe(RecipeNode candidate) {
+                if (cycleTarget != null) return;
+                CandidateCycleRelation relation = cycleRelation(candidate, resolving);
+                if (!relation.ancestorInputs().isEmpty()) {
+                    cycleTarget = relation.ancestorInputs().get(0).material();
+                    cycleRejectedRecipe = candidate;
+                } else {
+                    for (IngredientRef input : candidate.inputs()) {
+                        for (MaterialRef alt : input.alternatives()) {
+                            if (resolving.contains(alt)) {
+                                cycleTarget = alt;
+                                cycleRejectedRecipe = candidate;
+                                return;
+                            }
+                        }
+                    }
+                }
             }
 
             private void loadProducers(IngredientRef ingredient, @Nullable RecipeNode alreadyTried) {
                 var raw = inventoryFirstCandidates(wanted, ingredient.alternatives().size() == 1,
                         ingredient.nbtMatchMode(), needed, rest);
                 producers = preferNonCyclicCandidates(raw);
-                if (producers.size() < raw.size()) cycleBlocked = true;
+                if (producers.size() < raw.size()) {
+                    cycleBlocked = true;
+                    if (cycleTarget == null) {
+                        for (RecipeNode cand : raw) {
+                            if (!producers.contains(cand)) {
+                                noteRejectedCyclicRecipe(cand);
+                                if (cycleTarget != null) break;
+                            }
+                        }
+                    }
+                }
                 if (alreadyTried != null && !producers.isEmpty()) producers.remove(alreadyTried);
                 candidateCursor = 0;
                 batchHints = null;
@@ -1507,6 +1594,13 @@ public final class PureRecipePlanner {
         private void recordFailure(IngredientRef ingredient,
                                    PersistentTaskQueue<Task> pending,
                                    FailureReason reason) {
+            recordFailure(ingredient, pending, reason, null);
+        }
+
+        private void recordFailure(IngredientRef ingredient,
+                                   PersistentTaskQueue<Task> pending,
+                                   FailureReason reason,
+                                   @Nullable CycleTrace cycleTrace) {
             if (reason == FailureReason.MISSING_INPUTS) {
                 sawMissingInputFailure = true;
             }
@@ -1528,6 +1622,71 @@ public final class PureRecipePlanner {
             bestFailureSteps = List.copyOf(partial);
             deepestFailure = ingredient;
             deepestFailureReason = reason;
+            deepestCycleTrace = reason == FailureReason.CYCLE ? cycleTrace : null;
+        }
+
+        private CycleTrace buildCycleTrace(IngredientRef ingredient,
+                                           PersistentTaskQueue<Task> pending,
+                                           @Nullable MaterialRef ancestor,
+                                           @Nullable RecipeNode rejectedRecipe,
+                                           @Nullable RecipeNode forwardRecipe) {
+            List<CompleteRecipeTask> activeRecipes = new ArrayList<>();
+            for (Task task : pending) {
+                if (task instanceof CompleteRecipeTask completion) {
+                    activeRecipes.add(completion);
+                }
+            }
+            MaterialRef fallbackMat = ingredient.alternatives().isEmpty() ? null : ingredient.alternatives().get(0);
+            MaterialRef blocked = rejectedRecipe != null ? rejectedRecipe.output()
+                    : (ancestor != null ? ancestor : fallbackMat);
+
+            List<ResourceLocation> involved = new ArrayList<>();
+            if (rejectedRecipe != null) involved.add(rejectedRecipe.recipeId());
+            if (forwardRecipe != null && !involved.contains(forwardRecipe.recipeId())) {
+                involved.add(forwardRecipe.recipeId());
+            }
+            for (CompleteRecipeTask task : activeRecipes) {
+                if (!involved.contains(task.recipeId())) involved.add(task.recipeId());
+            }
+
+            List<MaterialRef> chain = new ArrayList<>();
+            MaterialRef loopAnchor = ancestor != null ? ancestor : blocked;
+            if (loopAnchor != null) {
+                List<MaterialRef> innerToOuter = new ArrayList<>();
+                boolean hitAnchor = false;
+                for (CompleteRecipeTask task : activeRecipes) {
+                    innerToOuter.add(task.output());
+                    if (task.resolvingMaterial().equals(loopAnchor) || task.output().equals(loopAnchor)) {
+                        hitAnchor = true;
+                        break;
+                    }
+                }
+                if (!hitAnchor && (activeRootOutputs.contains(loopAnchor) || !innerToOuter.contains(loopAnchor))) {
+                    innerToOuter.add(loopAnchor);
+                }
+                for (int i = innerToOuter.size() - 1; i >= 0; i--) {
+                    MaterialRef m = innerToOuter.get(i);
+                    if (chain.isEmpty() || !chain.get(chain.size() - 1).equals(m)) chain.add(m);
+                }
+                if (rejectedRecipe != null
+                        && (chain.isEmpty() || !chain.get(chain.size() - 1).equals(rejectedRecipe.output()))) {
+                    chain.add(rejectedRecipe.output());
+                }
+                if (!chain.isEmpty()) {
+                    chain.add(loopAnchor);
+                }
+            }
+            // 链路过长时截断中段，保留首尾闭环可读性。
+            if (chain.size() > 6) {
+                List<MaterialRef> compact = new ArrayList<>(6);
+                compact.add(chain.get(0));
+                compact.add(chain.get(1));
+                compact.add(chain.get(2));
+                compact.add(chain.get(chain.size() - 2));
+                compact.add(chain.get(chain.size() - 1));
+                chain = compact;
+            }
+            return new CycleTrace(blocked, involved, chain);
         }
 
         /**

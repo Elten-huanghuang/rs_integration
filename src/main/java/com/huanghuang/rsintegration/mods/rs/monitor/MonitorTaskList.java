@@ -96,9 +96,19 @@ public final class MonitorTaskList extends AbstractWidget {
     @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         var font = Minecraft.getInstance().font;
         CraftingUiStyle.raised(graphics, getX(), getY(), width, height, CraftingUiStyle.panel(), CraftingUiStyle.border());
-        if (width > 34) graphics.drawString(font, CraftingUiStyle.fit(font, getMessage().getString(), width - 26),
-                getX() + 23, getY() + 7, CraftingUiStyle.text(), false);
+        if (width > 34) {
+            String heading = tasks.isEmpty() ? getMessage().getString()
+                    : getMessage().getString() + " (" + tasks.size() + ")";
+            graphics.drawString(font, CraftingUiStyle.fit(font, heading, width - 26),
+                    getX() + 23, getY() + 7, CraftingUiStyle.text(), false);
+        }
         CraftingUiStyle.inset(graphics, getX() + 2, getY() + 20, contentWidth, ROW_HEIGHT * visibleRows);
+        if (tasks.isEmpty() && contentWidth >= 48) {
+            String empty = CraftingUiStyle.fit(font, Component.translatable("rsi.monitor.tasks.empty_short").getString(), contentWidth - 6);
+            graphics.drawString(font, empty, getX() + 2 + (contentWidth - font.width(empty)) / 2,
+                    getY() + 20 + (ROW_HEIGHT * visibleRows - font.lineHeight) / 2, CraftingUiStyle.muted(), false);
+            return;
+        }
         for (int row = 0; row < visibleRows; row++) {
             int index = scroll.offset() + row;
             int top = getY() + 20 + row * ROW_HEIGHT;
@@ -113,26 +123,39 @@ public final class MonitorTaskList extends AbstractWidget {
             }
             if (index < tasks.size()) {
                 IGridTab task = tasks.get(index);
+                int statusColor = CraftingUiStyle.accent();
+                float fraction = -1f;
                 if (task instanceof RsiMonitorTask rsi) {
-                    int color = switch (rsi.diagnostics().kind()) {
+                    statusColor = switch (rsi.diagnostics().kind()) {
                         case ATTENTION -> CraftingUiStyle.danger();
                         case RUNNING -> CraftingUiStyle.accent();
                         case SUCCEEDED -> CraftingUiStyle.success();
                         case CANCELLED -> CraftingUiStyle.muted();
                         default -> CraftingUiStyle.warning();
                     };
-                    graphics.fill(getX() + 2 + contentWidth - 2, top + 2, getX() + 2 + contentWidth, top + ROW_HEIGHT - 3, color);
+                    graphics.fill(getX() + 2 + contentWidth - 2, top + 2, getX() + 2 + contentWidth, top + ROW_HEIGHT - 3, statusColor);
+                    var snap = rsi.snapshot();
+                    if (snap.totalNodes() > 0) fraction = Math.max(0f, Math.min(1f, (float) snap.completedNodes() / snap.totalNodes()));
+                } else {
+                    int pct = Math.max(0, Math.min(100, ((MonitorTaskAccessor) task).rsi$completionPercentage()));
+                    fraction = pct / 100f;
                 }
                 boolean showText = contentWidth >= 67;
                 int iconX = showText ? getX() + 5 : getX() + (contentWidth - 16) / 2 + 2;
                 task.drawIcon(graphics, iconX, top + 5, drawers.getItemDrawer(), drawers.getFluidDrawer());
                 if (showText) {
                     int textX = getX() + 24;
-                    int textWidth = contentWidth - 24;
+                    int textWidth = contentWidth - 26;
                     graphics.drawString(font, CraftingUiStyle.fit(font, title(task).getString(), textWidth),
                             textX, top + 3, CraftingUiStyle.text(), false);
                     graphics.drawString(font, CraftingUiStyle.fit(font, progress(task).getString(), textWidth),
-                            textX, top + 14, CraftingUiStyle.muted(), false);
+                            textX, top + 13, CraftingUiStyle.muted(), false);
+                }
+                if (fraction >= 0f && contentWidth > 8) {
+                    int barW = contentWidth - 6;
+                    int fill = Math.round(barW * fraction);
+                    graphics.fill(getX() + 4, top + ROW_HEIGHT - 3, getX() + 4 + barW, top + ROW_HEIGHT - 1, CraftingUiStyle.canvas());
+                    if (fill > 0) graphics.fill(getX() + 4, top + ROW_HEIGHT - 3, getX() + 4 + fill, top + ROW_HEIGHT - 1, statusColor);
                 }
             }
         }

@@ -499,6 +499,20 @@ class CraftProgressRuntimeTest extends BootstrapTest {
         }
     }
 
+    @Test
+    void incrementalPublishedOutputUpdatesReportedOperationsForBufferedMachines() {
+        NodeId nodeId = new NodeId(1);
+        OutputPortId port = new OutputPortId(nodeId, 0);
+        var declaration = OutputDeclaration.item(port, MaterialKey.of(new ItemStack(Items.IRON_INGOT)),
+                52L, OutputKind.PRIMARY);
+        var node = mock(com.huanghuang.rsintegration.crafting.graph.CraftNode.class);
+        when(node.outputs()).thenReturn(List.of(declaration));
+
+        assertEquals(0, AsyncCraftChain.incrementalCompletedOperations(node, 52, java.util.Map.of()));
+        assertEquals(14, AsyncCraftChain.incrementalCompletedOperations(node, 52, java.util.Map.of(port, 14L)));
+        assertEquals(51, AsyncCraftChain.incrementalCompletedOperations(node, 52, java.util.Map.of(port, 52L)));
+    }
+
     private static StubDelegate bufferedDelegate(int operations, MachineOperation.CraftPhase phase) {
         return new StubDelegate(phase, "") {
             @Override

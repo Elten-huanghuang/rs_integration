@@ -73,4 +73,15 @@ class CraftProgressPublisherTest {
         assertFalse(CraftProgressPublisher.samePayload(first, second));
         assertTrue(CraftProgressPublisher.changedNodes(first, second).isEmpty());
     }
+
+    @Test
+    void recordSentUpdatesBaselineSoSubsequentDeltasUseNewSequence() throws Exception {
+        UUID id = UUID.randomUUID();
+        CraftProgressPublisher publisher = new CraftProgressPublisher(id);
+        CraftProgressSnapshot manual = snapshot(id, 7, 1);
+        publisher.recordSent(manual);
+        var field = CraftProgressPublisher.class.getDeclaredField("lastSent");
+        field.setAccessible(true);
+        assertTrue(field.get(publisher) == manual);
+    }
 }

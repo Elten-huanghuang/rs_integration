@@ -2,20 +2,23 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
-import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.client.gui.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle.ActionButton;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.plan.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.refinedmods.refinedstorage.api.network.grid.IGridTab;
 import com.refinedmods.refinedstorage.api.render.IElementDrawers;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -80,10 +83,12 @@ public final class MonitorDetailsPanel {
         this.onlyActive = onlyActive;
         var font = Minecraft.getInstance().font;
         searchWidth = Math.min(SEARCH_WIDTH, width - FILTER_WIDTH - CONTROL_GAP);
-        search = new EditBox(font, x + 3, y + 27, searchWidth - 6, 14, Component.translatable("rsi.monitor.search"));
-        search.setHint(Component.translatable("rsi.monitor.search_hint").withStyle(style -> style
-                .withColor(CraftingUiStyle.hint()).withBold(false)));
-        search.setTooltip(Tooltip.create(Component.translatable("rsi.monitor.search")));
+        search = new PlanFlatEditBox(font, x + 4, y + 27, Math.max(1, searchWidth - 18), 10,
+                Component.translatable("rsi.monitor.search"));
+        search.setHint(Component.translatable("rsi.monitor.search_hint"));
+        search.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
+                "rsi.monitor.search",
+                "rsi.monitor.search.tooltip_body")));
         search.setMaxLength(128);
         search.setBordered(false);
         search.setTextColor(CraftingUiStyle.text());
@@ -93,8 +98,10 @@ public final class MonitorDetailsPanel {
         filter = new ActionButton(x + searchWidth + CONTROL_GAP, y + 21, FILTER_WIDTH, 21, filterLabel(), false, button -> {
             this.onlyActive = !this.onlyActive;
             button.setMessage(filterLabel());
+            updateFilterTooltip();
             refilter(false);
         });
+        updateFilterTooltip();
         register.accept(filter);
         diagnosis = new ActionButton(x, y + 21, width, 21, Component.empty(), false, button -> {
             if (!(lastTask instanceof RsiMonitorTask rsi)) return;
@@ -112,8 +119,12 @@ public final class MonitorDetailsPanel {
             if (detailHistory.isEmpty()) showList();
             else selectNode(detailHistory.removeLast(), false);
         });
+        back.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
+                "rsi.monitor.wait.back", "rsi.monitor.wait.back.tooltip_body")));
         stepList = new ActionButton(x + backWidth + 4, y + 58, width - backWidth - 4, 21,
                 Component.translatable("rsi.monitor.steps"), false, button -> showList());
+        stepList.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
+                "rsi.monitor.steps", "rsi.monitor.steps.tooltip_body")));
         register.accept(back);
         register.accept(stepList);
         scrollBar = new ListScrollBar(x + width - ScrollBarStyle.WIDTH, y + 46, ScrollBarStyle.WIDTH,
@@ -132,6 +143,13 @@ public final class MonitorDetailsPanel {
     public void restoreViewState(ViewState state) { pendingView = state; }
     private Component filterLabel() {
         return onlyActive ? Component.translatable("rsi.monitor.active_steps") : SharedText.ALL.text();
+    }
+
+    private void updateFilterTooltip() {
+        filter.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.of(
+                PlanTooltips.keyValueTitle(ChatFormatting.AQUA, "rsi.monitor.filter.title", filterLabel()),
+                PlanTooltips.body(onlyActive ? "rsi.monitor.filter.active_body" : "rsi.monitor.filter.all_body"),
+                PlanTooltips.hint("rsi.monitor.filter.toggle_hint"))));
     }
 
     private int rowHeight() { return selectedNodeId >= 0 ? 32 : lastTask instanceof RsiMonitorTask ? RSI_ROW_HEIGHT : NATIVE_ROW_HEIGHT; }
@@ -235,7 +253,14 @@ public final class MonitorDetailsPanel {
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!visible || button != 0 || mouseX < x || mouseX >= x + contentWidth || mouseY < y + listTop() || mouseY >= y + listTop() + rowHeight() * visibleRows()) return false;
+        if (!visible || button != 0) return false;
+        if (selectedNodeId < 0 && !search.getValue().isEmpty()
+                && mouseX >= x + searchWidth - 13 && mouseX < x + searchWidth
+                && mouseY >= y + controlsTop() && mouseY < y + controlsTop() + 21) {
+            search.setValue("");
+            return true;
+        }
+        if (mouseX < x || mouseX >= x + contentWidth || mouseY < y + listTop() || mouseY >= y + listTop() + rowHeight() * visibleRows()) return false;
         int index = offset + (int) (mouseY - y - listTop()) / rowHeight();
         if (selectedNodeId >= 0) {
             if (index < detailRows.size() && detailRows.get(index).targetNodeId() >= 0) {
@@ -282,8 +307,7 @@ public final class MonitorDetailsPanel {
 
     public void render(GuiGraphics graphics, int mouseX, int mouseY, IElementDrawers drawers) {
         search.setTextColor(CraftingUiStyle.text());
-        search.setHint(Component.translatable("rsi.monitor.search_hint").withStyle(style -> style
-                .withColor(CraftingUiStyle.hint()).withBold(false)));
+        search.setHint(Component.translatable("rsi.monitor.search_hint"));
         if (!visible) return;
         var font = Minecraft.getInstance().font;
         if (lastTask instanceof RsiMonitorTask rsi) {
@@ -305,7 +329,19 @@ public final class MonitorDetailsPanel {
                     x, y + 45, CraftingUiStyle.muted(), false);
         } else graphics.drawString(font, Component.translatable("rsi.monitor.steps"), x, y + 8, CraftingUiStyle.text(), false);
         if (detailedNodes < totalNodes) graphics.drawString(font, "+", x + contentWidth - font.width("+"), y + 8, CraftingUiStyle.warning(), false);
-        if (selectedNodeId < 0) CraftingUiStyle.surface(graphics, x, y + controlsTop(), searchWidth, 21, CraftingUiColors.INPUT.argb(), CraftingUiStyle.border());
+        if (selectedNodeId < 0) {
+            int ctrlY = y + controlsTop();
+            PlanUiDraw.well(graphics, x, ctrlY, searchWidth, 21);
+            if (search.isFocused()) {
+                graphics.renderOutline(x, ctrlY, searchWidth, 21, Color.ACTIVE_BORDER.value());
+            }
+            if (!search.getValue().isEmpty()) {
+                boolean clearHover = mouseX >= x + searchWidth - 13 && mouseX < x + searchWidth
+                        && mouseY >= ctrlY && mouseY < ctrlY + 21;
+                graphics.drawString(font, "×", x + searchWidth - 10, PlanUiDraw.textCenterY(font, ctrlY, 21),
+                        clearHover ? Color.ERROR.value() : Color.MUTED.value(), false);
+            }
+        }
         CraftingUiStyle.inset(graphics, x, y + listTop(), contentWidth, rowHeight() * visibleRows());
         if (selectedNodeId >= 0) {
             renderDetailRows(graphics, mouseX, mouseY);
@@ -342,7 +378,7 @@ public final class MonitorDetailsPanel {
             else if (!entry.fluid().isEmpty()) drawers.getFluidDrawer().draw(graphics, x + contentWidth - 21, rowY + 5, entry.fluid());
             int textWidth = contentWidth - 33;
             graphics.drawString(font, CraftingUiStyle.fit(font, entry.title().getString(), textWidth), x + 5, rowY + 2, CraftingUiStyle.text(), false);
-            graphics.drawString(font, CraftingUiStyle.fit(font, entry.state().getString(), textWidth), x + 5, rowY + 12, CraftingUiStyle.text(), false);
+            graphics.drawString(font, CraftingUiStyle.fit(font, entry.state().getString(), textWidth), x + 5, rowY + 12, accent, false);
             if (lastTask instanceof RsiMonitorTask) graphics.drawString(font,
                     CraftingUiStyle.fit(font, entry.machine().getString(), contentWidth - 10), x + 5, rowY + 22, CraftingUiStyle.muted(), false);
             graphics.drawString(font, CraftingUiStyle.fit(font, entry.counts().getString(), contentWidth - 10),
@@ -381,8 +417,10 @@ public final class MonitorDetailsPanel {
             if (selectedNodeId >= 0) {
                 if (index < detailRows.size()) {
                     var row = detailRows.get(index);
-                    var lines = new ArrayList<Component>(List.of(row.title(), row.detail()));
-                    if (row.targetNodeId() >= 0) lines.add(Component.translatable("rsi.monitor.wait.follow_hint"));
+                    var lines = new ArrayList<Component>(List.of(
+                            row.title().copy().withStyle(ChatFormatting.AQUA),
+                            row.detail().copy().withStyle(ChatFormatting.GRAY)));
+                    if (row.targetNodeId() >= 0) lines.add(PlanTooltips.hint("rsi.monitor.wait.follow_hint"));
                     renderTooltip(graphics, lines, localMouseX, localMouseY);
                 }
                 return;

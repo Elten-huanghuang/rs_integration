@@ -48,6 +48,13 @@ public final class CraftProgressPublisher {
         if (!terminal) lastSent = snapshot;
     }
 
+    /** 主动响应 CraftStatusRequestPacket 下发全量快照后同步基线，防止后续增量包 baseSequence 失步。 */
+    public void recordSent(CraftProgressSnapshot snapshot) {
+        if (snapshot != null && !snapshot.isTerminal()) {
+            lastSent = snapshot;
+        }
+    }
+
     static boolean shouldSendDelta(CraftProgressSnapshot previous,
                                    CraftProgressSnapshot current,
                                    int tickCounter) {

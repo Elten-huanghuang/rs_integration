@@ -20,7 +20,6 @@ public final class CraftingThemeButton extends Button {
             "   #####   ", " ######### ", "###########", "###########",
             "###########", "########## ", "########   ", " #######   ", "  #####    "
     };
-    private final boolean tree;
     private final CraftingUiTheme.Scope scope;
     private final CraftingThemeWheel wheel = new CraftingThemeWheel();
     private boolean open;
@@ -28,10 +27,10 @@ public final class CraftingThemeButton extends Button {
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY = Integer.MIN_VALUE;
     private CraftingUiTheme lastTheme;
     private boolean saveFailed;
+    private java.util.List<Component> tooltipLines = java.util.List.of();
 
     public CraftingThemeButton(int x, int y, boolean tree) {
         super(x, y, SIZE, SIZE, Component.empty(), button -> ((CraftingThemeButton) button).toggleWheel(), DEFAULT_NARRATION);
-        this.tree = tree;
         this.scope = tree ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR;
         updateState();
     }
@@ -129,22 +128,36 @@ public final class CraftingThemeButton extends Button {
         if (lastTheme == theme) return;
         lastTheme = theme;
         setMessage(Component.translatable("rsi.theme.current", themeName(theme)));
-        Component hint = Component.translatable(tree ? "rsi.theme.tree" : "rsi.theme.monitor").append("\n")
-                .append(getMessage()).append("\n").append(Component.translatable("rsi.theme.cycle"));
-        if (saveFailed) hint = hint.copy().append("\n").append(Component.translatable("rsi.theme.save_failed"));
-        setTooltip(open ? null : Tooltip.create(hint));
+        java.util.List<Component> lines = new java.util.ArrayList<>(4);
+        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.keyValueTitle(
+                net.minecraft.ChatFormatting.AQUA,
+                "rsi.theme.tree",
+                themeName(theme)));
+        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.body("rsi.theme.cycle"));
+        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.hint("rsi.plan.tooltip.theme_hint"));
+        if (saveFailed) {
+            lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.body(
+                    net.minecraft.ChatFormatting.RED, "rsi.theme.save_failed"));
+        }
+        tooltipLines = java.util.List.copyOf(lines);
+        setTooltip(open ? null : com.huanghuang.rsintegration.crafting.plan.PlanTooltips.toWidgetTooltip(lines));
+    }
+
+    /** 供托管在原生容器内的控制中心页面主动绘制主题按钮悬浮提示。 */
+    public java.util.List<Component> currentTooltipLines() {
+        updateState();
+        return open ? java.util.List.of() : tooltipLines;
     }
 
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         updateState();
-        int background = tree ? (isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value()
-                : isHoveredOrFocused() ? CraftingUiStyle.highlight() : CraftingUiStyle.panel();
-        int border = tree ? Color.BORDER.value() : CraftingUiStyle.border();
+        int background = (isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value();
+        int border = (open || isHoveredOrFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value();
         graphics.drawManaged(() -> {
-            graphics.fill(getX(), getY(), getX() + width, getY() + height, border);
-            graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, background);
-            int x = getX() + 3, y = getY() + 4;
+            com.huanghuang.rsintegration.crafting.plan.PlanUiDraw.bevelButton(
+                    graphics, getX(), getY(), width, height, background, border, open);
+            int x = getX() + (width - 11) / 2, y = getY() + (height - ICON.length) / 2;
             for (int row = 0; row < ICON.length; row++) {
                 int left = ICON[row].indexOf('#'), right = ICON[row].lastIndexOf('#') + 1;
                 graphics.fill(x + left, y + row, x + right, y + row + 1, 0xFF493A2B);

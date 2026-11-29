@@ -77,4 +77,26 @@ class CraftOutputProgressTest extends BootstrapTest {
                 List.of(new RootAllocation(new MaterialSource.ProducerOutput(targetPort), material, quantity)));
         return new CraftPlanGraph(1, List.of(), List.of(), List.of(root), List.of(), List.of());
     }
+
+    @Test
+    void detailedProgressReflectsIncrementalOperationsAndMachineCycleBeforeNodeCompletes() {
+        var furnaceHalfway = new CraftProgressSnapshot.NodeProgress(0, CraftProgressSnapshot.NodeState.RUNNING,
+                "minecraft:iron_ingot_from_smelting_raw_iron", "vanilla_furnace", new ItemStack(Items.IRON_INGOT),
+                26, 52, 26, "overworld@85,-60,155", CraftProgressSnapshot.Reason.NONE, "", false,
+                List.of(), false, MachineCycleProgress.of(100, 200));
+        var pickaxeWaiting = new CraftProgressSnapshot.NodeProgress(1, CraftProgressSnapshot.NodeState.BLOCKED,
+                "minecraft:iron_pickaxe", "generic", new ItemStack(Items.IRON_PICKAXE),
+                0, 20, 0, "", CraftProgressSnapshot.Reason.WAITING_MATERIALS, "", false);
+        var snapshot = new CraftProgressSnapshot(java.util.UUID.randomUUID(), 5,
+                CraftProgressSnapshot.Result.RUNNING, CraftProgressSnapshot.Reason.NONE,
+                0, 2, 1, null, List.of(furnaceHalfway, pickaxeWaiting));
+
+        assertEquals(0.5096f, CraftProgressOverlay.nodeProgressFraction(furnaceHalfway), 0.01f);
+        assertEquals(25, CraftProgressOverlay.detailedProgressPercent(snapshot));
+
+        var done = new CraftProgressSnapshot(snapshot.craftId(), CraftProgressSnapshot.TERMINAL_SEQUENCE,
+                CraftProgressSnapshot.Result.SUCCEEDED, CraftProgressSnapshot.Reason.NONE,
+                2, 2, 0, null, List.of(furnaceHalfway, pickaxeWaiting));
+        assertEquals(100, CraftProgressOverlay.detailedProgressPercent(done));
+    }
 }

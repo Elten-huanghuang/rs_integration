@@ -1,21 +1,19 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeDecoration;
+import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceLayout.Rect;
 import net.minecraft.client.gui.Font;
-import net.minecraft.network.chat.Component;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** 固定的工作区外框与按钮，全部使用原版批次绘制并保留明确的命中区域。 */
+/** 固定双栏工业终端外框与按钮，全部使用原版批次绘制并保留明确的命中区域。 */
 public final class PlanWorkspaceChrome {
-    private record Action(Rect bounds, Runnable callback) {}
+    private record Action(Rect bounds, Runnable callback, Runnable rightClick) {}
     private final Font font;
     private final List<Action> actions = new ArrayList<>();
 
@@ -24,97 +22,152 @@ public final class PlanWorkspaceChrome {
 
     public void begin(GuiGraphics g, PlanWorkspaceLayout layout) {
         actions.clear();
-        if (!CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).isGlass()) {
-            g.fill(0, 0, layout.frame().right() + layout.frame().x(),
-                    layout.frame().bottom() + layout.frame().y(), Color.SHADOW.value());
-            panel(g, layout.frame(), Color.FRAME, Color.NODE_BORDER);
+        CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
+        Rect frame = layout.frame();
+        Rect header = layout.header();
+        Rect inspector = layout.inspector();
+        Rect footer = layout.footer();
+
+        // 柔和半透明压暗衬底，保留后处理背景模糊的通透感，同时为窗体增加悬浮投影
+        int scrim = theme.isGlass() ? 0x16060A10
+                : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
+        g.fill(0, 0, frame.right() + frame.x(), frame.bottom() + frame.y(), scrim);
+
+        if (!theme.isGlass()) {
+            PlanUiDraw.dropShadow(g, frame.x(), frame.y(), frame.width(), frame.height(), 3);
+            panel(g, frame, Color.FRAME, Color.NODE_BORDER);
+            int hi = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x70FFFFFF : 0x16FFFFFF;
+            int lo = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x26000000 : 0x50000000;
+            g.fill(frame.x() + 1, frame.y() + 1, frame.right() - 1, frame.y() + 2, hi);
+            g.fill(frame.x() + 1, frame.bottom() - 2, frame.right() - 1, frame.bottom() - 1, lo);
+        } else {
+            PlanUiDraw.dropShadow(g, frame.x(), frame.y(), frame.width(), frame.height(), 2);
+            panel(g, frame, Color.FRAME, Color.NODE_BORDER);
         }
-        g.fill(layout.frame().x() + 1, layout.frame().y() + 1, layout.frame().right() - 1,
-                layout.header().bottom() + 2, Color.HEADER.value());
-        g.fill(layout.header().x(), layout.header().bottom() + 1,
-                layout.header().right(), layout.header().bottom() + 2, Color.BORDER.value());
-        panel(g, layout.summary(), Color.HEADER, Color.BORDER);
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).isGlass()) {
-            panel(g, layout.footer(), Color.HEADER, Color.BORDER);
-        }
-        g.fill(layout.footer().x(), layout.footer().y(), layout.footer().right(),
-                layout.footer().y() + 1, Color.BORDER.value());
-        CraftingThemeDecoration.frame(g, layout.frame().x(), layout.frame().y(), layout.frame().width(),
-                layout.frame().height(), CraftingUiTheme.current(CraftingUiTheme.Scope.TREE));
+
+        // 单行顶栏底板 + 底分割线
+        g.fill(header.x(), header.y(), header.right(), header.bottom(), Color.HEADER.value());
+        g.fill(header.x(), header.bottom(), header.right(), header.bottom() + 1, Color.BORDER.value());
+
+        // 右侧固定宽操作/详情栏底板 + 左分割线
+        g.fill(inspector.x(), inspector.y(), inspector.right(), inspector.bottom(), Color.PANEL.value());
+        g.fill(inspector.x() - 1, inspector.y(), inspector.x(), inspector.bottom(), Color.BORDER.value());
+
+        // 右下锚定执行区底板 + 顶分割线
+        int footerFill = theme.isGlass() ? Color.HEADER.value()
+                : PlanUiDraw.darken(Color.PANEL.value(), PlanUiDraw.isLight(Color.PANEL.value()) ? 0.04f : 0.14f);
+        g.fill(footer.x(), footer.y(), footer.right(), footer.bottom(), footerFill);
+        g.fill(footer.x(), footer.y(), footer.right(), footer.y() + 1, Color.BORDER.value());
+
+        CraftingThemeDecoration.frame(g, frame.x(), frame.y(), frame.width(), frame.height(), theme);
     }
 
     public static void panel(GuiGraphics g, Rect bounds, Color fill, Color border) {
-        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE) == CraftingUiTheme.VANILLA) {
+        if (CraftingUiTheme.current(CraftingUiTheme.Scope.TREE).usesVanillaEdges()) {
             CraftingUiStyle.raised(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill.value(), border.value(),
                     0xFFFFFFFF, Color.BACKGROUND.value());
             return;
         }
-        // 1.20.1 的 fill 在非托管模式下逐次 flush；两层圆角统一提交。
-        g.drawManaged(() -> {
-            PlanUiDraw.framed(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), 3, fill.value(), border.value());
-        });
+        g.drawManaged(() -> PlanUiDraw.framed(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                2, fill.value(), border.value()));
     }
 
     public void button(GuiGraphics g, Rect bounds, String label, boolean selected, boolean enabled,
                        int mouseX, int mouseY, Runnable callback) {
-        panel(g, bounds, selected ? Color.SELECTED : enabled && bounds.contains(mouseX, mouseY)
-                ? Color.HOVER : Color.BUTTON, selected ? Color.ACTIVE_BORDER : Color.BORDER);
+        button(g, bounds, label, selected, enabled, mouseX, mouseY, callback, null);
+    }
+
+    public void button(GuiGraphics g, Rect bounds, String label, boolean selected, boolean enabled,
+                       int mouseX, int mouseY, Runnable callback, Runnable rightClick) {
+        boolean hover = enabled && bounds.contains(mouseX, mouseY);
+        int fill = selected ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.BUTTON.value();
+        int border = selected || hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+        PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill, border, selected);
         String visible = fit(label, bounds.width() - 6);
+        int textColor = (!enabled ? Color.DISABLED : selected ? Color.ACCENT : Color.TEXT).value();
         g.drawString(font, visible, bounds.x() + (bounds.width() - font.width(visible)) / 2,
-                bounds.y() + (bounds.height() - font.lineHeight) / 2,
-                (enabled ? selected ? Color.ACCENT : Color.TEXT : Color.DISABLED).value(), false);
-        if (enabled) actions.add(new Action(bounds, callback));
+                PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()), textColor, false);
+        if (enabled) actions.add(new Action(bounds, callback, rightClick));
     }
 
-    public void heading(GuiGraphics g, String value, int x, int y, int width, float scale) {
-        g.pose().pushPose();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(scale, scale, 1);
-        g.drawString(font, Component.literal(fit(value, (int) (width / scale))).withStyle(ChatFormatting.BOLD),
-                0, 0, Color.TEXT.value(), false);
-        g.pose().popPose();
+    public void pillButton(GuiGraphics g, Rect bounds, String label, Color dotColor, boolean emphasized,
+                           int mouseX, int mouseY, Runnable callback) {
+        boolean hover = bounds.contains(mouseX, mouseY);
+        int fill = hover ? Color.HOVER.value() : Color.BUTTON.value();
+        int border = emphasized ? dotColor.value() : hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+        PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), fill, border, false);
+        String visible = fit(label, Math.max(8, bounds.width() - 16));
+        int contentW = 4 + 4 + font.width(visible);
+        int startX = bounds.x() + Math.max(4, (bounds.width() - contentW) / 2);
+        int dotY = bounds.y() + (bounds.height() - 4) / 2;
+        g.fill(startX, dotY, startX + 4, dotY + 4, dotColor.value());
+        label(g, visible, startX + 8, PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()),
+                Math.max(8, bounds.right() - (startX + 8) - 3), emphasized ? dotColor : Color.TEXT);
+        actions.add(new Action(bounds, callback, null));
     }
 
-    public void pill(GuiGraphics g, Rect bounds, String label, Color color) {
-        PlanUiDraw.rounded(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), bounds.height() / 2f,
-                (color == Color.WARNING ? Color.WARNING_BORDER : Color.ACTIVE_BORDER).value());
-        PlanUiDraw.rounded(g, bounds.x() + 1, bounds.y() + 1, bounds.width() - 2, bounds.height() - 2,
-                bounds.height() / 2f - 1, (color == Color.WARNING ? Color.WARNING_SURFACE : Color.SELECTED).value());
-        label(g, label, bounds.x() + 7, bounds.y() + (bounds.height() - font.lineHeight) / 2, bounds.width() - 14, color);
-    }
-
-    public void statusButton(GuiGraphics g, Rect bounds, String label, Color color,
+    public void segmentedTab(GuiGraphics g, Rect bounds, String label, boolean selected,
                              int mouseX, int mouseY, Runnable callback) {
         boolean hover = bounds.contains(mouseX, mouseY);
-        panel(g, bounds, hover ? Color.HOVER : color == Color.WARNING ? Color.WARNING_SURFACE : Color.SELECTED,
-                hover ? Color.ACTIVE_BORDER : color == Color.WARNING ? Color.WARNING_BORDER : Color.BORDER);
-        label(g, label, bounds.x() + 6, bounds.y() + (bounds.height() - font.lineHeight) / 2,
-                bounds.width() - 12, color);
-        actions.add(new Action(bounds, callback));
+        if (selected) {
+            // 选中态微凸页签 + 底部强调线，与外侧凹槽清晰区分不重影
+            PlanUiDraw.bevelButton(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                    Color.SELECTED.value(), Color.ACTIVE_BORDER.value(), false);
+            g.fill(bounds.x() + 2, bounds.bottom() - 2, bounds.right() - 2, bounds.bottom() - 1, Color.ACCENT.value());
+        } else if (hover) {
+            g.fill(bounds.x(), bounds.y(), bounds.right(), bounds.bottom(),
+                    PlanUiDraw.withAlpha(Color.HOVER.value(), 0xB8));
+        }
+        String visible = fit(label, bounds.width() - 6);
+        int textColor = (selected ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value();
+        g.drawString(font, visible, bounds.x() + (bounds.width() - font.width(visible)) / 2,
+                PlanUiDraw.textCenterY(font, bounds.y(), bounds.height()), textColor, false);
+        actions.add(new Action(bounds, callback, null));
+    }
+
+    public void registerHit(Rect bounds, Runnable leftClick, Runnable rightClick) {
+        actions.add(new Action(bounds, leftClick, rightClick));
     }
 
     public void label(GuiGraphics g, String value, int x, int y, int width, Color color) {
+        label(g, value, x, y, width, color.value());
+    }
+
+    public void label(GuiGraphics g, String value, int x, int y, int width, int argb) {
         String visible = fit(value, width);
         CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
         if (theme.isGlass() && !visible.isEmpty()) {
             g.fill(x - 1, y - 1, x + font.width(visible) + 1, y + font.lineHeight + 1,
-                    theme == CraftingUiTheme.FROSTED_GLASS ? 0x90F1F8FB : 0xA00D141C);
+                    theme.isLightGlass() ? 0xA8F1F7FB : 0xAC101720);
         }
-        g.drawString(font, visible, x, y, color.value(), theme == CraftingUiTheme.BLACK_GLASS);
+        g.drawString(font, visible, x, y, argb, theme.isDarkGlass());
     }
 
     public boolean click(double x, double y, int button) {
-        if (button != 0) return false;
+        if (button != 0 && button != 1) return false;
         List<Action> snapshot = List.copyOf(actions);
         for (int index = snapshot.size() - 1; index >= 0; index--) {
             Action action = snapshot.get(index);
-            if (action.bounds().contains(x, y)) { action.callback().run(); return true; }
+            if (action.bounds().contains(x, y)) {
+                if (button == 0 && action.callback() != null) {
+                    action.callback().run();
+                    return true;
+                }
+                if (button == 1 && action.rightClick() != null) {
+                    action.rightClick().run();
+                    return true;
+                }
+            }
         }
         return false;
     }
 
     public String fit(String text, int width) {
-        if (width <= 0) return "";
+        return fitText(font, text, width);
+    }
+
+    public static String fitText(Font font, String text, int width) {
+        if (width <= 0 || text == null) return "";
         return font.width(text) <= width ? text
                 : font.plainSubstrByWidth(text, Math.max(0, width - font.width("…"))) + "…";
     }
