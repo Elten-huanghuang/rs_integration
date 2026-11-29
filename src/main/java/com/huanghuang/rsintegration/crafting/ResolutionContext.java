@@ -139,11 +139,15 @@ final class ResolutionContext {
     private final Map<RecipeIndex.Entry, FixedScoreDemands> scoreGroups = new IdentityHashMap<>();
     boolean reuseScoreGroups = true;
     boolean skipTrivialSort = true;
+    boolean reuseCandidatePools = true;
+    boolean reuseScoreClaims = true;
     @Nullable CompatibilityProfile profile;
     private final Map<Recipe<?>, List<RecipeOutputSpec>> declaredRecipeOutputs = new IdentityHashMap<>();
     final Map<RecipeIndex.Entry, Set<CraftingResolver.StackKey>> candidateCycleInputs = new HashMap<>();
     @Nullable private Map<RecipeIndex.Entry, String> candidateRouteChecks;
+    @Nullable private Map<Item, CandidateEngine.CandidatePool> candidatePools;
     private final Map<Recipe<?>, ItemStack> sliceDeclaredResults = new IdentityHashMap<>();
+    private final Map<Recipe<?>, ModRecipeHandlers.Claim> sliceScoreClaims = new IdentityHashMap<>();
     long longestCallbackNanos;
     private long nextInventoryOrder;
 
@@ -171,6 +175,30 @@ final class ResolutionContext {
         if (candidateRouteChecks == null) candidateRouteChecks = new HashMap<>();
         else candidateRouteChecks.clear();
         sliceDeclaredResults.clear();
+        sliceScoreClaims.clear();
+    }
+
+    @Nullable List<IngredientSpec> contextualScoreInputs(Recipe<?> recipe, @Nullable List<IngredientSpec> declared) {
+        if (candidateRouteChecks == null || !reuseScoreClaims) {
+            return CraftPacketUtils.applyPlanningIngredientContext(recipe, player, declared);
+        }
+        if (declared == null) return null;
+        // 同一切片只复用处理器分发；上下文输入仍逐次读取，例如已安装的印模。
+        var claim = sliceScoreClaims.get(recipe);
+        if (claim == null) {
+            claim = ModRecipeHandlers.claimFor(recipe);
+            sliceScoreClaims.put(recipe, claim);
+        } else if (profile != null) {
+            profile.scoreClaimHits++;
+        }
+        var handler = claim.winner();
+        return handler == null ? declared : handler.getPlanningIngredients(recipe, player, declared);
+    }
+
+    @Nullable Map<Item, CandidateEngine.CandidatePool> candidatePools() {
+        if (candidateRouteChecks == null || !reuseCandidatePools) return null;
+        if (candidatePools == null) candidatePools = new HashMap<>();
+        return candidatePools;
     }
 
     ItemStack candidateDeclaredResult(Recipe<?> recipe) {
@@ -818,6 +846,16 @@ final class ResolutionContext {
     long countMatching(Ingredient ingredient) {
         if (ingredient.isEmpty()) return 0;
         long total = 0L;
+        if (ingredient.getClass() == Ingredient.class && extensionBudget == null) {
+            var options = ingredient.getItems();
+            if (options.length == 1 && !options[0].isEmpty() && !options[0].hasTag()) {
+                // 原版无 NBT 约束的单物品谓词已由物品桶匹配，数量仍从当前账本读取。
+                for (CachedStack cached : inventoryIndex.getOrDefault(options[0].getItem(), List.of())) {
+                    total = MaterialSources.saturatedAdd(total, counts.getOrDefault(cached.key, 0L));
+                }
+                return total;
+            }
+        }
         Set<Item> types = IngredientMatcher.itemTypesForMatching(ingredient);
         if (types == null) {
             for (var entry : counts.entrySet()) {

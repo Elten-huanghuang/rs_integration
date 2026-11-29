@@ -24,6 +24,10 @@ public final class HistoryStagesCompat {
 
     private HistoryStagesCompat() {}
 
+    public static boolean hasRecipeLocks() {
+        return bridge() != null;
+    }
+
     /** Returns whether History Stages currently denies this recipe to the player. */
     public static boolean isRecipeLocked(@Nullable Recipe<?> recipe,
                                          @Nullable ServerPlayer player) {

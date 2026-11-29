@@ -156,7 +156,7 @@ public final class AsyncPurePlanningService {
             inspection = PureDemandTreeInspector.inspectWithDeadline(routingGraph,
                     routing.available(), snapshot.recipeId(), repeatCount, routing.maxNodes(),
                     routing.catalystOutputs(), routing.catalystRecipes(), routing.incompatibleOutputs(),
-                    session.deadlineNanos());
+                    session.deadlineNanos(), !routing.incompatibleOutputs().isEmpty());
         } finally {
             PerformanceMonitor.recordDemandTreeInspection(System.nanoTime() - inspectionStarted);
         }
@@ -218,7 +218,7 @@ public final class AsyncPurePlanningService {
         setPhase(session, snapshot, PlanningSession.Phase.DEMAND_TREE);
         var inspection = PureDemandTreeInspector.inspectWithDeadline(graph, routing.available(),
                 snapshot.recipeId(), repeatCount, routing.maxNodes(), routing.catalystOutputs(),
-                routing.catalystRecipes(), routing.incompatibleOutputs(), session.deadlineNanos());
+                routing.catalystRecipes(), routing.incompatibleOutputs(), session.deadlineNanos(), false);
         if (!inspection.backgroundCompatible()) return null;
         // 复验只做有界尝试，不能把一次完整搜索预算额外花在旧路线的回溯上。
         int replayStates = (int) Math.min(maxSearchStates,

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
 import com.huanghuang.rsintegration.crafting.planning.FrozenRecipeBranch;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -501,9 +502,21 @@ public final class CraftingResolver {
             @Nullable Map<ResourceLocation, ResourceLocation> forced, boolean machineSlots, int timeoutMs,
             @Nullable ActiveRootRecipe root, Map<String, ItemStack> locks, PlanningPreferences preferences,
             FrozenRecipeBranch.Dispatcher dispatcher, BranchStockValidator validateStock, StockSnapshot extensionStock) {
+        return startHybridPreview(needed, available, level, player, endpoint, missing, forced,
+                machineSlots, timeoutMs, root, locks, preferences, dispatcher, validateStock, extensionStock,
+                CheckedRecipeBranches.EMPTY);
+    }
+
+    public static TypedPreview startHybridPreview(
+            List<ScaledIngredientSpec> needed, Map<StackKey, ? extends Number> available, Level level,
+            ServerPlayer player, @Nullable CraftStorageEndpoint endpoint, List<String> missing,
+            @Nullable Map<ResourceLocation, ResourceLocation> forced, boolean machineSlots, int timeoutMs,
+            @Nullable ActiveRootRecipe root, Map<String, ItemStack> locks, PlanningPreferences preferences,
+            FrozenRecipeBranch.Dispatcher dispatcher, BranchStockValidator validateStock, StockSnapshot extensionStock,
+            CheckedRecipeBranches checkedBranches) {
         var preview = startTypedPreview(needed, available, level, player, endpoint, missing, forced,
                 machineSlots, timeoutMs, root, locks, preferences, extensionStock);
-        if (extensionStock.isEmpty()) preview.context.hybrid = new HybridBranchPlanning(dispatcher, validateStock);
+        if (extensionStock.isEmpty()) preview.context.hybrid = new HybridBranchPlanning(dispatcher, validateStock, checkedBranches);
         return preview;
     }
 
@@ -914,11 +927,19 @@ public final class CraftingResolver {
 
     /** 必须在服务器线程推进；等待下一 tick 的时间不计入求解预算。 */
     public static final class TypedPreview {
+        /** 预算与提交同时触发时，归入支路暂停，重叠次数另记。 */
+        public record SliceStats(int budgetSlices, int branchPauseSlices, int branchPendingSlices,
+                                 int branchPauseAtBudgetSlices, long branchResumeWaitNanos) {}
+
         private final ResolutionContext context;
         private final PlanningStack.Job<List<RootDemand>> job;
         @Nullable
         private final PreviewCheckpoint checkpoint;
         private long suspendedAt;
+        private int budgetSlices;
+        private int branchPauseSlices;
+        private int branchPendingSlices;
+        private int branchPauseAtBudgetSlices;
         private CraftPlanGraph rawGraph;
         private CraftPlanGraph finishedGraph;
         private CraftPlanValidator.Validation validation;
@@ -943,18 +964,31 @@ public final class CraftingResolver {
             // 实际机器状态可能在两个切片之间改变，不跨切片复用其可用性。
             context.beginCandidateSlice();
             if (context.materialProfile != null) context.materialProfile.startSlice();
+            var hybrid = context.hybrid;
+            boolean waitingAtStart = hybrid != null && hybrid.waiting();
+            PlanningStack.SliceExit exit;
             try {
-                if (job.advance(sliceNanos, () -> allowed.getAsBoolean()
-                        && (context.hybrid == null || !context.hybrid.waiting())
-                        && (checkpoint == null || !context.timedOut()))) return true;
+                exit = job.advance(sliceNanos, () -> allowed.getAsBoolean()
+                        && (hybrid == null || !hybrid.waiting())
+                        && (checkpoint == null || !context.timedOut()));
             } finally {
                 if (context.materialProfile != null) context.materialProfile.endSlice();
             }
+            if (exit == PlanningStack.SliceExit.COMPLETE) return true;
             if (checkpoint != null && context.timeoutReached()) {
                 job.cancel();
                 throw new CraftingPlanningTimeoutException();
             }
             suspendedAt = System.nanoTime();
+            if (waitingAtStart) {
+                branchPendingSlices++;
+            } else if (hybrid != null && hybrid.waiting()) {
+                branchPauseSlices++;
+                if (exit == PlanningStack.SliceExit.BUDGET_EXHAUSTED) branchPauseAtBudgetSlices++;
+                hybrid.markPausedForBranch();
+            } else if (exit == PlanningStack.SliceExit.BUDGET_EXHAUSTED) {
+                budgetSlices++;
+            }
             return false;
         }
 
@@ -965,6 +999,17 @@ public final class CraftingResolver {
 
         public int admittedBranches() { return context.hybrid == null ? 0 : context.hybrid.accepted; }
 
+        public int submittedBranches() { return context.hybrid == null ? 0 : context.hybrid.submitted; }
+
+        public int reusedCheckedBranches() { return context.hybrid == null ? 0 : context.hybrid.reused; }
+
+        public long branchHandoffNanos() { return context.hybrid == null ? 0L : context.hybrid.workerHandoffNanos(); }
+
+        public SliceStats sliceStats() {
+            return new SliceStats(budgetSlices, branchPauseSlices, branchPendingSlices, branchPauseAtBudgetSlices,
+                    context.hybrid == null ? 0L : context.hybrid.workerResumeWaitNanos());
+        }
+
         public boolean waitingForBranch() { return context.hybrid != null && context.hybrid.waiting(); }
 
         public long longestCallbackNanos() { return context.longestCallbackNanos; }
@@ -974,9 +1019,12 @@ public final class CraftingResolver {
             context.materialProfile = new PreviewMaterialProfile(System::nanoTime, materialId);
         }
 
-        CompatibilityProfile profileCompatibility(boolean reuseGroups, boolean skipSort) {
+        CompatibilityProfile profileCompatibility(boolean reuseGroups, boolean skipSort, boolean reusePools,
+                                                  boolean reuseScoreClaims) {
             context.reuseScoreGroups = reuseGroups;
             context.skipTrivialSort = skipSort;
+            context.reuseCandidatePools = reusePools;
+            context.reuseScoreClaims = reuseScoreClaims;
             context.profile = new CompatibilityProfile();
             return context.profile;
         }

@@ -7,6 +7,8 @@ import java.util.function.Consumer;
 
 /** 配方、槽位和候选各自保存继续位置，深度不再占用 Java 调用栈。 */
 final class PlanningStack {
+    enum SliceExit { COMPLETE, BUDGET_EXHAUSTED, BLOCKED }
+
     private final Deque<Runnable> cleanup = new ArrayDeque<>();
     private Runnable next;
 
@@ -49,21 +51,21 @@ final class PlanningStack {
         }
 
         boolean advance(long sliceNanos) {
-            return advance(sliceNanos, () -> true);
+            return advance(sliceNanos, () -> true) == SliceExit.COMPLETE;
         }
 
-        boolean advance(long sliceNanos, BooleanSupplier allowed) {
+        SliceExit advance(long sliceNanos, BooleanSupplier allowed) {
             long started = System.nanoTime();
             try {
                 while (next != null) {
-                    if (!allowed.getAsBoolean()) return false;
+                    if (!allowed.getAsBoolean()) return SliceExit.BLOCKED;
                     Runnable action = next;
                     next = null;
                     action.run();
-                    if (next != null && System.nanoTime() - started >= sliceNanos) return false;
+                    if (next != null && System.nanoTime() - started >= sliceNanos) return SliceExit.BUDGET_EXHAUSTED;
                 }
                 if (!done || !cleanup.isEmpty()) throw new IllegalStateException("规划帧未完成");
-                return true;
+                return SliceExit.COMPLETE;
             } catch (RuntimeException | LinkageError failure) {
                 cancel();
                 throw failure;

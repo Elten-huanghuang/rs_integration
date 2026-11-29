@@ -23,6 +23,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Ingre
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler;
 import com.huanghuang.rsintegration.mods.malum.MalumVoidFavorVirtualRecipeHandler;
@@ -87,7 +88,7 @@ import static org.mockito.Mockito.withSettings;
 
 /** 固定配方由替身 handler 提供；库存分配、候选选择和分片使用生产代码。 */
 public final class PackTypedPlanningReplay extends BootstrapTest {
-    private static final long SLICE_NANOS = 5_000_000L;
+    private static final long SLICE_NANOS = Integer.getInteger("rsi.replay.sliceMs", 5) * 1_000_000L;
     private static final int ACTIVE_BUDGET_MS = Integer.parseInt(System.getProperty("rsi.replay.activeMs", "4000"));
     private static final int STEP_BUDGET = Integer.parseInt(System.getProperty("rsi.replay.maxSteps", "4096"));
     private static final boolean RESTOCK = Boolean.getBoolean("rsi.replay.restock");
@@ -411,7 +412,10 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
         var handoffBefore = PerformanceMonitor.planningLatency(PerformanceMonitor.PlanningLatencyPhase.HANDOFF_WAIT);
         int[] tick = {0};
         var job = hybrid ? PackReplayConfirmation.start(evidence, snapshot, requests, callbacks::add, () -> tick[0],
-                needed, level, player, missing, activeBudgetMs, activeRoot)
+                needed, level, player, missing, activeBudgetMs, activeRoot, material -> {
+                    var alias = aliases.get(material);
+                    return alias == null ? material : ImmutableRecipeGraphProjector.material(alias, true);
+                })
                 : CraftingResolver.startTypedPreview(needed, stock, level, player, null, missing, forced,
                 true, activeBudgetMs, new CraftingResolver.ActiveRootRecipe(target.recipeId(), aliases.get(target.output())),
                 Map.of(), PlanningPreferences.empty());
@@ -615,9 +619,10 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
             var workerAfter = PerformanceMonitor.planningLatency(PerformanceMonitor.PlanningLatencyPhase.HYBRID_WORKER);
             var queueAfter = PerformanceMonitor.planningLatency(PerformanceMonitor.PlanningLatencyPhase.QUEUE_WAIT);
             var handoffAfter = PerformanceMonitor.planningLatency(PerformanceMonitor.PlanningLatencyPhase.HANDOFF_WAIT);
-            System.out.printf("branch_%s mode=%s run=%d admitted=%d submitted=%d callbacks=%d voidFavorChecks=%d "
+            System.out.printf("branch_%s mode=%s run=%d admitted=%d submitted=%d checkedBranchesReused=%d callbacks=%d voidFavorChecks=%d "
                             + "workerMs=%.3f queueMs=%.3f handoffMs=%.3f slackGrants=%d slackYields=%d%n", label, mode, run,
-                    job.admittedBranches(), workerAfter.calls() - workerBefore.calls(), latestCallbacks, abilityChecks,
+                    job.admittedBranches(), workerAfter.calls() - workerBefore.calls(), job.reusedCheckedBranches(),
+                    latestCallbacks, abilityChecks,
                     (workerAfter.totalNanos() - workerBefore.totalNanos()) / 1e6,
                     (queueAfter.totalNanos() - queueBefore.totalNanos()) / 1e6,
                     (handoffAfter.totalNanos() - handoffBefore.totalNanos()) / 1e6,
@@ -714,9 +719,18 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
             if (compatMode == CompatMode.BASE) allocationBaseline = result;
             return;
         }
-        if (!allocationBaseline.allocations().equals(result.allocations())
+        if (allocationBaseline.nodes().size() != result.nodes().size()
+                || !allocationBaseline.allocations().equals(result.allocations())
                 || allocationBaseline.rootDemands().size() != result.rootDemands().size()) {
-            throw new IllegalStateException("评分或排序改变了消费者供料边");
+            throw new IllegalStateException("兼容求解优化改变了节点数或消费者供料边");
+        }
+        for (int i = 0; i < result.nodes().size(); i++) {
+            var expected = allocationBaseline.nodes().get(i);
+            var actual = result.nodes().get(i);
+            if (!expected.recipeId().equals(actual.recipeId()) || !expected.modTypeId().equals(actual.modTypeId())
+                    || expected.executions() != actual.executions()) {
+                throw new IllegalStateException("配方或执行次数发生变化：" + i);
+            }
         }
         for (int i = 0; i < result.rootDemands().size(); i++) {
             var expected = allocationBaseline.rootDemands().get(i);

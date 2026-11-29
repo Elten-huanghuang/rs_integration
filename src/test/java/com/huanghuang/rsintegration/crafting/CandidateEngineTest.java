@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -52,7 +54,7 @@ class CandidateEngineTest extends BootstrapTest {
     }
 
     @Test
-    void reusedScoreGroupsStillReadStockAndContextualInputs() {
+    void reusedScoreClaimsAndGroupsStillReadStockAndContextualInputs() {
         var ore = Ingredient.of(Items.RAW_IRON);
         var recipe = new BlastingRecipe(ResourceLocation.parse("test:score_context"), "", CookingBookCategory.MISC,
                 ore, new ItemStack(Items.IRON_INGOT), 0, 100);
@@ -60,24 +62,31 @@ class CandidateEngineTest extends BootstrapTest {
         var level = mock(Level.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         var handler = mock(ModRecipeHandler.class);
+        var nextHandler = mock(ModRecipeHandler.class);
         var current = new ArrayList<>(List.of(new IngredientSpec(ore, 1)));
         int[] calls = {0};
         when(handler.getPlanningIngredients(eq(recipe), isNull(), any())).thenAnswer(call -> {
             calls[0]++;
             return current;
         });
+        when(nextHandler.getPlanningIngredients(eq(recipe), isNull(), any()))
+                .thenReturn(List.of(new IngredientSpec(ore, 1)));
         try (var handlers = mockStatic(ModRecipeHandlers.class);
              var index = mockStatic(RecipeIndex.class);
              var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
-            handlers.when(() -> ModRecipeHandlers.claimFor(recipe)).thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
             handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
                     .thenReturn(new ItemStack(Items.IRON_INGOT));
             utils.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.copyOf(current));
+            handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
+                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)),
+                            new ModRecipeHandlers.Claim(nextHandler, List.of(nextHandler)));
+            handlers.clearInvocations();
             var ctx = new ResolutionContext(level, Map.of(Items.IRON_INGOT, List.of(entry)),
                     List.of(new ItemStack(Items.RAW_IRON)), null);
             ctx.deadlineNanos = Long.MAX_VALUE;
             ctx.profile = new CompatibilityProfile();
+            ctx.beginCandidateSlice();
             int stocked = diagnosticScore(ctx);
             ctx.beginUndo();
             assertTrue(ctx.consumeMatchingDetailed(ore, 1).complete());
@@ -89,6 +98,49 @@ class CandidateEngineTest extends BootstrapTest {
             assertEquals(stocked - 12, diagnosticScore(ctx));
             assertEquals(2, ctx.profile.groupHits);
             assertEquals(4, calls[0]);
+            assertEquals(3, ctx.profile.scoreClaimHits);
+            handlers.verify(() -> ModRecipeHandlers.claimFor(recipe));
+
+            ctx.beginCandidateSlice();
+            assertEquals(stocked, diagnosticScore(ctx));
+            handlers.verify(() -> ModRecipeHandlers.claimFor(recipe), times(2));
+            assertEquals(3, ctx.profile.scoreClaimHits);
+        }
+    }
+
+    @Test
+    void cachedScoreClaimDoesNotCacheCatalystAvailability() {
+        var catalyst = Ingredient.of(Items.BLAZE_ROD);
+        var recipe = new BlastingRecipe(ResourceLocation.parse("test:score_catalyst"), "", CookingBookCategory.MISC,
+                Ingredient.of(Items.RAW_IRON), new ItemStack(Items.IRON_INGOT), 0, 100);
+        var entry = new RecipeIndex.Entry(recipe, ModType.GENERIC, ResourceLocation.parse("minecraft:blasting"));
+        var level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var config = CommentedConfig.inMemory();
+        RSIntegrationConfig.SERVER_SPEC.correct(config);
+        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+        try (var handlers = mockStatic(ModRecipeHandlers.class);
+             var index = mockStatic(RecipeIndex.class);
+             var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
+            handlers.when(() -> ModRecipeHandlers.claimFor(recipe)).thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
+            handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
+                    .thenReturn(new ItemStack(Items.IRON_INGOT));
+            utils.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
+                    .thenReturn(List.of(new IngredientSpec(catalyst, 1, DemandRole.CATALYST)));
+            var ctx = new ResolutionContext(level, Map.of(Items.IRON_INGOT, List.of(entry)),
+                    List.of(new ItemStack(Items.BLAZE_ROD)), null);
+            ctx.deadlineNanos = Long.MAX_VALUE;
+            ctx.profile = new CompatibilityProfile();
+            ctx.beginCandidateSlice();
+            int stocked = diagnosticScore(ctx);
+            ctx.beginUndo();
+            assertTrue(ctx.consumeMatchingDetailed(catalyst, 1).complete());
+            assertEquals(stocked - 10 - RSIntegrationConfig.CATALYST_RECIPE_PREFERENCE_BONUS.get(), diagnosticScore(ctx));
+            ctx.rollback();
+            assertEquals(stocked, diagnosticScore(ctx));
+            assertEquals(2, ctx.profile.scoreClaimHits);
+        } finally {
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
         }
     }
 
@@ -171,6 +223,48 @@ class CandidateEngineTest extends BootstrapTest {
     }
 
     @Test
+    void candidatePoolReusesIndexAcrossSlicesButRanksAgainstRemainingStock() {
+        Level level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var oak = plankRecipe("test:oak_stick", Ingredient.of(Items.OAK_PLANKS));
+        var jungle = plankRecipe("test:jungle_stick", Ingredient.of(Items.JUNGLE_PLANKS));
+        var indexed = Map.of(Items.STICK, List.of(oak, jungle, oak));
+        var config = CommentedConfig.inMemory();
+        RSIntegrationConfig.SERVER_SPEC.correct(config);
+        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+        try (var index = mockStatic(RecipeIndex.class)) {
+            index.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
+            var ctx = new ResolutionContext(level, indexed,
+                    List.of(new ItemStack(Items.OAK_PLANKS, 2), new ItemStack(Items.JUNGLE_PLANKS)), null);
+            ctx.deadlineNanos = Long.MAX_VALUE;
+            ctx.materialProfile = new PreviewMaterialProfile(System::nanoTime, stack -> ResourceLocation.parse("test:stick"));
+            ctx.materialProfile.enter(Ingredient.of(Items.STICK));
+            ctx.beginCandidateSlice();
+            assertEquals(List.of(oak, jungle), CandidateEngine.findCandidates(Ingredient.of(Items.STICK), ctx));
+            ctx.beginUndo();
+            assertTrue(ctx.consumeMatchingDetailed(Ingredient.of(Items.OAK_PLANKS), 2).complete());
+            ctx.beginCandidateSlice();
+            assertEquals(List.of(jungle, oak), CandidateEngine.findCandidates(Ingredient.of(Items.STICK), ctx));
+            ctx.rollback();
+            assertEquals(List.of(oak, jungle), CandidateEngine.findCandidates(Ingredient.of(Items.STICK), ctx));
+            assertTrue(ctx.materialProfile.hottest().get(0).contains("scanned=3,scored=6"));
+
+            ctx.excludedRecipes = Set.of(oak.recipe().getId());
+            assertEquals(List.of(jungle), CandidateEngine.findCandidates(Ingredient.of(Items.STICK), ctx));
+            ctx.excludedRecipes = Set.of();
+            assertEquals(List.of(oak, jungle), CandidateEngine.findCandidates(Ingredient.of(Items.STICK), ctx));
+        } finally {
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        }
+    }
+
+    private static RecipeIndex.Entry plankRecipe(String id, Ingredient ingredient) {
+        var recipe = new ShapedRecipe(ResourceLocation.parse(id), "", CraftingBookCategory.MISC, 1, 2,
+                NonNullList.of(Ingredient.EMPTY, ingredient, ingredient), new ItemStack(Items.STICK, 4));
+        return new RecipeIndex.Entry(recipe, ModType.GENERIC, ResourceLocation.parse("minecraft:crafting"));
+    }
+
+    @Test
     void previewRechecksUnavailableMachineOnTheNextSlice() {
         Level level = mock(Level.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
@@ -204,6 +298,10 @@ class CandidateEngineTest extends BootstrapTest {
             assertEquals(1, probes[0]);
             ctx.beginCandidateSlice();
             assertEquals(List.of(entry), CandidateEngine.findCandidates(demand, ctx));
+            assertEquals(2, probes[0]);
+            RSIntegrationConfig.MULTIBLOCK_RECIPE_BLACKLIST.set(List.of(recipe.getId().toString()));
+            ctx.beginCandidateSlice();
+            assertTrue(CandidateEngine.findCandidates(demand, ctx).isEmpty());
             assertEquals(2, probes[0]);
         } finally {
             RSIntegrationConfig.SERVER_SPEC.setConfig(null);

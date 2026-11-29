@@ -13,7 +13,9 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
+import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
 import com.huanghuang.rsintegration.crafting.planning.FrozenRecipeBranch;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -26,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.BlastingRecipe;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
@@ -37,6 +40,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,23 +51,37 @@ import java.util.function.Consumer;
 final class HybridBranchPlanning {
     private final FrozenRecipeBranch.Dispatcher dispatcher;
     private final CraftingResolver.BranchStockValidator checkStock;
+    private final CheckedRecipeBranches checkedBranches;
     private Capture pending;
     int accepted;
     int submitted;
+    int reused;
+    private long workerHandoffNanos;
+    private long workerResumeWaitNanos;
     private String lastBoundary = "";
 
     String summary() {
-        return "submitted=" + submitted + " accepted=" + accepted + " boundary=" + lastBoundary;
+        return "submitted=" + submitted + " accepted=" + accepted + " reused=" + reused + " boundary=" + lastBoundary;
     }
+
+    long workerHandoffNanos() { return workerHandoffNanos; }
+    long workerResumeWaitNanos() { return workerResumeWaitNanos; }
     private final Map<FrozenRecipeBranch, FrozenRecipeBranch.Candidate> singleSteps = new HashMap<>();
     private final Map<StackKey, MaterialRef> identities = new HashMap<>();
+    private final Map<Recipe<?>, Boolean> fixedGrids = new IdentityHashMap<>();
 
-    HybridBranchPlanning(FrozenRecipeBranch.Dispatcher dispatcher, CraftingResolver.BranchStockValidator checkStock) {
+    HybridBranchPlanning(FrozenRecipeBranch.Dispatcher dispatcher, CraftingResolver.BranchStockValidator checkStock,
+                         CheckedRecipeBranches checkedBranches) {
         this.dispatcher = dispatcher;
         this.checkStock = checkStock;
+        this.checkedBranches = checkedBranches;
     }
 
     boolean waiting() { return pending != null; }
+
+    void markPausedForBranch() {
+        pending.pausedForWorker = true;
+    }
 
     void cancel() { pending = null; }
 
@@ -75,13 +93,19 @@ final class HybridBranchPlanning {
     boolean start(RecipeIndex.Entry entry, ResolutionContext context, int depth, int batches,
                   List<ResourceLocation> alternatives, List<String> alternativeTypes, ItemStack output,
                   PlanningStack stack, Runnable fallback, Consumer<Boolean> done) {
-        Class<?> type = entry.recipe().getClass();
-        if (!nativeMachine(type) && type != ShapedRecipe.class && type != ShapelessRecipe.class) return false;
         if (output == null || output.isEmpty() || !context.activeConversionFamilies.isEmpty()) return false;
+        if (!nativeMachine(entry.recipe().getClass()) && !fixedGrid(entry)) return false;
         var capture = new Capture(context, entry, output, batches, alternatives, alternativeTypes, stack, fallback, done);
         capture.queue.add(new Visit(entry, StackKey.of(output, true), depth));
         stack.resume(capture::advance);
         return true;
+    }
+
+    private boolean fixedGrid(RecipeIndex.Entry entry) {
+        return entry.modType() == ModType.GENERIC
+                && (entry.recipe() instanceof ShapedRecipe || entry.recipe() instanceof ShapelessRecipe)
+                && fixedGrids.computeIfAbsent(entry.recipe(), recipe ->
+                        CraftPacketUtils.isFixedCraftingGrid((CraftingRecipe) recipe));
     }
 
     private record Visit(RecipeIndex.Entry entry, StackKey output, int depth) {}
@@ -107,6 +131,9 @@ final class HybridBranchPlanning {
         FrozenRecipeBranch frozen;
         int cursor;
         boolean transaction;
+        boolean replayed;
+        boolean pausedForWorker;
+        long deliveredAtNanos;
         String checking;
 
         Capture(ResolutionContext ctx, RecipeIndex.Entry root, ItemStack output, int batches,
@@ -158,21 +185,64 @@ final class HybridBranchPlanning {
                 frozen = new FrozenRecipeBranch(producers, stock, new IngredientRef(List.of(name(target)), quantity),
                         operations.size(), RSIntegrationConfig.CRAFTING_PURE_SEARCH_MAX_STATES.get());
                 candidate = operations.size() == 1 ? singleSteps.get(frozen) : null;
+                if (candidate == null) {
+                    candidate = replayCheckedSteps(checkedBranches.stepsFor(root.recipe().getId(), batches), quantity);
+                    replayed = candidate != null;
+                }
                 stack.resume(this::validate);
                 if (candidate != null) return;
                 pending = this;
                 submitted++;
+                long submittedAt = System.nanoTime();
                 dispatcher.submit(frozen, result -> {
                     if (pending == this) {
+                        long deliveredAt = System.nanoTime();
+                        workerHandoffNanos += deliveredAt - submittedAt;
                         candidate = result;
                         if (result != null && operations.size() == 1 && singleSteps.size() < StepExecutor.maxSteps()) {
                             singleSteps.put(frozen, result);
                         }
+                        if (pausedForWorker) deliveredAtNanos = System.nanoTime();
                         pending = null;
                     }
                 });
             } finally {
                 PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.HYBRID_CAPTURE, System.nanoTime() - start);
+            }
+        }
+
+        private FrozenRecipeBranch.Candidate replayCheckedSteps(List<CheckedRecipeBranches.Step> steps, long quantity) {
+            if (steps.isEmpty() || steps.size() != operations.size()
+                    || !steps.get(steps.size() - 1).recipeId().equals(root.recipe().getId())) return null;
+            // 沿已选路线反算每步批数。库存已被前面的兼容支路占用、或已补出产物时，旧批数不能直接沿用。
+            var demand = new HashMap<MaterialRef, Long>();
+            demand.put(name(target), quantity);
+            var remaining = new HashMap<>(frozen.stock());
+            var seen = new HashSet<ResourceLocation>();
+            try {
+                for (int i = steps.size() - 1; i >= 0; i--) {
+                    var step = steps.get(i);
+                    var operation = operations.get(step.recipeId());
+                    if (operation == null || !seen.add(step.recipeId()) || !ImmutableRecipeGraphProjector.material(
+                            operation.output().toStack(), true).equals(step.output())) return null;
+                    var output = name(operation.output());
+                    long wanted = demand.getOrDefault(output, 0L);
+                    long stocked = remaining.getOrDefault(output, 0L);
+                    if (wanted <= stocked || step.batches() != 1L + (wanted - stocked - 1L) / operation.yield()) return null;
+                    demand.remove(output);
+                    remaining.put(output, Math.multiplyExact(step.batches(), operation.yield()) - (wanted - stocked));
+                    for (Slot slot : operation.slots()) {
+                        demand.merge(name(slot.key()), Math.multiplyExact(step.batches(), slot.count()), Math::addExact);
+                    }
+                }
+                for (var need : demand.entrySet()) {
+                    long have = remaining.getOrDefault(need.getKey(), 0L);
+                    if (have < need.getValue()) return null;
+                    remaining.put(need.getKey(), have - need.getValue());
+                }
+                return new FrozenRecipeBranch.Candidate(steps.stream().map(CheckedRecipeBranches.Step::planned).toList(), remaining);
+            } catch (ArithmeticException overflow) {
+                return null;
             }
         }
 
@@ -187,9 +257,7 @@ final class HybridBranchPlanning {
             boolean machine = nativeMachine(type);
             checking = "handler";
             if (claim.ambiguous() || handler != null && !handler.supportsFixedBranchPlanning(recipe)) return false;
-            if (machine ? !(handler instanceof VanillaMachineRecipeHandler)
-                    : entry.modType() != ModType.GENERIC
-                    || type != ShapedRecipe.class && type != ShapelessRecipe.class) return false;
+            if (machine ? !(handler instanceof VanillaMachineRecipeHandler) : !fixedGrid(entry)) return false;
             var output = recipe.getResultItem(ctx.level.registryAccess());
             checking = "output";
             if (output.isEmpty() || !StackKey.of(output, true).equals(visit.output())) return false;
@@ -220,14 +288,16 @@ final class HybridBranchPlanning {
                 inputs.add(new IngredientRef(List.of(name(key)), spec.count()));
                 slots.add(new Slot(predicate, key, spec.count()));
                 if (available == 0 && discovered.add(key)) {
-                    // 只有唯一的普通网格生产者可继续展开。其余路线回到原候选筛选与机器探测。
+                    // 只展开唯一且语义固定的生产者；机器绑定仍在服务端读。
                     var indexed = ctx.index.getOrDefault(key.item(), List.of());
                     checking = "producer";
                     if (indexed.size() != 1 || ctx.isNoRecipe(predicate)) return false;
                     var child = indexed.get(0);
-                    if (child.modType() != ModType.GENERIC || !(child.recipe() instanceof CraftingRecipe)
-                            || ctx.excludedRecipes.contains(child.recipe().getId())
-                            || !CandidateEngine.safeFrozenGrid(child, options[0], ctx)) return false;
+                    if (ctx.excludedRecipes.contains(child.recipe().getId())) return false;
+                    if (fixedGrid(child)) {
+                        if (!CandidateEngine.safeFrozenGrid(child, options[0], ctx)) return false;
+                    } else if (!nativeMachine(child.recipe().getClass())
+                            || !CandidateEngine.safeFrozenMachine(child, ctx)) return false;
                     queue.add(new Visit(child, key, visit.depth() + 1));
                 }
             }
@@ -241,6 +311,7 @@ final class HybridBranchPlanning {
         }
 
         void validate() {
+            if (pausedForWorker) workerResumeWaitNanos += System.nanoTime() - deliveredAtNanos;
             ctx.materialStage(PreviewMaterialProfile.Stage.VALIDATE);
             long start = System.nanoTime();
             try {
@@ -302,6 +373,7 @@ final class HybridBranchPlanning {
                     transaction = false;
                     stack.leave();
                     accepted++;
+                    if (replayed) reused++;
                     stack.complete(done, true);
                     return;
                 }
@@ -325,6 +397,11 @@ final class HybridBranchPlanning {
         }
 
         boolean apply(Operation op, int count) {
+            var entry = op.entry();
+            boolean terminal = entry == root;
+            if (!terminal && nativeMachine(entry.recipe().getClass())
+                    ? !CandidateEngine.safeFrozenMachine(entry, ctx)
+                    : !CandidateEngine.frozenRouteStillAvailable(entry, ctx)) return false;
             var id = ctx.allocateNodeId();
             List<InputDemand> inputs = new ArrayList<>();
             for (Slot slot : op.slots()) {
@@ -335,8 +412,6 @@ final class HybridBranchPlanning {
                 supply.slices().forEach(slice -> ctx.addAllocation(port, slice));
                 inputs.add(new InputDemand(port, slot.predicate(), supply.supplied(), DemandRole.CONSUMED, slot.key().toStack()));
             }
-            var entry = op.entry();
-            boolean terminal = entry == root;
             var step = new ResolutionStep(entry.recipe().getId(), entry.modType(), entry.recipeTypeId(),
                     terminal ? alternatives : List.of(), terminal ? alternativeTypes : List.of(), false, count);
             var output = new OutputPortId(id, 0);

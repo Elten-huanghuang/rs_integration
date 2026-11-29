@@ -166,6 +166,7 @@ import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -981,6 +982,9 @@ public final class RSIntegrationMod {
                 RecipeIndex.invalidate();
                 RecipeIndex.warmUp(e.getPlayerList().getServer().overworld());
             }
+        });
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, (TickEvent.ServerTickEvent e) -> {
+            if (e.phase == TickEvent.Phase.END) CraftRequestCoordinator.tickTypedPreviewRequests(e.getServer(), e.haveTime());
         });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent e) -> {
             if (e.phase == TickEvent.Phase.END) {

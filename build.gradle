@@ -538,6 +538,7 @@ tasks.register('packPlanningReplay', JavaExec) {
     args providers.gradleProperty('packPlanningTyped').getOrElse('false')
     systemProperty 'rsi.replay.maxSteps', providers.gradleProperty('packPlanningMaxSteps').getOrElse('4096')
     systemProperty 'rsi.replay.activeMs', providers.gradleProperty('packPlanningActiveMs').getOrElse('4000')
+    systemProperty 'rsi.replay.sliceMs', providers.gradleProperty('packPlanningSliceMs').getOrElse('5')
     systemProperty 'rsi.replay.restock', providers.gradleProperty('packPlanningRestock').getOrElse('false')
     systemProperty 'rsi.replay.hybrid', providers.gradleProperty('packPlanningHybrid').getOrElse('false')
     systemProperty 'rsi.planning.wholeOrderStockRanking', providers.gradleProperty('packPlanningWholeOrderRanking').getOrElse('false')

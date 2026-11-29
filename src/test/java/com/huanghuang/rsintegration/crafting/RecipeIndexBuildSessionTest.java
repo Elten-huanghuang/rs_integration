@@ -4,11 +4,15 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistBatchDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRSModule;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.common.util.LazyOptional;
@@ -20,6 +24,9 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
@@ -44,9 +51,11 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.BeforeAll;
@@ -119,6 +128,83 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         when(recipe.getResultItem(any())).thenReturn(new ItemStack(Items.PAPER));
         when(recipe.getIngredients()).thenReturn(NonNullList.create());
         return recipe;
+    }
+
+    @Test
+    void legendaryInkBottlingIsCoveredAndReplaysAsACauldronStep() throws Exception {
+        withServer((level, manager) -> {
+            IronSpellBooksRSModule.INSTANCE.registerModType();
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            ResourceLocation inkId = new ResourceLocation("irons_spellbooks:legendary_ink");
+            var inkFluid = InkFluidTestFixtures.ink("legendary_ink", 250);
+            var inkItem = ForgeRegistries.ITEMS.getValue(inkId);
+            var bottle = InkFluidTestFixtures.bottleRecipe(new ResourceLocation("rs_integration",
+                    "irons_spellbooks/alchemist/bottle/irons_spellbooks/alchemist_cauldron/empty_legendary_ink"),
+                    inkFluid, new ItemStack(inkItem));
+            var potion = InkFluidTestFixtures.bottleRecipe(new ResourceLocation("test:potion_bottling"),
+                    new FluidStack(Fluids.WATER, 250), new ItemStack(Items.POTION));
+            Ingredient inkInput = Ingredient.of(inkItem);
+            var target = new ShapelessRecipe(new ResourceLocation("test:ink_consumer"), "",
+                    CraftingBookCategory.MISC, new ItemStack(Items.NETHER_STAR),
+                    NonNullList.of(Ingredient.EMPTY, inkInput));
+            doReturn(List.of(target)).when(manager).getRecipes();
+            RecipeIndex.BuildSession session = newSession(level);
+            // 从真实配方对象开始，走合成目录与原生炼金锅目录共用的索引阶段。
+            session.ironRecipes = List.<IronSpellBooksRecipe>of().iterator();
+            session.alchemistRecipes = List.of(bottle, potion).iterator();
+            session.sourceStep = 8;
+            assertTrue(session.advance(Long.MAX_VALUE));
+            var result = RecipeIndex.finalizeBuild(session.input());
+            var graph = result.graph();
+            var node = graph.recipesById().get(bottle.getId());
+            assertNotNull(node);
+            assertEquals(IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE, node.modTypeId());
+            assertEquals(new ResourceLocation("irons_spellbooks:alchemist_cauldron"), node.recipeTypeId());
+            assertNotNull(graph.recipesById().get(target.getId()));
+            assertTrue(result.incompatibleOutputs().contains(new ResourceLocation("minecraft:potion")));
+            assertFalse(result.incompatibleOutputs().contains(inkId));
+
+            var tokenItem = InkFluidTestFixtures.tokenItem();
+            StackKey ink = StackKey.of(InkFluidSupport.token(tokenItem, inkFluid), true);
+            StackKey wrongInk = StackKey.of(InkFluidSupport.token(tokenItem,
+                    InkFluidTestFixtures.ink("epic_ink", 500)), true);
+            StackKey glass = StackKey.of(new ItemStack(Items.GLASS_BOTTLE), true);
+            Map<StackKey, Long> stock = Map.of(ink, 500L, glass, 2L);
+            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, target.getId(),
+                    stock, Map.of(), graph, "storage", "machines", false);
+            CompletableFuture<AsyncPurePlanningService.RoutedPlan> answer = new CompletableFuture<>();
+            try (var coordinator = new AsyncPlanningCoordinator(1, 1)) {
+                new AsyncPurePlanningService(coordinator).submitRouted(snapshot,
+                        AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(), 128,
+                                Set.of(), Set.of(), result.incompatibleOutputs()),
+                        2, Runnable::run, 30, 10_000, 1_000, 5_000,
+                        answer::complete, answer::completeExceptionally);
+                var routed = answer.get(10, TimeUnit.SECONDS);
+                assertEquals(PurePlanningCoverage.Status.COMPLETE, routed.coverage().status());
+                assertNotNull(routed.plan());
+                assertTrue(routed.plan().feasible());
+                var execution = PurePlanGraphAdapter.toInputGraph(routed.plan(), stock,
+                        List.of(ScaledIngredientSpec.of(new IngredientSpec(inkInput, 1), 2)));
+                CraftPlanValidator.validate(execution);
+                assertEquals(1, execution.nodes().size());
+                var step = execution.nodes().get(0);
+                assertEquals(bottle.getId(), step.recipeId());
+                assertEquals(2, step.executions());
+                assertInstanceOf(IronAlchemistBatchDelegate.class, ModType.byId(step.modTypeId()).createDelegate());
+                assertEquals(500L, step.inputs().get(0).quantity());
+                assertTrue(InkFluidSupport.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
+                assertEquals(2L, step.inputs().get(1).quantity());
+                assertTrue(step.inputs().get(1).displayHint().is(Items.GLASS_BOTTLE));
+            }
+            var roots = List.of(new IngredientRef(List.of(node.output()), 2));
+            for (var insufficient : List.of(
+                    Map.of(wrongInk, 500L, glass, 2L),
+                    Map.of(ink, 499L, glass, 2L),
+                    Map.of(ink, 500L, glass, 1L))) {
+                assertFalse(PureRecipePlanner.resolve(graph,
+                        ImmutableRecipeGraphProjector.projectAvailability(insufficient), roots, 30).feasible());
+            }
+        });
     }
 
     @Test

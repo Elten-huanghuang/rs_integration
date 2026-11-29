@@ -66,7 +66,7 @@ public final class PerformanceMonitor {
     public enum PlanningLatencyPhase {
         PREPARATION, QUEUE_WAIT, HANDOFF_WAIT, BINDING_CAPTURE, TYPED_SLICE, TYPED_GRAPH, TYPED_ESTIMATE, TYPED_ASSEMBLY,
         HYBRID_CAPTURE, HYBRID_WORKER, HYBRID_VALIDATE, HYBRID_MERGE, DYNAMIC_ROUTE, GRAPH_VALIDATE,
-        BRANCH_SLACK, BRANCH_SLACK_YIELD
+        BRANCH_SLACK, BRANCH_SLACK_YIELD, BACKGROUND_SLICE_WAIT, TYPED_QUEUE_WAIT
     }
     private static final AtomicLongArray planningLatencyCalls =
             new AtomicLongArray(PlanningLatencyPhase.values().length);
@@ -366,6 +366,8 @@ public final class PerformanceMonitor {
              + " queued=" + planningQueueDepth.get()
              + " previewPrepare=" + planningLatencySummary(PlanningLatencyPhase.PREPARATION)
              + " queueWait=" + planningLatencySummary(PlanningLatencyPhase.QUEUE_WAIT)
+             + " backgroundSliceWait=" + planningLatencySummary(PlanningLatencyPhase.BACKGROUND_SLICE_WAIT)
+             + " typedQueueWait=" + planningLatencySummary(PlanningLatencyPhase.TYPED_QUEUE_WAIT)
              + " handoffWait=" + planningLatencySummary(PlanningLatencyPhase.HANDOFF_WAIT)
              + " bindingCapture=" + planningLatencySummary(PlanningLatencyPhase.BINDING_CAPTURE)
              + " typedSlice=" + planningLatencySummary(PlanningLatencyPhase.TYPED_SLICE)

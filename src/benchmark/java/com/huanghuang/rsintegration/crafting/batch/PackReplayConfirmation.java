@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
@@ -33,6 +34,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.IntSupplier;
+import java.util.function.UnaryOperator;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
@@ -54,7 +56,7 @@ public final class PackReplayConfirmation {
 
     public static CraftingResolver.TypedPreview start(RouteEvidence evidence, PlanningSnapshot snapshot, PlanRequestService requests,
             Executor server, IntSupplier tick, List<ScaledIngredientSpec> roots, Level level, ServerPlayer player,
-            List<String> missing, int timeout, CraftingResolver.ActiveRootRecipe root) {
+            List<String> missing, int timeout, CraftingResolver.ActiveRootRecipe root, UnaryOperator<MaterialRef> outputAlias) {
         var route = CraftPlanDecisionRules.completedRoute(snapshot, false, true, evidence.inspection(),
                 evidence.pure(), evidence.coverage(), Set.of(), false);
         if (route.action() != CraftPlanDecisionRules.PlannerAction.RUN_TYPED) {
@@ -64,8 +66,10 @@ public final class PackReplayConfirmation {
                 snapshot.recipeId(), route.action(), route.reason(),
                 evidence.pure() == null ? "SKIPPED" : evidence.pure().status(), evidence.coverage().status(),
                 evidence.coverage().noSupply());
+        var branches = CraftPlanningApplicationService.checkedBranchesForRoute(route.reason(), evidence.inspection());
         return CraftPlanningApplicationService.startCompatiblePreview(snapshot, requests, server, tick,
-                types -> snapshot.availableItems(), roots, level, player, null, missing, true, timeout, root, Map.of());
+                types -> snapshot.availableItems(), roots, level, player, null, missing, true, timeout, root, Map.of(),
+                false, branches.mapOutputs(outputAlias));
     }
 
     public static void verify(RecipeManager recipes, PlanResponse plan, PlanResponse displayed, long requestId,

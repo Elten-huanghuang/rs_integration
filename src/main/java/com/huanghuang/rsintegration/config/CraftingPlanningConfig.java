@@ -5,9 +5,11 @@ public record CraftingPlanningConfig(int workers, int queueCapacity,
                                      int maxSearchStates, int maxMemoizedFailures,
                                      int maxDemandTreeNodes, int pureTimeoutMs,
                                      int typedPreviewTimeoutMs, int sliceMs, int backgroundTimeoutMs) {
-    /** Minecraft 的 20 TPS 周期；限制每个计算通道在此周期内的活跃时间。 */
+    /** 后台通道的调度周期；与服务器 tick 独立。 */
     public static final int PERIOD_MS = 1000 / 20;
     public static final int DEFAULT_SLICE_MS = 5;
+    public static final int DEFAULT_TYPED_IDLE_SLICE_MS = 20;
+    public static final int DEFAULT_BACKGROUND_SLICE_MS = PERIOD_MS;
     public static final int DEFAULT_BACKGROUND_TIMEOUT_MS = 0;
 
     public CraftingPlanningConfig(int workers, int queueCapacity, int maxSearchStates,
@@ -15,7 +17,7 @@ public record CraftingPlanningConfig(int workers, int queueCapacity,
                                   int pureTimeoutMs, int typedPreviewTimeoutMs) {
         this(workers, queueCapacity, maxSearchStates, maxMemoizedFailures,
                 maxDemandTreeNodes, pureTimeoutMs, typedPreviewTimeoutMs,
-                DEFAULT_SLICE_MS, DEFAULT_BACKGROUND_TIMEOUT_MS);
+                DEFAULT_BACKGROUND_SLICE_MS, DEFAULT_BACKGROUND_TIMEOUT_MS);
     }
     public static final int MIN_WORKERS = 1;
     public static final int MAX_WORKERS = 8;
@@ -73,7 +75,7 @@ public record CraftingPlanningConfig(int workers, int queueCapacity,
                 RSIntegrationConfig.CRAFTING_PURE_DEMAND_MAX_NODES.get(),
                 RSIntegrationConfig.CRAFTING_PURE_PLANNING_TIMEOUT_MS.get(),
                 RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.get(),
-                RSIntegrationConfig.CRAFTING_PLANNING_SLICE_MS.get(),
+                RSIntegrationConfig.CRAFTING_PLANNING_BACKGROUND_SLICE_MS.get(),
                 RSIntegrationConfig.CRAFTING_PLANNING_BACKGROUND_TIMEOUT_MS.get());
     }
 

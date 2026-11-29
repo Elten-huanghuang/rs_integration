@@ -706,10 +706,7 @@ public final class CraftingPlanScreen extends Screen {
         if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
         }
-        planRefreshTick = ticksOpen + 10;
-        responseRequests.scheduleRefresh();
-        planExtensions.invalidate();
-        updateConfirmButton();
+        schedulePlanRefresh();
     }
 
     private void cycleStorageTarget() {
@@ -962,8 +959,13 @@ public final class CraftingPlanScreen extends Screen {
     private void requestPlanRefresh() {
         if (currentRepeat == lastRefreshCount) return;
         lastRefreshCount = currentRepeat;
-        planRefreshTick = ticksOpen + 10;
-        responseRequests.scheduleRefresh();
+        schedulePlanRefresh();
+    }
+
+    private void schedulePlanRefresh() {
+        planRefreshTick = ticksOpen + 4;
+        long supersededRequestId = responseRequests.scheduleRefresh();
+        if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
         planExtensions.invalidate();
         updateConfirmButton();
     }

@@ -45,7 +45,7 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
     }
 
     AsyncPlanningCoordinator(int parallelism, int queueCapacity, ThreadFactory threadFactory) {
-        this(parallelism, queueCapacity, CraftingPlanningConfig.DEFAULT_SLICE_MS,
+        this(parallelism, queueCapacity, CraftingPlanningConfig.DEFAULT_BACKGROUND_SLICE_MS,
                 CraftingPlanningConfig.DEFAULT_BACKGROUND_TIMEOUT_MS, threadFactory);
     }
 

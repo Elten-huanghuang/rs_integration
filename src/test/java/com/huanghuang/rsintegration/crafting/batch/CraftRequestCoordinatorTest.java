@@ -23,6 +23,19 @@ import static org.mockito.Mockito.when;
 
 class CraftRequestCoordinatorTest extends BootstrapTest {
     @Test
+    void typedPreviewBorrowsOnlyAvailableTickTimeAndKeepsTheBaseOnBusyTicks() {
+        long ms = 1_000_000L;
+        long base = 5 * ms;
+        long idleMax = 20 * ms;
+        assertEquals(idleMax, CraftRequestCoordinator.typedPreviewBudgetNanos(base, idleMax, 40 * ms, true));
+        assertEquals(8 * ms, CraftRequestCoordinator.typedPreviewBudgetNanos(base, idleMax, 20 * ms, true));
+        assertEquals(base, CraftRequestCoordinator.typedPreviewBudgetNanos(base, idleMax, 13 * ms, true));
+        assertEquals(base, CraftRequestCoordinator.typedPreviewBudgetNanos(base, idleMax, 40 * ms, false));
+        assertEquals(base, CraftRequestCoordinator.typedPreviewBudgetNanos(base, idleMax, 0L, true));
+        assertEquals(base, CraftRequestCoordinator.typedPreviewBudgetNanos(base, 0L, 40 * ms, true));
+    }
+
+    @Test
     void cancelRemovesOnlyTheMatchingPreviewFromBothQueues() {
         ServerPlayer player = mock(ServerPlayer.class);
         ServerPlayer otherPlayer = mock(ServerPlayer.class);

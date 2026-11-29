@@ -177,6 +177,20 @@ class PlanResponseRequestStateTest {
     }
 
     @Test
+    void quantityEditCancelsOnlyItsOwnPendingPreviewOnceDuringDebounce() {
+        var state = new PlanResponseRequestState(10L, POPPY);
+        assertEquals(0L, state.scheduleRefresh());
+        assertEquals(0L, state.beginPreview(11L, POPPY));
+        assertEquals(11L, state.scheduleRefresh());
+        assertEquals(0L, state.scheduleRefresh());
+        assertEquals(RECALCULATE, state.confirmation(false, false, true));
+        state.beginPreview(12L, POPPY);
+        assertFalse(state.accept(11L, POPPY));
+        assertTrue(state.accept(12L, POPPY));
+        assertEquals(EXECUTE, state.confirmation(false, false, true));
+    }
+
+    @Test
     void keepingTheOldTreeAfterAFailedPreviewRequiresARefreshBeforeExecution() {
         PlanResponseRequestState state = new PlanResponseRequestState(10L, POPPY);
         state.beginPreview(11L, POPPY);

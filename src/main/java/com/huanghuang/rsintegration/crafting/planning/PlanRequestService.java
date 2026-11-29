@@ -52,7 +52,7 @@ public final class PlanRequestService implements AutoCloseable {
                               int maxSearchStates, int maxMemoizedFailures,
                               int pureTimeoutMs) {
         this(parallelism, queueCapacity, maxSearchStates, maxMemoizedFailures, pureTimeoutMs,
-                CraftingPlanningConfig.DEFAULT_SLICE_MS, CraftingPlanningConfig.DEFAULT_BACKGROUND_TIMEOUT_MS);
+                CraftingPlanningConfig.DEFAULT_BACKGROUND_SLICE_MS, CraftingPlanningConfig.DEFAULT_BACKGROUND_TIMEOUT_MS);
     }
 
     public PlanRequestService(int parallelism, int queueCapacity, int maxSearchStates,

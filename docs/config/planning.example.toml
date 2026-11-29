@@ -19,9 +19,13 @@ craftingPureSearchMaxStates = 65536
 craftingPureSearchMaxMemoizedFailures = 8192
 craftingPurePlanningTimeoutMs = 1500
 
-# 后台预览保留搜索现场分片续算；每个并行通道每 50ms 最多活跃 5ms。
-# 时间片在检查点执行，单次第三方调用不能被硬中断。范围 1～50ms。
+# 兼容预览在服务器主线程每 tick 的共享基础预算。单次第三方调用不能被硬中断。
 craftingPlanningSliceMs = 5
+# tick 余量充足时的兼容预览总预算上限，保留约 12ms 余量；0 关闭空闲加速。
+craftingTypedIdleSliceMs = 20
+# 后台只读取快照，每通道每 50ms 的计算预算。50ms 不人为暂停，有排队时仍轮转。
+# 需要限制后台 CPU 占用时可调低；旧版的后台 5ms 限速可在这里恢复。
+craftingPlanningBackgroundSliceMs = 50
 # 后台预览总超时（包含暂停等待），0 表示关闭墙钟超时，仍受搜索状态/内存上限限制。
 # 上面的 craftingPurePlanningTimeoutMs 继续约束非分片调用，不再提前截断后台预览。
 craftingPlanningBackgroundTimeoutMs = 0

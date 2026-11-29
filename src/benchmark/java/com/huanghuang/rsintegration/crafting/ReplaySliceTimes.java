@@ -9,13 +9,18 @@ import java.util.Locale;
 /** 逐切片取生产计数器的差，只统计该请求实际执行过的阶段。 */
 final class ReplaySliceTimes {
     enum CompatMode {
-        BASE(false, false), GROUP(true, false), SORT(false, true), BOTH(true, true);
+        BASE(false, false, true, true), GROUP(true, false, true, true), SORT(false, true, true, true),
+        BOTH(true, true, true, true), NO_POOL(true, true, false, true), NO_SCORE_CLAIM(true, true, true, false);
         final boolean reuseGroups;
         final boolean skipSort;
+        final boolean reusePools;
+        final boolean reuseScoreClaims;
 
-        CompatMode(boolean reuseGroups, boolean skipSort) {
+        CompatMode(boolean reuseGroups, boolean skipSort, boolean reusePools, boolean reuseScoreClaims) {
             this.reuseGroups = reuseGroups;
             this.skipSort = skipSort;
+            this.reusePools = reusePools;
+            this.reuseScoreClaims = reuseScoreClaims;
         }
     }
     private static final PlanningLatencyPhase[] PHASES = {
@@ -36,7 +41,8 @@ final class ReplaySliceTimes {
     long assembly;
 
     ReplaySliceTimes(CraftingResolver.TypedPreview job, CompatMode mode) {
-        this.profile = mode == null ? null : job.profileCompatibility(mode.reuseGroups, mode.skipSort);
+        this.profile = mode == null ? null : job.profileCompatibility(
+                mode.reuseGroups, mode.skipSort, mode.reusePools, mode.reuseScoreClaims);
     }
 
     void begin() {
@@ -61,8 +67,8 @@ final class ReplaySliceTimes {
             var detail = new StringBuilder();
             for (Phase phase : COMPAT) detail.append(String.format(Locale.ROOT, " %sMs=%.3f %sPeakMs=%.3f",
                     phase, profile.total(phase) / 1e6, phase, peak[phase.ordinal()] / 1e6));
-            System.out.printf(Locale.ROOT, "compat_detail_%s run=%d groupHits=%d skippedSorts=%d%s%n",
-                    label, run, profile.groupHits, profile.skippedSorts, detail);
+            System.out.printf(Locale.ROOT, "compat_detail_%s run=%d groupHits=%d skippedSorts=%d scoreClaimHits=%d%s%n",
+                    label, run, profile.groupHits, profile.skippedSorts, profile.scoreClaimHits, detail);
         }
         var line = new StringBuilder("slice_" + label + " run=" + run);
         for (int i = 0; i < PHASES.length; i++) line.append(String.format(Locale.ROOT,

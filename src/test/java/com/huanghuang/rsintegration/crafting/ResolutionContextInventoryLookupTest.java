@@ -40,6 +40,23 @@ class ResolutionContextInventoryLookupTest extends BootstrapTest {
     }
 
     @Test
+    void vanillaSingleItemCountTracksAllVariantsAndReadsCurrentStockAfterRollback() throws Exception {
+        var oak = new ItemStack(Items.OAK_PLANKS, 3);
+        var taggedOak = oak.copyWithCount(4);
+        taggedOak.setTag(TagParser.parseTag("{grade:1}"));
+        var context = new ResolutionContext(null, Map.of(),
+                List.of(oak, taggedOak, new ItemStack(Items.JUNGLE_PLANKS, 9)), null);
+        var ordinary = Ingredient.of(Items.OAK_PLANKS);
+        assertEquals(7, context.countMatching(ordinary));
+        assertEquals(4, context.countMatching(StrictNBTIngredient.of(taggedOak)));
+        context.beginUndo();
+        assertTrue(context.consumeMatchingDetailed(ordinary, 6).complete());
+        assertEquals(1, context.countMatching(ordinary));
+        context.rollback();
+        assertEquals(7, context.countMatching(ordinary));
+    }
+
+    @Test
     void completeNbtConsumptionOnlySortsRelatedVariants() throws Exception {
         var sizes = new ArrayList<Integer>();
         for (int unrelated : List.of(0, 3770)) {

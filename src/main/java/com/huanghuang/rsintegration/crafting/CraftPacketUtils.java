@@ -13,6 +13,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -419,6 +420,12 @@ public final class CraftPacketUtils {
     public static boolean isCraftingRecipeAvailable(CraftingRecipe recipe,
                                                      @Nullable ServerPlayer player) {
         return KubeJsCraftingSemantics.hasRequiredStage(recipe, player);
+    }
+
+    public static boolean isFixedCraftingGrid(CraftingRecipe recipe) {
+        Class<?> type = recipe.getClass();
+        return type == ShapedRecipe.class || type == ShapelessRecipe.class
+                || KubeJsCraftingSemantics.isFixedGrid(recipe);
     }
 
     static int craftingGridSlot(CraftingRecipe recipe, int ingredientIndex) {

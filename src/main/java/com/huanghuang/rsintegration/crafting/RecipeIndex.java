@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisGemCuttingCatalog;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningRuntime;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
@@ -621,9 +622,21 @@ public final class RecipeIndex {
                 case ARCANE_ANVIL -> "arcane_anvil";
                 case ALCHEMIST_CAULDRON -> "alchemist_cauldron";
             };
-            index.computeIfAbsent(output.getItem(), key -> new ArrayList<>()).add(new Entry(
-                    recipe, ModType.byId("irons_spellbooks_" + machinePath),
-                    new ResourceLocation("irons_spellbooks", machinePath), true));
+            ResourceLocation typeId = new ResourceLocation("irons_spellbooks", machinePath);
+            ModType type = ModType.byId("irons_spellbooks_" + machinePath);
+            index.computeIfAbsent(output.getItem(), key -> new ArrayList<>())
+                    .add(new Entry(recipe, type, typeId, true));
+            if (recipe.isInkBottling() && type != ModType.GENERIC) {
+                long graphStarted = System.nanoTime();
+                // 与库存快照和执行共用严格匹配的流体凭据，数量仍按 mB 计算。
+                var specs = new IronSpellBooksRecipeHandler().getIngredients(recipe);
+                var node = ImmutableRecipeGraphProjector.projectRecipe(
+                        recipe.getId(), output, specs, type.id(), typeId);
+                timing.graphNanos += System.nanoTime() - graphStarted;
+                if (node != null) {
+                    projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+                }
+            }
             RecipeIndexDiagnostics.record("iron_spell_recipe",
                     System.nanoTime() - started, recipe.getId(), recipe.machine(),
                     recipe.getClass(), recipe.getIngredients().size(), index.size());

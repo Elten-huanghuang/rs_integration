@@ -17,6 +17,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * 有界的保栈规划调度器。检查点耗尽时间片后暂停原线程，释放计算通道；
@@ -32,6 +33,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
     private final List<Lane> lanes = new ArrayList<>();
     private final ScheduledExecutorService timer;
     private final ThreadFactory factory;
+    private final LongSupplier nanoTime;
     private final int capacity;
     private final long sliceNanos;
     private final long periodNanos;
@@ -41,6 +43,11 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
 
     CooperativePlanningExecutor(int parallelism, int queueCapacity, int sliceMs,
                                 int periodMs, int timeoutMs, ThreadFactory factory) {
+        this(parallelism, queueCapacity, sliceMs, periodMs, timeoutMs, factory, System::nanoTime);
+    }
+
+    CooperativePlanningExecutor(int parallelism, int queueCapacity, int sliceMs,
+                                int periodMs, int timeoutMs, ThreadFactory factory, LongSupplier nanoTime) {
         if (parallelism < 1 || queueCapacity < 1 || sliceMs < 1 || periodMs < sliceMs || timeoutMs < 0) {
             throw new IllegalArgumentException("invalid planning schedule");
         }
@@ -49,9 +56,10 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
         this.periodNanos = TimeUnit.MILLISECONDS.toNanos(periodMs);
         this.timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         this.factory = factory;
+        this.nanoTime = nanoTime;
         for (int i = 0; i < parallelism; i++) {
             Lane lane = new Lane();
-            lane.nextWindow = System.nanoTime();
+            lane.nextWindow = nanoTime.getAsLong();
             lanes.add(lane);
         }
         timer = Executors.newSingleThreadScheduledExecutor(factory);
@@ -114,7 +122,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
     /** 所有调用者持有 lock；每个通道每周期最多消耗一个时间片。 */
     private void dispatch() {
         if (wake != null) { wake.cancel(false); wake = null; }
-        long now = System.nanoTime();
+        long now = nanoTime.getAsLong();
         long delay = Long.MAX_VALUE;
         for (Lane lane : lanes) {
             if (ready.isEmpty()) break;
@@ -239,7 +247,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
         }
 
         private void releaseLane(boolean yielded) {
-            long elapsed = System.nanoTime() - lane.grantedAt;
+            long elapsed = nanoTime.getAsLong() - lane.grantedAt;
             lane.remaining = Math.max(0L, lane.remaining - elapsed);
             if (inSlack) {
                 PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.BRANCH_SLACK, elapsed);
@@ -256,12 +264,14 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
 
         private void checkpoint() {
             // 绝大多数检查点不进入全局锁。
-            if (System.nanoTime() < sliceEnd) return;
+            if (nanoTime.getAsLong() < sliceEnd) return;
             synchronized (lock) {
                 if (cancelled() || Thread.currentThread().isInterrupted()) throw new CancellationException();
                 releaseLane(true);
                 ready.addLast(this);
                 dispatch();
+                if (lane != null) return;
+                long pausedAt = System.nanoTime();
                 while (lane == null) {
                     try { lock.wait(); }
                     catch (InterruptedException interrupted) {
@@ -270,6 +280,8 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
                     }
                     if (cancelled()) throw new CancellationException();
                 }
+                PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.BACKGROUND_SLICE_WAIT,
+                        System.nanoTime() - pausedAt);
             }
         }
 

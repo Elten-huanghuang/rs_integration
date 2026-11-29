@@ -30,8 +30,11 @@ final class PlanResponseRequestState {
         return supersededRequestId;
     }
 
-    void scheduleRefresh() {
+    /** 数量开始改动时就让旧单停算，不必等下一单防抖结束。 */
+    long scheduleRefresh() {
+        long supersededRequestId = !refreshScheduled && pending ? activeRequestId : 0L;
         refreshScheduled = true;
+        return supersededRequestId;
     }
 
     boolean refreshScheduled() {

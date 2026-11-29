@@ -34,6 +34,7 @@ final class KubeJsCraftingSemantics {
             "dev.latvian.mods.kubejs.recipe.special.KubeJSCraftingRecipe";
     private static final Map<Class<?>, Method> ACTION_METHODS = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Method> STAGE_METHODS = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Method> RESULT_METHODS = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Boolean> KJS_TYPES = new ConcurrentHashMap<>();
     private static final Map<CraftingRecipe, List<IngredientSpec>> SPEC_CACHE = new ConcurrentHashMap<>();
     private static final Method ABSENT;
@@ -55,6 +56,37 @@ final class KubeJsCraftingSemantics {
         if (recipe == null) return false;
         Class<?> type = recipe.getClass();
         return KJS_TYPES.computeIfAbsent(type, KubeJsCraftingSemantics::isKubeJsType);
+    }
+
+    static boolean isFixedGrid(CraftingRecipe recipe) {
+        return switch (recipe.getClass().getName()) {
+            case "dev.latvian.mods.kubejs.recipe.special.ShapedKubeJSRecipe",
+                 "dev.latvian.mods.kubejs.recipe.special.ShapelessKubeJSRecipe" -> hasNoPlanningHooks(recipe);
+            default -> false;
+        };
+    }
+
+    static boolean hasNoPlanningHooks(CraftingRecipe recipe) {
+        Class<?> type = recipe.getClass();
+        Method actions = ACTION_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findActionMethod);
+        Method stage = STAGE_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findStageMethod);
+        Method result = RESULT_METHODS.computeIfAbsent(type, key -> {
+            try {
+                return key.getMethod("kjs$getModifyResult");
+            } catch (ReflectiveOperationException ignored) {
+                return ABSENT;
+            }
+        });
+        // 反射失配时不能把未知脚本行为当成普通工作台配方。
+        if (actions == ABSENT || stage == ABSENT || result == ABSENT) return false;
+        try {
+            Object stageValue = stage.invoke(recipe);
+            return actions.invoke(recipe) instanceof List<?> list && list.isEmpty()
+                    && stageValue instanceof String text && text.isEmpty()
+                    && result.invoke(recipe) == null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return false;
+        }
     }
 
     private static boolean isKubeJsType(Class<?> type) {

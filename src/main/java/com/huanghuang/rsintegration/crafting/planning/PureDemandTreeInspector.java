@@ -74,7 +74,7 @@ public final class PureDemandTreeInspector {
                                  Set<ResourceLocation> pureIncompatibleOutputIds) {
         return PlanningLookupCache.run(() -> inspectInScope(graph, available, targetRecipeId,
                 repeatCount, maxNodes, reusableCatalystOutputIds, reusableCatalystRecipeIds,
-                pureIncompatibleOutputIds, Long.MAX_VALUE));
+                pureIncompatibleOutputIds, Long.MAX_VALUE, false));
     }
 
     static Result inspectWithDeadline(ImmutableRecipeGraph graph,
@@ -85,10 +85,10 @@ public final class PureDemandTreeInspector {
                                       Set<ResourceLocation> reusableCatalystOutputIds,
                                       Set<ResourceLocation> reusableCatalystRecipeIds,
                                       Set<ResourceLocation> pureIncompatibleOutputIds,
-                                      long deadlineNanos) {
+                                      long deadlineNanos, boolean keepBranches) {
         return PlanningLookupCache.run(() -> inspectInScope(graph, supplied, targetRecipeId,
                 repeatCount, maxNodes, reusableCatalystOutputIds, reusableCatalystRecipeIds,
-                pureIncompatibleOutputIds, deadlineNanos));
+                pureIncompatibleOutputIds, deadlineNanos, keepBranches));
     }
 
     private static Result inspectInScope(ImmutableRecipeGraph graph,
@@ -97,7 +97,7 @@ public final class PureDemandTreeInspector {
                                          Set<ResourceLocation> reusableCatalystOutputIds,
                                          Set<ResourceLocation> reusableCatalystRecipeIds,
                                          Set<ResourceLocation> pureIncompatibleOutputIds,
-                                         long deadlineNanos) {
+                                         long deadlineNanos, boolean keepBranches) {
         boolean targetUsesReusableCatalyst = reusableCatalystRecipeIds != null
                 && reusableCatalystRecipeIds.contains(targetRecipeId);
         RecipeNode target = graph.recipesById().get(targetRecipeId);
@@ -111,7 +111,7 @@ public final class PureDemandTreeInspector {
         Map<MaterialRef, Long> available = longCounts(supplied);
         graph = ImmutableRecipeGraphProjector.bindSmithingStates(graph, available, roots);
         Walker walker = new Walker(graph, available, Math.max(1, maxNodes),
-                reusableCatalystOutputIds, pureIncompatibleOutputIds, deadlineNanos);
+                reusableCatalystOutputIds, pureIncompatibleOutputIds, deadlineNanos, keepBranches);
         Coverage targetCoverage = Coverage.COVERED;
         for (IngredientRef input : roots) {
             Coverage coverage = walker.coverIngredient(input);
@@ -136,10 +136,10 @@ public final class PureDemandTreeInspector {
                 case COVERED -> throw new IllegalStateException("covered demand reported as failure");
             };
             return new Result(status, walker.visitedNodes, walker.firstUnresolved,
-                    walker.catalystRouteAvailable, walker.coProductRouteAvailable);
+                    walker.catalystRouteAvailable, walker.coProductRouteAvailable, walker.ledger.checkedBranches());
         }
         return new Result(Status.COMPLETE, walker.visitedNodes, null,
-                walker.catalystRouteAvailable);
+                walker.catalystRouteAvailable, false, walker.ledger.checkedBranches());
     }
 
     private static MaterialRef first(IngredientRef ingredient) {
@@ -155,7 +155,14 @@ public final class PureDemandTreeInspector {
     }
 
     public record Result(Status status, int visitedNodes, @Nullable MaterialRef unresolved,
-                         boolean catalystRouteAvailable, boolean coProductRouteAvailable) {
+                         boolean catalystRouteAvailable, boolean coProductRouteAvailable,
+                         CheckedRecipeBranches checkedBranches) {
+        public Result(Status status, int visitedNodes, @Nullable MaterialRef unresolved,
+                      boolean catalystRouteAvailable, boolean coProductRouteAvailable) {
+            this(status, visitedNodes, unresolved, catalystRouteAvailable, coProductRouteAvailable,
+                    CheckedRecipeBranches.EMPTY);
+        }
+
         public Result(Status status, int visitedNodes, @Nullable MaterialRef unresolved,
                       boolean catalystRouteAvailable) {
             this(status, visitedNodes, unresolved, catalystRouteAvailable, false);
@@ -202,9 +209,10 @@ public final class PureDemandTreeInspector {
 
         private Walker(ImmutableRecipeGraph graph, Map<MaterialRef, Long> available,
                        int maxNodes, Set<ResourceLocation> reusableCatalystOutputIds,
-                       Set<ResourceLocation> pureIncompatibleOutputIds, long deadlineNanos) {
+                       Set<ResourceLocation> pureIncompatibleOutputIds, long deadlineNanos,
+                       boolean keepBranches) {
             this.graph = graph;
-            this.ledger = new Ledger(available);
+            this.ledger = new Ledger(available, keepBranches);
             this.maxNodes = maxNodes;
             this.deadlineNanos = deadlineNanos;
             this.reusableCatalystOutputIds = reusableCatalystOutputIds == null
@@ -249,7 +257,7 @@ public final class PureDemandTreeInspector {
             private final IngredientRef ingredient;
             private final boolean catalyst;
             private List<MaterialRef> alternatives;
-            private int mark;
+            private Ledger.Mark mark;
             private int cursor;
             private long catalystMissing;
             private Coverage best = Coverage.UNPROJECTED_DEPENDENCY;
@@ -303,7 +311,7 @@ public final class PureDemandTreeInspector {
         }
 
         private long consumeAcrossAlternatives(IngredientRef ingredient) {
-            int mark = ledger.mark();
+            Ledger.Mark mark = ledger.mark();
             long remaining = routingCount(ingredient.count());
             for (MaterialRef stocked : ledger.matching(ingredient)) {
                 long available = ledger.count(stocked);
@@ -338,7 +346,7 @@ public final class PureDemandTreeInspector {
             private final NbtMatchMode mode;
             private final boolean catalyst;
             private List<RecipeNode> candidates;
-            private int mark;
+            private Ledger.Mark mark;
             private int cursor;
             private boolean visitingAdded;
             private RecipeNode candidate;
@@ -397,6 +405,7 @@ public final class PureDemandTreeInspector {
                                 if (!catalyst && output.getKey().equals(candidate.output())) produced -= count;
                                 ledger.add(output.getKey(), produced);
                             }
+                            ledger.complete(mark, candidate, batches);
                             return finish(Coverage.COVERED);
                         }
                         if (candidateCoverage == Coverage.MISSING_MATERIALS) {
@@ -519,14 +528,18 @@ public final class PureDemandTreeInspector {
         /** Mutable inventory with rollback checkpoints; keys and item buckets are immutable. */
         private static final class Ledger {
             private record Change(MaterialRef material, long previousCount) {}
+            private record Mark(int stockChanges, int steps) {}
 
             private final Map<MaterialRef, Long> stock = new HashMap<>();
             private final Map<ResourceLocation, List<MaterialRef>> byItem = new HashMap<>();
             private final Map<MaterialRef, Long> orderPositions = new HashMap<>();
             private final List<MaterialRef> order = new ArrayList<>();
             private final List<Change> changes = new ArrayList<>();
+            private final List<CheckedRecipeBranches.Step> steps = new ArrayList<>();
+            @Nullable private final CheckedRecipeBranches.Builder branches;
 
-            private Ledger(Map<MaterialRef, Long> available) {
+            private Ledger(Map<MaterialRef, Long> available, boolean keepBranches) {
+                branches = keepBranches ? new CheckedRecipeBranches.Builder() : null;
                 available.forEach((material, count) -> {
                     if (material == null || count == null || count <= 0) return;
                     stock.put(material, count);
@@ -536,8 +549,18 @@ public final class PureDemandTreeInspector {
                 });
             }
 
-            private int mark() {
-                return changes.size();
+            private Mark mark() {
+                return new Mark(changes.size(), steps.size());
+            }
+
+            private void complete(Mark start, RecipeNode recipe, long batches) {
+                if (branches == null) return;
+                steps.add(new CheckedRecipeBranches.Step(recipe.recipeId(), batches, recipe.output()));
+                branches.remember(steps, start.steps());
+            }
+
+            private CheckedRecipeBranches checkedBranches() {
+                return branches == null ? CheckedRecipeBranches.EMPTY : branches.build();
             }
 
             private long count(MaterialRef material) {
@@ -599,8 +622,9 @@ public final class PureDemandTreeInspector {
                         ? Long.MAX_VALUE : current + count);
             }
 
-            private void rollback(int mark) {
-                while (changes.size() > mark) {
+            private void rollback(Mark mark) {
+                if (mark.steps() < steps.size()) steps.subList(mark.steps(), steps.size()).clear();
+                while (changes.size() > mark.stockChanges()) {
                     Change change = changes.remove(changes.size() - 1);
                     if (change.previousCount() <= 0) stock.remove(change.material());
                     else stock.put(change.material(), change.previousCount());

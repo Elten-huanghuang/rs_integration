@@ -18,6 +18,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -34,6 +35,8 @@ import java.util.function.Consumer;
 
 /** 合成请求的准入、排队、取消与服务端生命周期。 */
 public final class CraftRequestCoordinator {
+    private static final long TYPED_IDLE_RESERVE_NANOS = 12_000_000L;
+
     private CraftRequestCoordinator() {}
 
     record Request(ResourceLocation recipeId, boolean preview, Map<String, String> forcedRecipes,
@@ -241,7 +244,6 @@ public final class CraftRequestCoordinator {
         RecipeIndex.refreshDynamicRuntimeIfNeeded(server.overworld());
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredWarmUp(System.nanoTime()));
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredExecution(System.nanoTime()));
-        tickTypedPreviewRequests(server);
         if (warmUpReady(server.overworld())) {
             tickExecutionRequests(server);
         }
@@ -319,7 +321,9 @@ public final class CraftRequestCoordinator {
         CraftPlanningRuntime.planRequests().complete(playerId, generation);
     }
 
-    private static void tickTypedPreviewRequests(MinecraftServer server) {
+    public static void tickTypedPreviewRequests(MinecraftServer server, boolean hasTime) {
+        TypedPreviewAdmissionQueue queue = CraftPlanningRuntime.typedPreviewRequests();
+        if (queue.size() == 0) return;
         int admissions;
         int timeoutMs;
         try {
@@ -329,16 +333,24 @@ public final class CraftRequestCoordinator {
             admissions = RSIntegrationConfig.DEFAULT_CRAFTING_TYPED_PREVIEW_ADMISSIONS_PER_TICK;
             timeoutMs = RSIntegrationConfig.DEFAULT_CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS;
         }
-        TypedPreviewAdmissionQueue queue = CraftPlanningRuntime.typedPreviewRequests();
+        long baseNanos = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PLANNING_SLICE_MS) * 1_000_000L;
+        long idleNanos = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_TYPED_IDLE_SLICE_MS) * 1_000_000L;
+        long timeUntilNextTick = Math.max(0L, server.getNextTickTime() - Util.getMillis()) * 1_000_000L;
         int admitted = queue.run(Math.max(1, admissions), System.nanoTime(),
                 Math.max(1, timeoutMs) * 1_000_000L,
-                RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PLANNING_SLICE_MS) * 1_000_000L,
+                typedPreviewBudgetNanos(baseNanos, idleNanos, timeUntilNextTick, hasTime),
                 request -> {
                     ServerPlayer player = server.getPlayerList().getPlayer(request.playerId());
                     return player != null && !player.hasDisconnected()
                             && CraftPlanningRuntime.planRequests().isCurrent(request.playerId(), request.generation());
                 });
         PerformanceMonitor.recordTypedPreviewAdmitted(admitted, queue.size());
+    }
+
+    static long typedPreviewBudgetNanos(long base, long idleMax, long timeUntilNextTick, boolean hasTime) {
+        if (!hasTime || timeUntilNextTick <= TYPED_IDLE_RESERVE_NANOS || idleMax <= base) return base;
+        // 仅借用当前 tick 的余量。忙服仍按原预算推进，避免饿死预览。
+        return Math.max(base, Math.min(idleMax, timeUntilNextTick - TYPED_IDLE_RESERVE_NANOS));
     }
 
     public static void onPlayerLogout(UUID playerId) {

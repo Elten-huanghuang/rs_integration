@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.PerformanceMonitor.PlanningLatencyPhase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -10,7 +12,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,19 +23,40 @@ import static org.junit.jupiter.api.Assertions.*;
 @Timeout(10)
 class CooperativePlanningExecutorTest {
     @Test
+    void fullBudgetKeepsAnUncontendedSearchRunningAcrossWindows() throws Exception {
+        var executor = executor(1, 1, 10, 10, 0);
+        try {
+            long before = PerformanceMonitor.planningLatency(PlanningLatencyPhase.BACKGROUND_SLICE_WAIT).calls();
+            assertEquals(42, executor.submit(() -> {
+                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(35);
+                while (System.nanoTime() < until) PlanningThreadContext.throwIfCancelled();
+                return 42;
+            }).get(2, TimeUnit.SECONDS));
+            assertEquals(before, PerformanceMonitor.planningLatency(PlanningLatencyPhase.BACKGROUND_SLICE_WAIT).calls());
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test
     void shortBurstSpendsOnlyFourGrantsAndLeavesNextWindowForQueuedSearch() throws Exception {
-        var executor = executor(1, 8, 30, 800, 0);
+        var clock = new AtomicLong();
+        var executor = executor(1, 8, 30, 500, 0, clock::get);
         try {
             executor.submit(() -> {}).get(2, TimeUnit.SECONDS);
-            Thread.sleep(50);
+            await(() -> executor.getActiveCount() == 0);
+            clock.set(TimeUnit.MILLISECONDS.toNanos(50));
             var order = new ArrayList<Integer>();
             Future<?> ordinary = executor.submit(() -> order.add(-1));
             for (int i = 0; i < CooperativePlanningExecutor.MAX_SLACK_GRANTS; i++) {
                 int value = i;
-                executor.submitShortBranch(() -> order.add(value)).get(400, TimeUnit.MILLISECONDS);
+                executor.submitShortBranch(() -> order.add(value)).get(2, TimeUnit.SECONDS);
             }
-            assertFalse(ordinary.isDone());
+            await(() -> executor.getActiveCount() == 0);
             var overflow = executor.submitShortBranch(() -> order.add(99));
+            assertFalse(ordinary.isDone());
+            assertFalse(overflow.isDone());
+            assertEquals(2, executor.queuedCount());
+            clock.set(TimeUnit.MILLISECONDS.toNanos(500));
+            executor.shutdown();
             overflow.get(2, TimeUnit.SECONDS);
             ordinary.get(2, TimeUnit.SECONDS);
             assertEquals(List.of(0, 1, 2, 3, -1, 99), order);
@@ -40,19 +65,23 @@ class CooperativePlanningExecutorTest {
 
     @Test
     void overBudgetBranchResumesItsExistingStackBehindQueuedLongJob() throws Exception {
-        var executor = executor(1, 4, 30, 500, 0);
+        var clock = new AtomicLong();
+        var executor = executor(1, 4, 30, 500, 0, clock::get);
         try {
             executor.submit(() -> {}).get(2, TimeUnit.SECONDS);
-            Thread.sleep(50);
+            await(() -> executor.getActiveCount() == 0);
+            clock.set(TimeUnit.MILLISECONDS.toNanos(50));
             var order = new ArrayList<Integer>();
             var ordinary = executor.submit(() -> order.add(2));
             var shortJob = executor.submitShortBranch(() -> {
                 order.add(1);
-                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(3);
-                while (System.nanoTime() < until) Thread.onSpinWait();
+                clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(3));
                 PlanningThreadContext.throwIfCancelled();
                 order.add(3);
             });
+            await(() -> executor.queuedCount() == 2 && executor.getActiveCount() == 0);
+            clock.set(TimeUnit.MILLISECONDS.toNanos(500));
+            executor.shutdown();
             shortJob.get(2, TimeUnit.SECONDS);
             ordinary.get(2, TimeUnit.SECONDS);
             assertEquals(List.of(1, 2, 3), order);
@@ -168,11 +197,16 @@ class CooperativePlanningExecutorTest {
     }
 
     private static CooperativePlanningExecutor executor(int workers, int queue, int slice, int period, int timeout) {
+        return executor(workers, queue, slice, period, timeout, System::nanoTime);
+    }
+
+    private static CooperativePlanningExecutor executor(int workers, int queue, int slice, int period, int timeout,
+                                                        LongSupplier nanoTime) {
         return new CooperativePlanningExecutor(workers, queue, slice, period, timeout, work -> {
             Thread thread = new Thread(work, "planning-test");
             thread.setDaemon(true);
             return thread;
-        });
+        }, nanoTime);
     }
 
     private static void await(BooleanSupplier condition) throws InterruptedException {

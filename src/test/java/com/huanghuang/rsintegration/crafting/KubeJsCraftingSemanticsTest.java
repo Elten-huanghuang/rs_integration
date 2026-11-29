@@ -23,6 +23,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class KubeJsCraftingSemanticsTest extends BootstrapTest {
 
     @Test
+    void fixedPlanningRequiresAllScriptHooksToBeAbsent() {
+        assertTrue(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), "", null)));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), "locked", null)));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), " ", null)));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), null, null)));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of("keep"), "", null)));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), "", new Object())));
+        assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(recipe("missing_bridge", Ingredient.of(Items.STICK))));
+        assertFalse(CraftPacketUtils.isFixedCraftingGrid(new HookedGrid(List.of(), "", null)));
+    }
+
+    public static final class HookedGrid extends ShapelessRecipe {
+        private final List<?> actions;
+        private final String stage;
+        private final Object result;
+
+        HookedGrid(List<?> actions, String stage, Object result) {
+            super(ResourceLocation.parse("test:hooked"), "", CraftingBookCategory.MISC,
+                    new ItemStack(Items.COPPER_INGOT), NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.STICK)));
+            this.actions = actions;
+            this.stage = stage;
+            this.result = result;
+        }
+
+        public List<?> kjs$getIngredientActions() { return actions; }
+        public String kjs$getStage() { return stage; }
+        public Object kjs$getModifyResult() { return result; }
+    }
+
+    @Test
     void keepActionRequiresOneCatalystForLargeBatch() {
         ShapelessRecipe recipe = recipe("keep", Ingredient.of(Items.BLAZE_ROD));
 

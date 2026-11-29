@@ -42,11 +42,24 @@ final class CandidateEngine {
     private CandidateEngine() {}
 
     private static final int PREFERRED_RECIPE_BONUS = 10000;
+    private static final int MAX_CACHED_POOLS = 256;
+    private static final int MAX_POOL_SIZE = 256;
     public record CandidateDiagnostic(ResourceLocation recipeId, int score, ModType modType,
                                        boolean skipped, String skipReason) {}
     private record CandidateKey(ResourceLocation recipeId, String modTypeId) {
         static CandidateKey of(RecipeIndex.Entry entry) {
             return new CandidateKey(entry.recipe().getId(), entry.modType().id());
+        }
+    }
+
+    record CandidatePool(CandidatePolicy policy, List<RecipeIndex.Entry> entries, int craftingEntries) {}
+
+    private record CandidatePolicy(Set<ResourceLocation> excluded, boolean genericOnly,
+                                   List<? extends String> allowlist, List<? extends String> blacklist) {
+        static CandidatePolicy capture(ResolutionContext ctx) {
+            return new CandidatePolicy(Set.copyOf(ctx.excludedRecipes), ctx.genericCandidatesOnly,
+                    List.copyOf(RSIntegrationConfig.MULTIBLOCK_RECIPE_ALLOWLIST.get()),
+                    List.copyOf(RSIntegrationConfig.MULTIBLOCK_RECIPE_BLACKLIST.get()));
         }
     }
 
@@ -101,8 +114,11 @@ final class CandidateEngine {
         private final ItemStack[] items;
         private final boolean nbtStrict;
         private final boolean ingredientAllNbt;
-        // Shared recipes can have distinct machine routes and runtime outputs.
-        private final Map<CandidateKey, RecipeIndex.Entry> byId = new LinkedHashMap<>();
+        private Map<CandidateKey, RecipeIndex.Entry> byId;
+        private Collection<RecipeIndex.Entry> gathered;
+        private Map<Item, CandidatePool> pools;
+        private CandidatePolicy policy;
+        private Item poolItem;
         private final List<RecipeIndex.Entry> result = new ArrayList<>();
         private int nextItem;
         private Item item;
@@ -132,15 +148,47 @@ final class CandidateEngine {
         }
 
         void start() {
+            if (tryPool()) return;
+            // 同一配方可能有多个机器路径，按配方和路径共同去重。
+            byId = new LinkedHashMap<>();
             stack.resume(this::gather);
+        }
+
+        private boolean tryPool() {
+            if (diag != null || items.length != 1 || items[0].isEmpty() || ctx.timedOut()
+                    || ctx.isNoRecipe(items[0]) || !RSIntegrationConfig.SERVER_SPEC.isLoaded()) return false;
+            pools = ctx.candidatePools();
+            if (pools == null || HistoryStagesCompat.hasRecipeLocks()
+                    || semanticSpellRecipes(items[0], ctx) != null) return false;
+            Item requested = items[0].getItem();
+            policy = CandidatePolicy.capture(ctx);
+            CandidatePool cached = pools.get(requested);
+            if (cached != null && cached.policy().equals(policy)) {
+                beginOutputCheck(cached.entries(), cached.craftingEntries());
+                return true;
+            }
+            List<RecipeIndex.Entry> entries = ctx.index.getOrDefault(requested, List.of());
+            if (entries.size() <= MAX_POOL_SIZE && (cached != null || pools.size() < MAX_CACHED_POOLS)) {
+                poolItem = requested;
+                nextItem = items.length;
+                indexed = entries.iterator();
+            } else {
+                policy = null;
+            }
+            return false;
         }
 
         // 每次只筛一个配方或展开一个标签成员，原生调用之间允许让出当前 tick。
         private void gather() {
-            if (ctx.timedOut() || (!indexed.hasNext() && nextItem == items.length)) {
-                checkingCrafting = craftingEntries != 0;
-                outputs = byId.values().iterator();
-                stack.resume(this::checkOutput);
+            boolean timedOut = ctx.timedOut();
+            if (timedOut || (!indexed.hasNext() && nextItem == items.length)) {
+                Collection<RecipeIndex.Entry> entries = byId.values();
+                if (!timedOut && poolItem != null) {
+                    var cached = new CandidatePool(policy, List.copyOf(entries), craftingEntries);
+                    pools.put(poolItem, cached);
+                    entries = cached.entries();
+                }
+                beginOutputCheck(entries, craftingEntries);
                 return;
             }
             stack.resume(this::gather);
@@ -170,26 +218,28 @@ final class CandidateEngine {
         private void gatherEntry(RecipeIndex.Entry entry) {
             if (ctx.materialProfile != null) ctx.materialProfile.scanned();
             ResourceLocation rid = entry.recipe().getId();
-            if (ctx.excludedRecipes.contains(rid)) return;
+            if ((policy == null ? ctx.excludedRecipes : policy.excluded()).contains(rid)) return;
             CandidateKey candidateKey = CandidateKey.of(entry);
             if (byId.containsKey(candidateKey)) return;
-            if (ctx.genericCandidatesOnly && entry.modType() != ModType.GENERIC) {
+            if ((policy == null ? ctx.genericCandidatesOnly : policy.genericOnly()) && entry.modType() != ModType.GENERIC) {
                 if (diag != null) logDiag(diag, item, entry, 0, entry.modType(), true,
                         "非通用合成候选不能内联执行");
                 return;
             }
-            if (HistoryStagesCompat.isRecipeLocked(entry.recipe(), ctx.player)) {
+            if (policy == null && HistoryStagesCompat.isRecipeLocked(entry.recipe(), ctx.player)) {
                 if (diag != null) logDiag(diag, item, entry, 0, entry.modType(), true,
                         "History Stages recipe lock");
                 return;
             }
             if (entry.modType() != ModType.GENERIC && !entry.modType().isVirtual()) {
-                var allowlist = RSIntegrationConfig.MULTIBLOCK_RECIPE_ALLOWLIST.get();
-                if (!allowlist.isEmpty() && !allowlist.contains(rid.toString())) {
+                String id = rid.toString();
+                var allowlist = policy == null ? RSIntegrationConfig.MULTIBLOCK_RECIPE_ALLOWLIST.get() : policy.allowlist();
+                if (!allowlist.isEmpty() && !allowlist.contains(id)) {
                     if (diag != null) logDiag(diag, item, entry, 0, entry.modType(), true, "Not in allowlist");
                     return;
                 }
-                if (RSIntegrationConfig.MULTIBLOCK_RECIPE_BLACKLIST.get().contains(rid.toString())) {
+                var blacklist = policy == null ? RSIntegrationConfig.MULTIBLOCK_RECIPE_BLACKLIST.get() : policy.blacklist();
+                if (blacklist.contains(id)) {
                     if (diag != null) logDiag(diag, item, entry, 0, entry.modType(), true, "Blocklisted");
                     return;
                 }
@@ -198,9 +248,18 @@ final class CandidateEngine {
             if (entry.recipe() instanceof CraftingRecipe) craftingEntries++;
         }
 
+        private void beginOutputCheck(Collection<RecipeIndex.Entry> entries, int craftingCount) {
+            // 只复用索引筛选；产物、机器、递归限制和库存评分仍按本次需求检查。
+            gathered = entries;
+            craftingEntries = craftingCount;
+            checkingCrafting = craftingEntries != 0;
+            outputs = entries.iterator();
+            stack.resume(this::checkOutput);
+        }
+
         private void checkOutput() {
             // 保留工作台优先的检查顺序；同类候选不再为不存在的另一类空扫一轮。
-            if (ctx.timedOut() || (!outputs.hasNext() && (!checkingCrafting || craftingEntries == byId.size()))) {
+            if (ctx.timedOut() || (!outputs.hasNext() && (!checkingCrafting || craftingEntries == gathered.size()))) {
                 if (result.size() < 2 && diag == null) {
                     stack.complete(done, result);
                     return;
@@ -213,7 +272,7 @@ final class CandidateEngine {
             stack.resume(this::checkOutput);
             if (!outputs.hasNext()) {
                 checkingCrafting = false;
-                outputs = byId.values().iterator();
+                outputs = gathered.iterator();
                 return;
             }
             RecipeIndex.Entry entry = outputs.next();
@@ -517,6 +576,16 @@ final class CandidateEngine {
                 && ctx.candidateRouteCheck(entry, () -> checkRoute(entry, ctx)).isEmpty();
     }
 
+    static boolean safeFrozenMachine(RecipeIndex.Entry entry, ResolutionContext ctx) {
+        if (ctx.genericCandidatesOnly || entry.modType() == ModType.GENERIC
+                || !(ModRecipeHandlers.claimFor(entry.recipe()).winner() instanceof VanillaMachineRecipeHandler)) return false;
+        String id = entry.recipe().getId().toString();
+        var allowlist = RSIntegrationConfig.MULTIBLOCK_RECIPE_ALLOWLIST.get();
+        return (allowlist.isEmpty() || allowlist.contains(id))
+                && !RSIntegrationConfig.MULTIBLOCK_RECIPE_BLACKLIST.get().contains(id)
+                && frozenRouteStillAvailable(entry, ctx);
+    }
+
     static boolean safeFrozenGrid(RecipeIndex.Entry entry, ItemStack output, ResolutionContext ctx) {
         if (!(entry.recipe() instanceof CraftingRecipe grid) || !routeStillAvailable(entry, ctx)) return false;
         Ingredient exact = CraftingResolver.ingredientOf(output, output.hasTag());
@@ -538,10 +607,12 @@ final class CandidateEngine {
         boolean crafting = entry.recipe() instanceof CraftingRecipe;
         int score = entry.modType() == ModType.GENERIC ? 10 : 0;
         if (!crafting && nbtStrict && entry.nbtSensitive()) score += 5;
+        long start = ctx.profileStart();
         List<IngredientSpec> specs = entry.recipe() instanceof CraftingRecipe recipe
                 ? CraftPacketUtils.extractCraftingIngredientSpecs(recipe)
                 : ingredientSpecs(entry, ctx);
-        long start = ctx.profileStart();
+        ctx.profileEnd(Phase.SCORE_INPUT, start);
+        start = ctx.profileStart();
         Collection<IngredientDemand> demands = specs == null ? List.of() : ctx.scoreDemands(entry, specs);
         ctx.profileEnd(Phase.GROUP, start);
         int availableGroups = 0;
@@ -555,8 +626,11 @@ final class CandidateEngine {
             }
             score -= demand.required();
         }
+        start = ctx.profileStart();
         if (specs != null) score += reusableCatalystPreferenceScore(specs, demands, ctx, matchCache);
+        ctx.profileEnd(Phase.SCORE_CATALYST, start);
 
+        start = ctx.profileStart();
         ItemStack declared = ctx.candidateDeclaredResult(entry.recipe());
         ItemStack output = adaptOutputForDemand(entry, declared, Ingredient.EMPTY, ctx);
         if (crafting || !output.isEmpty()) {
@@ -567,6 +641,7 @@ final class CandidateEngine {
                 score += cappedOutputBonus(scoredOutput.getCount());
             }
         }
+        ctx.profileEnd(Phase.SCORE_OUTPUT, start);
         return new CandidateScore(score, availableGroups, specs == null ? Integer.MAX_VALUE : demands.size(),
                 output.isEmpty() ? 0 : output.getCount());
     }
@@ -683,7 +758,7 @@ final class CandidateEngine {
     private static List<IngredientSpec> ingredientSpecs(RecipeIndex.Entry entry,
                                                         ResolutionContext ctx) {
         List<IngredientSpec> specs = ctx.declaredRecursiveInputs(entry);
-        specs = CraftPacketUtils.applyPlanningIngredientContext(entry.recipe(), ctx.player, specs);
+        specs = ctx.contextualScoreInputs(entry.recipe(), specs);
         return MinersDelightCopperPotSupport.adaptIngredientSpecs(
                 entry.modType(), specs, entry.recipe(), ctx.level.registryAccess());
     }

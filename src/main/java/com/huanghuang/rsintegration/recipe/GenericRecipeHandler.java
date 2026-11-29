@@ -8,8 +8,6 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.item.crafting.ShapelessRecipe;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -31,7 +29,7 @@ final class GenericRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean supportsFixedBranchPlanning(Recipe<?> recipe) {
-        return recipe.getClass() == ShapedRecipe.class || recipe.getClass() == ShapelessRecipe.class;
+        return recipe instanceof CraftingRecipe grid && CraftPacketUtils.isFixedCraftingGrid(grid);
     }
 
     @Override

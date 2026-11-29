@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.EmptyFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.fluids.FluidStack;
@@ -61,7 +62,11 @@ public final class InkFluidTestFixtures {
         }
     }
 
-    static synchronized FluidStack ink(String name, int amount) {
+    public static IronSpellBooksRecipe bottleRecipe(ResourceLocation id, FluidStack fluid, ItemStack result) {
+        return IronSpellBooksRecipe.bottleRecipe(id, InkFluidSupport.token(tokenItem(), fluid), result);
+    }
+
+    public static synchronized FluidStack ink(String name, int amount) {
         ResourceLocation id = new ResourceLocation("irons_spellbooks", name);
         if (!ForgeRegistries.FLUIDS.containsKey(id)) {
             ForgeRegistry<Fluid> registry = (ForgeRegistry<Fluid>) ForgeRegistries.FLUIDS;

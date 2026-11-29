@@ -401,6 +401,8 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.IntValue CRAFTING_MAX_GRAPH_NODES;
     public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_WORKERS;
     public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_SLICE_MS;
+    public static ForgeConfigSpec.IntValue CRAFTING_TYPED_IDLE_SLICE_MS;
+    public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_BACKGROUND_SLICE_MS;
     public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_BACKGROUND_TIMEOUT_MS;
     public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_QUEUE_CAPACITY;
     public static ForgeConfigSpec.IntValue CRAFTING_PURE_SEARCH_MAX_STATES;
@@ -1251,9 +1253,19 @@ public final class RSIntegrationConfig {
                         MIN_CRAFTING_MAX_GRAPH_NODES,
                         MAX_CRAFTING_MAX_GRAPH_NODES);
         CRAFTING_PLANNING_SLICE_MS = s
-                .comment("后台规划每个计算通道每 50ms 的协作时间片（毫秒）；检查点暂停并保留搜索现场。",
-                        "兼容预览求解在服务器每 tick 共用同样的预算，单个原生配方回调不可抢占。")
+                .comment("兼容预览在服务器主线程每 tick 共用的基础预算（毫秒）；单个原生配方回调不可抢占。",
+                        "不限制只读快照的后台规划。")
                 .defineInRange("craftingPlanningSliceMs", CraftingPlanningConfig.DEFAULT_SLICE_MS,
+                        1, CraftingPlanningConfig.PERIOD_MS);
+        CRAFTING_TYPED_IDLE_SLICE_MS = s
+                .comment("服务器 tick 有余量时，兼容预览可使用的总预算上限（毫秒），不是额外增加的时间。",
+                        "保留 12ms 余量；来不及或已落后时使用基础预算。0 关闭空闲加速。")
+                .defineInRange("craftingTypedIdleSliceMs", CraftingPlanningConfig.DEFAULT_TYPED_IDLE_SLICE_MS,
+                        0, CraftingPlanningConfig.PERIOD_MS);
+        CRAFTING_PLANNING_BACKGROUND_SLICE_MS = s
+                .comment("后台规划每个计算通道每 50ms 的预算（毫秒）。",
+                        "默认 50ms，无人为停顿；检查点仍会让给排队任务，服务器主线程预算不变。")
+                .defineInRange("craftingPlanningBackgroundSliceMs", CraftingPlanningConfig.DEFAULT_BACKGROUND_SLICE_MS,
                         1, CraftingPlanningConfig.PERIOD_MS);
         CRAFTING_PLANNING_BACKGROUND_TIMEOUT_MS = s
                 .comment("后台规划总超时（毫秒，包含时间片等待）；0 表示持续计算到完成、取消或搜索状态上限。",

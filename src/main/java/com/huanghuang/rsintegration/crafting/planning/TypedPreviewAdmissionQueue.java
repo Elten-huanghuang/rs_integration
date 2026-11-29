@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.PerformanceMonitor.PlanningLatencyPhase;
+
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
@@ -75,6 +78,8 @@ public final class TypedPreviewAdmissionQueue {
                 admitted = request;
             }
             try {
+                PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.TYPED_QUEUE_WAIT,
+                        nowNanos - request.queuedNanos());
                 request.task().run();
             } catch (RuntimeException | LinkageError failure) {
                 try {
