@@ -3,9 +3,11 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
@@ -231,7 +233,7 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
 
         PlanTreeRenderer renderer = new PlanTreeRenderer(font);
         renderer.setOnlyMissing(true, java.util.Set.of(root, missingLeaf));
-        int veilColor = com.huanghuang.rsintegration.crafting.plan.PlanUiDraw.withAlpha(
+        int veilColor = PlanUiDraw.withAlpha(
                 PlanUiConfig.Color.BACKGROUND.value(), 0xBA);
         PlanTreeLayout.Box okBox = layout.boxFor(okLeaf);
         renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 1000, 1000);
@@ -239,7 +241,7 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
     }
 
     @Test
-    void standardViewShowsFullCardsForRawLeavesAndHoverDoesNotHighlightSiblingBusSpan() {
+    void standardViewHonorsLeafLabelsAndHoverDoesNotHighlightSiblingBusSpan() {
         CommentedConfig config = CommentedConfig.inMemory();
         config.set("layout.showNodeNames", true);
         config.set("layout.showLeafNames", false);
@@ -260,7 +262,13 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
         PlanTreeLayout layout = new PlanTreeLayout();
         layout.ensureLayout(root);
 
-        // 标准视图下原料叶与步骤节点等高、均显示完整卡片
+        assertFalse(PlanTreeLayout.showsLabel(leftOk));
+        assertFalse(PlanTreeLayout.showsLabel(rightMissing));
+        assertTrue(PlanTreeLayout.showsLabel(midStep));
+        assertTrue(layout.boxFor(leftOk).w() < layout.boxFor(midStep).w());
+        config.set("layout.showLeafNames", true);
+        PlanUiConfig.SPEC.afterReload();
+        layout.ensureLayout(root);
         assertEquals(PlanTreeLayout.NODE_HEIGHT, layout.boxFor(leftOk).h());
         assertEquals(PlanTreeLayout.NODE_HEIGHT, layout.boxFor(rightMissing).h());
         assertEquals(layout.boxFor(midStep).h(), layout.boxFor(leftOk).h());
@@ -352,7 +360,7 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
     @Test
     void iconLodCyclesVariantIngredientDisplayAndShowsCarouselDots() {
         PlanTreeNode root = node();
-        root.ingredient = net.minecraft.world.item.crafting.Ingredient.of(Items.IRON_INGOT, Items.GOLD_INGOT);
+        root.ingredient = Ingredient.of(Items.IRON_INGOT, Items.GOLD_INGOT);
         PlanTreeLayout layout = new PlanTreeLayout();
         layout.setIconLod(true);
         layout.ensureLayout(root);
@@ -393,7 +401,7 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
         GuiGraphics graphics = mock(GuiGraphics.class);
         doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
 
-        int veilColor = com.huanghuang.rsintegration.crafting.plan.PlanUiDraw.withAlpha(
+        int veilColor = PlanUiDraw.withAlpha(
                 PlanUiConfig.Color.BACKGROUND.value(), 0xBA);
 
         // 标准视图：卡片压暗幕布严格止于卡片底边，折叠钮突出部分只盖 9×6 区域

@@ -111,6 +111,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import javax.annotation.Nullable;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -3079,8 +3080,10 @@ public final class AsyncCraftChain {
             if (expected <= 0L) continue;
             long produced = publishedQuantities.getOrDefault(output.id(), 0L);
             if (produced <= 0L) return 0;
-            long estimated = (produced * totalOps) / expected;
-            return (int) Math.min(totalOps - 1, Math.max(0L, estimated));
+            if (produced >= expected) return totalOps - 1;
+            if (produced <= Long.MAX_VALUE / totalOps) return (int) (produced * totalOps / expected);
+            return BigInteger.valueOf(produced).multiply(BigInteger.valueOf(totalOps))
+                    .divide(BigInteger.valueOf(expected)).intValueExact();
         }
         return 0;
     }

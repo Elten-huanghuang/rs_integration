@@ -42,7 +42,7 @@ class CraftProgressPublisherTest {
     }
 
     @Test
-    void terminalUpdatesPreferDeltaAndPeriodicRefreshKeepsFullPackets() {
+    void terminalUpdatesAndPeriodicRefreshUseSelfContainedFullPackets() {
         UUID id = UUID.randomUUID();
         CraftProgressSnapshot previous = snapshot(id, 1, 0);
         CraftProgressSnapshot running = snapshot(id, 2, 1);
@@ -54,7 +54,7 @@ class CraftProgressPublisherTest {
         assertFalse(CraftProgressPublisher.shouldSendDelta(null, running, 20));
         assertTrue(CraftProgressPublisher.shouldSendDelta(previous, running, 20));
         assertFalse(CraftProgressPublisher.shouldSendDelta(previous, running, 100));
-        assertTrue(CraftProgressPublisher.shouldSendDelta(previous, terminal, 100));
+        assertFalse(CraftProgressPublisher.shouldSendDelta(previous, terminal, 20));
     }
 
     private static CraftProgressSnapshot snapshot(UUID id, int sequence, int completed) {

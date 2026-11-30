@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.config;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.toml.TomlParser;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeWheel;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
@@ -10,6 +11,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -76,8 +78,8 @@ class CraftingUiThemeTest extends BootstrapTest {
     }
 
     @Test
-    void invalidOrLegacyThemeFallsBackToQuartzWithoutResettingCustomColors() {
-        CommentedConfig client = new TomlParser().parse("[craftingUi]\ntheme = \"WARM_PAPER\"\npanel = \"#123456\"\n");
+    void invalidThemeFallsBackToQuartzWithoutResettingCustomColors() {
+        CommentedConfig client = new TomlParser().parse("[craftingUi]\ntheme = \"UNKNOWN_PRESET\"\npanel = \"#123456\"\n");
         RSIntegrationConfig.CLIENT_SPEC.setConfig(client);
         assertEquals(CraftingUiTheme.QUARTZ, CraftingUiTheme.current());
         assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
@@ -86,6 +88,32 @@ class CraftingUiThemeTest extends BootstrapTest {
         assertEquals(0xFF123456, CraftingUiStyle.panel());
     }
 
+    @Test
+    void legacyThemesMigrateBeforeForgeCorrectsTheTomlOnLoadAndReload(@TempDir Path directory) throws Exception {
+        var spec = new CraftingClientConfigSpec(RSIntegrationConfig.CLIENT_SPEC);
+        Path file = directory.resolve("client.toml");
+        Files.writeString(file, "[craftingUi]\ntheme = \"warm_paper\"\ntreeTheme = \"FOREST\"\n"
+                + "themeSchema = 1\npanel = \"#123456\"\n");
+        try (var config = CommentedFileConfig.builder(file).sync().build()) {
+            config.load();
+            spec.acceptConfig(config);
+            assertEquals(CraftingUiTheme.PARCHMENT, CraftingUiTheme.current());
+            assertFalse(config.contains("craftingUi.treeTheme"));
+            assertFalse(config.contains("craftingUi.themeSchema"));
+            assertEquals("PARCHMENT", new TomlParser().parse(Files.readString(file)).get("craftingUi.theme"));
+
+            config.set("craftingUi.theme", "INVALID");
+            config.set("craftingUi.treeTheme", "BLACK_GLASS");
+            assertFalse(spec.isCorrect(config));
+            spec.correct(config);
+            spec.afterReload();
+            assertEquals(CraftingUiTheme.SMOKED_GLASS, CraftingUiTheme.current());
+            assertEquals("#123456", config.get("craftingUi.panel"));
+            assertTrue(CraftingUiTheme.select(CraftingUiTheme.CUSTOM));
+            assertEquals(0xFF123456, CraftingUiStyle.panel());
+            spec.acceptConfig(null);
+        }
+    }
     @Test
     void customPrimaryButtonKeepsFollowingCustomAccent() {
         CommentedConfig client = new TomlParser().parse(

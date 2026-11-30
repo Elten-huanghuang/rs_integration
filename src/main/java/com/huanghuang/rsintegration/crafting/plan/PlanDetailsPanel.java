@@ -692,7 +692,6 @@ public final class PlanDetailsPanel {
         }
     }
 
-    // ── Rendering ──────────────────────────────────────────────────
 
     public void render(GuiGraphics g, int mouseX, int mouseY) {
         if (bounds == null) return;
@@ -1673,7 +1672,6 @@ public final class PlanDetailsPanel {
         }
     }
 
-    // ── Input Handling ─────────────────────────────────────────────
 
     public boolean mouseClicked(double x, double y, int button) {
         if (!contains(x, y)) { releaseFocus(); return false; }
@@ -1749,7 +1747,6 @@ public final class PlanDetailsPanel {
         return recipeVisible && recipes.charTyped(character, modifiers);
     }
 
-    // ── Helpers ────────────────────────────────────────────────────
 
     private void navigateStep(int delta) {
         if (stepNodes.isEmpty()) return;

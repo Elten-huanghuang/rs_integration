@@ -34,7 +34,7 @@ public final class PlanTreeLayout {
     public static final int ICON_LOD_SIZE        = 34;
     public static final int ICON_LOD_SIBLING_GAP = 12;
     public static final int ICON_LOD_LEVEL_GAP   = 56;
-    /** Trailing space reserved on switchable nodes for the inline route tag. */
+    /** 为可换路节点右侧的标记预留空间。 */
     public static final int SWITCH_BTN_SLOT = 14;
 
     /** A placed node in logical coordinates. {@code itemCenterX} is where the item icon centers
@@ -318,9 +318,8 @@ public final class PlanTreeLayout {
 
     // ── measure / layout ─────────────────────────────────────────
 
-    /** 标准视图下所有节点统一使用完整卡片（不再把原料叶子单独缩成小格）；缩放 < 65% 时由渲染器统一切换为图标 LOD。 */
     public static boolean showsLabel(PlanTreeNode node) {
-        return PlanUiConfig.showNodeNames();
+        return PlanUiConfig.showNodeNames() && (node.depth == 0 || node.step != null || PlanUiConfig.showLeafNames());
     }
 
     private int nodeWidth(PlanTreeNode node) {

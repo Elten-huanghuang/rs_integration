@@ -193,7 +193,6 @@ public final class CraftingPlanScreen extends Screen {
     private PlanTreeSearchPanel treeSearch;
     private Rect workspaceSearchBounds;
     private PlanUiButton cancelButton;
-    // Storage-First: 默认进入高密度物料清单，合成树按需切换
     private boolean materialView = true, embersDetailsOpen;
     private int embersScroll;
     @Nullable
@@ -2983,7 +2982,7 @@ public final class CraftingPlanScreen extends Screen {
         for (PlanTreeNode child : node.children) setAllExpanded(child, expand);
     }
 
-    /** Node whose bottom-center [+]/[−] fold indicator is under a screen point, or null. */
+    /** 仅命中节点下沿的折叠按钮，不将整张卡片视为折叠热区。 */
     private PlanTreeNode foldIndicatorAt(double sx, double sy) {
         if (!inTreeViewport(sx, sy) || sy < treeContentTop) return null;
         int lx = (int) Math.round((sx - treePanX) / treeZoom);
@@ -3261,7 +3260,6 @@ public final class CraftingPlanScreen extends Screen {
                                 ? TooltipFlag.Default.ADVANCED
                                 : TooltipFlag.Default.NORMAL));
 
-        // Append availability / target info
         String unit = InkFluidSupport.isToken(hoveredItemForTooltip) ? " mB" : "";
         PlanResponse.Availability availability = plan.availability(hoveredItemForTooltip);
         if (hoveredTooltipIsRoot) {

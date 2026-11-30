@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Draws the recipe tree in logical coordinates.
+ * 以树的逻辑坐标绘制节点和连线。
  * 对齐工业终端原型：5 层明度凹凸卡片 + 真实工作方块名 + 语义连线高亮 +
  * 真正压暗非缺料分支的「仅看缺料」模式 + 缩放 < 65% 自动极简图标 LOD。
  */
@@ -287,7 +287,6 @@ public final class PlanTreeRenderer {
         int iconY = y + (h - PlanTreeLayout.ITEM_ICON_SIZE) / 2;
         int contentStartX = x + PlanTreeLayout.NODE_PADDING;
 
-        // Recipe-category icon (only when label hidden and node is a step)
         if (node.step != null && !labeled) {
             int rx = box.itemCenterX() - PlanTreeLayout.ITEM_ICON_SIZE / 2
                     - PlanTreeLayout.NODE_ICON_GAP - PlanTreeLayout.RECIPE_ICON_SIZE;
@@ -303,7 +302,6 @@ public final class PlanTreeRenderer {
             }
         }
 
-        // Recessed 20×20 dark item slot
         int iconX = box.itemCenterX() - PlanTreeLayout.ITEM_ICON_SIZE / 2;
         int slotRim = !labeled && directMissing ? Color.ERROR.value()
                 : inspected ? Color.ACCENT.value() : 0;
@@ -591,7 +589,6 @@ public final class PlanTreeRenderer {
         return stack;
     }
 
-    // ── Border & fill colors ───────────────────────────────────────
 
     private int borderColor(PlanTreeNode node, boolean hovered, boolean isSelected, boolean missingBranch) {
         if (hovered) return Color.ACTIVE_BORDER.value();
@@ -617,7 +614,6 @@ public final class PlanTreeRenderer {
         return base;
     }
 
-    // ── Helpers ────────────────────────────────────────────────────
 
     private static void drawFoldIndicator(GuiGraphics gfx, int cx, int cy, boolean expanded) {
         int r = 4;

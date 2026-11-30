@@ -32,6 +32,8 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -56,7 +58,12 @@ class PureRecipePlannerTest extends BootstrapTest {
                 .filter(type -> type.getSimpleName().equals("CompleteRecipeTask")).findFirst().orElseThrow();
         var completion = completionType.getDeclaredConstructors()[0];
         completion.setAccessible(true);
-        var recorder = searchType.getDeclaredMethod("recordFailure", IngredientRef.class, PersistentTaskQueue.class, PureRecipePlanner.FailureReason.class);
+        Class<?> demandType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses())
+                .filter(type -> type.getSimpleName().equals("DemandTask")).findFirst().orElseThrow();
+        var demand = demandType.getDeclaredConstructor(IngredientRef.class, int.class, int.class);
+        demand.setAccessible(true);
+        var recorder = searchType.getDeclaredMethod("recordFailure", demandType, PersistentTaskQueue.class,
+                PureRecipePlanner.FailureReason.class, MaterialRef.class, RecipeNode.class, RecipeNode.class);
         recorder.setAccessible(true);
         var indexer = searchType.getDeclaredMethod("indexPending", PersistentTaskQueue.class);
         indexer.setAccessible(true);
@@ -92,7 +99,7 @@ class PureRecipePlannerTest extends BootstrapTest {
                 bestDepth = sample[0]; bestSize = partial.size(); expectedMissing = missing;
                 expectedSteps = List.copyOf(partial); expectedReason = reason;
             }
-            recorder.invoke(search, missing, pending, reason);
+            recorder.invoke(search, demand.newInstance(missing, -1, 0), pending, reason, null, null, null);
             for (var expectation : Map.of("deepestFailure", expectedMissing, "bestFailureSteps", expectedSteps,
                     "deepestFailureReason", expectedReason).entrySet()) {
                 var field = searchType.getDeclaredField(expectation.getKey()); field.setAccessible(true);
@@ -1161,6 +1168,48 @@ class PureRecipePlannerTest extends BootstrapTest {
         assertEquals(1, result.missing().size());
         assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
         assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
+    }
+
+    @Test
+    void reverseCycleReportsTheUnsatisfiedInputInsteadOfTheStockedInput() {
+        MaterialRef target = material("reverse_target");
+        MaterialRef stocked = material("reverse_stocked");
+        MaterialRef missing = material("reverse_missing");
+        RecipeNode forward = recipe("reverse_forward", target, 1, ingredient(stocked, 1), ingredient(missing, 1));
+        RecipeNode reverse = recipe("reverse_blocked", missing, 1, ingredient(target, 1));
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
+                target, List.of(forward),
+                stocked, List.of(recipe("reverse_stocked", stocked, 1, ingredient(target, 1))),
+                missing, List.of(reverse)));
+
+        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
+                graph, Map.of(stocked, 1L), List.of(ingredient(target, 1)), 20);
+
+        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
+        assertNotNull(result.cycleTrace());
+        assertEquals(missing, result.cycleTrace().blockedMaterial());
+        assertEquals(List.of(target, missing, target), result.cycleTrace().materialChain());
+        assertEquals(List.of(reverse.recipeId(), forward.recipeId()), result.cycleTrace().involvedRecipes());
+    }
+
+    @Test
+    void dependencyCycleDoesNotIncludeTheRecipeThatOnlyConsumesItsOutput() {
+        MaterialRef outer = material("outer");
+        RecipeNode outerRecipe = recipe("outer", outer, 1, ingredient(LOG, 1));
+        RecipeNode log = recipe("log", LOG, 1, ingredient(PLANK, 1));
+        RecipeNode plank = recipe("plank", PLANK, 1, ingredient(STICK, 1));
+        RecipeNode stick = recipe("stick", STICK, 1, ingredient(LOG, 1));
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
+                outer, List.of(outerRecipe), LOG, List.of(log), PLANK, List.of(plank), STICK, List.of(stick)));
+
+        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, Map.of(),
+                List.of(ingredient(outer, 1)), 20);
+
+        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason(), result.toString());
+        assertNotNull(result.cycleTrace());
+        assertEquals(List.of(LOG, PLANK, STICK, LOG), result.cycleTrace().materialChain());
+        assertEquals(List.of(stick.recipeId(), plank.recipeId(), log.recipeId()),
+                result.cycleTrace().involvedRecipes());
     }
 
     @Test

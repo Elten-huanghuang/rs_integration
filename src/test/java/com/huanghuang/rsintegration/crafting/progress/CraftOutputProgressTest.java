@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,7 +88,7 @@ class CraftOutputProgressTest extends BootstrapTest {
         var pickaxeWaiting = new CraftProgressSnapshot.NodeProgress(1, CraftProgressSnapshot.NodeState.BLOCKED,
                 "minecraft:iron_pickaxe", "generic", new ItemStack(Items.IRON_PICKAXE),
                 0, 20, 0, "", CraftProgressSnapshot.Reason.WAITING_MATERIALS, "", false);
-        var snapshot = new CraftProgressSnapshot(java.util.UUID.randomUUID(), 5,
+        var snapshot = new CraftProgressSnapshot(UUID.randomUUID(), 5,
                 CraftProgressSnapshot.Result.RUNNING, CraftProgressSnapshot.Reason.NONE,
                 0, 2, 1, null, List.of(furnaceHalfway, pickaxeWaiting));
 

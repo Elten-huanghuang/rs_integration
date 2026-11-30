@@ -3,14 +3,18 @@ package com.huanghuang.rsintegration.client.gui;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.mojang.logging.LogUtils;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** 像素调色盘；直接换色不重建界面，保留搜索、缩放、材料选择与监控滚动位置。 */
@@ -27,7 +31,7 @@ public final class CraftingThemeButton extends Button {
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY = Integer.MIN_VALUE;
     private CraftingUiTheme lastTheme;
     private boolean saveFailed;
-    private java.util.List<Component> tooltipLines = java.util.List.of();
+    private List<Component> tooltipLines = List.of();
 
     public CraftingThemeButton(int x, int y, boolean tree) {
         super(x, y, SIZE, SIZE, Component.empty(), button -> ((CraftingThemeButton) button).toggleWheel(), DEFAULT_NARRATION);
@@ -128,25 +132,24 @@ public final class CraftingThemeButton extends Button {
         if (lastTheme == theme) return;
         lastTheme = theme;
         setMessage(Component.translatable("rsi.theme.current", themeName(theme)));
-        java.util.List<Component> lines = new java.util.ArrayList<>(4);
-        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.keyValueTitle(
-                net.minecraft.ChatFormatting.AQUA,
+        List<Component> lines = new ArrayList<>(4);
+        lines.add(PlanTooltips.keyValueTitle(
+                ChatFormatting.AQUA,
                 "rsi.theme.tree",
                 themeName(theme)));
-        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.body("rsi.theme.cycle"));
-        lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.hint("rsi.plan.tooltip.theme_hint"));
+        lines.add(PlanTooltips.body("rsi.theme.cycle"));
+        lines.add(PlanTooltips.hint("rsi.plan.tooltip.theme_hint"));
         if (saveFailed) {
-            lines.add(com.huanghuang.rsintegration.crafting.plan.PlanTooltips.body(
-                    net.minecraft.ChatFormatting.RED, "rsi.theme.save_failed"));
+            lines.add(PlanTooltips.body(ChatFormatting.RED, "rsi.theme.save_failed"));
         }
-        tooltipLines = java.util.List.copyOf(lines);
-        setTooltip(open ? null : com.huanghuang.rsintegration.crafting.plan.PlanTooltips.toWidgetTooltip(lines));
+        tooltipLines = List.copyOf(lines);
+        setTooltip(open ? null : PlanTooltips.toWidgetTooltip(lines));
     }
 
     /** 供托管在原生容器内的控制中心页面主动绘制主题按钮悬浮提示。 */
-    public java.util.List<Component> currentTooltipLines() {
+    public List<Component> currentTooltipLines() {
         updateState();
-        return open ? java.util.List.of() : tooltipLines;
+        return open ? List.of() : tooltipLines;
     }
 
     @Override
@@ -155,7 +158,7 @@ public final class CraftingThemeButton extends Button {
         int background = (isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value();
         int border = (open || isHoveredOrFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value();
         graphics.drawManaged(() -> {
-            com.huanghuang.rsintegration.crafting.plan.PlanUiDraw.bevelButton(
+            PlanUiDraw.bevelButton(
                     graphics, getX(), getY(), width, height, background, border, open);
             int x = getX() + (width - 11) / 2, y = getY() + (height - ICON.length) / 2;
             for (int row = 0; row < ICON.length; row++) {

@@ -81,7 +81,6 @@ class CycleTraceAndLangFormatTest extends BootstrapTest {
                 assertTrue(formattedLod.contains("65%"), locale + " tree_lod should render 65%");
                 assertFalse(formattedLod.contains("65%%"), locale + " tree_lod should not leave double %%");
 
-                // Ensure no zero-arg rsi.plan.* or rsi.theme.* translation key throws UnknownFormatConversionException
                 for (Map.Entry<String, JsonElement> entry : json.entrySet()) {
                     String key = entry.getKey();
                     if (!key.startsWith("rsi.plan.") && !key.startsWith("rsi.theme.")) continue;

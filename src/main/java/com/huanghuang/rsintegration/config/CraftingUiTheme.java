@@ -1,7 +1,10 @@
 package com.huanghuang.rsintegration.config;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 
+import javax.annotation.Nullable;
+import java.util.Locale;
 import java.util.Objects;
 
 /** 合成计划、合成树与控制中心共用一套本地主题；默认使用石英终端，预设不改写玩家的自定义色值。 */
@@ -160,9 +163,49 @@ public enum CraftingUiTheme {
         return current();
     }
 
-    /** 主题已统一为单一配置项；保留入口兼容历史加载钩子。 */
-    public static boolean migrateIndependentThemes() {
-        return false;
+    static boolean migrateLegacyTheme(CommentedConfig data) {
+        boolean hasTreeTheme = data.contains("craftingUi.treeTheme");
+        boolean hasVersion = data.contains("craftingUi.themeSchema");
+        Object saved = data.get("craftingUi.theme");
+        CraftingUiTheme theme = readTheme(saved);
+        if (theme == null && hasTreeTheme) theme = readTheme(data.get("craftingUi.treeTheme"));
+        if (!hasTreeTheme && !hasVersion
+                && (theme == null || saved == theme || theme.name().equalsIgnoreCase(String.valueOf(saved)))) {
+            return false;
+        }
+        data.set("craftingUi.theme", (theme == null ? QUARTZ : theme).name());
+        data.remove("craftingUi.treeTheme");
+        data.remove("craftingUi.themeSchema");
+        return true;
+    }
+
+    @Nullable
+    private static CraftingUiTheme readTheme(@Nullable Object value) {
+        if (value instanceof CraftingUiTheme theme) return theme;
+        if (!(value instanceof String text)) return null;
+        return switch (text.toUpperCase(Locale.ROOT)) {
+            case "FOREST" -> EMERALD_PINE;
+            case "OCEAN" -> ARCTIC_BLUEPRINT;
+            case "AMETHYST" -> SAKURA_PORCELAIN;
+            case "WARM_PAPER" -> PARCHMENT;
+            case "BRASS" -> BRASS_WORKS;
+            case "ARCANE" -> ARCANE_CODEX;
+            case "ROSE" -> SAKURA_PORCELAIN;
+            case "EMBER" -> FORGE_BASALT;
+            case "GRAPHITE" -> OBSIDIAN;
+            case "BLACK_GLASS" -> SMOKED_GLASS;
+            case "DEEP_SPACE" -> DEEP_COSMOS;
+            default -> {
+                CraftingUiTheme match = null;
+                for (CraftingUiTheme theme : values()) {
+                    if (theme.name().equalsIgnoreCase(text)) {
+                        match = theme;
+                        break;
+                    }
+                }
+                yield match;
+            }
+        };
     }
 
     public boolean isGlass() { return glass; }

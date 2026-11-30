@@ -5,6 +5,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.Util;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -23,6 +25,7 @@ public final class PlanFlatEditBox extends EditBox {
     private boolean flatEditable = true;
     private long flatFocusTime = System.currentTimeMillis();
     private int flatDisplayPos;
+    private int flatHighlightPos;
     @Nullable
     private Component flatHint;
 
@@ -74,31 +77,49 @@ public final class PlanFlatEditBox extends EditBox {
         super.setCursorPosition(pos);
     }
 
+    @Override
+    public void setHighlightPos(int pos) {
+        super.setHighlightPos(pos);
+        flatHighlightPos = Mth.clamp(pos, 0, getValue().length());
+    }
+
+    @Override
+    public void onClick(double mouseX, double mouseY) {
+        String text = visibleText();
+        int relativeX = Math.max(0, Mth.floor(mouseX) - getX());
+        moveCursorTo(flatDisplayPos + flatFont.plainSubstrByWidth(text, relativeX).length());
+    }
+
     private boolean caretVisible() {
         return ((System.currentTimeMillis() - flatFocusTime) / 530L) % 2L == 0L;
+    }
+
+    private String visibleText() {
+        String value = getValue();
+        int innerW = Math.max(1, getInnerWidth());
+        int cursor = getCursorPosition();
+        if (flatFont.width(value) <= innerW) flatDisplayPos = 0;
+        if (cursor < flatDisplayPos) flatDisplayPos = cursor;
+        while (flatDisplayPos < cursor
+                && flatFont.width(value.substring(flatDisplayPos, cursor)) > innerW) {
+            flatDisplayPos = Util.offsetByCodepoints(value, flatDisplayPos, 1);
+        }
+        return flatFont.plainSubstrByWidth(value.substring(flatDisplayPos), innerW);
     }
 
     @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (!isVisible()) return;
         String value = getValue();
-        int innerW = Math.max(1, getInnerWidth());
-        int cursor = Math.max(0, Math.min(getCursorPosition(), value.length()));
-        if (flatFont.width(value) <= innerW) flatDisplayPos = 0;
-        if (flatDisplayPos > value.length()) flatDisplayPos = value.length();
-        if (cursor < flatDisplayPos) flatDisplayPos = cursor;
-        while (flatDisplayPos < cursor
-                && flatFont.width(value.substring(flatDisplayPos, cursor)) > innerW) {
-            flatDisplayPos++;
-        }
-
+        String visible = visibleText();
+        int cursor = getCursorPosition();
         int textX = getX();
         int textY = getY();
         int textColor = flatEditable ? flatTextColor : flatUneditableColor;
 
         if (value.isEmpty()) {
             if (!isFocused() && flatHint != null) {
-                String hintStr = flatFont.plainSubstrByWidth(flatHint.getString(), innerW);
+                String hintStr = flatFont.plainSubstrByWidth(flatHint.getString(), getInnerWidth());
                 g.drawString(flatFont, hintStr, textX, textY, Color.MUTED.value(), false);
             }
             if (isFocused() && caretVisible()) {
@@ -107,32 +128,17 @@ public final class PlanFlatEditBox extends EditBox {
             return;
         }
 
-        String visible = flatFont.plainSubstrByWidth(value.substring(flatDisplayPos), innerW);
         int visibleEnd = flatDisplayPos + visible.length();
 
         // 选中高亮（无反色重影，柔和强调色半透衬底）
-        String highlighted = getHighlighted();
-        if (isFocused() && !highlighted.isEmpty()) {
-            int hlLen = highlighted.length();
-            int selStart = -1;
-            int selEnd = -1;
-            if (cursor >= hlLen && value.regionMatches(cursor - hlLen, highlighted, 0, hlLen)) {
-                selStart = cursor - hlLen;
-                selEnd = cursor;
-            } else if (cursor + hlLen <= value.length()
-                    && value.regionMatches(cursor, highlighted, 0, hlLen)) {
-                selStart = cursor;
-                selEnd = cursor + hlLen;
-            }
-            if (selStart >= 0 && selEnd > selStart) {
-                int drawStart = Math.max(flatDisplayPos, selStart);
-                int drawEnd = Math.min(visibleEnd, selEnd);
-                if (drawEnd > drawStart) {
-                    int sx0 = textX + flatFont.width(value.substring(flatDisplayPos, drawStart));
-                    int sx1 = textX + flatFont.width(value.substring(flatDisplayPos, drawEnd));
-                    g.fill(sx0, textY - 1, sx1, textY + 9,
-                            PlanUiDraw.withAlpha(Color.ACCENT.value(), 0x44));
-                }
+        if (isFocused() && cursor != flatHighlightPos) {
+            int drawStart = Math.max(flatDisplayPos, Math.min(cursor, flatHighlightPos));
+            int drawEnd = Math.min(visibleEnd, Math.max(cursor, flatHighlightPos));
+            if (drawEnd > drawStart) {
+                int sx0 = textX + flatFont.width(value.substring(flatDisplayPos, drawStart));
+                int sx1 = textX + flatFont.width(value.substring(flatDisplayPos, drawEnd));
+                g.fill(sx0, textY - 1, sx1, textY + 9,
+                        PlanUiDraw.withAlpha(Color.ACCENT.value(), 0x44));
             }
         }
 

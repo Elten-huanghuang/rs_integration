@@ -9,7 +9,6 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftCancelPacket;
-import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
@@ -80,6 +79,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
     private int heroH;
     private int searchX, searchY, searchW;
     private int stepListX, stepListY, stepListW, stepListH;
+    private ControlCenterChrome.FilterLayout filters;
 
     public CraftProgressScreen() {
         super(Component.translatable("rsi.progress.screen.title"));
@@ -112,9 +112,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
         refreshCrafts();
         buildWidgets();
         updateButtonState();
-        if (minecraft != null && minecraft.getConnection() != null) {
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket());
-        }
+        CraftProgressTracker.requestStatusSync();
     }
 
     @Override
@@ -127,8 +125,8 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
     }
 
     private void updateLayout() {
-        panelWidth = Math.max(360, Math.min(ControlCenterChrome.PANEL_MAX_WIDTH, width - 24));
-        panelHeight = Math.max(240, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        panelWidth = ControlCenterChrome.panelWidth(width);
+        panelHeight = Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 16);
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
 
@@ -141,27 +139,25 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
         int bodyH = Math.max(120, panelHeight - HEADER_H - FOOTER_H - 16);
         railX = panelX + 10;
         railY = bodyTop;
-        railW = Math.max(118, Math.min(168, panelWidth / 3 - 22));
+        railW = Math.max(90, Math.min(168, panelWidth / 3 - 12));
         railH = bodyH;
         railListTop = railY + 18;
 
         detailX = railX + railW + 8;
         detailY = bodyTop;
-        detailW = Math.max(180, panelX + panelWidth - 10 - detailX);
+        detailW = panelX + panelWidth - 10 - detailX;
         detailH = bodyH;
         heroH = detailH >= 230 ? 88 : 56;
 
-        int chipGap = 3;
-        int chipW = detailW >= 360 ? 48 : 38;
-        int chipsTotal = chipW * 4 + chipGap * 3;
         searchX = detailX;
         searchY = detailY + heroH + 6;
-        searchW = Math.max(72, detailW - chipsTotal - 6);
+        filters = ControlCenterChrome.layoutFilters(detailW, 4, detailW >= 360 ? 48 : 40, 72);
+        searchW = filters.searchWidth();
 
         stepListX = detailX;
-        stepListY = searchY + 24;
+        stepListY = searchY + filters.chipRowOffset() + 24;
         stepListW = detailW;
-        stepListH = Math.max(46, detailY + detailH - stepListY);
+        stepListH = detailY + detailH - stepListY;
     }
 
     private void buildWidgets() {
@@ -212,28 +208,28 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
         });
         addRenderableWidget(searchBox);
 
-        int chipGap = 3;
-        int chipW = detailW >= 360 ? 48 : 38;
-        int chipX = searchX + searchW + 6;
-        filterAllBtn = addRenderableWidget(new FlatButton(chipX, searchY, chipW, 20,
+        int filterY = searchY + filters.chipRowOffset();
+        int chipW = filters.chipWidth();
+        filterAllBtn = addRenderableWidget(new FlatButton(searchX + filters.chipX(0), filterY, chipW, 20,
                 Component.translatable("rsi.progress.filter.all"), b -> selectStepFilter(StepFilter.ALL))
                 .tip(PlanTooltips.action("rsi.progress.filter.all", "rsi.progress.filter.all.body")));
-        filterActiveBtn = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap), searchY, chipW, 20,
+        filterActiveBtn = addRenderableWidget(new FlatButton(searchX + filters.chipX(1), filterY, chipW, 20,
                 Component.translatable("rsi.progress.filter.active"), b -> selectStepFilter(StepFilter.ACTIVE))
                 .tip(PlanTooltips.action("rsi.progress.filter.active", "rsi.progress.filter.active.body")));
-        filterIssueBtn = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap) * 2, searchY, chipW, 20,
+        filterIssueBtn = addRenderableWidget(new FlatButton(searchX + filters.chipX(2), filterY, chipW, 20,
                 Component.translatable("rsi.progress.filter.issue"), b -> selectStepFilter(StepFilter.ISSUE))
                 .tip(PlanTooltips.action("rsi.progress.filter.issue", "rsi.progress.filter.issue.body")));
-        filterDoneBtn = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap) * 3, searchY, chipW, 20,
+        filterDoneBtn = addRenderableWidget(new FlatButton(searchX + filters.chipX(3), filterY, chipW, 20,
                 Component.translatable("rsi.progress.filter.done"), b -> selectStepFilter(StepFilter.DONE))
                 .tip(PlanTooltips.action("rsi.progress.filter.done", "rsi.progress.filter.done.body")));
 
         // 底栏操作
         int footerY = panelY + panelHeight - FOOTER_H + 6;
-        int hudW = Math.min(104, Math.max(78, (panelWidth - 40) / 5));
-        int diagW = Math.min(82, Math.max(64, (panelWidth - 40) / 6));
-        int cancelW = Math.min(82, Math.max(64, (panelWidth - 40) / 6));
-        int doneW = 72;
+        int compactW = (panelWidth - 38) / 4;
+        int hudW = Math.min(compactW, Math.min(104, Math.max(78, (panelWidth - 40) / 5)));
+        int diagW = Math.min(compactW, Math.min(82, Math.max(64, (panelWidth - 40) / 6)));
+        int cancelW = diagW;
+        int doneW = Math.min(compactW, 72);
 
         hudButton = addRenderableWidget(new FlatButton(panelX + 10, footerY, hudW, 20,
                 Component.empty(), b -> {

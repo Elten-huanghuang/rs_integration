@@ -194,13 +194,14 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         int toolY = panelY + HEADER_H + 5;
         int chipGap = 3;
         int chipCount = view == View.ALL_BOUND ? 4 : 2;
-        int chipW = view == View.ALL_BOUND
+        int preferredChip = view == View.ALL_BOUND
                 ? (panelWidth >= 510 ? 64 : 52)
                 : 72;
-        int chipsTotalW = chipW * chipCount + chipGap * (chipCount - 1);
+        var filters = ControlCenterChrome.layoutFilters(panelWidth - 20, chipCount, preferredChip, 96);
+        int chipW = filters.chipWidth();
         searchX = panelX + 10;
         searchY = toolY;
-        searchW = Math.max(96, panelWidth - 20 - chipsTotalW - 8);
+        searchW = filters.searchWidth();
 
         searchBox = new PlanFlatEditBox(font, searchX + 6, searchY + 6,
                 Math.max(1, searchW - 22), 10, Component.translatable("rsi.control_center.search"));
@@ -214,7 +215,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         });
         addRenderableWidget(searchBox);
 
-        int chipX = searchX + searchW + 8;
+        int chipX = searchX + filters.chipOffset();
         if (view == View.ALL_BOUND) {
             filterBtn0 = addRenderableWidget(new FlatButton(chipX, toolY, chipW, 20,
                     Component.translatable("rsi.control_center.filter.all"), b -> selectFilter(Filter.ALL))
@@ -302,7 +303,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     private void updateLayout() {
-        panelWidth = Math.max(320, Math.min(ControlCenterChrome.PANEL_MAX_WIDTH, width - 24));
+        panelWidth = ControlCenterChrome.panelWidth(width);
         panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
         footerHeight = FOOTER_H;
         panelX = (width - panelWidth) / 2;

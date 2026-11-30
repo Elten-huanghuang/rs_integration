@@ -71,6 +71,7 @@ public final class ClientEventBootstrap {
         }
         MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientLogin);
         MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientLogout);
+        MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientTick);
         MinecraftForge.EVENT_BUS.addListener(ClientEventBootstrap::onClientLogout);
     }
 

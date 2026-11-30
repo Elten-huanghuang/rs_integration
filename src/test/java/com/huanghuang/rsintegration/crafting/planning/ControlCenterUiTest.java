@@ -74,6 +74,25 @@ class ControlCenterUiTest extends BootstrapTest {
         assertTrue(compact.wellX() + compact.wellW() <= compact.themeX() - 8);
     }
 
+    @Test
+    void compactAndWideFilterBarsStayWithinTheirPanels() {
+        for (int viewport : List.of(320, 427, 640, 960)) {
+            int panel = ControlCenterChrome.panelWidth(viewport);
+            assertTrue(panel < viewport);
+            int rail = Math.max(90, Math.min(168, panel / 3 - 12));
+            int details = panel - 28 - rail;
+            for (int count : List.of(2, 4)) {
+                var fullPanel = ControlCenterChrome.layoutFilters(panel - 20, count, 64, 96);
+                assertEquals(0, fullPanel.chipRowOffset());
+                assertTrue(fullPanel.searchWidth() < fullPanel.chipX(0));
+                assertTrue(fullPanel.chipX(count - 1) + fullPanel.chipWidth() <= panel - 20);
+            }
+            var monitor = ControlCenterChrome.layoutFilters(details, 4, details >= 360 ? 48 : 40, 72);
+            assertTrue(monitor.chipX(3) + monitor.chipWidth() <= details);
+            if (viewport == 320) assertTrue(monitor.chipRowOffset() >= 20);
+            else assertTrue(monitor.searchWidth() < monitor.chipX(0));
+        }
+    }
     private static PlanResponse mockPlan(boolean success, boolean blocked, PlanOutcome outcome, List<String> missing) {
         PlanResponse plan = mock(PlanResponse.class);
         when(plan.success()).thenReturn(success);

@@ -2785,6 +2785,10 @@ final class CraftPlanningApplicationService {
             var chain = Component.empty();
             for (int i = 0; i < trace.materialChain().size(); i++) {
                 if (i > 0) chain.append(Component.literal(" → "));
+                if (i == 3 && trace.materialChain().size() > 6) {
+                    chain.append(Component.literal("… → "));
+                    i = trace.materialChain().size() - 2;
+                }
                 chain.append(cycleMaterialName(trace.materialChain().get(i)));
             }
             return Component.translatable("rsi.plan.failure.cyclic_dependency_chain", chain);

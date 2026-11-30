@@ -287,7 +287,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     @Override
     protected void init() {
         clearWidgets();
-        panelWidth = Math.max(320, Math.min(ControlCenterChrome.PANEL_MAX_WIDTH, width - 24));
+        panelWidth = ControlCenterChrome.panelWidth(width);
         panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
@@ -333,11 +333,11 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         // 工具条：左侧拼音搜索 + 右侧 4 个状态筛选胶囊
         int toolY = panelY + HEADER_H + 5;
         int chipGap = 3;
-        int chipW = panelWidth >= 500 ? 64 : 52;
-        int chipsTotalW = chipW * 4 + chipGap * 3;
+        var filters = ControlCenterChrome.layoutFilters(panelWidth - 20, 4, panelWidth >= 500 ? 64 : 52, 96);
+        int chipW = filters.chipWidth();
         searchX = panelX + 10;
         searchY = toolY;
-        searchW = Math.max(96, panelWidth - 20 - chipsTotalW - 8);
+        searchW = filters.searchWidth();
 
         searchBox = new PlanFlatEditBox(font, searchX + 6, searchY + 6,
                 Math.max(1, searchW - 22), 10, Component.translatable("rsi.planning.tasks.search"));
@@ -351,7 +351,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         });
         addRenderableWidget(searchBox);
 
-        int chipX = searchX + searchW + 8;
+        int chipX = searchX + filters.chipOffset();
         filterAllBtn = addRenderableWidget(new FlatButton(chipX, toolY, chipW, 20,
                 Component.translatable("rsi.planning.tasks.filter.all"), b -> selectFilter(Filter.ALL))
                 .tip(PlanTooltips.action("rsi.planning.tasks.filter.all", "rsi.planning.tasks.filter.all.body")));

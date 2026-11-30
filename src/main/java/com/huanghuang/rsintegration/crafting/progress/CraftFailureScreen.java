@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.progress;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
@@ -179,7 +180,7 @@ public final class CraftFailureScreen extends Screen {
                 panelX + 34, panelY + 20, Color.MUTED.value(), false);
 
         // 诊断报告含 YELLOW / AQUA / GRAY 等高亮，始终使用深色终端日志底板确保浅色/深色/玻璃主题均高可读。
-        int consoleFill = com.huanghuang.rsintegration.config.CraftingUiTheme.current().isGlass()
+        int consoleFill = CraftingUiTheme.current().isGlass()
                 ? 0xCC11161E : 0xFF161B24;
         PlanUiDraw.framed(g, bodyX, bodyY, bodyWidth, bodyHeight, 0, consoleFill, Color.BORDER.value());
         int visible = Math.max(1, (bodyHeight - 10) / LINE_H);

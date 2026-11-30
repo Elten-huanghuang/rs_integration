@@ -1869,7 +1869,8 @@ public final class RSIntegrationConfig {
 
     /** 只迁移旧的默认左上角；自定义位置和迁移后重新选择的左上角均保留。 */
     public static void migratePlanningHudLayout(ModConfig config) {
-        if (config.getSpec() != CLIENT_SPEC || PLANNING_HUD_LAYOUT_VERSION.get() >= 1) return;
+        if (!CraftingClientConfigSpec.matches(config.getSpec(), CLIENT_SPEC)
+                || PLANNING_HUD_LAYOUT_VERSION.get() >= 1) return;
         if (PLANNING_HUD_HORIZONTAL_POSITION.get() == 0.0 && PLANNING_HUD_VERTICAL_POSITION.get() == 0.0) {
             PLANNING_HUD_HORIZONTAL_POSITION.set(1.0);
             PLANNING_HUD_VERTICAL_POSITION.set(0.5);
@@ -1924,7 +1925,7 @@ public final class RSIntegrationConfig {
                 "rs_integration/common.toml"));
         container.addConfig(new ModConfig(ModConfig.Type.SERVER, SERVER_SPEC, container,
                 "rs_integration/server.toml"));
-        clientModConfig = new ModConfig(ModConfig.Type.CLIENT, CLIENT_SPEC, container,
+        clientModConfig = new ModConfig(ModConfig.Type.CLIENT, new CraftingClientConfigSpec(CLIENT_SPEC), container,
                 "rs_integration/client.toml");
         container.addConfig(clientModConfig);
         container.addConfig(new ModConfig(ModConfig.Type.CLIENT, PlanUiConfig.SPEC, container,

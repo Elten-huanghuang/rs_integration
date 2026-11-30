@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Stateful full/delta progress publisher extracted from the craft execution state machine. */
 public final class CraftProgressPublisher {
     private final UUID craftId;
     private CraftProgressSnapshot lastSent;
@@ -58,7 +57,8 @@ public final class CraftProgressPublisher {
     static boolean shouldSendDelta(CraftProgressSnapshot previous,
                                    CraftProgressSnapshot current,
                                    int tickCounter) {
-        return previous != null && (current.isTerminal() || tickCounter % 100 != 0);
+        // 结束后服务端会移除任务，客户端若丢失基线，已无法再拉取最终状态。
+        return previous != null && !current.isTerminal() && tickCounter % 100 != 0;
     }
 
     static List<CraftProgressSnapshot.NodeProgress> changedNodes(

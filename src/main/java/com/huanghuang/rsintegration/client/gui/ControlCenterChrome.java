@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.util.PinyinUtil;
@@ -23,7 +24,7 @@ import java.util.function.BooleanSupplier;
 
 /**
  * 计划列表、运行监控、绑定机器三个控制中心页面的共享工业终端材质与控件库。
- * 与 {@link com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen} 共享同一套
+ * 与 {@link CraftingPlanScreen} 共享同一套
  * {@link CraftingUiTheme} 与 {@link Color} 色板，确保浅色、深色与玻璃主题下完全一致且高可读。
  */
 @OnlyIn(Dist.CLIENT)
@@ -34,8 +35,26 @@ public final class ControlCenterChrome {
     public static final int PANEL_MAX_HEIGHT = 390;
 
     public record NavLayout(int wellX, int wellY, int wellW, int tabW, int themeX, int closeX) {}
+    public record FilterLayout(int searchWidth, int chipOffset, int chipWidth, int chipRowOffset) {
+        public int chipX(int index) { return chipOffset + index * (chipWidth + 3); }
+    }
 
     private ControlCenterChrome() {}
+
+    public static int panelWidth(int viewportWidth) {
+        return Math.min(PANEL_MAX_WIDTH, viewportWidth - (viewportWidth >= 344 ? 24 : 16));
+    }
+
+    public static FilterLayout layoutFilters(int width, int count, int preferredChip, int minimumSearch) {
+        int gapWidth = (count - 1) * 3;
+        int chipWidth = Math.min(preferredChip, (width - minimumSearch - 8 - gapWidth) / count);
+        if (chipWidth < 36) {
+            chipWidth = Math.min(preferredChip, (width - gapWidth) / count);
+            return new FilterLayout(width, 0, chipWidth, 24);
+        }
+        int searchWidth = width - chipWidth * count - gapWidth - 8;
+        return new FilterLayout(searchWidth, searchWidth + 8, chipWidth, 0);
+    }
 
     /** 计算顶部三段导航凹槽与右侧按钮坐标，优先相对整块主面板严格水平居中且不与左右元素碰撞。 */
     public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth) {
