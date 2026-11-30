@@ -1,8 +1,10 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -33,11 +35,19 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             long pending = Math.max(0L, (long) node.totalOperations() - node.completedOperations() - node.runningOperations());
             Component counts = Component.translatable("rsi.monitor.step_counts", node.completedOperations(),
                     node.totalOperations(), node.runningOperations());
+            boolean active = node.draining() || node.runningOperations() > 0 || switch (node.state()) {
+                case SUCCEEDED, CANCELLED -> false;
+                default -> true;
+            };
+            int rank = MonitorDiagnostics.priority(node);
+            ChatFormatting accent = rank == 0 ? ChatFormatting.RED
+                    : rank == 1 ? ChatFormatting.AQUA
+                    : active ? ChatFormatting.GOLD : ChatFormatting.GREEN;
             var tooltip = new ArrayList<Component>();
-            tooltip.add(title);
-            tooltip.add(state);
-            tooltip.add(counts);
-            tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending));
+            tooltip.add(title.copy().withStyle(accent));
+            tooltip.add(state.copy().withStyle(accent));
+            tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
+            tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
             Component type = Component.translatableWithFallback(SharedText.machineTypeKey(node.modTypeId()),
                     node.modTypeId().replace('_', ' '));
             Component machine;
@@ -51,18 +61,20 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                 machine = candidate ? Component.translatable("rsi.monitor.machine_candidate", type, position)
                         : SharedText.DETAIL_PAIR.text(type, position);
             }
-            tooltip.add(machine);
-            if (!node.machineLabel().isBlank()) tooltip.add(Component.literal(node.machineLabel()));
-            tooltip.add(Component.literal(node.recipeId()));
-            if (!node.technicalDetail().isBlank()) tooltip.add(Component.literal(node.technicalDetail()));
-            for (var input : node.waitingInputs()) tooltip.add(MonitorDependencyDetails.waitingLabel(input));
-            if (node.machineProgress().known()) tooltip.add(Component.translatable("rsi.monitor.cycle.progress", node.machineProgress().percent()));
-            tooltip.add(Component.translatable("rsi.monitor.wait.open_hint"));
-            boolean active = node.draining() || node.runningOperations() > 0 || switch (node.state()) {
-                case SUCCEEDED, CANCELLED -> false;
-                default -> true;
-            };
-            int rank = MonitorDiagnostics.priority(node);
+            tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
+            if (!node.machineLabel().isBlank()) tooltip.add(Component.literal(node.machineLabel()).withStyle(ChatFormatting.GRAY));
+            if (!node.technicalDetail().isBlank()) {
+                tooltip.add(Component.literal(node.technicalDetail())
+                        .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
+            }
+            for (var input : node.waitingInputs()) {
+                tooltip.add(MonitorDependencyDetails.waitingLabel(input).copy().withStyle(ChatFormatting.GOLD));
+            }
+            if (node.machineProgress().known()) {
+                tooltip.add(Component.translatable("rsi.monitor.cycle.progress", node.machineProgress().percent())
+                        .withStyle(ChatFormatting.AQUA));
+            }
+            tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
             entries.add(new MonitorStepEntry("node:" + node.nodeId(), index, item, FluidStack.EMPTY,
                     title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
                     + " " + node.modTypeId() + " " + node.machineLabel() + " " + state.getString(), rank, active,

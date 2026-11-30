@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import net.minecraft.ChatFormatting;
@@ -126,6 +127,17 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         this.host = host;
     }
 
+    public static int boundMachineCount() {
+        return BindingCache.getInstance().getAll().size();
+    }
+
+    public static boolean hasBlockedMachine() {
+        for (var info : BindingCache.getInstance().getAll()) {
+            if (MachinePreferenceClient.isBlocked(info)) return true;
+        }
+        return false;
+    }
+
     private static int runningExecutionCount() {
         int count = 0;
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
@@ -164,7 +176,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
         plansButton = addRenderableWidget(new NavTabButton(navWellX + 2, navWellY + 2, tabW, 20,
                 Component.translatable("rsi.planning.tasks.open"), false,
-                PlanningTasksScreen::taskCount, null, b -> openPlans())
+                PlanningTasksScreen::taskCount, PlanningTasksScreen::hasAttentionPlans, b -> openPlans())
                 .tip(PlanTooltips.action(
                         "rsi.planning.tasks.open",
                         "rsi.control_center.nav.plans.body",
@@ -306,7 +318,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     private void updateLayout() {
         panelWidth = ControlCenterChrome.panelWidth(width);
-        panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        panelHeight = ControlCenterChrome.panelHeight(height);
         footerHeight = FOOTER_H;
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;

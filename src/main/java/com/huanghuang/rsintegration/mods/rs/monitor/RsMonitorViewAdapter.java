@@ -61,11 +61,14 @@ public final class RsMonitorViewAdapter {
                 && (!nativeMaterial.item().isEmpty() || !nativeMaterial.fluid().isEmpty())) {
             var lines = new ArrayList<Component>();
             if (amount.rsi$missing() > 0) lines.add(SharedText.MISSING_MATERIAL.text(CompactQuantityFormat.format(amount.rsi$missing())));
-            if (amount.rsi$stored() > 0) lines.add(MonitorMaterialCell.amount("available", amount.rsi$stored()));
+            if (amount.rsi$processing() > 0) lines.add(MonitorMaterialCell.amount("processing", amount.rsi$processing()));
             if (amount.rsi$crafting() > 0) lines.add(MonitorMaterialCell.amount("crafting", amount.rsi$crafting()));
             if (amount.rsi$scheduled() > 0) lines.add(MonitorMaterialCell.amount("scheduled", amount.rsi$scheduled()));
-            if (amount.rsi$processing() > 0) lines.add(MonitorMaterialCell.amount("processing", amount.rsi$processing()));
-            return new MonitorMaterialCell.TextCell(style, (g, x, y) -> {
+            if (amount.rsi$stored() > 0) lines.add(MonitorMaterialCell.amount("available", amount.rsi$stored()));
+            Component itemName = !nativeMaterial.item().isEmpty()
+                    ? nativeMaterial.item().getHoverName()
+                    : nativeMaterial.fluid().getDisplayName();
+            return new MonitorMaterialCell.TextCell(style, itemName, (g, x, y) -> {
                 if (!nativeMaterial.item().isEmpty()) InkFluidRenderer.render(g, nativeMaterial.item(), x, y);
                 else drawers.getFluidDrawer().draw(g, x, y, nativeMaterial.fluid());
             }, lines, element.getTooltip());

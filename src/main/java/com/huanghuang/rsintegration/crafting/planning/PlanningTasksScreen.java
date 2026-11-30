@@ -132,6 +132,15 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         return ids.size();
     }
 
+    public static boolean hasAttentionPlans() {
+        for (var plan : PlanBackgroundClient.completedPlans().values()) {
+            if (plan == null) continue;
+            Status status = classify(plan);
+            if (status == Status.MISSING || status == Status.BLOCKED || status == Status.DRAFT) return true;
+        }
+        return false;
+    }
+
     private static int runningExecutionCount() {
         int count = 0;
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
@@ -293,7 +302,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     protected void init() {
         clearWidgets();
         panelWidth = ControlCenterChrome.panelWidth(width);
-        panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        panelHeight = ControlCenterChrome.panelHeight(height);
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
 

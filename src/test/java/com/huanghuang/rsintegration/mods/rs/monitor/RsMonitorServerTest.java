@@ -69,6 +69,22 @@ class RsMonitorServerTest extends BootstrapTest {
         }
     }
 
+    @Test void materialTargetFallsBackToFirstRsiTaskWhenInitialSelectionIsEmptyAndNoNativeTasksExist() {
+        var first = mock(AsyncCraftChain.class);
+        var second = mock(AsyncCraftChain.class);
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        when(first.getCraftId()).thenReturn(firstId);
+        when(second.getCraftId()).thenReturn(secondId);
+        var chains = List.of(first, second);
+
+        assertSame(first, RsMonitorServer.resolveMaterialTarget(null, true, chains));
+        assertSame(first, RsMonitorServer.resolveMaterialTarget(UUID.randomUUID(), true, chains));
+        assertNull(RsMonitorServer.resolveMaterialTarget(null, false, chains));
+        assertSame(second, RsMonitorServer.resolveMaterialTarget(secondId, false, chains));
+        assertNull(RsMonitorServer.resolveMaterialTarget(null, true, List.of()));
+    }
+
     private static final class Fixture {
         final UUID owner = UUID.randomUUID();
         final UUID craft = UUID.randomUUID();

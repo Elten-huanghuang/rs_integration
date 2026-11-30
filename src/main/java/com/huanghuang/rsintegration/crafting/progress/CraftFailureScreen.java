@@ -31,6 +31,7 @@ public final class CraftFailureScreen extends Screen {
     private static final int LINE_H = 12;
 
     private final Screen parent;
+    private final Runnable onCloseAction;
     private final CraftProgressSnapshot snapshot;
     private final ItemStack target;
     private final CraftFailureContext context;
@@ -45,9 +46,14 @@ public final class CraftFailureScreen extends Screen {
     private Component exportStatus;
     private FlatButton detailToggleButton;
 
-    CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry) {
+    public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry) {
+        this(parent, entry, null);
+    }
+
+    public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry, Runnable onCloseAction) {
         super(Component.translatable("rsi.diagnostic.title"));
         this.parent = parent;
+        this.onCloseAction = onCloseAction;
         this.snapshot = entry.snapshot();
         this.target = entry.target();
         this.context = entry.context();
@@ -96,15 +102,22 @@ public final class CraftFailureScreen extends Screen {
                 .style(FlatButton.Style.SELECTED)
                 .tip(PlanTooltips.action(
                         "rsi.diagnostic.export",
-                        "rsi.diagnostic.export.tooltip_body")));
+                        "rsi.diagnostic.export.tooltip_body",
+                        "rsi.diagnostic.export.tooltip_hint")));
 
+        boolean dirReady = Files.isDirectory(exportDirectory);
         FlatButton openDirectory = addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap) * 2, footerY, btnW, 20,
                 Component.translatable("rsi.diagnostic.open_directory"),
                 b -> Util.getPlatform().openFile(exportDirectory.toFile()))
-                .tip(PlanTooltips.action(
-                        "rsi.diagnostic.open_directory",
-                        "rsi.diagnostic.open_directory.tooltip_body")));
-        openDirectory.active = Files.isDirectory(exportDirectory);
+                .tip(dirReady
+                        ? PlanTooltips.action(
+                                "rsi.diagnostic.open_directory",
+                                "rsi.diagnostic.open_directory.tooltip_body",
+                                "rsi.diagnostic.open_directory.tooltip_hint")
+                        : PlanTooltips.of(
+                                PlanTooltips.title(ChatFormatting.GRAY, "rsi.diagnostic.open_directory"),
+                                PlanTooltips.body("rsi.diagnostic.open_directory.disabled_body"))));
+        openDirectory.active = dirReady;
 
         addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap) * 3, footerY, btnW, 20,
                 Component.translatable("rsi.diagnostic.dismiss"), b -> {
@@ -119,7 +132,10 @@ public final class CraftFailureScreen extends Screen {
 
         addRenderableWidget(new FlatButton(panelX + panelWidth - 10 - btnW, footerY, btnW, 20,
                 Component.translatable("gui.back"), b -> onClose())
-                .tip(PlanTooltips.action("gui.back", "rsi.control_center.back.body")));
+                .tip(PlanTooltips.action(
+                        "gui.back",
+                        "rsi.control_center.back.body",
+                        "rsi.control_center.close.hint")));
 
         clampScroll();
     }
@@ -234,7 +250,8 @@ public final class CraftFailureScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        if (onCloseAction != null) onCloseAction.run();
+        else if (minecraft != null) minecraft.setScreen(parent);
     }
 
     @Override

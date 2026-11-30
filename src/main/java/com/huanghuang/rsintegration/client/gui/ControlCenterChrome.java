@@ -45,6 +45,10 @@ public final class ControlCenterChrome {
         return Math.min(PANEL_MAX_WIDTH, viewportWidth - (viewportWidth >= 344 ? 24 : 16));
     }
 
+    public static int panelHeight(int viewportHeight) {
+        return Math.max(210, Math.min(PANEL_MAX_HEIGHT, viewportHeight - 24));
+    }
+
     public static FilterLayout layoutFilters(int width, int count, int preferredChip, int minimumSearch) {
         int gapWidth = (count - 1) * 3;
         int chipWidth = Math.min(preferredChip, (width - minimumSearch - 8 - gapWidth) / count);
@@ -58,16 +62,21 @@ public final class ControlCenterChrome {
 
     /** 计算顶部三段导航凹槽与右侧按钮坐标，优先相对整块主面板严格水平居中且不与左右元素碰撞。 */
     public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth) {
+        return layoutHeaderNav(panelX, panelY, panelWidth, 0);
+    }
+
+    /** 支持在主题按钮左侧预留额外快捷按钮（如「← 终端」）的顶部三段导航布局。 */
+    public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth, int rightExtraWidth) {
         int closeX = panelX + panelWidth - 26;
         int themeX = closeX - CraftingThemeButton.SIZE - 4;
-        int minLeft = panelX + (panelWidth >= 460 ? 116 : 92);
-        int maxRight = themeX - 8;
+        int minLeft = panelX + (panelWidth >= 460 ? 116 : panelWidth >= 360 ? 86 : 64);
+        int maxRight = (rightExtraWidth > 0 ? themeX - rightExtraWidth - 4 : themeX) - 8;
         int center = panelX + panelWidth / 2;
         int halfAvail = Math.min(center - minLeft, maxRight - center);
         int maxSymW = Math.max(0, halfAvail * 2);
-        int maxTotalW = Math.max(136, maxRight - minLeft);
+        int maxTotalW = Math.max(124, maxRight - minLeft);
         int desiredWellW = Math.min(254, maxSymW >= 164 ? maxSymW : maxTotalW);
-        int tabW = Math.max(44, (desiredWellW - 8) / 3);
+        int tabW = Math.max(38, (desiredWellW - 8) / 3);
         int wellW = tabW * 3 + 8;
         int wellX = Math.max(minLeft, Math.min(maxRight - wellW, panelX + (panelWidth - wellW) / 2));
         return new NavLayout(wellX, panelY + 6, wellW, tabW, themeX, closeX);
@@ -232,6 +241,13 @@ public final class ControlCenterChrome {
     public static boolean renderWidgetTooltips(GuiGraphics g, Font font,
                                                List<? extends GuiEventListener> children,
                                                int mouseX, int mouseY, boolean includeThemeButton) {
+        return renderWidgetTooltips(g, font, children, mouseX, mouseY, 0, 0, includeThemeButton);
+    }
+
+    public static boolean renderWidgetTooltips(GuiGraphics g, Font font,
+                                               List<? extends GuiEventListener> children,
+                                               int mouseX, int mouseY, int originX, int originY,
+                                               boolean includeThemeButton) {
         for (int i = children.size() - 1; i >= 0; i--) {
             GuiEventListener child = children.get(i);
             if (!(child instanceof AbstractWidget widget) || !widget.visible) continue;
@@ -240,17 +256,17 @@ public final class ControlCenterChrome {
                 continue;
             }
             if (widget instanceof NavTabButton tab && !tab.tipLines.isEmpty()) {
-                g.renderComponentTooltip(font, tab.tipLines, mouseX, mouseY);
+                g.renderComponentTooltip(font, tab.tipLines, mouseX - originX, mouseY - originY);
                 return true;
             }
             if (widget instanceof FlatButton flat && !flat.tipLines.isEmpty()) {
-                g.renderComponentTooltip(font, flat.tipLines, mouseX, mouseY);
+                g.renderComponentTooltip(font, flat.tipLines, mouseX - originX, mouseY - originY);
                 return true;
             }
             if (includeThemeButton && widget instanceof CraftingThemeButton theme) {
                 List<Component> lines = theme.currentTooltipLines();
                 if (!lines.isEmpty()) {
-                    g.renderComponentTooltip(font, lines, mouseX, mouseY);
+                    g.renderComponentTooltip(font, lines, mouseX - originX, mouseY - originY);
                     return true;
                 }
             }

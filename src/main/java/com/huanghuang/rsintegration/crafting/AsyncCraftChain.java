@@ -2896,8 +2896,10 @@ public final class AsyncCraftChain {
         var view = new CraftMaterialView.Builder();
         view.held(virtualInventory);
         for (GraphVanillaJob job : graphVanillaJobs.values()) view.held(job.inventory);
-        graphMaterials.visitMonitorMaterials((material, available, toExtract) ->
-                view.add(material, available, 0, 0, 0, toExtract, 0, false));
+        if (graphMaterials != null) {
+            graphMaterials.visitMonitorMaterials((material, available, toExtract) ->
+                    view.add(material, available, 0, 0, 0, toExtract, 0, false));
+        }
         for (CraftNode node : graphNodes.values()) {
             CraftNodeRuntime runtime = nodeRuntimes.get(node.id());
             int running = runtime == null ? 0 : runtime.runningOperations();
