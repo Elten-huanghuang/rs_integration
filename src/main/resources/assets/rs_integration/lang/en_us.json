@@ -2185,7 +2185,7 @@
   "rsi.plan.tooltip.close_title": "Close Window",
   "rsi.plan.tooltip.shortcut_esc": "Shortcut: Esc",
   "rsi.plan.tooltip.shortcut_fit": "Shortcut: Ctrl + 0",
-  "rsi.plan.tooltip.cancel_body": "Close this plan without starting crafting",
+  "rsi.plan.tooltip.cancel_body": "Cancel this plan and close the screen",
   "rsi.plan.tooltip.tab_overview": "Browse all materials grouped by Missing, To Craft, and Stock Consumed",
   "rsi.plan.tooltip.tab_tree": "Inspect the full crafting dependency tree with zoom and route switching",
   "rsi.plan.tooltip.tab_embers": "View Embers alchemy pedestal layout and inference mode",

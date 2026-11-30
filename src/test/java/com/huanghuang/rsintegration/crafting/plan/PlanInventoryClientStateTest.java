@@ -125,6 +125,29 @@ class PlanInventoryClientStateTest extends BootstrapTest {
     }
 
     @Test
+    void inventoryRefreshDoesNotEraseAnExplicitShortageOutsideTheAllocationGraph() {
+        var material = IngredientKey.of(new ItemStack(Items.IRON_INGOT));
+        var base = plan(List.of(), List.of(), Map.of());
+        var preview = new PlanResponse(false, "", base.targetResult(), List.of(),
+                Map.of(material, new PlanResponse.Availability(0, 0, 10)), List.of(),
+                base.recipeId(), null, null, 0, 0, 0, List.of(), 1, null, null, null,
+                0L, false, false, false, null, java.util.Set.of(), Map.of(), null, base.graph());
+        var inventory = new PreviewInventoryModel(preview);
+        var client = new PlanInventoryClientState(10, 11, preview);
+
+        assertEquals(PreviewInventoryModel.Status.MISSING, inventory.status());
+        assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 1, true,
+                inventory.status(), 0, 1, inventory.drain(true))));
+        assertEquals(10, client.view().materials().get(material).missingCount());
+
+        inventory.update(material, 10);
+        assertEquals(PreviewInventoryModel.Status.REPLAN, inventory.status());
+        assertTrue(client.accept(new PlanInventoryUpdatePacket(10, 11, 2, false,
+                inventory.status(), 0, 1, inventory.drain(false))));
+        assertTrue(MissingMaterialBookmarkList.textEntries(client.view()).isEmpty());
+    }
+
+    @Test
     void jeiDemandContextAppliesOnlyChangedMaterials() {
         var source = source();
         var state = new PlanInventoryClientState(10, 11, source);

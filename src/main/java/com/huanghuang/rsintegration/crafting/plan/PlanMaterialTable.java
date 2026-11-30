@@ -88,8 +88,6 @@ public final class PlanMaterialTable {
     private Rect bookmarkAllBounds;
     private Filter filter = Filter.ALL;
     private boolean incomplete;
-    private PlanGraphView graph;
-    private final Set<IngredientKey> unresolved = new HashSet<>();
     private String query = "";
     private int scroll, maxScroll;
     @Nullable
@@ -130,14 +128,6 @@ public final class PlanMaterialTable {
     public void update(PlanResponse plan, @Nullable PlanTreeNode root) {
         incomplete = plan.outcome().incomplete();
         if (incomplete && filter == Filter.MISSING) filter = Filter.ALL;
-        if (graph != plan.graph()) {
-            graph = plan.graph();
-            unresolved.clear();
-            if (graph != null && !incomplete) {
-                graph.visitUnresolvedDemand((stack, count) -> unresolved.add(IngredientKey.of(stack)));
-            }
-        }
-
         Map<IngredientKey, PlanTreeNode> firstNodeByKey = new HashMap<>();
         Map<IngredientKey, DemandRole> roleByKey = new HashMap<>();
         Set<IngredientKey> upstreamAltKeys = new HashSet<>();
@@ -155,12 +145,14 @@ public final class PlanMaterialTable {
         plan.materials().forEach((key, value) -> {
             long miss = incomplete ? gaps.getOrDefault(key, 0L) : value.missingCount();
             boolean isMiss = miss > 0;
+            long stockUse = stockToConsume(value);
+            if (!isMiss && stockUse == 0L) return;
             PlanTreeNode node = firstNodeByKey.get(key);
             DemandRole role = roleByKey.getOrDefault(key, DemandRole.CONSUMED);
             Cell cell = new Cell(
                     isMiss ? Kind.MISSING : Kind.STOCK,
                     key, key.stack(1), node,
-                    value.needed(), value.available(), miss, 0L, "",
+                    isMiss ? value.needed() : stockUse, value.available(), miss, 0L, "",
                     false, false, false, isMiss && upstreamAltKeys.contains(key),
                     0, role, false, false
             );
@@ -242,6 +234,10 @@ public final class PlanMaterialTable {
         if (value.missingCount() > 0) return "missing_source";
         if (unresolved || value.available() < value.needed()) return "unconfirmed_source";
         return "ready_source";
+    }
+
+    static long stockToConsume(PlanResponse.Availability value) {
+        return Math.max(0L, Math.min(value.needed(), value.available()));
     }
 
     public void search(String query) {

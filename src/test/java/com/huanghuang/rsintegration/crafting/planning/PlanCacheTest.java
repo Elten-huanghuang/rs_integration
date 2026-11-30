@@ -25,6 +25,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanCacheTest extends BootstrapTest {
     @Test
+    void discardingAPreviewOnlyRevokesThatPlayersRequestEvenWhenTwoRequestsShareAnEntry() {
+        var cache = new PlanCache(100);
+        var key = key("shared_preview");
+        var snapshot = snapshot(key);
+        cache.put(key, plan(), snapshot, 1);
+        cache.retainForRequest(key.playerId(), 10, snapshot);
+        cache.retainForRequest(key.playerId(), 11, snapshot);
+        var unrelated = key("other_player");
+        var otherSnapshot = snapshot(unrelated);
+        cache.put(unrelated, plan(), otherSnapshot, 2);
+        cache.retainForRequest(unrelated.playerId(), 10, otherSnapshot);
+
+        cache.discardPreview(key.playerId(), 11);
+        assertNull(cache.publishedPlan(key.playerId(), 11));
+        assertNotNull(cache.peekForRequest(key, 10));
+        assertNotNull(cache.peekForExecution(key));
+
+        cache.discardPreview(key.playerId(), 10);
+        assertNull(cache.peekForRequest(key, 10));
+        assertNull(cache.peekForExecution(key));
+        assertNotNull(cache.peekForRequest(unrelated, 10));
+        assertNotNull(cache.get(key, 2));
+    }
+
+    @Test
     void replanHintsSurviveTtlButRespectBusinessIdentityAndDoNotConsumeLeases() {
         PlanCache cache = new PlanCache(10);
         PlanCache.Key key = key("replan");

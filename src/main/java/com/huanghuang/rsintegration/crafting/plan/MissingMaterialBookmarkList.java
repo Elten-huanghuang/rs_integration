@@ -21,6 +21,7 @@ public final class MissingMaterialBookmarkList {
     private MissingMaterialBookmarkList() {}
 
     public static List<ItemStack> from(PlanResponse plan) {
+        if (plan.outcome().incomplete()) return List.of();
         return plan.materials().entrySet().stream()
                 .filter(entry -> entry.getValue().missingCount() > 0)
                 .map(entry -> entry.getKey().stack(1))
@@ -59,6 +60,7 @@ public final class MissingMaterialBookmarkList {
 
     /** Resolve plain missing diagnostics into localized, individually bookmarkable labels. */
     public static List<TextEntry> textEntries(PlanResponse plan) {
+        if (plan.outcome().incomplete()) return List.of();
         List<ItemStack> candidates = from(plan);
         List<TextEntry> result = new ArrayList<>();
         Set<Integer> usedCandidates = new HashSet<>();

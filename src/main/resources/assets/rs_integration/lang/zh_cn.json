@@ -2185,7 +2185,7 @@
   "rsi.plan.tooltip.close_title": "关闭界面",
   "rsi.plan.tooltip.shortcut_esc": "快捷键：Esc",
   "rsi.plan.tooltip.shortcut_fit": "快捷键：Ctrl + 0",
-  "rsi.plan.tooltip.cancel_body": "关闭当前计划界面，不启动合成",
+  "rsi.plan.tooltip.cancel_body": "取消当前计划并关闭界面",
   "rsi.plan.tooltip.tab_overview": "按缺少材料、待加工与消耗库存分类浏览全部材料",
   "rsi.plan.tooltip.tab_tree": "以树状结构查看合成依赖，支持缩放、定位与节点换路",
   "rsi.plan.tooltip.tab_embers": "查看余烬炼金基座摆放与推断模式设置",

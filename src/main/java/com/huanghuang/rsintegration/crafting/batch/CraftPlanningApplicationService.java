@@ -2511,7 +2511,9 @@ final class CraftPlanningApplicationService {
         }
         PlanMaterialBill.Result materialBill = PlanMaterialBill.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,
-                steps, repeatCount, planGraphView, !missing.isEmpty());
+                steps, repeatCount, planGraphView, !missing.isEmpty(),
+                usedPurePlan && planGraphView == null
+                        ? PurePlanGraphAdapter.previewShortages(precomputedPlan, available) : Map.of());
         Map<IngredientKey, PlanResponse.Availability> materials = directTerminalPlan
                 ? new LinkedHashMap<>(directMaterialView(directPreviewAllocation, available))
                 : new LinkedHashMap<>(materialBill.materials());

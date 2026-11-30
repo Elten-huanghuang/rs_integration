@@ -210,6 +210,17 @@ public final class PlanCache {
         return true;
     }
 
+    public void discardPreview(UUID playerId, long requestId) {
+        PreviewKey key = new PreviewKey(playerId, requestId);
+        ExecutionLease lease = requestLeases.remove(key);
+        if (lease == null) return;
+        latestPublished.remove(playerId, key);
+        if (requestLeases.values().stream().noneMatch(other -> other.entry() == lease.entry())) {
+            executionLeases.computeIfPresent(playerId,
+                    (ignored, current) -> current.entry() == lease.entry() ? null : current);
+        }
+    }
+
     /** 仅消费调用方已经复验过的同一个缓存条目。 */
     public boolean consumeForExecution(Key key, Entry expectedEntry) {
         if (expectedEntry == null) return false;

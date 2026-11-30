@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.planning.PlanningCancelPacket;
+import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import com.huanghuang.rsintegration.storage.StorageReference;
 
@@ -34,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.LongConsumer;
 
 import javax.annotation.Nullable;
 
@@ -311,10 +314,39 @@ public final class PlanBackgroundClient {
     /** 移除尚未确认的计算结果；不会向服务器发送取消，也不会影响已提交的合成。 */
     public static synchronized boolean dismiss(long requestId) {
         if (requestId <= 0L || CACHED_PLANS.remove(requestId) == null) return false;
+        forget(requestId);
+        return true;
+    }
+
+    static void cancelPlan(long requestId) {
+        cancelPlan(requestId, id -> {
+            if (Minecraft.getInstance().getConnection() != null) {
+                BatchCraftNetworkHandler.CHANNEL.sendToServer(new PlanningCancelPacket(id));
+            }
+        });
+    }
+
+    static synchronized void cancelPlan(long requestId, LongConsumer send) {
+        if (requestId <= 0L) return;
+        CACHED_PLANS.remove(requestId);
+        PlanningProgressTracker.markIssued(requestId);
+        forget(requestId);
+        var requotes = REQUOTES.entrySet().iterator();
+        while (requotes.hasNext()) {
+            var entry = requotes.next();
+            if (entry.getValue().previewId() != requestId) continue;
+            long requoteId = entry.getKey();
+            requotes.remove();
+            forget(requoteId);
+            send.accept(requoteId);
+        }
+        send.accept(requestId);
+    }
+
+    private static void forget(long requestId) {
         PREVIEW_TARGETS.remove(requestId);
         DETACHED_REQUESTS.remove(requestId);
         PlanningProgressTracker.responseReceived(requestId);
-        return true;
     }
 
     public static synchronized boolean contains(long requestId) {

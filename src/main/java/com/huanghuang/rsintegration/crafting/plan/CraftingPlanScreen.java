@@ -153,18 +153,15 @@ public final class CraftingPlanScreen extends Screen {
     private long toastExpiresAt;
     private int mouseX, mouseY;
 
-    // ── Recipe-tree view (v3.4) ──────────────────────────────────
     private PlanTreeModel treeModel;
     private final SelectedPath selectedPath = new SelectedPath();
     private final PlanTreeLayout treeLayout = new PlanTreeLayout();
     private PlanTreeRenderer treeRenderer;
     private final RecipePreviewRenderer recipePreview = new RecipePreviewRenderer();
-    // Camera — logical→screen transform is screenX = logicalX*zoom + panX.
     private double treeZoom = 1.0;
     private double treePanX, treePanY;
     private boolean treeCameraInit;
     private final PlanTreeMouseGesture<PlanTreeNode> treeMouseGesture = new PlanTreeMouseGesture<>();
-    // Tree viewport rect (screen space), set each render for hit-testing / centering.
     private int treeViewLeft, treeViewTop, treeViewRight, treeViewBottom;
     private int treeContentTop;
     private boolean onlyMissingTree;
@@ -210,14 +207,13 @@ public final class CraftingPlanScreen extends Screen {
 
     private int embersPedestalY;
     private int embersPedestalH;
-    private int embersCardsH;          // pedestal cards height (mode toggle sits below)
-    private boolean embersInferMode;   // current mode toggle state
-    private boolean showEmbersModeToggle; // config-gated: only when Calculate is enabled
-    private int embersModeY;           // mode toggle row Y
+    private int embersCardsH;
+    private boolean embersInferMode;
+    private boolean showEmbersModeToggle;
+    private int embersModeY;
     private int embersModeCalcX, embersModeCalcY, embersModeCalcW, embersModeCalcH;
     private int embersModeInferX, embersModeInferY, embersModeInferW, embersModeInferH;
 
-    // Deferred tooltip — set during draw, rendered after all scissors disabled
     private ItemStack hoveredItemForTooltip = ItemStack.EMPTY;
     private List<Component> hoveredStepWarnings = List.of();
     @Nullable
@@ -270,7 +266,6 @@ public final class CraftingPlanScreen extends Screen {
         this(plan, requestId, null, null);
     }
 
-    /** Exposed for {@link PlanResponsePacket} dedup check. */
     public String getRecipeId() {
         return plan.recipeId();
     }
@@ -286,6 +281,18 @@ public final class CraftingPlanScreen extends Screen {
         if (responseRequests.pending()) {
             PlanBackgroundClient.detach(responseRequests.activeRequestId());
         }
+        closeScreen();
+    }
+
+    private void cancelPlan() {
+        responseRequests.cancel(PlanBackgroundClient::cancelPlan);
+        planRefreshTick = -1;
+        stopInventoryWatch();
+        JeiCraftingPlanContext.INSTANCE.clear();
+        closeScreen();
+    }
+
+    private void closeScreen() {
         if (returnToParent != null) {
             returnToParent.run();
             return;
@@ -305,7 +312,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void preserveLatestPreview() {
-        if (minecraft == null || minecraft.player == null) return;
+        if (responseRequests.cancelled() || minecraft == null || minecraft.player == null) return;
         commitRepeatCountInput();
         // 退出时不能丢失尚在防抖中的最终数量；发出一次后转后台保存结果。
         if (responseRequests.refreshScheduled()) refreshPlan();
@@ -350,6 +357,7 @@ public final class CraftingPlanScreen extends Screen {
             updateConfirmButton();
             return true;
         }
+        responseRequests.displayed();
         updatePlan(newPlan);
         if (newPlan.canConfirmExecution()) {
             previewFeedback = workspaceText("recalculated");
@@ -358,8 +366,6 @@ public final class CraftingPlanScreen extends Screen {
         return true;
     }
 
-    /** Update plan data in-place (OR-path switch, repeat-count change, etc.).
-     *  Avoids creating a new screen which would lose UI state. */
     public void updatePlan(PlanResponse newPlan) {
         stopInventoryWatch();
         planExtensions.newPlan();
@@ -370,9 +376,7 @@ public final class CraftingPlanScreen extends Screen {
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
         this.lastRefreshCount = currentRepeat;
         JeiCraftingPlanContext.INSTANCE.activate(newPlan);
-        // The server response is authoritative.  Accepting only non-null
-        // references leaves a stale RS selection alive after a backend switch
-        // or an unavailable network response.
+        // 网络切换或断开时也必须清除旧引用。
         this.storageReference = newPlan.storageReference();
         this.storageNetworks = newPlan.storageNetworks();
         if (previous != null) {
@@ -408,12 +412,7 @@ public final class CraftingPlanScreen extends Screen {
                 ? candidates.get(selectedMachineIndex) : null;
     }
 
-    /**
-     * Build (or rebuild) the client-side recipe tree from the current {@link #plan},
-     * preserving collapse state and branch selections across rebuilds via IngredientKey
-     * reconciliation (v3.4 §4.3). On the first build, alternatives auto-select to the
-     * server-chosen recipe ({@link SelectedPath#initDefaults}).
-     */
+    /** 重建树后按材料键恢复折叠状态和分支选择。 */
     private void rebuildTreeModel(boolean firstBuild) {
         Set<PlanTreeModel.CollapseKey> collapsed = new LinkedHashSet<>();
         if (treeModel != null) {
@@ -504,7 +503,6 @@ public final class CraftingPlanScreen extends Screen {
         addWidget(detailsPanel.searchBox());
         int contentW = width - 40;
 
-        // Embers alchemy pedestal layout height
         boolean hasEmbers = plan.embersCode() != null
                 && plan.embersAspectNames() != null
                 && plan.embersInputNames() != null;
@@ -516,10 +514,8 @@ public final class CraftingPlanScreen extends Screen {
         } else {
             embersCardsH = 0;
         }
-        // Show mode toggle only when both modes are available (calc enabled AND tablet bound)
         int embersModeH = (showEmbersModeToggle = canInfer && embersCalcEnabled()) ? 28 : 0;
         embersPedestalH = embersCardsH + embersModeH;
-        // Default mode: Calculate if code is known (from cache or computed), Infer otherwise
         embersInferMode = !hasEmbers;
 
         createRepeatCountInput(font);
@@ -556,9 +552,9 @@ public final class CraftingPlanScreen extends Screen {
         confirmButton = addRenderableWidget(new PlanUiButton(0, 0, 150, 22,
                 Component.empty(), button -> onConfirm()).primary());
         cancelButton = addRenderableWidget(new PlanUiButton(0, 0, 48, 22,
-                Component.translatable("rsi.plan.cancel"), button -> onClose()));
+                Component.translatable("rsi.plan.cancel"), button -> cancelPlan()));
         cancelButton.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
-                "rsi.plan.cancel", "rsi.plan.tooltip.cancel_body", "rsi.plan.tooltip.shortcut_esc")));
+                "rsi.plan.cancel", "rsi.plan.tooltip.cancel_body")));
         updateConfirmButton();
         layoutWorkspace();
     }
@@ -823,7 +819,6 @@ public final class CraftingPlanScreen extends Screen {
         return targetResult == null ? ItemStack.EMPTY : targetResult.copy();
     }
 
-    /** Build the execution target from the current plan and send a craft/preview packet. */
     private void sendCraftPacket(ResourceLocation rid, boolean preview,
                                  Map<String, String> forced, int repeatCount, boolean inferMode) {
         if (rid == null) return;
@@ -929,7 +924,6 @@ public final class CraftingPlanScreen extends Screen {
                 preferences.excludedRecipes(), materialSources);
     }
 
-    /** Open the active recipe browser for a specific recipe id. */
     private void openRecipeInJei(ResourceLocation recipeId) {
         if (minecraft.level == null) return;
         var vanillaRecipe = minecraft.level.getRecipeManager().byKey(recipeId).orElse(null);
@@ -2644,7 +2638,6 @@ public final class CraftingPlanScreen extends Screen {
         treeCameraInit = true;
     }
 
-    /** Pan the camera so the node with this key sits at the viewport center. */
     private void centerOnKey(IngredientKey key) {
         PlanTreeNode node = treeModel.findByKey(key);
         if (node != null) navigateToNode(node);
@@ -2966,7 +2959,6 @@ public final class CraftingPlanScreen extends Screen {
         for (PlanTreeNode child : node.children) setExpandedForKey(child, key, expand);
     }
 
-    /** True when every foldable (non-leaf, non-root) node in the tree is expanded. */
     private boolean treeAllExpanded(PlanTreeNode node) {
         if (!node.isLeaf() && node.depth != 0 && !node.expanded) return false;
         for (PlanTreeNode child : node.children) {
@@ -2975,7 +2967,6 @@ public final class CraftingPlanScreen extends Screen {
         return true;
     }
 
-    /** Expand or collapse every foldable node. Collapse keeps the root open so the tree never vanishes. */
     private void setAllExpanded(PlanTreeNode node, boolean expand) {
         boolean keepOpen = !expand && node.depth == 0;
         if (!node.isLeaf() && !keepOpen) node.expanded = expand;
@@ -3218,16 +3209,6 @@ public final class CraftingPlanScreen extends Screen {
         return (int) Math.max(1L, Math.min(requested, repeatCountLimit()));
     }
 
-    // ── Status helpers ────────────────────────────────────────────
-
-    /** Accent color driven by material availability, not mod type. */
-
-    /** Single-row collapsed card: mod dot + item icon + step number + batch count. */
-    // ── Deferred tooltip render ─────────────────────────────────
-
-    /** Renders the hovered-item tooltip AFTER all scissors are disabled.
-     *  Builds the component list via {@code getTooltipLines()} so Forge's
-     *  {@code RenderTooltipEvent} fires and Legendary Tooltips can intercept. */
     private void renderDeferredTooltip(GuiGraphics gfx, Font font) {
         if (!hoveredStepWarnings.isEmpty()) {
             gfx.renderComponentTooltip(font, hoveredStepWarnings, hoveredTooltipX, hoveredTooltipY);
@@ -3302,9 +3283,6 @@ public final class CraftingPlanScreen extends Screen {
             });
         }
 
-        // This single call triggers Forge's RenderTooltipEvent — Legendary
-        // Tooltips intercepts it to draw its polished gradient-bordered cards
-        // with automatic screen-boundary avoidance.
         gfx.renderComponentTooltip(font, lines, hoveredTooltipX, hoveredTooltipY);
 
         hoveredItemForTooltip = ItemStack.EMPTY;

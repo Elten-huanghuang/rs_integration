@@ -19,15 +19,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Builds the material availability view shared by plan validation and the client tree. */
 public final class PlanMaterialBill {
     private PlanMaterialBill() {}
 
     /** 草稿只统计树上已有的未分配端口；展示变体不是整单缺料或可执行供料的证明。 */
     public static Map<IngredientKey, Long> draftGaps(PlanResponse plan) {
-        if (!plan.outcome().incomplete() || plan.graph() == null) return Map.of();
+        if (!plan.outcome().incomplete()) return Map.of();
         Map<IngredientKey, Long> gaps = new LinkedHashMap<>();
-        plan.graph().visitUnresolvedDemand((stack, quantity) -> mergeDemand(gaps, stack, quantity));
+        if (plan.graph() != null) {
+            plan.graph().visitUnresolvedDemand((stack, quantity) -> mergeDemand(gaps, stack, quantity));
+        } else {
+            plan.materials().forEach((key, value) -> {
+                if (value.missingCount() > 0L) gaps.put(key, value.missingCount());
+            });
+        }
         return Collections.unmodifiableMap(gaps);
     }
 
@@ -65,15 +70,25 @@ public final class PlanMaterialBill {
                                    int repeatCount,
                                    @Nullable PlanGraphView graph,
                                    boolean hasMissing) {
+        return summarize(neededCounts, itemSources, itemAvailable, stackAvailable,
+                targetOutput, steps, repeatCount, graph, hasMissing, Map.of());
+    }
+
+    public static Result summarize(Map<Item, ? extends Number> neededCounts,
+                                   Map<Item, Ingredient> itemSources,
+                                   Map<Item, ? extends Number> itemAvailable,
+                                   Map<StackKey, ? extends Number> stackAvailable,
+                                   ItemStack targetOutput,
+                                   List<PlanStep> steps,
+                                   int repeatCount,
+                                   @Nullable PlanGraphView graph,
+                                   boolean hasMissing,
+                                   Map<IngredientKey, Long> resolverShortages) {
         Map<IngredientKey, Long> traceDemand = graph == null ? traceDemand(steps) : Map.of();
         Map<IngredientKey, PlanResponse.Availability> netMaterials = graph == null
                 ? buildTraceNetMaterials(neededCounts, itemSources, itemAvailable, stackAvailable,
                         targetOutput, steps, traceDemand)
                 : buildGraphNetMaterials(graph, stackAvailable);
-        boolean feasible = !hasMissing
-                && (graph == null || !graph.hasUnresolvedDemands())
-                && netMaterials.values().stream().allMatch(material -> material.missingCount() == 0);
-
         Map<IngredientKey, Long> leftovers = new LinkedHashMap<>();
         for (Map.Entry<Item, ? extends Number> entry : neededCounts.entrySet()) {
             long count = entry.getValue() == null ? 0L : entry.getValue().longValue();
@@ -85,6 +100,17 @@ public final class PlanMaterialBill {
         Map<IngredientKey, PlanResponse.Availability> displayMaterials = graph == null
                 ? buildDisplayMaterials(netMaterials, itemSources, itemAvailable, stackAvailable, traceDemand)
                 : new LinkedHashMap<>(netMaterials);
+        if (graph == null) {
+            resolverShortages.forEach((key, shortage) -> displayMaterials.compute(key, (ignored, row) ->
+                    row == null
+                            ? new PlanResponse.Availability(shortage,
+                                    countOf(stackAvailable, StackKey.of(key.stack(1), true)), shortage)
+                            : new PlanResponse.Availability(Math.max(row.needed(), shortage), row.available(),
+                                    Math.max(row.missingCount(), shortage))));
+        }
+        boolean feasible = !hasMissing
+                && (graph == null || !graph.hasUnresolvedDemands())
+                && displayMaterials.values().stream().allMatch(material -> material.missingCount() == 0);
         return new Result(feasible, displayMaterials, leftovers);
     }
 
@@ -312,8 +338,7 @@ public final class PlanMaterialBill {
                     new PlanResponse.Availability(SaturatingLongMath.add(left.needed(), right.needed()),
                             Math.max(left.available(), right.available())));
         }
-        // Keep gross demand for tree nodes without treating planned production
-        // as missing stock. Only the net bill describes external shortages.
+        // 树节点保留总需求，缺口则只计算计划产出无法覆盖的需求。
         displayMaterials.replaceAll((key, gross) -> {
             PlanResponse.Availability net = netMaterials.get(key);
             return new PlanResponse.Availability(gross.needed(), gross.available(),
