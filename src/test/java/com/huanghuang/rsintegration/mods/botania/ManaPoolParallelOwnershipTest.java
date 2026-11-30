@@ -3,19 +3,47 @@ package com.huanghuang.rsintegration.mods.botania;
 import com.huanghuang.rsintegration.crafting.loadbalancer.OperationQueue;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.p3pp3rf1y.sophisticatedcore.upgrades.magnet.MagnetUpgradeWrapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ManaPoolParallelOwnershipTest extends BootstrapTest {
     private static final BlockPos POOL = new BlockPos(0, 64, 0);
+
+    @Test
+    void carriedAndPlacedBackpackMagnetsSkipOperationInputsButStillAcceptOrdinaryDrops() throws Exception {
+        ItemEntity input = mock(ItemEntity.class);
+        ItemEntity ordinary = mock(ItemEntity.class);
+        when(input.getUUID()).thenReturn(UUID.randomUUID());
+        when(input.getPersistentData()).thenReturn(new CompoundTag());
+        when(ordinary.getPersistentData()).thenReturn(new CompoundTag());
+        BotaniaDelegateSupport.protectOperationInput(input);
+
+        var wrapper = mock(MagnetUpgradeWrapper.class, CALLS_REAL_METHODS);
+        var canNotPickup = MagnetUpgradeWrapper.class.getDeclaredMethod("canNotPickup", Entity.class, Entity.class);
+        canNotPickup.setAccessible(true);
+        Player carrier = mock(Player.class);
+        assertTrue((boolean) canNotPickup.invoke(wrapper, input, carrier));
+        assertTrue((boolean) canNotPickup.invoke(wrapper, input, null));
+        assertFalse((boolean) canNotPickup.invoke(wrapper, ordinary, carrier));
+        assertFalse((boolean) canNotPickup.invoke(wrapper, ordinary, null));
+    }
 
     @Test
     void oldWideScanWouldConsumeLaterAdjacentReplicationInputs() {
