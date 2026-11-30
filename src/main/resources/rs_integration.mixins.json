@@ -55,6 +55,8 @@
     "minecraft.SmithingTransformRecipeAccessor",
     "minecraft.SmithingTrimRecipeAccessor",
     "refinedstorage.CraftingGridBehaviorMixin",
+    "refinedstorage.CraftableIdRebuildMixin",
+    "refinedstorage.CraftableStackListMixin",
     "refinedstorage.CraftingManagerMixin",
     "refinedstorage.CraftingManagerNetworkAccessor",
     "refinedstorage.CraftingMonitorMenuMixin",

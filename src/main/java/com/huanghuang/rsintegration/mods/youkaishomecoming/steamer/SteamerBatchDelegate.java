@@ -210,10 +210,11 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         int capacity = Math.min(slots,
                 SteamerBatchConfig.effectiveSlotCapacity(prototype.getMaxStackSize()));
         if (capacity <= 0) return InputBufferContract.none();
+        MaterialPlan.Entry material = materialPlan().entries().get(0);
         List<InputBufferContract.InputSlot> inputs = List.of(
                 new InputBufferContract.InputSlot(
-                        "yhk:steamer:input", 0, prototype, 1, capacity,
-                        recipeSlots().get(0).consumption()));
+                        material.id(), material.inputSlot(), prototype, material.spec().count(), capacity,
+                        material.spec().consumption()));
 
         ItemStack output = getRecipeResult();
         if (output.isEmpty()) return InputBufferContract.none();

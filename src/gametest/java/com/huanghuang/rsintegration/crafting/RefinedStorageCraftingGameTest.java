@@ -58,22 +58,44 @@ public final class RefinedStorageCraftingGameTest {
         PatternItem.setInputSlot(pattern, 0, new ItemStack(Items.OAK_LOG));
         test.assertTrue(crafter.getNode().getPatternInventory().insertItem(0, pattern, false).isEmpty(), "样板未装入");
 
+        var fluidPattern = new ItemStack(RSItems.PATTERN.get());
+        var water = new FluidStack(Fluids.WATER, 100);
+        PatternItem.setToCurrentVersion(fluidPattern);
+        PatternItem.setProcessing(fluidPattern, true);
+        PatternItem.setInputSlot(fluidPattern, 0, new ItemStack(Items.ICE));
+        PatternItem.setFluidOutputSlot(fluidPattern, 0, water);
+        test.assertTrue(crafter.getNode().getPatternInventory().insertItem(1, fluidPattern, false).isEmpty(),
+                "流体样板未装入");
+
         test.runAfterDelay(60, () -> {
             INetwork network = controller.getNetwork();
             var request = new ItemStack(Items.OAK_PLANKS);
             var manager = network.getCraftingManager();
             test.assertTrue(network.canRun() && crafter.getNode().getNetwork() == network, "合成器未上线");
-            test.assertTrue(network.insertItem(new ItemStack(Items.OAK_LOG, 2), 2, Action.PERFORM).isEmpty(), "材料未入库");
+            test.assertTrue(network.insertItem(new ItemStack(Items.OAK_LOG, 3), 3, Action.PERFORM).isEmpty(), "材料未入库");
             var craftable = network.getItemStorageCache().getCraftablesList().getEntry(request, IComparer.COMPARE_NBT);
             test.assertTrue(craftable != null, "原生终端未发现橡木木板样板");
-            var preview = manager.create(request, 4);
+            var fluids = network.getFluidStorageCache().getCraftablesList();
+            var craftableFluid = fluids.getEntry(water, IComparer.COMPARE_NBT);
+            test.assertTrue(craftableFluid != null, "原生终端未发现流体样板");
+            var preview = manager.create(request, 1);
             test.assertTrue(preview.isOk() && !preview.getPreviewElements().isEmpty(), "原生样板预览失败");
 
-            network.getItemGridHandler().onCraftingRequested(player, craftable.getId(), 4);
+            // 数量窗口已打开，此时刷新样板列表，窗口仍持有旧编号。
+            manager.invalidate();
+            test.assertTrue(fluids.get(craftableFluid.getId()) != null, "刷新后流体样板编号失效");
+            network.getItemGridHandler().onCraftingPreviewRequested(player, craftable.getId(), 1, true);
             test.startSequence().thenWaitUntil(() -> assertStored(test, network, request, 4))
+                    .thenExecute(() -> network.getItemGridHandler().onCraftingRequested(player, craftable.getId(), 4))
+                    .thenWaitUntil(() -> assertStored(test, network, request, 8))
                     .thenExecute(() -> test.assertTrue(manager.request(crafter.getNode(), request, 4) != null,
                             "原生自动请求未创建任务"))
-                    .thenWaitUntil(() -> assertStored(test, network, request, 8)).thenSucceed();
+                    .thenWaitUntil(() -> assertStored(test, network, request, 12))
+                    .thenExecute(() -> {
+                        crafter.getNode().getPatternInventory().extractItem(1, 1, false);
+                        manager.invalidate();
+                        test.assertTrue(fluids.get(craftableFluid.getId()) == null, "移除后流体样板编号仍然有效");
+                    }).thenSucceed();
         });
     }
 

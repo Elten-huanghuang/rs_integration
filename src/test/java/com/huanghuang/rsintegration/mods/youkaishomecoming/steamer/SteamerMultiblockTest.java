@@ -1,10 +1,27 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.steamer;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
+import com.huanghuang.rsintegration.crafting.batch.MachineOperation.CraftPhase;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
+import com.huanghuang.rsintegration.crafting.graph.CaptureLeaseRegistry;
+import com.huanghuang.rsintegration.crafting.graph.GraphConcurrencyEligibility;
+import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
+import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.graph.OperationBudget;
+import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.YoukaisHomecomingRSModule;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
@@ -37,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,11 +88,60 @@ class SteamerMultiblockTest extends BootstrapTest {
             Class.forName(RSIntegrationMod.class.getName());
             Class.forName(YHKReflection.class.getName());
         }
+        YoukaisHomecomingRSModule.INSTANCE.registerModType();
     }
 
     static Stream<Arguments> structures() {
         return Stream.of(Arguments.of("youkaishomecoming", 1), Arguments.of("youkaishomecoming", 7),
                 Arguments.of("youkaisfeasts", 3), Arguments.of("youkaisfeasts", 18));
+    }
+
+    @Test
+    void graphDispatchBindsReservedIngredientAndCollectsOutput() throws Exception {
+        try (SteamerFixture fixture = new SteamerFixture("youkaishomecoming", 1);
+             ExtractionLedger ledger = ExtractionLedger.external();
+             var tickets = mockStatic(ForcedChunkTicketManager.class)) {
+            String typeId = "youkaishomecoming_steamer";
+            ModType type = ModType.byId(typeId);
+            var machine = new BoundMachine(Level.OVERWORLD.location(), BASE, type, typeId);
+            var capabilities = GraphConcurrencyEligibility.capabilities(
+                    new GraphConcurrencyEligibility.Context(typeId, "", false));
+            var group = new ParallelCraftGroup(List.of(machine), type, RECIPE_ID, fixture.player,
+                    1, false, capabilities, null, 1, null, fixture.delegate);
+            group.setPlannedMaterialLayout(fixture.delegate.recipeSlots());
+            var reserved = new CountedOperationMaterials.Pool().add(CountedOperationMaterials.Origin.INITIAL,
+                    List.of(new ItemStack(Items.POTATO)));
+            var materials = new CountedOperationMaterials.Builder(1, 1);
+            group.materialPlan().entries().forEach(entry -> materials.add(entry, reserved));
+            group.setCountedOperationMaterials(materials.build());
+            var leases = new MachineLeaseRegistry();
+            var coordinator = new OperationResourceCoordinator(
+                    leases, new CaptureLeaseRegistry(), new OperationBudget(1, 1));
+            group.setOperationKernel(new OperationExecutionKernel(coordinator),
+                    UUID.randomUUID(), new NodeId(0), new OperationBudget(1, 1));
+
+            assertTrue(ledger.commitToEndpoint(null, fixture.player));
+            var lifecycle = new OperationLifecycle(group);
+            try {
+                assertTrue(lifecycle.start(OperationStartContext.chainReserved(
+                        fixture.player, ledger, MaterialPlan.none(), List.of(), InputBufferPlan.none())));
+                var started = group.observe(fixture.level);
+                assertEquals(CraftPhase.WORKING, started.phase(), started::detail);
+                assertEquals(1, fixture.nonEmptyItems().size());
+                assertEquals(CraftPhase.WORKING, lifecycle.poll(fixture.level).phase());
+                fixture.nonEmptyItems().get(0).cook();
+                assertEquals(CraftPhase.DONE, lifecycle.poll(fixture.level).phase());
+                assertEquals(1, group.getCompletedOperations());
+                var outputs = group.drainSettledResults();
+                assertEquals(1, outputs.size());
+                assertTrue(outputs.get(0).is(Items.BAKED_POTATO));
+                assertEquals(1, outputs.get(0).getCount());
+                assertTrue(fixture.nonEmptyItems().isEmpty());
+                assertEquals(0, leases.size());
+            } finally {
+                lifecycle.cleanup(fixture.player);
+            }
+        }
     }
 
     @ParameterizedTest
@@ -90,7 +157,11 @@ class SteamerMultiblockTest extends BootstrapTest {
             assertTrue(plan.enabled());
             assertEquals(operations, plan.operations());
             fixture.delegate.useSharedLedger(ledger);
-            assertTrue(fixture.delegate.startBufferedOperation(fixture.player, plan, ledger));
+            MaterialPlan materials = fixture.delegate.materialPlan();
+            var reserved = new ReservedMaterial(materials.entries().get(0).id(),
+                    new ItemStack(Items.POTATO, operations));
+            assertTrue(fixture.delegate.machineOperation().start(OperationStartContext.chainReserved(
+                    fixture.player, ledger, materials, List.of(reserved), plan)));
             assertEquals(operations, fixture.nonEmptyItems().size());
             fixture.assertCorrectOwners();
 
