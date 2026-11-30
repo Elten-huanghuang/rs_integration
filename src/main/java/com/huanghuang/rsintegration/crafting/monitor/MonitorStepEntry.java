@@ -51,18 +51,20 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             Component type = Component.translatableWithFallback(SharedText.machineTypeKey(node.modTypeId()),
                     node.modTypeId().replace('_', ' '));
             Component machine;
-            if (node.machineLabel().isBlank()) {
+            String machineLabel = node.machineLabel();
+            Component location = SharedText.machineLocation(machineLabel);
+            if (machineLabel.isBlank()) {
                 machine = "generic".equals(node.modTypeId()) ? type
                         : Component.translatable("rsi.monitor.machine_unassigned", type);
             } else {
-                String position = node.machineLabel().substring(node.machineLabel().indexOf('@') + 1).strip();
+                String position = machineLabel.substring(machineLabel.indexOf('@') + 1).strip();
                 boolean candidate = node.state() == CraftProgressSnapshot.NodeState.READY
                         || node.state() == CraftProgressSnapshot.NodeState.BLOCKED;
                 machine = candidate ? Component.translatable("rsi.monitor.machine_candidate", type, position)
                         : SharedText.DETAIL_PAIR.text(type, position);
             }
             tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
-            if (!node.machineLabel().isBlank()) tooltip.add(Component.literal(node.machineLabel()).withStyle(ChatFormatting.GRAY));
+            if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
             if (!node.technicalDetail().isBlank()) {
                 tooltip.add(Component.literal(node.technicalDetail())
                         .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
@@ -77,7 +79,7 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
             entries.add(new MonitorStepEntry("node:" + node.nodeId(), index, item, FluidStack.EMPTY,
                     title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
-                    + " " + node.modTypeId() + " " + node.machineLabel() + " " + state.getString(), rank, active,
+                    + " " + node.modTypeId() + " " + machineLabel + " " + location.getString() + " " + state.getString(), rank, active,
                     node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
         }
         return List.copyOf(entries);

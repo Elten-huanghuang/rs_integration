@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCell;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorPanel;
@@ -149,11 +150,11 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
         if (rsi$returnTerminal == null) rsi$returnTerminal = RsMonitorNavigationClient.consumePendingTerminal();
         int gridOffset = rsi$panel == null ? 0 : scrollbar.getOffset();
         scrollbar = new ScrollbarWidget(rsi$screen(), rsi$layout.gridScrollbarX(),
-                rsi$layout.gridY(), MonitorLayout.GRID_BAR_WIDTH, rsi$layout.gridHeight());
+                rsi$layout.gridY(), MonitorLayout.GRID_BAR_WIDTH, rsi$layout.gridScrollbarHeight());
         updateScrollbar();
         scrollbar.setOffset(Math.min(gridOffset, rsi$layout.maxGridOffset(rsi$screen().getElements().size())));
 
-        // 保留原生取消按钮回调，外观和布局统一并入控制中心底栏。
+        // 保留原生取消按钮回调，位置由共享面板决定。
         Button nativeCancel = cancelButton;
         Button nativeCancelAll = cancelAllButton;
         removeWidget(nativeCancel);
@@ -189,7 +190,16 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
         if (rsi$page != null) rsi$page.init(Minecraft.getInstance(), rsi$screen().width, rsi$screen().height);
         rsi$refreshPanel();
         // 原生红石等剩余侧栏按钮放在统一主窗体右侧外沿，不与内嵌导航冲突。
-        for (var side : getSideButtons()) side.setX(x + imageWidth + 3);
+        for (var side : getSideButtons()) side.setX(rsi$layout.nativeSideButtonX(width));
+    }
+
+    @Inject(method = "updateScrollbar", at = @At("HEAD"), cancellable = true, require = 1)
+    private void rsi$updateMaterialScrollbar(CallbackInfo ci) {
+        if (rsi$layout == null || scrollbar == null) return;
+        int maximum = rsi$layout.maxGridOffset(rsi$screen().getElements().size());
+        scrollbar.setEnabled(maximum > 0);
+        scrollbar.setMaxOffset(maximum);
+        ci.cancel();
     }
 
     @Inject(method = "tick", at = @At("TAIL"), require = 1)
@@ -222,10 +232,20 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
             rsi$pendingSelection = null;
         }
         if (rsi$page != null) {
+            rsi$refreshTaskViews(craftingMonitor.isActiveOnClient());
             rsi$page.tick();
         } else {
             if (rsi$panel != null) rsi$panel.tick();
             rsi$refreshPanel();
+        }
+    }
+
+    @Unique
+    private void rsi$refreshTaskViews(boolean active) {
+        var visibleTasks = active ? tasks : List.<IGridTab>of();
+        if (visibleTasks != rsi$presentedTasks) {
+            rsi$presentedTasks = visibleTasks;
+            rsi$taskViews = visibleTasks.stream().map(entry -> RsMonitorViewAdapter.task(entry, drawers)).toList();
         }
     }
 
@@ -241,11 +261,7 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
                 && rsi.snapshot().result() == CraftProgressSnapshot.Result.FAILED
                 && CraftProgressTracker.hasFailure(rsi.craftId());
 
-        var visibleTasks = active ? tasks : List.<IGridTab>of();
-        if (visibleTasks != rsi$presentedTasks) {
-            rsi$presentedTasks = visibleTasks;
-            rsi$taskViews = visibleTasks.stream().map(entry -> RsMonitorViewAdapter.task(entry, drawers)).toList();
-        }
+        rsi$refreshTaskViews(active);
         var selected = task == null ? null : RsMonitorViewAdapter.id(task);
         rsi$panel.updateTasks(rsi$taskViews, selected, active);
         var elements = rsi$screen().getElements();
@@ -277,7 +293,14 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     @Inject(method = {"mouseScrolled", "m_6050_"}, at = @At("HEAD"), cancellable = true, require = 1)
     private void rsi$scrollSteps(double mouseX, double mouseY, double delta, CallbackInfoReturnable<Boolean> cir) {
         if (rsi$panel != null && rsi$panel.mouseScrolled(mouseX, mouseY, delta)) cir.setReturnValue(true);
-        else if (rsi$detailsReplaceGrid()) cir.setReturnValue(false);
+        else if (rsi$layout != null && (rsi$detailsReplaceGrid()
+                || !rsi$layout.overGrid(mouseX - leftPos, mouseY - topPos))) {
+            cir.setReturnValue(super.mouseScrolled(mouseX, mouseY, delta));
+        } else if (rsi$layout != null && delta != 0 && scrollbar.isEnabled()) {
+            int maximum = rsi$layout.maxGridOffset(rsi$cells.size());
+            scrollbar.setOffset(Math.max(0, Math.min(maximum, scrollbar.getOffset() + (delta > 0 ? -1 : 1))));
+            cir.setReturnValue(true);
+        }
     }
 
     @Override
@@ -319,7 +342,7 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     private void rsi$renderMaterials(GuiGraphics graphics, int mouseX, int mouseY, CallbackInfo ci) {
         ci.cancel();
         if (rsi$panel == null) return;
-        rsi$panel.renderContent(graphics, font, MonitorPanel.title(), scrollbar.getOffset(), leftPos, topPos);
+        rsi$panel.renderContent(graphics, font, scrollbar.getOffset(), leftPos, topPos);
         rsi$panel.renderTooltip(graphics, font, mouseX + leftPos, mouseY + topPos, scrollbar.getOffset(), leftPos, topPos);
     }
 
@@ -376,6 +399,12 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     }
 
     @Override public void rsi$openPlans() { rsi$showPlans(); }
+
+    @Override public int rsi$monitorTaskCount() { return rsi$taskViews.size(); }
+
+    @Override public boolean rsi$monitorNeedsAttention() {
+        return rsi$taskViews.stream().anyMatch(task -> task.diagnosis() == MonitorDiagnostics.Kind.ATTENTION);
+    }
 
     @Override
     public void rsi$setPlanPage(@Nullable Screen page) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
@@ -11,6 +12,8 @@ import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.GameNarrator;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -38,7 +41,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -188,6 +194,45 @@ class MachineManagementScreenTest extends BootstrapTest {
         button(machines, "rsi.planning.tasks.executions").onPress();
         verify(host).rsi$setPlanPage(null);
         verify(minecraft, never()).setScreen(nullable(Screen.class));
+    }
+
+    @Test
+    void hostedTabsRenderTheLiveMonitorCountAndAttentionState() throws ReflectiveOperationException {
+        Minecraft minecraft = client();
+        var font = mock(Font.class);
+        when(font.plainSubstrByWidth(anyString(), anyInt())).thenAnswer(call -> call.getArgument(0));
+        when(font.plainSubstrByWidth(anyString(), anyInt(), anyBoolean())).thenAnswer(call -> call.getArgument(0));
+        var fontField = Minecraft.class.getDeclaredField("font");
+        fontField.setAccessible(true);
+        fontField.set(minecraft, font);
+
+        var host = mock(PlanScreenHost.class);
+        var network = new StorageReference(new StorageBackendId("refinedstorage"), "test");
+        var plans = new PlanningTasksScreen(network, request -> {}, host);
+        var machines = new MachineManagementScreen(plans, MachineManagementScreen.View.ALL_BOUND, host);
+
+        try (var clients = mockStatic(Minecraft.class);
+             var handler = mockStatic(MachineTabHandler.class)) {
+            clients.when(Minecraft::getInstance).thenReturn(minecraft);
+            plans.init(minecraft, 555, 252);
+            machines.init(minecraft, 555, 252);
+
+            when(host.rsi$monitorTaskCount()).thenReturn(3);
+            when(host.rsi$monitorNeedsAttention()).thenReturn(true);
+            assertMonitorBadge(plans, font, "3", Color.ERROR.value());
+            assertMonitorBadge(machines, font, "3", Color.ERROR.value());
+
+            when(host.rsi$monitorTaskCount()).thenReturn(2);
+            when(host.rsi$monitorNeedsAttention()).thenReturn(false);
+            assertMonitorBadge(machines, font, "2", Color.MUTED.value());
+            assertMonitorBadge(plans, font, "2", Color.MUTED.value());
+        }
+    }
+
+    private static void assertMonitorBadge(Screen page, Font font, String count, int color) {
+        var graphics = mock(GuiGraphics.class);
+        button(page, "rsi.planning.tasks.executions").render(graphics, -1, -1, 0);
+        verify(graphics).drawString(eq(font), eq(count), anyInt(), anyInt(), eq(color), eq(false));
     }
 
     @Test

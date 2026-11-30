@@ -8,16 +8,17 @@ import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
-import com.huanghuang.rsintegration.util.SharedText;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import com.refinedmods.refinedstorage.api.network.grid.IGridTab;
 import com.refinedmods.refinedstorage.api.render.IElementDrawers;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -39,8 +40,26 @@ public final class RsMonitorViewAdapter {
         int percent = Math.max(0, Math.min(100, nativeTask.rsi$completionPercentage()));
         var progress = Component.literal("\u00d7" + CompactQuantityFormat.format(nativeTask.rsi$quantity())
                 + (liquid ? " mB" : "") + " \u00b7 " + percent + "%");
-        return new MonitorTaskView(nativeTask.rsi$id(), title, progress, null, percent / 100f,
-                (g, x, y) -> task.drawIcon(g, x, y, drawers.getItemDrawer(), drawers.getFluidDrawer()), task::drawTooltip);
+        long started = nativeTask.rsi$executionStarted();
+        return new MonitorTaskView(nativeTask.rsi$id(), title, progress, nativeStatus(nativeTask.rsi$elements()), percent / 100f,
+                (g, x, y) -> task.drawIcon(g, x, y, drawers.getItemDrawer(), drawers.getFluidDrawer()), task::drawTooltip,
+                () -> MonitorDiagnostics.elapsedLabel(started <= 0 ? -1 : Math.max(0, System.currentTimeMillis() - started)));
+    }
+
+    @Nullable
+    static MonitorDiagnostics.Kind nativeStatus(List<ICraftingMonitorElement> elements) {
+        MonitorDiagnostics.Kind status = null;
+        for (var element : elements) {
+            switch (MonitorGridStyle.nativeElement(element)) {
+                case BLOCKED -> { return MonitorDiagnostics.Kind.ATTENTION; }
+                case RUNNING -> status = MonitorDiagnostics.Kind.RUNNING;
+                case SCHEDULED -> {
+                    if (status == null) status = MonitorDiagnostics.Kind.QUEUED;
+                }
+                default -> { }
+            }
+        }
+        return status;
     }
 
     private record NativeMaterial(ICraftingMonitorElement original, ICraftingMonitorElement base, ItemStack item, FluidStack fluid) {
@@ -60,15 +79,8 @@ public final class RsMonitorViewAdapter {
         if (nativeMaterial.base() instanceof MonitorAmountsAccessor amount
                 && (!nativeMaterial.item().isEmpty() || !nativeMaterial.fluid().isEmpty())) {
             var lines = new ArrayList<Component>();
-            if (amount.rsi$missing() > 0) lines.add(SharedText.MISSING_MATERIAL.text(CompactQuantityFormat.format(amount.rsi$missing())));
-            if (amount.rsi$processing() > 0) lines.add(MonitorMaterialCell.amount("processing", amount.rsi$processing()));
-            if (amount.rsi$crafting() > 0) lines.add(MonitorMaterialCell.amount("crafting", amount.rsi$crafting()));
-            if (amount.rsi$scheduled() > 0) lines.add(MonitorMaterialCell.amount("scheduled", amount.rsi$scheduled()));
-            if (amount.rsi$stored() > 0) lines.add(MonitorMaterialCell.amount("available", amount.rsi$stored()));
-            Component itemName = !nativeMaterial.item().isEmpty()
-                    ? nativeMaterial.item().getHoverName()
-                    : nativeMaterial.fluid().getDisplayName();
-            return new MonitorMaterialCell.TextCell(style, itemName, (g, x, y) -> {
+            materialAmounts(amount, nativeMaterial.fluid().isEmpty() ? "" : " mB", lines);
+            return new MonitorMaterialCell.TextCell(style, (g, x, y) -> {
                 if (!nativeMaterial.item().isEmpty()) InkFluidRenderer.render(g, nativeMaterial.item(), x, y);
                 else drawers.getFluidDrawer().draw(g, x, y, nativeMaterial.fluid());
             }, lines, element.getTooltip());
@@ -107,15 +119,22 @@ public final class RsMonitorViewAdapter {
                 rank = error || missing > 0 ? 0 : running > 0 ? 1 : active ? 3 : 4;
                 state = Component.translatable(error || missing > 0 ? "rsi.monitor.native_blocked"
                         : running > 0 ? "rsi.monitor.native_running" : active ? "rsi.monitor.native_pending" : "rsi.monitor.native_stored");
-                String unit = fluid.isEmpty() ? "" : " mB";
-                counts = Component.translatable("rsi.monitor.native_counts", Math.max(0, amount.rsi$processing()) + unit,
-                        Math.max(0, amount.rsi$crafting()) + unit, pending + unit);
-                if (!active) counts = Component.translatable("rsi.monitor.native_stored_count", Math.max(0, amount.rsi$stored()) + unit);
+                var values = new ArrayList<Component>();
+                materialAmounts(amount, fluid.isEmpty() ? "" : " mB", values);
+                counts = ComponentUtils.formatList(values, Component.literal(" \u00b7 "));
             }
             entries.add(new MonitorStepEntry(resource + ":" + original.baseElementHashCode(), index,
                     item, fluid, title, state, counts, Component.empty(), List.copyOf(tooltip), title.getString() + " " + resource,
                     rank, active, -1));
         }
         return List.copyOf(entries);
+    }
+
+    private static void materialAmounts(MonitorAmountsAccessor amount, String unit, List<Component> lines) {
+        if (amount.rsi$missing() > 0) lines.add(MonitorMaterialCell.amount("missing", amount.rsi$missing(), unit));
+        if (amount.rsi$processing() > 0) lines.add(MonitorMaterialCell.amount("processing", amount.rsi$processing(), unit));
+        if (amount.rsi$crafting() > 0) lines.add(MonitorMaterialCell.amount("crafting", amount.rsi$crafting(), unit));
+        if (amount.rsi$scheduled() > 0) lines.add(MonitorMaterialCell.amount("scheduled", amount.rsi$scheduled(), unit));
+        if (amount.rsi$stored() > 0) lines.add(MonitorMaterialCell.amount("available", amount.rsi$stored(), unit));
     }
 }

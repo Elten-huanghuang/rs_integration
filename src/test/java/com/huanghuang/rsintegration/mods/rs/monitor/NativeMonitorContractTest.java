@@ -1,12 +1,19 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
+import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingRequestInfo;
+import com.refinedmods.refinedstorage.api.network.grid.IGridTab;
+import com.refinedmods.refinedstorage.api.render.IElementDrawers;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -21,6 +28,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** 对真实 RS 依赖检查注入点与强转契约，避免只用自建桩验证兼容性。 */
 class NativeMonitorContractTest extends BootstrapTest {
@@ -41,11 +49,47 @@ class NativeMonitorContractTest extends BootstrapTest {
         for (String field : List.of("qty", "completionPercentage")) {
             assertTrue(task.fields.stream().anyMatch(f -> f.name.equals(field) && f.desc.equals("I")), field);
         }
+        assertTrue(task.fields.stream().anyMatch(f -> f.name.equals("executionStarted") && f.desc.equals("J")));
+        assertTrue(task.fields.stream().anyMatch(f -> f.name.equals("elements") && f.desc.equals("Ljava/util/List;")));
         var tabs = read("com/refinedmods/refinedstorage/screen/widget/TabListWidget");
         assertMethod(tabs, "init", "(I)V");
         assertMethod(tabs, "update", "()V");
         assertMethod(tabs, "mouseClicked", "()Z");
         assertMethod(tabs, "drawTooltip", "(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/gui/Font;II)V");
+    }
+
+    @Test void nativeTaskStripePrioritizesBlockedThenRunningThenQueued() {
+        var held = materialWithAmount(0, 0, 0);
+        var queued = materialWithAmount(1, 0, 0);
+        var running = materialWithAmount(0, 1, 0);
+        var blocked = materialWithAmount(0, 0, 1);
+        assertNull(RsMonitorViewAdapter.nativeStatus(List.of(held)));
+        assertEquals(MonitorDiagnostics.Kind.QUEUED, RsMonitorViewAdapter.nativeStatus(List.of(held, queued)));
+        assertEquals(MonitorDiagnostics.Kind.RUNNING, RsMonitorViewAdapter.nativeStatus(List.of(running, queued)));
+        assertEquals(MonitorDiagnostics.Kind.ATTENTION, RsMonitorViewAdapter.nativeStatus(List.of(running, blocked)));
+    }
+
+    @Test void nativeOverviewHasElapsedTimeWhenRefinedStorageSuppliesAStart() {
+        var tab = mock(IGridTab.class, withSettings().extraInterfaces(MonitorTaskAccessor.class));
+        var task = (MonitorTaskAccessor) tab;
+        when(task.rsi$requested()).thenReturn(mock(ICraftingRequestInfo.class));
+        var drawers = mock(IElementDrawers.class);
+
+        var unknown = RsMonitorViewAdapter.task(tab, drawers).elapsedLabel();
+        assertEquals("rsi.monitor.timing_unknown", ((TranslatableContents) unknown.get().getContents()).getKey());
+
+        when(task.rsi$executionStarted()).thenReturn(System.currentTimeMillis() - 64_000L);
+        var elapsed = RsMonitorViewAdapter.task(tab, drawers).elapsedLabel();
+        assertEquals("rsi.monitor.overview_elapsed", ((TranslatableContents) elapsed.get().getContents()).getKey());
+    }
+
+    private static ICraftingMonitorElement materialWithAmount(int scheduled, int crafting, int missing) {
+        var material = mock(ICraftingMonitorElement.class, withSettings().extraInterfaces(MonitorAmountsAccessor.class));
+        var amounts = (MonitorAmountsAccessor) material;
+        when(amounts.rsi$scheduled()).thenReturn(scheduled);
+        when(amounts.rsi$crafting()).thenReturn(crafting);
+        when(amounts.rsi$missing()).thenReturn(missing);
+        return material;
     }
 
     @Test void nativeMaterialAccessorsMatchBothItemAndFluidFields() throws IOException {

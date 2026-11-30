@@ -1,78 +1,119 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-import javax.annotation.Nullable;
-
-/** 监控器统一 5 层工业卡片样式：左侧 2px 语义状态色条 + 克制语义微染，兼容全部 16 套主题。 */
+/** Shared monitor surfaces and semantic accents. */
 public final class MonitorVisualStyle {
+    static final int ROW_PROGRESS_HEIGHT = 3;
+    static final int PROGRESS_BOTTOM_PAD = 2;
+
     private MonitorVisualStyle() {}
 
-    public static int blend(int base, int tint, int percent) {
-        int inverse = 100 - percent;
-        int red = ((base >>> 16 & 255) * inverse + (tint >>> 16 & 255) * percent) / 100;
-        int green = ((base >>> 8 & 255) * inverse + (tint >>> 8 & 255) * percent) / 100;
-        int blue = ((base & 255) * inverse + (tint & 255) * percent) / 100;
-        int alpha = ((base >>> 24) * inverse + (tint >>> 24) * percent) / 100;
-        return alpha << 24 | red << 16 | green << 8 | blue;
+    static void overviewPlate(GuiGraphics g, int x, int y, int width, int height, int signal, boolean alert) {
+        int surface = signal == 0 ? Color.SURFACE.value() : ControlCenterChrome.cardFill(false, false, alert);
+        int border = ControlCenterChrome.cardBorder(false, false, alert);
+        PlanUiDraw.framed(g, x, y, width, height, 0, surface, border);
+        if (signal != 0) {
+            g.fill(x, y + 1, x + 2, y + height - 1, signal);
+        }
     }
 
-    public static int stripeColor(@Nullable MonitorCellStyle style) {
-        if (style == null) return Color.BORDER.value();
-        return switch (style) {
-            case RUNNING -> Color.ACCENT.value();
-            case SCHEDULED -> Color.WARNING.value();
-            case BLOCKED -> Color.ERROR.value();
-            case COMPLETED -> Color.READY.value();
-            case STOPPING -> Color.REFERENCE.value();
-            case STORED -> Color.BORDER.value();
-        };
+    static void overviewBadge(GuiGraphics g, Font font, String label, int x, int y, int width, int color) {
+        int surface = Color.PANEL.value();
+        PlanUiDraw.framed(g, x, y, width, 12, 0,
+                PlanUiDraw.blend(surface, color, 0.12f), PlanUiDraw.blend(surface, color, 0.40f));
+        g.drawString(font, label, x + 4, PlanUiDraw.textCenterY(font, y, 12), color, false);
     }
 
-    public static void cell(GuiGraphics graphics, int x, int y, int width, int height,
-                            int stripeColor, boolean hovered) {
-        cell(graphics, x, y, width, height, stripeColor, false, hovered, false);
+    static void iconSeat(GuiGraphics g, int x, int y, int size) {
+        int surface = Color.SURFACE.value();
+        PlanUiDraw.framed(g, x, y, size, size, 0, surface, softBorder(surface));
     }
 
-    public static void cell(GuiGraphics graphics, int x, int y, int width, int height,
-                            int stripeColor, boolean selected, boolean hovered, boolean alert) {
-        if (width <= 2 || height <= 2) return;
-        int fill = ControlCenterChrome.cardFill(selected, hovered, alert);
-        int border = ControlCenterChrome.cardBorder(selected, hovered, alert);
-        PlanUiDraw.card(graphics, x, y, width, height, fill, border, stripeColor);
+    private static int softBorder(int surface) {
+        return PlanUiDraw.blend(Color.BORDER.value(), surface, 0.36f);
+    }
+
+    static void row(GuiGraphics g, int x, int y, int width, int height, int fill, int border, int stripe) {
+        PlanUiDraw.framed(g, x, y, width, height, 0, fill, border);
+        if (stripe != 0) {
+            g.fill(x + 1, y + 1, x + 3, y + height - 1, stripe);
+        }
+    }
+
+    static void drawMaterialGridLines(GuiGraphics g, int x, int y, MonitorLayout layout) {
+        int color = CraftingUiColors.GRID_LINE.argb();
+        if (CraftingUiTheme.current() == CraftingUiTheme.QUARTZ) {
+            color = PlanUiDraw.blend(color, Color.BORDER.value(), 0.28f);
+        }
+        color = PlanUiDraw.withAlpha(color, Math.max(color >>> 24, 0x78));
+        int left = x + layout.gridX();
+        int top = y + layout.gridY();
+        int right = x + layout.gridRight();
+        int bottom = top + layout.gridHeight();
+        g.renderOutline(left - 1, top - 1, right - left + 2, bottom - top + 2, color);
+        for (int col = 1; col < MonitorLayout.COLUMNS; col++) {
+            int edge = x + layout.cellX(col);
+            g.fill(edge - MonitorLayout.CELL_GAP, top, edge, bottom, color);
+        }
+        for (int row = 1; row < layout.rows(); row++) {
+            int edge = y + layout.cellY(row * MonitorLayout.COLUMNS);
+            for (int col = 0; col < MonitorLayout.COLUMNS; col++) {
+                int cellLeft = x + layout.cellX(col);
+                g.fill(cellLeft, edge - MonitorLayout.CELL_GAP, cellLeft + layout.cellWidth(), edge, color);
+            }
+        }
     }
 
     public static void materialCell(GuiGraphics graphics, int x, int y, int width, int height,
-                                    @Nullable MonitorCellStyle style, boolean hovered) {
+                                    MonitorCellStyle style, boolean hovered) {
         if (width <= 2 || height <= 2) return;
-        if (style == null) {
-            // 空占位格：低调内凹纹理，不抢占有效材料卡片视线
-            boolean glass = CraftingUiTheme.current().isGlass();
-            int emptyFill = glass
-                    ? PlanUiDraw.withAlpha(Color.BACKGROUND.value(), 0x28)
-                    : PlanUiDraw.darken(Color.BACKGROUND.value(), PlanUiDraw.isLight(Color.BACKGROUND.value()) ? 0.04f : 0.14f);
-            int emptyBorder = PlanUiDraw.withAlpha(Color.BORDER.value(), glass ? 0x36 : 0x52);
-            PlanUiDraw.framed(graphics, x, y, width, height, 0, emptyFill, emptyBorder);
-            return;
-        }
         boolean blocked = style == MonitorCellStyle.BLOCKED;
-        boolean light = PlanUiDraw.isLight(Color.PANEL.value());
-        int stripe = stripeColor(style);
-        int baseFill = ControlCenterChrome.cardFill(false, hovered, blocked);
-        int fill = switch (style) {
-            case STORED, BLOCKED -> baseFill;
-            case RUNNING, SCHEDULED, COMPLETED, STOPPING ->
-                    PlanUiDraw.blend(baseFill, stripe, light ? 0.12f : 0.18f);
+        int stripe = materialStatusColor(style);
+        int fill;
+        if (CraftingUiTheme.current() == CraftingUiTheme.QUARTZ) {
+            fill = PlanUiDraw.blend(Color.BACKGROUND.value(), stripe, 0.28f);
+            if (hovered) fill = PlanUiDraw.blend(fill, CraftingUiColors.HIGHLIGHT.defaultArgb(), 0.18f);
+        } else {
+            fill = statusFill(style, stripe, false, hovered);
+        }
+        int border = blocked || hovered || style == MonitorCellStyle.STORED
+                ? ControlCenterChrome.cardBorder(false, hovered, blocked)
+                : PlanUiDraw.blend(Color.BORDER.value(), stripe, 0.45f);
+        graphics.fill(x, y, x + width, y + height, fill);
+        graphics.fill(x, y, x + width, y + 1, PlanUiDraw.blend(fill, border, 0.20f));
+        graphics.fill(x, y + height - 1, x + width, y + height, PlanUiDraw.blend(fill, border, 0.38f));
+        graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, PlanUiDraw.blend(fill, border, 0.25f));
+        graphics.fill(x, y + 1, x + 2, y + height - 1, stripe);
+    }
+
+    static int statusFill(MonitorCellStyle style, int stripe, boolean selected, boolean hovered) {
+        if (CraftingUiTheme.current() == CraftingUiTheme.QUARTZ) {
+            int surface = ControlCenterChrome.cardFill(selected, hovered, false);
+            return style == MonitorCellStyle.STORED ? surface : PlanUiDraw.blend(surface, stripe, 0.24f);
+        }
+        int surface = ControlCenterChrome.cardFill(selected, hovered, style == MonitorCellStyle.BLOCKED);
+        if (style == MonitorCellStyle.STORED || style == MonitorCellStyle.BLOCKED) return surface;
+        return PlanUiDraw.blend(surface, stripe, PlanUiDraw.isLight(Color.PANEL.value()) ? 0.12f : 0.18f);
+    }
+
+    static int materialStatusColor(MonitorCellStyle style) {
+        var theme = CraftingUiTheme.current();
+        if (theme == CraftingUiTheme.QUARTZ) return style.colorKey().defaultArgb();
+        if (theme == CraftingUiTheme.CUSTOM) return style.color();
+        return switch (style) {
+            case STORED -> Color.BORDER.value();
+            case RUNNING -> Color.ACCENT.value();
+            case SCHEDULED -> Color.WARNING.value();
+            case BLOCKED -> Color.ERROR.value();
+            case STOPPING -> Color.REFERENCE.value();
+            case COMPLETED -> Color.READY.value();
         };
-        int border = blocked
-                ? ControlCenterChrome.cardBorder(false, hovered, true)
-                : (hovered ? Color.ACTIVE_BORDER.value()
-                : style == MonitorCellStyle.STORED ? Color.BORDER.value()
-                : PlanUiDraw.blend(Color.BORDER.value(), stripe, 0.45f));
-        PlanUiDraw.card(graphics, x, y, width, height, fill, border, stripe);
     }
 }

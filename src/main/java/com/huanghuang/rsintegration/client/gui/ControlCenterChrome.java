@@ -5,7 +5,9 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PinyinUtil;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -15,6 +17,7 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -33,8 +36,21 @@ public final class ControlCenterChrome {
     public static final int FOOTER_HEIGHT = 32;
     public static final int PANEL_MAX_WIDTH = 580;
     public static final int PANEL_MAX_HEIGHT = 390;
+    public static final int NATIVE_SIDE_BUTTON_GAP = 3;
+    private static final int STACKED_HEADER_HEIGHT = 58;
+    private static final int SINGLE_ROW_HEADER_MIN_WIDTH = 480;
+    private static final int NAV_TAB_WIDTH = 62;
+    private static final int NAV_HEIGHT = 24;
+    private static final int NATIVE_SIDE_SPACE = 18 + NATIVE_SIDE_BUTTON_GAP;
+    private static final int COMPACT_PANEL_WIDTH = 278;
+    // JEI 至少显示四列（每列 18px），另外留出边距和可选背景。
+    private static final int JEI_SIDE_SPACE = 100;
 
-    public record NavLayout(int wellX, int wellY, int wellW, int tabW, int themeX, int closeX) {}
+    public record NavLayout(int wellX, int wellY, int wellW, int tabW, int titleRight,
+                            int returnX, int returnWidth, int themeX, int closeX) {
+        public int tabX(int index) { return wellX + 2 + index * (tabW + 2); }
+        public int tabY() { return wellY + 2; }
+    }
     public record FilterLayout(int searchWidth, int chipOffset, int chipWidth, int chipRowOffset) {
         public int chipX(int index) { return chipOffset + index * (chipWidth + 3); }
     }
@@ -42,11 +58,24 @@ public final class ControlCenterChrome {
     private ControlCenterChrome() {}
 
     public static int panelWidth(int viewportWidth) {
-        return Math.min(PANEL_MAX_WIDTH, viewportWidth - (viewportWidth >= 344 ? 24 : 16));
+        ModList mods = ModList.get();
+        return panelWidth(viewportWidth, mods != null && mods.isLoaded(ModIds.JEI));
+    }
+
+    public static int panelWidth(int viewportWidth, boolean jeiLoaded) {
+        int width = Math.min(PANEL_MAX_WIDTH, viewportWidth - 2 * NATIVE_SIDE_SPACE);
+        if (!jeiLoaded) return width;
+        // 窗口太窄时优先保住控制中心的紧凑布局，不再挤压控件。
+        int jeiBudget = viewportWidth - 2 * (JEI_SIDE_SPACE + NATIVE_SIDE_SPACE);
+        return Math.min(width, Math.max(COMPACT_PANEL_WIDTH, jeiBudget));
     }
 
     public static int panelHeight(int viewportHeight) {
         return Math.max(210, Math.min(PANEL_MAX_HEIGHT, viewportHeight - 24));
+    }
+
+    public static int headerHeight(int panelWidth) {
+        return panelWidth < SINGLE_ROW_HEADER_MIN_WIDTH ? STACKED_HEADER_HEIGHT : HEADER_HEIGHT;
     }
 
     public static FilterLayout layoutFilters(int width, int count, int preferredChip, int minimumSearch) {
@@ -60,26 +89,35 @@ public final class ControlCenterChrome {
         return new FilterLayout(searchWidth, searchWidth + 8, chipWidth, 0);
     }
 
-    /** 计算顶部三段导航凹槽与右侧按钮坐标，优先相对整块主面板严格水平居中且不与左右元素碰撞。 */
+    /** 三页统一预留「返回终端」的位置，切页时导航不跳动。 */
     public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth) {
-        return layoutHeaderNav(panelX, panelY, panelWidth, 0);
-    }
-
-    /** 支持在主题按钮左侧预留额外快捷按钮（如「← 终端」）的顶部三段导航布局。 */
-    public static NavLayout layoutHeaderNav(int panelX, int panelY, int panelWidth, int rightExtraWidth) {
+        boolean stacked = headerHeight(panelWidth) != HEADER_HEIGHT;
         int closeX = panelX + panelWidth - 26;
         int themeX = closeX - CraftingThemeButton.SIZE - 4;
-        int minLeft = panelX + (panelWidth >= 460 ? 116 : panelWidth >= 360 ? 86 : 64);
-        int maxRight = (rightExtraWidth > 0 ? themeX - rightExtraWidth - 4 : themeX) - 8;
-        int center = panelX + panelWidth / 2;
-        int halfAvail = Math.min(center - minLeft, maxRight - center);
-        int maxSymW = Math.max(0, halfAvail * 2);
-        int maxTotalW = Math.max(124, maxRight - minLeft);
-        int desiredWellW = Math.min(254, maxSymW >= 164 ? maxSymW : maxTotalW);
-        int tabW = Math.max(38, (desiredWellW - 8) / 3);
+        int returnWidth = stacked ? 20 : 44;
+        int returnX = themeX - returnWidth - 4;
+        int tabW = Math.max(1, Math.min(NAV_TAB_WIDTH, (panelWidth - 28) / 3));
         int wellW = tabW * 3 + 8;
-        int wellX = Math.max(minLeft, Math.min(maxRight - wellW, panelX + (panelWidth - wellW) / 2));
-        return new NavLayout(wellX, panelY + 6, wellW, tabW, themeX, closeX);
+        int wellX = panelX + (panelWidth - wellW) / 2;
+        return new NavLayout(wellX, panelY + (stacked ? 31 : 6), wellW, tabW,
+                stacked ? returnX - 6 : wellX, returnX, returnWidth, themeX, closeX);
+    }
+
+    public static void drawHeaderNav(GuiGraphics g, NavLayout nav, int panelY, boolean hasReturn) {
+        PlanUiDraw.well(g, nav.wellX(), nav.wellY(), nav.wellW(), NAV_HEIGHT);
+        int toolsX = (hasReturn ? nav.returnX() : nav.themeX()) - 6;
+        int divider = PlanUiDraw.blend(Color.BORDER.value(), Color.HEADER.value(), 0.45f);
+        g.fill(toolsX, panelY + 10, toolsX + 1, panelY + 26, divider);
+    }
+
+    public static void drawHeaderTitle(GuiGraphics g, Font font, int x, int y, int right,
+                                       Component title, Component subtitle, int subtitleColor) {
+        int width = right - x - 8;
+        Component bold = title.copy().withStyle(ChatFormatting.BOLD);
+        if (font.width(bold) > width) bold = Component.literal(PlanWorkspaceChrome.fitText(font, title.getString(), width));
+        g.drawString(font, bold, x, y + 8, Color.TEXT.value(), false);
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, subtitle.getString(), width),
+                x, y + 20, subtitleColor, false);
     }
 
     /** 绘制与合成计划界面一致的 5 层明度主窗体（背景压暗 + 投影 + 顶栏 + 底栏 + 主题装饰）。 */
@@ -157,9 +195,9 @@ public final class ControlCenterChrome {
     public static void drawProgressBar(GuiGraphics g, int x, int y, int w, int h, float fraction, int color) {
         if (w <= 0 || h <= 0) return;
         int bg = PlanUiDraw.darken(Color.BACKGROUND.value(), PlanUiDraw.isLight(Color.BACKGROUND.value()) ? 0.12f : 0.28f);
-        g.fill(x, y, x + w, y + h, bg);
+        PlanUiDraw.rounded(g, x, y, w, h, h / 2f, bg);
         int fill = Math.round(w * Math.max(0f, Math.min(1f, fraction)));
-        if (fill > 0) g.fill(x, y, x + fill, y + h, color);
+        if (fill > 0) PlanUiDraw.rounded(g, x, y, fill, h, h / 2f, color);
     }
 
     public static void drawIndeterminateBar(GuiGraphics g, int x, int y, int w, int h, int color) {
@@ -183,7 +221,9 @@ public final class ControlCenterChrome {
 
     /** 顶栏左侧像素图标（计划网格 / 机器阵列 / 监控波形）。 */
     public static void drawHubIcon(GuiGraphics g, int x, int y, int size, int kind) {
-        PlanUiDraw.slot(g, x, y, size, size);
+        int accent = Color.ACCENT.value();
+        PlanUiDraw.framed(g, x, y, size, size, 0,
+                PlanUiDraw.blend(Color.SURFACE.value(), accent, 0.10f), Color.BORDER.value());
         int ix = x + (size - 12) / 2;
         int iy = y + (size - 12) / 2;
         if (kind == 0) {
@@ -201,10 +241,9 @@ public final class ControlCenterChrome {
                 }
             }
         } else {
-            // 运行监控柱状进度图标
-            g.fill(ix + 1, iy + 7, ix + 3, iy + 11, Color.READY.value());
-            g.fill(ix + 5, iy + 4, ix + 7, iy + 11, Color.ACCENT.value());
-            g.fill(ix + 9, iy + 2, ix + 11, iy + 11, Color.WARNING.value());
+            g.fill(ix + 1, iy + 7, ix + 3, iy + 11, accent);
+            g.fill(ix + 5, iy + 4, ix + 7, iy + 11, accent);
+            g.fill(ix + 9, iy + 2, ix + 11, iy + 11, accent);
         }
     }
 
@@ -274,7 +313,7 @@ public final class ControlCenterChrome {
         return false;
     }
 
-    /** 顶栏三段式凹槽导航页签（真正 Button 子类，兼容键盘导航与测试契约，带明确选中态与角标）。 */
+    /** 顶栏导航页签，支持键盘导航、选中态与数量角标。 */
     public static final class NavTabButton extends Button {
         private final boolean selected;
         @Nullable
@@ -314,9 +353,14 @@ public final class ControlCenterChrome {
             boolean alert = alertSupplier != null && alertSupplier.getAsBoolean();
             String badge = count >= 0 ? String.valueOf(count) : "";
             int badgeW = badge.isEmpty() ? 0 : font.width(badge) + 6;
+            String fullLabel = getMessage().getString();
+            if (badgeW > 0 && font.width(fullLabel) + badgeW + 10 > width) {
+                badge = "";
+                badgeW = 0;
+            }
             int gap = badgeW > 0 ? 4 : 0;
-            String label = PlanWorkspaceChrome.fitText(font, getMessage().getString(),
-                    Math.max(8, width - 8 - badgeW - gap));
+            String label = PlanWorkspaceChrome.fitText(font, fullLabel,
+                    Math.max(0, width - 6 - badgeW - gap));
             int totalW = font.width(label) + gap + badgeW;
             int startX = getX() + Math.max(3, (width - totalW) / 2);
             int textColor = (!active ? Color.DISABLED : selected ? Color.ACCENT : hover ? Color.TEXT : Color.MUTED).value();

@@ -40,7 +40,7 @@ public final class MonitorDetailsPanel {
     private static final int ROW_GAP = 3;
     private static final int NATIVE_ROW_HEIGHT = 32;
     private static final int RSI_ROW_HEIGHT = 42;
-    private static final int DETAIL_ROW_HEIGHT = 32;
+    private static final int DETAIL_ROW_HEIGHT = 34;
     private static final int FILTER_MIN_WIDTH = 40;
     private static final int CONTROL_GAP = 4;
 
@@ -84,8 +84,8 @@ public final class MonitorDetailsPanel {
         this.y = y;
         this.width = width;
         this.height = height;
-        this.barWidth = ScrollBarStyle.COMPACT_WIDTH;
-        this.contentWidth = Math.max(40, width - WELL_PAD * 2 - barWidth - 2);
+        this.barWidth = ScrollBarStyle.WIDTH;
+        this.contentWidth = Math.max(40, width - WELL_PAD * 2 - barWidth - ScrollBarStyle.CONTENT_GAP);
         this.revealElement = revealElement;
         this.onlyActive = onlyActive;
 
@@ -424,34 +424,22 @@ public final class MonitorDetailsPanel {
         search.setTextColorUneditable(Color.MUTED.value());
         var font = Minecraft.getInstance().font;
 
-        // 栏标题 + 状态/步数
+        // Keep the count in the heading; the diagnostic banner already names the status.
         int headerRight = x + width - headerRightReserve;
+        String heading = Component.translatable(selectedNodeId >= 0 || execution == null
+                ? "rsi.monitor.steps" : "rsi.monitor.steps_diagnostics").getString();
+        String count = totalNodes == 0 ? "" : filtered.size() + "/" + totalNodes;
+        int countWidth = count.isEmpty() ? 0 : font.width(count) + 6;
+        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, heading, headerRight - x - countWidth - 2),
+                x + 1, y + 2, Color.TEXT.value(), false);
+        if (!count.isEmpty()) {
+            graphics.drawString(font, count, headerRight - font.width(count), y + 2,
+                    detailedNodes < totalNodes ? Color.WARNING.value() : Color.MUTED.value(), false);
+        }
         if (execution != null) {
-            int statusColor = MonitorTaskList.statusColor(execution.diagnostics().kind());
-            String category = PlanWorkspaceChrome.fitText(font,
-                    execution.diagnostics().category().getString(), Math.max(24, (headerRight - x) / 2));
-            String heading = Component.translatable(selectedNodeId >= 0
-                    ? "rsi.monitor.steps" : "rsi.monitor.diagnosis.heading").getString();
-            int rightX = headerRight - (detailedNodes < totalNodes ? 9 : 0);
-            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, heading,
-                    Math.max(16, rightX - x - font.width(category) - 6)), x + 1, y + 2, Color.MUTED.value(), false);
-            graphics.drawString(font, category, rightX - font.width(category), y + 2, statusColor, false);
-            if (detailedNodes < totalNodes) {
-                graphics.drawString(font, "+", headerRight - font.width("+"), y + 2, Color.WARNING.value(), false);
-            }
-            // 耗时行
             graphics.drawString(font, PlanWorkspaceChrome.fitText(font,
                     MonitorDiagnostics.timingLabel(execution.snapshot()).getString(), width - 2),
                     x + 1, timingY(), Color.MUTED.value(), false);
-        } else {
-            String heading = Component.translatable("rsi.monitor.steps").getString();
-            String countStr = entries.isEmpty() ? "" : filtered.size() + "/" + entries.size();
-            int countW = countStr.isEmpty() ? 0 : font.width(countStr) + 4;
-            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, heading, Math.max(16, headerRight - x - countW)),
-                    x + 1, y + 2, Color.MUTED.value(), false);
-            if (!countStr.isEmpty()) {
-                graphics.drawString(font, countStr, headerRight - font.width(countStr), y + 2, Color.MUTED.value(), false);
-            }
         }
 
         // 搜索框凹槽 + 聚焦边框 + 清空叉号
@@ -504,7 +492,7 @@ public final class MonitorDetailsPanel {
                     : entry.active() ? Color.WARNING.value() : Color.READY.value();
             boolean hovered = mouseX >= listX && mouseX < listX + contentWidth
                     && mouseY >= rowY && mouseY < rowY + rh;
-            PlanUiDraw.card(graphics, listX, rowY, contentWidth, rh,
+            MonitorVisualStyle.row(graphics, listX, rowY, contentWidth, rh,
                     ControlCenterChrome.cardFill(false, hovered, alert),
                     ControlCenterChrome.cardBorder(false, hovered, alert),
                     accent);
@@ -515,7 +503,7 @@ public final class MonitorDetailsPanel {
             if (hasIcon) {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = rowY + 3;
-                PlanUiDraw.slot(graphics, sx, sy, slotSize, slotSize);
+                MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
                 if (!entry.item().isEmpty()) InkFluidRenderer.render(graphics, entry.item(), sx + 2, sy + 2);
                 else fluids.draw(graphics, sx + 2, sy + 2, entry.fluid());
             }
@@ -533,8 +521,10 @@ public final class MonitorDetailsPanel {
                         listX + 6, rowY + rh - 11, Color.MUTED.value(), false);
             }
             if (entry.completedFraction() >= 0) {
-                ControlCenterChrome.drawProgressBar(graphics, listX + 4, rowY + rh - 4,
-                        Math.max(4, contentWidth - 8), 2, (float) entry.completedFraction(), accent);
+                ControlCenterChrome.drawProgressBar(graphics, listX + 4, rowY + rh
+                                - MonitorVisualStyle.PROGRESS_BOTTOM_PAD - MonitorVisualStyle.ROW_PROGRESS_HEIGHT,
+                        Math.max(4, contentWidth - 8), MonitorVisualStyle.ROW_PROGRESS_HEIGHT,
+                        (float) entry.completedFraction(), accent);
             }
         }
     }
@@ -553,7 +543,7 @@ public final class MonitorDetailsPanel {
             boolean hovered = mouseX >= listX && mouseX < listX + contentWidth
                     && mouseY >= top && mouseY < top + rh;
             int stripe = clickable ? Color.ACCENT.value() : Color.BORDER.value();
-            PlanUiDraw.card(graphics, listX, top, contentWidth, rh,
+            MonitorVisualStyle.row(graphics, listX, top, contentWidth, rh,
                     ControlCenterChrome.cardFill(false, clickable && hovered, false),
                     ControlCenterChrome.cardBorder(false, clickable && hovered, false),
                     stripe);
@@ -562,13 +552,21 @@ public final class MonitorDetailsPanel {
             int rightReserve = hasIcon ? slotSize + 10 : (clickable ? 14 : 8);
             int textW = Math.max(16, contentWidth - rightReserve - 6);
             graphics.drawString(font, PlanWorkspaceChrome.fitText(font, detail.title().getString(), textW),
-                    listX + 6, top + 5, clickable ? Color.ACCENT.value() : Color.TEXT.value(), false);
-            graphics.drawString(font, PlanWorkspaceChrome.fitText(font, detail.detail().getString(), textW),
-                    listX + 6, top + 17, Color.MUTED.value(), false);
+                    listX + 6, top + 4, clickable ? Color.ACCENT.value() : Color.TEXT.value(), false);
+            var lines = font.split(detail.detail(), textW);
+            if (lines.size() == 2) {
+                for (int i = 0; i < lines.size(); i++) {
+                    graphics.drawString(font, lines.get(i), listX + 6, top + 14 + i * font.lineHeight,
+                            Color.MUTED.value(), false);
+                }
+            } else {
+                graphics.drawString(font, PlanWorkspaceChrome.fitText(font, detail.detail().getString(), textW),
+                        listX + 6, top + 17, Color.MUTED.value(), false);
+            }
             if (hasIcon) {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = top + (rh - slotSize) / 2;
-                PlanUiDraw.slot(graphics, sx, sy, slotSize, slotSize);
+                MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
                 InkFluidRenderer.render(graphics, detail.icon(), sx + 2, sy + 2);
             } else if (clickable) {
                 graphics.drawString(font, "›", listX + contentWidth - 10, PlanUiDraw.textCenterY(font, top, rh),

@@ -66,7 +66,7 @@ public final class MonitorPanel {
     private final boolean drawGridScrollbar;
     private final List<AbstractWidget> ownedWidgets = new ArrayList<>();
 
-    private final int navWellX, navWellY, navWellW;
+    private final ControlCenterChrome.NavLayout nav;
     private final NavTabButton plansTab;
     private final CraftingThemeButton theme;
     private final FlatButton hudToggleButton;
@@ -111,23 +111,17 @@ public final class MonitorPanel {
             register.accept(widget);
         };
 
-        // ── 统一顶栏：居中三段式导航 + 右侧可选「← 终端」+ 配色轮盘 + 关闭 ──
-        int returnBtnW = callbacks.returnToTerminal() == null ? 0
-                : (layout.width() >= 470 ? 44 : 20);
-        ControlCenterChrome.NavLayout nav = ControlCenterChrome.layoutHeaderNav(x, y, layout.width(), returnBtnW);
-        navWellX = nav.wellX();
-        navWellY = nav.wellY();
-        navWellW = nav.wellW();
+        nav = ControlCenterChrome.layoutHeaderNav(x, y, layout.width());
         int tabW = nav.tabW();
 
-        plansTab = new NavTabButton(navWellX + 2, navWellY + 2, tabW, 20,
+        plansTab = new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.open"), false,
                 callbacks.planCount(), callbacks.plansNeedAttention(), b -> callbacks.openPlans().run());
         plansTab.active = callbacks.canOpenPlans().getAsBoolean();
         updatePlansTabTooltip();
         trackAndRegister.accept(plansTab);
 
-        trackAndRegister.accept(new NavTabButton(navWellX + 4 + tabW, navWellY + 2, tabW, 20,
+        trackAndRegister.accept(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), true,
                 () -> taskCount, () -> attentionCount > 0, b -> {})
                 .tip(PlanTooltips.action(
@@ -135,7 +129,7 @@ public final class MonitorPanel {
                         "rsi.control_center.nav.monitor.body",
                         "rsi.control_center.nav.current_hint")));
 
-        trackAndRegister.accept(new NavTabButton(navWellX + 6 + tabW * 2, navWellY + 2, tabW, 20,
+        trackAndRegister.accept(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.control_center.machines"), false,
                 callbacks.machineCount(), callbacks.machinesHaveBlocked(), b -> callbacks.openMachines().run())
                 .tip(PlanTooltips.action(
@@ -144,11 +138,10 @@ public final class MonitorPanel {
                         "rsi.control_center.nav.switch_hint")));
 
         if (callbacks.returnToTerminal() != null) {
-            int returnX = nav.themeX() - returnBtnW - 4;
-            Component returnLabel = returnBtnW >= 36
+            Component returnLabel = nav.returnWidth() >= 36
                     ? Component.translatable("rsi.monitor.return_to_terminal.short")
                     : Component.literal("←");
-            trackAndRegister.accept(new FlatButton(returnX, y + 9, returnBtnW, 18, returnLabel,
+            trackAndRegister.accept(new FlatButton(nav.returnX(), y + 9, nav.returnWidth(), 18, returnLabel,
                     b -> callbacks.returnToTerminal().run())
                     .tip(PlanTooltips.action(
                             "rsi.monitor.return_to_terminal",
@@ -190,41 +183,32 @@ public final class MonitorPanel {
             compactToggleButton = null;
         }
 
-        // ── 统一底栏：执行浮窗开关 + 取消选中 + 取消全部 RS / 失败诊断 + 返回 ──
+        // Keep both cancellation actions together, including in the compact details view.
         int fy = y + layout.footerY();
-        boolean compact = layout.width() < 460;
+        boolean compact = layout.detailsWidth() == 0;
         int gap = compact ? 3 : 5;
         int backW = compact ? 42 : 64;
         int backX = x + layout.width() - PAD_X - backW;
-        int leftAvail = Math.max(120, backX - gap - (x + PAD_X));
+        int leftAvail = backX - gap - (x + PAD_X);
 
         boolean hasAll = callbacks.cancelAllNative() != null;
         int hudW = compact ? 72 : 92;
         int cancelW = compact ? 52 : 68;
-        int allW = hasAll ? (compact ? 60 : 84) : 0;
+        int allW = hasAll ? (compact ? 68 : 84) : 0;
         int diagW = compact ? 52 : 66;
-        int count = hasAll ? 4 : 3;
-        int needed = hudW + cancelW + allW + diagW + gap * (count - 1);
-        if (needed > leftAvail) {
-            float scale = (float) Math.max(40, leftAvail - gap * (count - 1)) / (hudW + cancelW + allW + diagW);
-            hudW = Math.max(44, Math.floorDiv((int) (hudW * scale * 100), 100));
-            cancelW = Math.max(36, Math.floorDiv((int) (cancelW * scale * 100), 100));
-            if (hasAll) allW = Math.max(40, Math.floorDiv((int) (allW * scale * 100), 100));
-            diagW = Math.max(36, leftAvail - gap * (count - 1) - hudW - cancelW - allW);
-        }
+        int buttonBudget = leftAvail - gap * (hasAll ? 3 : 2);
+        float scale = Math.min(1f, (float) buttonBudget / (hudW + cancelW + allW + diagW));
+        hudW = (int) (hudW * scale);
+        cancelW = (int) (cancelW * scale);
+        allW = (int) (allW * scale);
+        diagW = (int) (diagW * scale);
         int cursorX = x + PAD_X;
-
-        hudToggleButton = new FlatButton(cursorX, fy, hudW, 20, Component.empty(), b -> {
-            CraftProgressTracker.toggleVisible();
-            updateHudButton();
-        });
-        trackAndRegister.accept(hudToggleButton);
-        cursorX += hudW + gap;
 
         cancelSelectedButton = new FlatButton(cursorX, fy, cancelW, 20,
                 Component.translatable("rsi.monitor.cancel_selected_short"),
                 b -> callbacks.cancelSelected().run())
                 .style(FlatButton.Style.DANGER);
+        cancelSelectedButton.active = false;
         trackAndRegister.accept(cancelSelectedButton);
         cursorX += cancelW + gap;
 
@@ -237,6 +221,13 @@ public final class MonitorPanel {
         } else {
             cancelAllNativeButton = null;
         }
+
+        hudToggleButton = new FlatButton(cursorX, fy, hudW, 20, Component.empty(), b -> {
+            CraftProgressTracker.toggleVisible();
+            updateHudButton();
+        });
+        trackAndRegister.accept(hudToggleButton);
+        cursorX += hudW + gap;
 
         diagnosticsButton = new FlatButton(cursorX, fy, diagW, 20,
                 Component.translatable("rsi.diagnostic.open_short"),
@@ -399,80 +390,63 @@ public final class MonitorPanel {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, int offset,
                                  float partialTick, MonitorIcon.FluidDrawer fluids) {
         ControlCenterChrome.renderFrame(graphics, viewportWidth, viewportHeight,
-                x, y, layout.width(), layout.height(), HEADER_HEIGHT, FOOTER_HEIGHT, partialTick);
+                x, y, layout.width(), layout.height(), layout.headerHeight(), FOOTER_HEIGHT, partialTick);
 
-        // 顶栏左侧图标 + 居中三段导航凹槽
         ControlCenterChrome.drawHubIcon(graphics, x + 10, y + 9, 18, 2);
-        PlanUiDraw.well(graphics, navWellX, navWellY, navWellW, 24);
+        ControlCenterChrome.drawHeaderNav(graphics, nav, y, callbacks.returnToTerminal() != null);
 
         if (!detailsReplaceGrid()) {
-            // 中栏：选中任务概览卡片 + 3×5 材料网格凹槽
             int ovX = x + layout.overviewX();
             int ovY = y + layout.overviewY();
             int ovW = layout.overviewWidth();
             int ovH = layout.overviewHeight();
-            renderOverviewCardBackground(graphics, ovX, ovY, ovW, ovH);
+            var diagnosis = selectedTask == null ? null : selectedTask.diagnosis();
+            int stripe = selectedTask == null ? 0 : MonitorTaskList.statusStripe(diagnosis);
+            MonitorVisualStyle.overviewPlate(graphics, ovX, ovY, ovW, ovH, stripe,
+                    diagnosis == MonitorDiagnostics.Kind.ATTENTION);
 
             int wellX = x + layout.gridWellX();
             int wellY = y + layout.gridWellY();
             int wellW = layout.gridWellWidth();
             int wellH = layout.gridWellHeight();
             PlanUiDraw.well(graphics, wellX, wellY, wellW, wellH);
-
-            for (int index = 0; index < COLUMNS * ROWS; index++) {
-                int cellX = x + layout.cellX(index);
-                int cellY = y + layout.cellY(index);
-                int slot = offset * COLUMNS + index;
-                var style = slot < cells.size() ? cells.get(slot).style() : null;
-                MonitorVisualStyle.materialCell(graphics, cellX, cellY, layout.cellWidth(), layout.cellHeight(),
-                        style, slot < cells.size() && overCell(index, mouseX - x, mouseY - y));
-            }
             graphics.drawManaged(() -> CraftingThemeDecoration.sigil(graphics,
                     x + layout.gridX(), y + layout.gridY(), layout.gridWidth(), layout.gridHeight(),
                     CraftingUiTheme.current()));
+            renderMaterialGrid(graphics, mouseX, mouseY, offset);
             if (drawGridScrollbar) {
                 int barX = x + layout.gridScrollbarX();
                 int barY = y + layout.gridY();
+                int barH = layout.gridScrollbarHeight();
                 boolean hoverBar = mouseX >= barX && mouseX < barX + GRID_BAR_WIDTH
-                        && mouseY >= barY && mouseY < barY + layout.gridHeight();
-                ScrollBarStyle.render(graphics, barX, barY, GRID_BAR_WIDTH, layout.gridHeight(),
+                        && mouseY >= barY && mouseY < barY + barH;
+                ScrollBarStyle.render(graphics, barX, barY, GRID_BAR_WIDTH, barH,
                         offset, layout.maxGridOffset(cells.size()), hoverBar);
             }
         }
         details.render(graphics, mouseX, mouseY, fluids);
     }
 
-    private void renderOverviewCardBackground(GuiGraphics g, int ox, int oy, int ow, int oh) {
-        if (selectedTask == null) {
-            PlanUiDraw.framed(g, ox, oy, ow, oh, 0, Color.SURFACE.value(), Color.BORDER.value());
-            return;
+    void renderMaterialGrid(GuiGraphics graphics, int mouseX, int mouseY, int offset) {
+        for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * layout.rows() && slot < cells.size();
+             index++, slot++) {
+            MonitorVisualStyle.materialCell(graphics, x + layout.cellX(index), y + layout.cellY(index),
+                    layout.cellWidth(), layout.cellHeight(index), cells.get(slot).style(),
+                    overCell(index, mouseX - x, mouseY - y));
         }
-        boolean alert = selectedTask.diagnosis() == MonitorDiagnostics.Kind.ATTENTION;
-        int stripe = MonitorTaskList.statusColor(selectedTask.diagnosis());
-        PlanUiDraw.card(g, ox, oy, ow, oh,
-                ControlCenterChrome.cardFill(false, false, alert),
-                ControlCenterChrome.cardBorder(false, false, alert),
-                stripe);
-        if (selectedTask.fraction() >= 0) {
-            ControlCenterChrome.drawProgressBar(g, ox + 4, oy + oh - 4, Math.max(4, ow - 8), 2,
-                    selectedTask.fraction(), stripe);
-        }
+        MonitorVisualStyle.drawMaterialGridLines(graphics, x, y, layout);
     }
 
-    public void renderContent(GuiGraphics graphics, Font font, Component title, int offset,
-                              int originX, int originY) {
+    public void renderContent(GuiGraphics graphics, Font font, int offset, int originX, int originY) {
         int mainX = x - originX;
         int mainY = y - originY;
 
         // 顶栏左侧标题与副标题（与计划列表、绑定机器严格对齐）
-        int titleX = mainX + 34;
-        int titleMaxW = Math.max(24, (navWellX - originX) - titleX - 8);
-        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, title.getString(), titleMaxW),
-                titleX, mainY + 8, Color.TEXT.value(), false);
-        Component subtitle = buildSubtitle();
+        Component pageTitle = Component.translatable(drawGridScrollbar
+                ? "rsi.monitor.header.rs" : "rsi.planning.tasks.executions");
         int subColor = !online || attentionCount > 0 ? Color.ERROR.value() : Color.MUTED.value();
-        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, subtitle.getString(), titleMaxW),
-                titleX, mainY + 20, subColor, false);
+        ControlCenterChrome.drawHeaderTitle(graphics, font, mainX + 34, mainY, nav.titleRight() - originX,
+                pageTitle, buildSubtitle(), subColor);
 
         // 底栏右侧上下文提示（空间足够时显示）
         renderFooterHint(graphics, font, mainX, mainY);
@@ -480,31 +454,36 @@ public final class MonitorPanel {
         if (detailsReplaceGrid()) return;
 
         // 选中任务概览内容
-        renderOverviewCardContent(graphics, font, mainX + layout.overviewX(), mainY + layout.overviewY(),
+        renderOverviewContent(graphics, font, mainX + layout.overviewX(), mainY + layout.overviewY(),
                 layout.overviewWidth(), layout.overviewHeight());
 
-        // 中栏小标题
-        int ghY = mainY + layout.gridHeaderY() + 2;
-        int gx = mainX + layout.gridWellX();
-        int gw = layout.gridWellWidth();
-        int rightReserve = compactToggleButton != null ? compactToggleButton.getWidth() + 6 : 0;
+        int ghY = PlanUiDraw.textCenterY(font, mainY + layout.gridHeaderY(), layout.colHeaderHeight());
+        int headingX = mainX + layout.gridWellX();
+        int headingRight = compactToggleButton == null ? mainX + layout.gridWellX() + layout.gridWellWidth() - WELL_PAD
+                : compactToggleButton.getX() - originX - 5;
         String matHeading = Component.translatable("rsi.monitor.materials_heading").getString();
-        String matHint = compactToggleButton == null && gw >= 220
-                ? Component.translatable("rsi.monitor.materials_hint").getString() : "";
-        int hintW = matHint.isEmpty() ? 0 : font.width(matHint) + 8;
-        graphics.drawString(font, PlanWorkspaceChrome.fitText(font, matHeading, Math.max(20, gw - rightReserve - hintW)),
-                gx + 1, ghY, Color.MUTED.value(), false);
-        if (!matHint.isEmpty()) {
-            graphics.drawString(font, matHint, gx + gw - font.width(matHint) - 1, ghY, Color.DISABLED.value(), false);
+        String gridSize = Component.translatable("rsi.monitor.material_grid_size", COLUMNS, layout.rows()).getString();
+        if (compactToggleButton == null && font.width(matHeading) + font.width(gridSize) + 16 <= headingRight - headingX) {
+            graphics.drawString(font, gridSize, headingRight - font.width(gridSize), ghY, Color.MUTED.value(), false);
+            headingRight -= font.width(gridSize) + 8;
+        }
+        matHeading = PlanWorkspaceChrome.fitText(font, matHeading, headingRight - headingX);
+        graphics.drawString(font, matHeading, headingX, ghY, Color.TEXT.value(), false);
+        int lineX = headingX + font.width(matHeading) + 7;
+        int ruleY = ghY + 4;
+        if (headingRight - lineX >= 12) {
+            int line = PlanUiDraw.blend(Color.BORDER.value(), Color.BACKGROUND.value(), 0.4f);
+            graphics.fill(lineX, ruleY, headingRight - 4, ruleY + 1, line);
+            graphics.fill(headingRight - 2, ruleY - 1, headingRight, ruleY + 2, line);
         }
 
-        // 3×5 材料网格内容或空态
+        // 材料网格内容或空态
         if (cells.isEmpty()) {
             String heading = !online ? "rsi.monitor.offline"
-                    : selectedExecution != null ? "rsi.monitor.material.empty"
+                    : selectedTask != null ? "rsi.monitor.material.empty"
                     : taskCount == 0 ? "rsi.monitor.empty" : "rsi.monitor.select_task";
             String hint = !online ? "rsi.monitor.offline_hint"
-                    : selectedExecution != null ? "rsi.monitor.material.empty_hint" : "rsi.monitor.empty_hint";
+                    : selectedTask != null ? "rsi.monitor.material.empty_hint" : "rsi.monitor.empty_hint";
             int centerX = mainX + layout.gridWellX() + layout.gridWellWidth() / 2;
             int lineY = mainY + layout.gridWellY() + Math.max(18, layout.gridWellHeight() / 2 - 20);
             for (int idx = 0; idx < 2; idx++) {
@@ -518,13 +497,14 @@ public final class MonitorPanel {
             }
             return;
         }
-        for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * ROWS && slot < cells.size(); index++, slot++) {
+        for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * layout.rows() && slot < cells.size();
+             index++, slot++) {
             cells.get(slot).draw(graphics, mainX + layout.cellX(index), mainY + layout.cellY(index),
-                    layout.cellWidth(), layout.cellHeight());
+                    layout.cellWidth(), layout.cellHeight(index));
         }
     }
 
-    private void renderOverviewCardContent(GuiGraphics g, Font font, int ox, int oy, int ow, int oh) {
+    void renderOverviewContent(GuiGraphics g, Font font, int ox, int oy, int ow, int oh) {
         if (selectedTask == null) {
             String empty = Component.translatable(!online ? "rsi.monitor.offline"
                     : taskCount == 0 ? "rsi.monitor.empty" : "rsi.monitor.select_task").getString();
@@ -533,49 +513,61 @@ public final class MonitorPanel {
                     PlanUiDraw.textCenterY(font, oy, oh), Color.MUTED.value(), false);
             return;
         }
-        int slotSize = oh >= 34 ? 24 : oh >= 28 ? 20 : 18;
-        int slotX = ox + 7;
-        int slotY = oy + (oh - slotSize - (selectedTask.fraction() >= 0 ? 2 : 0)) / 2;
-        PlanUiDraw.slot(g, slotX, slotY, slotSize, slotSize);
-        selectedTask.icon().draw(g, slotX + (slotSize - 16) / 2, slotY + (slotSize - 16) / 2);
+        int left = ox + 7;
+        int right = ox + ow - 7;
+        int textX = left + 23;
+        int iconY = oy + (oh - 18) / 2;
+        int badgeY = oy + 3;
+        MonitorVisualStyle.iconSeat(g, left, iconY, 18);
+        selectedTask.icon().draw(g, left + 1, iconY + 1);
 
-        int textX = slotX + slotSize + 6;
-        int rightEdge = ox + ow - 6;
+        String source = Component.translatable(selectedExecution == null
+                ? "rsi.monitor.tag.rs" : "rsi.monitor.tag.rsi").getString();
+        int sourceWidth = font.width(source) + 8;
+        int sourceX = right - sourceWidth;
+        MonitorVisualStyle.overviewBadge(g, font, source, sourceX, badgeY, sourceWidth, Color.MUTED.value());
 
-        // 右侧状态与来源微标胶囊（RSI / RS + 诊断状态）
-        String sourceTag = Component.translatable(selectedExecution != null
-                ? "rsi.monitor.tag.rsi" : "rsi.monitor.tag.rs").getString();
-        int topLineY = oh >= 34 ? oy + 6 : oy + 5;
-        int tagY = oh >= 34 ? oy + 5 : oy + 4;
-        rightEdge = ControlCenterChrome.drawTagRight(g, font, sourceTag, rightEdge, tagY, Color.MUTED.value()) - 4;
+        String title = selectedTask.title().getString();
+        Component boldTitle = Component.literal(title).withStyle(ChatFormatting.BOLD);
+        int titleWidth = font.width(boldTitle);
+        int titleRight = sourceX - 4;
+        var kind = selectedTask.diagnosis();
+        int statusSpace = titleRight - textX - Math.min(titleWidth, 48) - 12;
+        if (kind != null && statusSpace >= font.width("\u2026")) {
+            String status = PlanWorkspaceChrome.fitText(font, MonitorDiagnostics.category(kind).getString(), statusSpace);
+            int statusWidth = font.width(status) + 8;
+            int statusX = titleRight - statusWidth;
+            MonitorVisualStyle.overviewBadge(g, font, status, statusX, badgeY, statusWidth,
+                    MonitorTaskList.statusTextColor(kind));
+            titleRight = statusX - 4;
+        }
+        int titleSpace = titleRight - textX;
+        Component visibleTitle = titleWidth <= titleSpace ? boldTitle
+                : Component.literal(PlanWorkspaceChrome.fitText(font, title, titleSpace));
+        g.drawString(font, visibleTitle, textX, PlanUiDraw.textCenterY(font, badgeY, 12), Color.TEXT.value(), false);
+        g.drawString(font, overviewDetails(font, right - textX), textX, oy + 18, Color.MUTED.value(), false);
+    }
+
+    private String overviewDetails(Font font, int width) {
+        String progress = selectedTask.progress().getString();
+        String separator = " \u00b7 ";
+        int combinedWidth = width - font.width(separator);
+        int timingWidth = progress.isEmpty() ? width
+                : Math.max(combinedWidth - font.width(progress), combinedWidth / 2);
+        String timing = "";
         if (selectedExecution != null) {
-            int diagColor = MonitorTaskList.statusColor(selectedExecution.diagnostics().kind());
-            String statusText = selectedExecution.diagnostics().category().getString();
-            if (rightEdge - textX > font.width(statusText) + 46) {
-                rightEdge = ControlCenterChrome.drawTagRight(g, font, statusText, rightEdge, tagY, diagColor) - 4;
-            }
+            timing = MonitorDiagnostics.fitTimingLabel(font, selectedExecution.snapshot(), timingWidth);
+        } else if (selectedTask.elapsedLabel() != null) {
+            timing = MonitorDiagnostics.fitElapsedLabel(font, selectedTask.elapsedLabel().get(), timingWidth);
         }
-
-        int titleW = Math.max(20, rightEdge - textX);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, selectedTask.title().getString(), titleW),
-                textX, topLineY, Color.TEXT.value(), false);
-
-        if (oh >= 25) {
-            String detail = selectedTask.progress().getString();
-            if (selectedExecution != null) {
-                String timing = MonitorDiagnostics.timingLabel(selectedExecution.snapshot()).getString();
-                if (!timing.isBlank()) detail = detail + " · " + timing;
-            }
-            int subLineY = oh >= 34 ? oy + 19 : oy + 16;
-            g.drawString(font, PlanWorkspaceChrome.fitText(font, detail, ox + ow - textX - 6),
-                    textX, subLineY, Color.MUTED.value(), false);
-        }
+        if (timing.isEmpty()) return PlanWorkspaceChrome.fitText(font, progress, width);
+        if (progress.isEmpty()) return timing;
+        return PlanWorkspaceChrome.fitText(font, progress, combinedWidth - font.width(timing)) + separator + timing;
     }
 
     private void renderFooterHint(GuiGraphics g, Font font, int mainX, int mainY) {
         if (layout.detailsWidth() == 0) return;
-        AbstractWidget lastLeft = diagnosticsButton.visible ? diagnosticsButton
-                : cancelAllNativeButton != null ? cancelAllNativeButton : cancelSelectedButton;
+        AbstractWidget lastLeft = diagnosticsButton.visible ? diagnosticsButton : hudToggleButton;
         int leftEdge = (lastLeft.getX() - x) + mainX + lastLeft.getWidth() + 10;
         int rightEdge = (backButton.getX() - x) + mainX - 10;
         int avail = rightEdge - leftEdge;
@@ -611,7 +603,8 @@ public final class MonitorPanel {
                 selectedTask.tooltip().draw(font, graphics, mouseX - originX, mouseY - originY);
                 return;
             }
-            for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * ROWS && slot < cells.size(); index++, slot++) {
+            for (int index = 0, slot = offset * COLUMNS; index < COLUMNS * layout.rows() && slot < cells.size();
+                 index++, slot++) {
                 if (overCell(index, mouseX - x, mouseY - y)) {
                     var tooltip = cells.get(slot).tooltip();
                     if (!tooltip.isEmpty()) {
@@ -626,7 +619,7 @@ public final class MonitorPanel {
     private boolean overCell(int index, int localX, int localY) {
         int cellX = layout.cellX(index), cellY = layout.cellY(index);
         return localX >= cellX && localX < cellX + layout.cellWidth()
-                && localY >= cellY && localY < cellY + layout.cellHeight();
+                && localY >= cellY && localY < cellY + layout.cellHeight(index);
     }
 
     public boolean mouseClicked(double mx, double my, int button) {

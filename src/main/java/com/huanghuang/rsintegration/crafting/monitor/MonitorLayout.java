@@ -1,18 +1,17 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
 
 /**
  * 统一单窗体三栏监控器布局（与计划列表、绑定机器完全同宽同高，切换顶部页签零跳动）：
- * 顶部居中三段导航栏 + 中部（左任务栏 | 中概览与 3×5 材料网格 | 右步骤详情与诊断）+ 统一底栏。
+ * 顶部居中三段导航栏 + 中部（左任务栏 | 中概览与三列材料网格 | 右步骤详情与诊断）+ 统一底栏。
  * 小视口自动折叠右栏并在中栏顶部提供原地切换。
  */
 public record MonitorLayout(int width, int height, int railWidth, int materialWidth,
-                            int cellWidth, int cellHeight, int detailsWidth,
+                            int cellWidth, int rows, int detailsWidth,
                             int overviewHeight, int colHeaderHeight) {
     public static final int COLUMNS = 3;
-    public static final int ROWS = 5;
-    public static final int HEADER_HEIGHT = ControlCenterChrome.HEADER_HEIGHT;
     public static final int FOOTER_HEIGHT = ControlCenterChrome.FOOTER_HEIGHT;
     public static final int PAD_X = 10;
     public static final int PAD_TOP = 6;
@@ -20,13 +19,24 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     public static final int COL_GAP = 6;
     public static final int OVERVIEW_GAP = 4;
     public static final int WELL_PAD = 4;
-    public static final int CELL_GAP = 3;
-    public static final int BAR_GAP = 3;
-    public static final int GRID_BAR_WIDTH = 8;
+    public static final int CELL_GAP = 1;
+    public static final int BAR_GAP = ScrollBarStyle.CONTENT_GAP;
+    public static final int GRID_BAR_WIDTH = ScrollBarStyle.WIDTH;
+    private static final int MIN_CELL_HEIGHT = 21;
+    private static final int MAX_CELL_HEIGHT = 35;
+    private static final int PREFERRED_CELL_HEIGHT = 29;
+    private static final int THREE_COLUMN_PANEL_WIDTH = 460;
 
     public static MonitorLayout forViewport(int viewportWidth, int viewportHeight) {
         // 与计划列表、绑定机器共享完全一致的主窗体尺寸，保证顶部三段页签切换时不缩放、不跳位
-        int panelW = ControlCenterChrome.panelWidth(viewportWidth);
+        return forPanelWidth(ControlCenterChrome.panelWidth(viewportWidth), viewportHeight);
+    }
+
+    public static MonitorLayout forViewport(int viewportWidth, int viewportHeight, boolean jeiLoaded) {
+        return forPanelWidth(ControlCenterChrome.panelWidth(viewportWidth, jeiLoaded), viewportHeight);
+    }
+
+    private static MonitorLayout forPanelWidth(int panelW, int viewportHeight) {
         int panelH = ControlCenterChrome.panelHeight(viewportHeight);
         int innerW = Math.max(180, panelW - PAD_X * 2);
         int gridChromeW = WELL_PAD * 2 + (COLUMNS - 1) * CELL_GAP + BAR_GAP + GRID_BAR_WIDTH;
@@ -36,32 +46,35 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
         int cellWidth;
         int detailsWidth;
 
-        if (viewportWidth >= 576) {
+        if (panelW >= THREE_COLUMN_PANEL_WIDTH) {
             int colsW = innerW - COL_GAP * 2;
-            railWidth = Math.max(84, Math.min(114, colsW * 20 / 100));
-            int targetDetails = Math.max(142, Math.min(174, colsW * 31 / 100));
+            railWidth = Math.max(80, Math.min(102, colsW * 18 / 100));
+            int targetDetails = Math.max(142, Math.min(166, colsW * 29 / 100));
             int materialBudget = colsW - railWidth - targetDetails;
-            cellWidth = Math.max(48, (materialBudget - gridChromeW) / COLUMNS);
+            cellWidth = (materialBudget - gridChromeW) / COLUMNS;
             materialWidth = gridChromeW + COLUMNS * cellWidth;
             detailsWidth = colsW - railWidth - materialWidth;
         } else {
             detailsWidth = 0;
             int colsW = innerW - COL_GAP;
             int targetRail = Math.max(64, Math.min(124, colsW * 24 / 100));
-            int materialBudget = colsW - targetRail;
-            cellWidth = Math.max(44, (materialBudget - gridChromeW) / COLUMNS);
-            materialWidth = gridChromeW + COLUMNS * cellWidth;
-            railWidth = colsW - materialWidth;
+            railWidth = Math.min(targetRail, colsW - gridChromeW - COLUMNS * 44);
+            materialWidth = colsW - railWidth;
+            cellWidth = (materialWidth - gridChromeW) / COLUMNS;
         }
 
-        int bodyH = Math.max(100, panelH - HEADER_HEIGHT - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM);
-        int overviewHeight = bodyH >= 280 ? 36 : bodyH >= 220 ? 32 : bodyH >= 165 ? 28 : 22;
-        int colHeaderHeight = bodyH >= 190 ? 13 : 11;
-        int gridWellH = Math.max(80, bodyH - overviewHeight - OVERVIEW_GAP - colHeaderHeight);
-        int gridInnerH = Math.max(70, gridWellH - WELL_PAD * 2);
-        int cellHeight = Math.max(14, (gridInnerH - (ROWS - 1) * CELL_GAP) / ROWS);
+        int bodyH = panelH - ControlCenterChrome.headerHeight(panelW) - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM;
+        int overviewHeight = 32;
+        int colHeaderHeight = 13;
+        int gridHeight = bodyH - overviewHeight - OVERVIEW_GAP - colHeaderHeight - WELL_PAD * 2;
+        int heightWithGap = gridHeight + CELL_GAP;
+        int maxRowPitch = Math.min(MAX_CELL_HEIGHT, cellWidth * 2 / 3) + CELL_GAP;
+        int compactRows = Math.min(3, heightWithGap / (MIN_CELL_HEIGHT + CELL_GAP));
+        int preferredRows = heightWithGap / (PREFERRED_CELL_HEIGHT + CELL_GAP);
+        int rowsToFit = (heightWithGap + maxRowPitch - 1) / maxRowPitch;
+        int rows = Math.max(rowsToFit, Math.max(compactRows, preferredRows));
 
-        return new MonitorLayout(panelW, panelH, railWidth, materialWidth, cellWidth, cellHeight,
+        return new MonitorLayout(panelW, panelH, railWidth, materialWidth, cellWidth, rows,
                 detailsWidth, overviewHeight, colHeaderHeight);
     }
 
@@ -73,8 +86,13 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
         return (viewportHeight - height) / 2;
     }
 
-    public int bodyTop() { return HEADER_HEIGHT + PAD_TOP; }
-    public int bodyHeight() { return height - HEADER_HEIGHT - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM; }
+    public int nativeSideButtonX(int viewportWidth) {
+        return mainLeft(viewportWidth) + width + ControlCenterChrome.NATIVE_SIDE_BUTTON_GAP;
+    }
+
+    public int headerHeight() { return ControlCenterChrome.headerHeight(width); }
+    public int bodyTop() { return headerHeight() + PAD_TOP; }
+    public int bodyHeight() { return height - headerHeight() - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM; }
     public int footerTop() { return height - FOOTER_HEIGHT; }
     public int footerY() { return footerTop() + (FOOTER_HEIGHT - 20) / 2; }
 
@@ -83,7 +101,7 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     public int railY() { return bodyTop(); }
     public int railHeight() { return bodyHeight(); }
 
-    // ── 中栏：选中任务概览条 + 3×5 材料网格 ─────────────────────────────────
+    // ── 中栏：选中任务概览条 + 三列材料网格 ─────────────────────────────────
     public int centerX() { return PAD_X + railWidth + COL_GAP; }
     public int overviewX() { return centerX(); }
     public int overviewY() { return bodyTop(); }
@@ -96,15 +114,31 @@ public record MonitorLayout(int width, int height, int railWidth, int materialWi
     public int gridWellHeight() { return bodyHeight() - overviewHeight - OVERVIEW_GAP - colHeaderHeight; }
 
     public int gridX() { return gridWellX() + WELL_PAD; }
-    public int gridY() { return gridWellY() + Math.max(WELL_PAD, (gridWellHeight() - gridHeight()) / 2); }
+    public int gridY() { return gridWellY() + WELL_PAD; }
     public int gridWidth() { return COLUMNS * cellWidth + (COLUMNS - 1) * CELL_GAP; }
     public int gridRight() { return gridX() + gridWidth(); }
-    public int gridHeight() { return ROWS * cellHeight + (ROWS - 1) * CELL_GAP; }
-    public int gridScrollbarX() { return gridRight() + BAR_GAP; }
+    public int gridHeight() { return gridWellHeight() - WELL_PAD * 2; }
+    public int gridScrollbarX() { return gridWellX() + gridWellWidth() - WELL_PAD - GRID_BAR_WIDTH; }
+    public int gridScrollbarHeight() { return gridHeight(); }
+
+    public boolean overGrid(double localX, double localY) {
+        return localX >= gridWellX() && localX < gridWellX() + gridWellWidth()
+                && localY >= gridWellY() && localY < gridWellY() + gridWellHeight();
+    }
 
     public int cellX(int index) { return gridX() + (index % COLUMNS) * (cellWidth + CELL_GAP); }
-    public int cellY(int index) { return gridY() + (index / COLUMNS) * (cellHeight + CELL_GAP); }
-    public int maxGridOffset(int count) { return Math.max(0, (count + COLUMNS - 1) / COLUMNS - ROWS); }
+    public int cellY(int index) { return gridY() + rowOffset(index / COLUMNS); }
+    public int cellHeight(int index) {
+        int row = index / COLUMNS;
+        return rowOffset(row + 1) - rowOffset(row) - CELL_GAP;
+    }
+
+    private int rowOffset(int row) {
+        return row * (gridHeight() + CELL_GAP) / rows;
+    }
+
+    public static int materialRows(int count) { return (count + COLUMNS - 1) / COLUMNS; }
+    public int maxGridOffset(int count) { return Math.max(0, materialRows(count) - rows); }
 
     // ── 右栏：步骤详情与诊断（宽视口独立右栏，窄视口复用中栏） ──────────────
     public int detailsX() { return detailsWidth > 0 ? centerX() + materialWidth + COL_GAP : centerX(); }

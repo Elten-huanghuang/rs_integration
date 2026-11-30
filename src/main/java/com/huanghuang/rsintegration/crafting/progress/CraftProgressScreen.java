@@ -86,7 +86,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
                 panel == null ? null : panel.viewState(), false, callbacks);
         gridBar = addRenderableWidget(new ListScrollBar(
                 left + layout.gridScrollbarX(), top + layout.gridY(),
-                MonitorLayout.GRID_BAR_WIDTH, layout.gridHeight(), grid, () -> {}));
+                MonitorLayout.GRID_BAR_WIDTH, layout.gridScrollbarHeight(), grid, () -> {}));
 
         CraftProgressTracker.requestStatusSync();
         refresh();
@@ -145,6 +145,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
 
     private void publishView() {
         if (panel == null) return;
+        grid.range(MonitorLayout.materialRows(cells.size()), layout.rows());
         boolean canCancel = displayed != null && CraftProgressOverlay.cancellable(displayed.snapshot().result())
                 && (!Objects.equals(cancelPending, selected) || Util.getMillis() >= cancelPendingUntil);
         boolean hasFailure = displayed != null
@@ -167,14 +168,13 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
         materials = CraftMaterialView.EMPTY;
         cells = List.of();
         materialSelection.select(id);
-        grid.range(0, MonitorLayout.ROWS);
+        grid.offset(0);
     }
 
     public void acceptMaterials(MonitorMaterialsResponse packet) {
         if (!materialSelection.accept(packet) || materials.equals(packet.materials())) return;
         materials = packet.materials();
         cells = materials.rows().stream().map(row -> MonitorMaterialCell.from(row, materials.complete())).toList();
-        grid.range((cells.size() + MonitorLayout.COLUMNS - 1) / MonitorLayout.COLUMNS, MonitorLayout.ROWS);
         refresh();
     }
 
@@ -211,7 +211,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
         }
         super.render(graphics, mx, my, partialTick);
         if (panel != null) {
-            panel.renderContent(graphics, font, title, grid.offset(), 0, 0);
+            panel.renderContent(graphics, font, grid.offset(), 0, 0);
             panel.renderTooltip(graphics, font, mx, my, grid.offset(), 0, 0);
             panel.renderWheel(graphics, font, width, height, mouseX, mouseY);
         }
@@ -226,8 +226,7 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
     public boolean mouseScrolled(double x, double y, double delta) {
         if (panel != null && panel.mouseScrolled(x, y, delta)) return true;
         if (panel != null && layout != null && !panel.detailsReplaceGrid()
-                && x >= left + layout.gridWellX() && x < left + layout.gridWellX() + layout.gridWellWidth()
-                && y >= top + layout.gridWellY() && y < top + layout.gridWellY() + layout.gridWellHeight()) {
+                && layout.overGrid(x - left, y - top)) {
             grid.scroll(delta > 0 ? -1 : delta < 0 ? 1 : 0);
             return true;
         }

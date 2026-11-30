@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.client.gui;
 
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import com.huanghuang.rsintegration.config.CraftingUiColors;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** 三栏共用的工业像素滚动条；轨道采用内凹槽，滑块沿用统一斜角与主题高亮。 */
+/** 三栏共用的像素滚动条；短滑块的高度与 RS 原生滚动条一致。 */
 public final class ScrollBarStyle {
     public static final int WIDTH = 12;
     public static final int COMPACT_WIDTH = 7;
@@ -22,22 +21,19 @@ public final class ScrollBarStyle {
 
     public static void render(GuiGraphics graphics, int x, int y, int width, int height,
                               int offset, int maximum, boolean hovered) {
-        if (width <= 2 || height <= 2) return;
-        PlanUiDraw.well(graphics, x, y, width, height);
+        // 无溢出时仍保留顶部灰色滑块，不能只留下像分隔线一样的空轨道。
+        graphics.fill(x, y, x + width, y + height, CraftingUiStyle.highlight());
+        graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, CraftingUiStyle.canvas());
         boolean enabled = maximum > 0;
-        int thumbH = thumbHeight(height - 2);
-        int top = y + 1 + thumbTop(height - 2, offset, maximum);
-        int fill = !enabled ? Color.SURFACE.value()
-                : hovered ? Color.SELECTED.value() : Color.BUTTON.value();
-        int border = !enabled ? Color.BORDER.value()
-                : hovered ? Color.ACCENT.value() : Color.ACTIVE_BORDER.value();
-        PlanUiDraw.bevelButton(graphics, x + 1, top, Math.max(2, width - 2), Math.max(4, thumbH), fill, border, false);
-        if (width >= 7 && thumbH >= 10) {
-            int grip = enabled ? (hovered ? Color.ACCENT.value() : Color.MUTED.value()) : Color.DISABLED.value();
-            int middle = top + thumbH / 2;
-            int inset = Math.min(3, Math.max(2, (width - 2) / 3));
-            graphics.fill(x + inset, middle - 2, x + width - inset, middle - 1, grip);
-            graphics.fill(x + inset, middle + 1, x + width - inset, middle + 2, grip);
-        }
+        int top = y + thumbTop(height, offset, maximum);
+        int bottom = top + thumbHeight(height);
+        int face = !enabled ? CraftingUiColors.SCROLLBAR_DISABLED.argb()
+                : hovered ? CraftingUiColors.SCROLLBAR_HOVER.argb() : CraftingUiColors.SCROLLBAR.argb();
+        CraftingUiStyle.raised(graphics, x, top, width, bottom - top, face,
+                enabled ? CraftingUiStyle.border() : CraftingUiColors.SCROLLBAR_DISABLED_BORDER.argb());
+        int grip = enabled ? CraftingUiColors.SCROLLBAR_GRIP.argb() : CraftingUiColors.SCROLLBAR_DISABLED_GRIP.argb();
+        int middle = top + (bottom - top) / 2;
+        graphics.fill(x + 3, middle - 2, x + width - 3, middle - 1, grip);
+        graphics.fill(x + 3, middle + 1, x + width - 3, middle + 2, grip);
     }
 }

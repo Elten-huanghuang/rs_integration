@@ -12,6 +12,8 @@ public interface PlanScreenHost {
     void rsi$setPlanPage(@Nullable Screen page);
     boolean rsi$canOpenPlans();
     void rsi$openPlans();
+    int rsi$monitorTaskCount();
+    boolean rsi$monitorNeedsAttention();
     default void rsi$planSubmitted(long requestId) {}
     default void rsi$planAccepted(long requestId, UUID craftId) {}
 

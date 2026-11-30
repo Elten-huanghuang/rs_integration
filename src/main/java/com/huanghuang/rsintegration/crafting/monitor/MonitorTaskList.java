@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.client.gui.ListScrollBar;
 import com.huanghuang.rsintegration.client.gui.ListScrollState;
 import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
@@ -43,9 +44,9 @@ public final class MonitorTaskList extends AbstractWidget {
         this.wellTop = y + HEADER_H;
         this.wellHeight = Math.max(ROW_HEIGHT + WELL_PAD * 2, height - HEADER_H);
         this.visibleRows = Math.max(1, (wellHeight - WELL_PAD * 2 + ROW_GAP) / ROW_STRIDE);
-        int barWidth = width >= 72 ? ScrollBarStyle.COMPACT_WIDTH : 6;
+        int barWidth = width >= 40 ? ScrollBarStyle.WIDTH : ScrollBarStyle.COMPACT_WIDTH;
         int barX = x + width - WELL_PAD - barWidth;
-        this.contentWidth = Math.max(20, barX - 2 - (x + WELL_PAD));
+        this.contentWidth = Math.max(20, barX - ScrollBarStyle.CONTENT_GAP - (x + WELL_PAD));
         this.bar = new ListScrollBar(barX, wellTop + WELL_PAD, barWidth,
                 Math.max(16, wellHeight - WELL_PAD * 2), scroll, () -> {});
         register.accept(this);
@@ -117,18 +118,19 @@ public final class MonitorTaskList extends AbstractWidget {
             boolean hoveredRow = mouseX >= listX && mouseX < listX + contentWidth
                     && mouseY >= top && mouseY < top + ROW_HEIGHT;
             boolean alert = task.diagnosis() == MonitorDiagnostics.Kind.ATTENTION;
-            int stripe = statusColor(task.diagnosis());
+            int stripe = statusStripe(task.diagnosis());
 
-            PlanUiDraw.card(graphics, listX, top, contentWidth, ROW_HEIGHT,
-                    ControlCenterChrome.cardFill(current, hoveredRow, alert),
+            MonitorVisualStyle.row(graphics, listX, top, contentWidth, ROW_HEIGHT,
+                    MonitorVisualStyle.statusFill(materialStyle(task.diagnosis()), stripe, current, hoveredRow),
                     ControlCenterChrome.cardBorder(current, hoveredRow, alert),
                     stripe);
 
             boolean showText = contentWidth >= 56;
             int slotSize = 20;
             int slotX = showText ? listX + 5 : listX + (contentWidth - slotSize) / 2;
-            int slotY = top + (ROW_HEIGHT - slotSize - (task.fraction() >= 0 ? 3 : 0)) / 2;
-            PlanUiDraw.slot(graphics, slotX, slotY, slotSize, slotSize);
+            int slotY = top + (ROW_HEIGHT - slotSize - (task.fraction() >= 0
+                    ? MonitorVisualStyle.ROW_PROGRESS_HEIGHT + MonitorVisualStyle.PROGRESS_BOTTOM_PAD : 0)) / 2;
+            MonitorVisualStyle.iconSeat(graphics, slotX, slotY, slotSize);
             task.icon().draw(graphics, slotX + 2, slotY + 2);
 
             if (showText) {
@@ -140,8 +142,9 @@ public final class MonitorTaskList extends AbstractWidget {
                         textX, top + 14, alert ? Color.ERROR.value() : Color.MUTED.value(), false);
             }
             if (task.fraction() >= 0) {
-                ControlCenterChrome.drawProgressBar(graphics, listX + 4, top + ROW_HEIGHT - 4,
-                        Math.max(4, contentWidth - 8), 2, task.fraction(), stripe);
+                ControlCenterChrome.drawProgressBar(graphics, listX + 4, top + ROW_HEIGHT
+                                - MonitorVisualStyle.PROGRESS_BOTTOM_PAD - MonitorVisualStyle.ROW_PROGRESS_HEIGHT,
+                        Math.max(4, contentWidth - 8), MonitorVisualStyle.ROW_PROGRESS_HEIGHT, task.fraction(), stripe);
             }
         }
     }
@@ -154,13 +157,30 @@ public final class MonitorTaskList extends AbstractWidget {
         return true;
     }
 
-    static int statusColor(MonitorDiagnostics.Kind kind) {
+    static int statusStripe(MonitorDiagnostics.Kind kind) {
+        return MonitorVisualStyle.materialStatusColor(materialStyle(kind));
+    }
+
+    private static MonitorCellStyle materialStyle(MonitorDiagnostics.Kind kind) {
+        if (kind == null) return MonitorCellStyle.STORED;
+        return switch (kind) {
+            case ATTENTION -> MonitorCellStyle.BLOCKED;
+            case RUNNING -> MonitorCellStyle.RUNNING;
+            case SUCCEEDED -> MonitorCellStyle.COMPLETED;
+            case CANCELLED -> MonitorCellStyle.STORED;
+            case STOPPING -> MonitorCellStyle.STOPPING;
+            case QUEUED, DEPENDENCIES, PREPARING -> MonitorCellStyle.SCHEDULED;
+        };
+    }
+
+    static int statusTextColor(MonitorDiagnostics.Kind kind) {
         if (kind == null) return Color.ACCENT.value();
         return switch (kind) {
             case ATTENTION -> Color.ERROR.value();
-            case RUNNING -> Color.ACCENT.value();
+            case RUNNING -> (CraftingUiTheme.current() == CraftingUiTheme.QUARTZ ? Color.READY : Color.ACCENT).value();
             case SUCCEEDED -> Color.READY.value();
             case CANCELLED -> Color.MUTED.value();
+            case STOPPING -> Color.REFERENCE.value();
             default -> Color.WARNING.value();
         };
     }

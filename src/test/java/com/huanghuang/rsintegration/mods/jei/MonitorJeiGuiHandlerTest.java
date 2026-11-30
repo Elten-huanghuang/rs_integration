@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.jei;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
@@ -74,6 +75,33 @@ class MonitorJeiGuiHandlerTest extends BootstrapTest {
         assertEquals(480, properties.getScreenHeight());
         tasks.visible = false;
         assertBounds(handler.apply(screen), 200, 80, 498, 231);
+    }
+
+    @Test
+    void realMonitorLayoutLeavesRoomForFourJeiColumnsOnBothSidesOfTheWiredMonitor() {
+        var screen = mock(CraftingMonitorScreen.class);
+        var handler = new MonitorJeiGuiHandler();
+        for (int width : new int[]{520, 640, 750, 854}) {
+            screen.width = width;
+            screen.height = 360;
+            var layout = MonitorLayout.forViewport(width, screen.height, true);
+            int x = layout.mainLeft(width);
+            int y = layout.mainTop(screen.height);
+            mainPanel(screen, x, y, layout.width(), layout.height());
+            var tasks = new MonitorTaskList(x + layout.railX(), y + layout.railY(),
+                    layout.railWidth(), layout.railHeight(), id -> {}, widget -> {});
+            doReturn(List.of(tasks)).when(screen).children();
+            int redstoneX = layout.nativeSideButtonX(width);
+            var redstone = button(redstoneX, y + 6, 18, 18);
+            when(screen.getSideButtons()).thenReturn(List.of(redstone));
+
+            var area = handler.apply(screen);
+            assertBounds(area, x, y, redstoneX + 18 - x, layout.height());
+            // JEI 四列 72px，背景和基础边距合计每侧最多再占 26px。
+            int minimumJeiWidth = 4 * 18 + 2 * (6 + 7);
+            assertTrue(area.getGuiLeft() >= minimumJeiWidth);
+            assertTrue(width - area.getGuiLeft() - area.getGuiXSize() >= minimumJeiWidth);
+        }
     }
 
     @Test

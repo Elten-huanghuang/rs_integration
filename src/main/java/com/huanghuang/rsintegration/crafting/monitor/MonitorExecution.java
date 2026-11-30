@@ -42,7 +42,7 @@ public record MonitorExecution(ItemStack target, CraftProgressSnapshot snapshot,
                 : snapshot.totalNodes() > 0 ? (float) snapshot.completedNodes() / snapshot.totalNodes() : -1f;
         return new MonitorTaskView(snapshot.craftId(), title(), progress, diagnostics.kind(), fraction,
                 (g, x, y) -> { if (!target.isEmpty()) InkFluidRenderer.render(g, target, x, y); },
-                (font, g, x, y) -> g.renderComponentTooltip(font, tooltip(), x, y));
+                (font, g, x, y) -> g.renderComponentTooltip(font, tooltip(), x, y), null);
     }
 
     public List<Component> tooltip() {
