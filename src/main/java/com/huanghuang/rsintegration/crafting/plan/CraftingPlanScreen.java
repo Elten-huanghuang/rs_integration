@@ -3007,7 +3007,7 @@ public final class CraftingPlanScreen extends Screen {
         Rect qtyArea = detailsPanel == null ? null : detailsPanel.qtyControlArea();
         if (externalRequest == null && qtyArea != null && qtyArea.contains(mouseX, mouseY)) {
             int step = hasControlDown() ? 64 : (hasShiftDown() ? 10 : 1);
-            setRepeatCount(clampRepeatCount(currentRepeat + (delta > 0 ? step : -step)), true);
+            applyRepeatCountOffset(delta > 0 ? step : -step);
             return true;
         }
         if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()
