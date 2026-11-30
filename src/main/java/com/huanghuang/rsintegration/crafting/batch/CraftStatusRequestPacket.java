@@ -1,26 +1,20 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-
-
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import net.minecraft.Util;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
-import java.util.List;
-
 import javax.annotation.Nullable;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-/**
- * C2S: request the current server-authoritative status for one craft, or for
- * every active craft owned by the sender. This repairs client state after a
- * reconnect, HUD reload, or a dropped started/progress packet.
- */
+/** 客户端向服务端补取本人任务状态；无任务 ID 时请求所有进行中的任务。 */
 public final class CraftStatusRequestPacket {
 
     @Nullable
@@ -29,12 +23,10 @@ public final class CraftStatusRequestPacket {
     private static final ConcurrentHashMap<UUID, Long> STATUS_COOLDOWN = new ConcurrentHashMap<>();
     private static final long STATUS_COOLDOWN_MS = 500;
 
-    /** Request all active crafts owned by the sender. */
     public CraftStatusRequestPacket() {
         this(null);
     }
 
-    /** Request one craft by stable id. */
     public CraftStatusRequestPacket(@Nullable UUID craftId) {
         this.craftId = craftId;
     }
@@ -53,9 +45,7 @@ public final class CraftStatusRequestPacket {
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
             if (player == null) return;
-            long now = System.currentTimeMillis();
-            Long previous = STATUS_COOLDOWN.put(player.getUUID(), now);
-            if (previous != null && now - previous < STATUS_COOLDOWN_MS) return;
+            if (!tryAcceptRequest(player.getUUID(), Util.getMillis())) return;
 
             AsyncCraftManager manager = AsyncCraftManager.getInstance();
             if (packet.craftId != null) {
@@ -89,10 +79,10 @@ public final class CraftStatusRequestPacket {
         BatchCraftNetworkHandler.CHANNEL.sendTo(
                 new CraftStartedPacket(chain.getCraftId(), chain.stepsCount(),
                         chain.isGraphExecution(), chain.displayTarget(), chain.outputProgress(),
-                        chain.confirmedPreviewRequestId()),
+                        chain.confirmedPreviewRequestId(), chain.monitorStorageReference()),
                 player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         BatchCraftNetworkHandler.CHANNEL.sendTo(
-                new CraftProgressPacket(chain.nextStatusSnapshot()),
+                new CraftProgressPacket(chain.nextSentStatusSnapshot()),
                 player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
     }
 
@@ -103,6 +93,14 @@ public final class CraftStatusRequestPacket {
 
     public boolean requestsAll() {
         return craftId == null;
+    }
+
+    // 请求和登出均在服务端线程处理，拒绝的请求不能刷新冷却时间。
+    static boolean tryAcceptRequest(UUID playerId, long now) {
+        Long previous = STATUS_COOLDOWN.get(playerId);
+        if (previous != null && now - previous < STATUS_COOLDOWN_MS) return false;
+        STATUS_COOLDOWN.put(playerId, now);
+        return true;
     }
 
     public static void onPlayerLogout(UUID playerId) {

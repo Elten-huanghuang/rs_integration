@@ -18,6 +18,7 @@ import net.minecraftforge.fluids.FluidStack;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import javax.annotation.Nullable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -28,11 +29,30 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Small, fail-closed reflection boundary for the optional BD API. */
 public final class BeyondDimensionsReflection {
     private static final String NET = "com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet";
+    private static final String TERMINAL_MENU = "com.wintercogs.beyonddimensions.common.menu.DimensionsNetMenu";
     private static final String KEY = "com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey";
     private static final String FLUID_KEY = "com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey";
+
+    @Nullable
+    public static StorageReference terminalReference(ServerPlayer player, int menuId) {
+        var menu = player.containerMenu;
+        if (menu == null || menu.containerId != menuId) return null;
+        try {
+            Class<?> type = Class.forName(TERMINAL_MENU);
+            if (!type.isInstance(menu) || !menu.stillValid(player)) return null;
+            Object storage = type.getField("storage").get(menu);
+            Object net = storage == null ? null : storage.getClass().getMethod("getNet").invoke(storage);
+            if (net == null) return null;
+            int id = ((Number) net.getClass().getMethod("getId").invoke(net)).intValue();
+            if (id < 0 || !isCurrentNetwork(net, Integer.toString(id))) return null;
+            return new StorageReference(BeyondDimensionsIds.BACKEND, Integer.toString(id));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
     public static StorageResolutionResult resolvePrimary(ServerPlayer player, StorageBackendId id) {
         StorageResolutionResult primary;
         try {

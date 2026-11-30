@@ -1,53 +1,65 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
 import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
-import com.huanghuang.rsintegration.config.CraftingUiColors;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle.ActionButton;
-import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.plan.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
-import com.huanghuang.rsintegration.util.PinyinUtil;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
+import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
-import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
+import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
-import com.huanghuang.rsintegration.machine.client.data.BindingCache;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 
-/** 平铺的绑定机器中心：信息卡片、改名、收藏/解绑，以及右键框选自动化黑名单。 */
+/** 平铺的绑定机器中心：工业卡片、拼音搜索、状态筛选、改名、收藏/解绑，以及右键框选自动化黑名单。 */
 public final class MachineManagementScreen extends Screen implements CraftingPanelBounds {
     public enum View {
         GUI_ONLY,
         ALL_BOUND
     }
 
-    private static final int BLOCKED_TINT = 0xFFFFF0F1;
-    private static final int SELECTED_TINT = 0xFFE5E6F1;
-    private static final int SELECTION_FILL = 0x406F6C89;
+    public enum Filter {
+        ALL,
+        AUTO_ENABLED,
+        AUTO_BLOCKED,
+        OPENABLE,
+        FAVORITED
+    }
+
+    private static final int HEADER_H = ControlCenterChrome.HEADER_HEIGHT;
+    private static final int TOOLBAR_H = 30;
+    private static final int FOOTER_H = ControlCenterChrome.FOOTER_HEIGHT;
     private static final int GRID_GAP = 8;
-    private static final int MIN_TILE_WIDTH = 132;
+    private static final int MIN_TILE_WIDTH = 152;
     private static final int TILE_HEIGHT = 68;
-    private static final int HEADER_HEIGHT = 96;
     private static final double DRAG_THRESHOLD = 3.0;
 
     private final List<BindingInfo> machines = new ArrayList<>();
@@ -57,21 +69,42 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private final Screen parent;
     @Nullable
     private final PlanScreenHost host;
+
+    private Filter activeFilter = Filter.ALL;
     private String searchText = "";
     private int scrollRow;
-    private EditBox searchBox;
+
+    private PlanFlatEditBox searchBox;
     private Button plansButton;
+    private CraftingThemeButton themeButton;
+    private FlatButton filterBtn0;
+    private FlatButton filterBtn1;
+    private FlatButton filterBtn2;
+    private FlatButton filterBtn3;
+    private FlatButton enableAllButton;
 
     private int panelX;
     private int panelY;
     private int panelWidth;
     private int panelHeight;
+    private int navWellX;
+    private int navWellY;
+    private int navWellW;
+    private int searchX;
+    private int searchY;
+    private int searchW;
+    private int wellX;
+    private int wellY;
+    private int wellW;
+    private int wellH;
+    // 以下 3 个坐标与尺寸字段被单元测试通过反射校验点击与框选热区，须保持精确含义。
     private int gridX;
     private int gridY;
     private int gridWidth;
     private int gridHeight;
     private int tileWidth;
     private int footerHeight;
+
     private boolean selectingBlacklist;
     private double selectionStartX;
     private double selectionStartY;
@@ -93,50 +126,170 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         this.host = host;
     }
 
+    private static int runningExecutionCount() {
+        int count = 0;
+        for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
+            if (!s.isTerminal() || s.result() == CraftProgressSnapshot.Result.FAILED) count++;
+        }
+        return count;
+    }
+
+    private static boolean hasFailedExecution() {
+        for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
+            if (s.result() == CraftProgressSnapshot.Result.FAILED) return true;
+        }
+        return false;
+    }
+
     @Override
     protected void init() {
         clearWidgets();
         clearSelection();
         updateLayout();
-        refreshMachines();
-        searchBox = new EditBox(font, panelX + 18, panelY + 77,
-                Math.max(1, panelWidth - 36), 12,
-                Component.translatable("rsi.control_center.search"));
-        searchBox.setBordered(false);
-        searchBox.setTextColor(CraftingUiStyle.text());
-        searchBox.setTextColorUneditable(CraftingUiStyle.muted());
+
+        // 顶栏居中三段导航 + 右侧主题轮盘与关闭按钮
+        ControlCenterChrome.NavLayout nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
+        navWellX = nav.wellX();
+        navWellY = nav.wellY();
+        navWellW = nav.wellW();
+        int tabW = nav.tabW();
+
+        themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, false));
+        themeButton.setWheelViewport(width, height);
+        addRenderableWidget(new FlatButton(nav.closeX(), panelY + 9, 18, 18, Component.literal("×"), b -> onClose())
+                .tip(PlanTooltips.action(
+                        "rsi.control_center.close.title",
+                        "rsi.control_center.close.body",
+                        "rsi.control_center.close.hint")));
+
+        plansButton = addRenderableWidget(new NavTabButton(navWellX + 2, navWellY + 2, tabW, 20,
+                Component.translatable("rsi.planning.tasks.open"), false,
+                PlanningTasksScreen::taskCount, null, b -> openPlans())
+                .tip(PlanTooltips.action(
+                        "rsi.planning.tasks.open",
+                        "rsi.control_center.nav.plans.body",
+                        "rsi.control_center.nav.switch_hint")));
+        plansButton.active = host == null || host.rsi$canOpenPlans();
+
+        addRenderableWidget(new NavTabButton(navWellX + 4 + tabW, navWellY + 2, tabW, 20,
+                Component.translatable("rsi.planning.tasks.executions"), false,
+                MachineManagementScreen::runningExecutionCount, MachineManagementScreen::hasFailedExecution,
+                b -> {
+                    if (host != null) host.rsi$setPlanPage(null);
+                    else if (minecraft != null && parent instanceof CraftProgressScreen) minecraft.setScreen(parent);
+                    else if (minecraft != null) ExecutionMonitorClient.open();
+                })
+                .tip(PlanTooltips.action(
+                        "rsi.planning.tasks.executions",
+                        "rsi.control_center.nav.monitor.body",
+                        "rsi.control_center.nav.switch_hint")));
+
+        addRenderableWidget(new NavTabButton(navWellX + 6 + tabW * 2, navWellY + 2, tabW, 20,
+                Component.translatable("rsi.control_center.machines"), true,
+                () -> machines.size(), () -> blockedCount() > 0, b -> {})
+                .tip(PlanTooltips.action(
+                        "rsi.control_center.machines",
+                        "rsi.control_center.nav.machines.body",
+                        "rsi.control_center.nav.current_hint")));
+
+        // 工具条：左侧拼音搜索 + 右侧状态筛选胶囊
+        int toolY = panelY + HEADER_H + 5;
+        int chipGap = 3;
+        int chipCount = view == View.ALL_BOUND ? 4 : 2;
+        int preferredChip = view == View.ALL_BOUND
+                ? (panelWidth >= 510 ? 64 : 52)
+                : 72;
+        var filters = ControlCenterChrome.layoutFilters(panelWidth - 20, chipCount, preferredChip, 96);
+        int chipW = filters.chipWidth();
+        searchX = panelX + 10;
+        searchY = toolY;
+        searchW = filters.searchWidth();
+
+        searchBox = new PlanFlatEditBox(font, searchX + 6, searchY + 6,
+                Math.max(1, searchW - 22), 10, Component.translatable("rsi.control_center.search"));
         searchBox.setHint(Component.translatable("rsi.control_center.search_hint"));
         searchBox.setMaxLength(96);
         searchBox.setValue(searchText);
         searchBox.setResponder(value -> {
-            searchText = value;
+            searchText = value == null ? "" : value;
             scrollRow = 0;
             refilter();
         });
         addRenderableWidget(searchBox);
-        int navigationWidth = (panelWidth - 36) / 3;
-        plansButton = addRenderableWidget(new ActionButton(panelX + 12, panelY + 44, navigationWidth, 22,
-                Component.translatable("rsi.planning.tasks.open"), false,
-                button -> openPlans()));
-        plansButton.active = host == null || host.rsi$canOpenPlans();
-        addRenderableWidget(new ActionButton(panelX + 18 + navigationWidth, panelY + 44, navigationWidth, 22,
-                Component.translatable("rsi.planning.tasks.executions"), false,
-                button -> {
-                    if (host != null) host.rsi$setPlanPage(null);
-                    else ExecutionMonitorClient.open();
-                }));
-        addRenderableWidget(new ActionButton(panelX + 24 + navigationWidth * 2, panelY + 44, navigationWidth, 22,
-                Component.translatable("rsi.control_center.machines"), true, button -> {}));
-        addRenderableWidget(new ActionButton(panelX + panelWidth - 106,
-                panelY + panelHeight - footerHeight + (footerHeight - 22) / 2, 94, 22,
-                Component.translatable("gui.back"), false, button -> onClose()));
+
+        int chipX = searchX + filters.chipOffset();
+        if (view == View.ALL_BOUND) {
+            filterBtn0 = addRenderableWidget(new FlatButton(chipX, toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.all"), b -> selectFilter(Filter.ALL))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.all", "rsi.control_center.filter.all.body")));
+            filterBtn1 = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap), toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.auto_enabled"), b -> selectFilter(Filter.AUTO_ENABLED))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.auto_enabled", "rsi.control_center.filter.auto_enabled.body")));
+            filterBtn2 = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap) * 2, toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.auto_blocked"), b -> selectFilter(Filter.AUTO_BLOCKED))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.auto_blocked", "rsi.control_center.filter.auto_blocked.body")));
+            filterBtn3 = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap) * 3, toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.openable"), b -> selectFilter(Filter.OPENABLE))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.openable", "rsi.control_center.filter.openable.body")));
+        } else {
+            if (activeFilter != Filter.ALL && activeFilter != Filter.FAVORITED) activeFilter = Filter.ALL;
+            filterBtn0 = addRenderableWidget(new FlatButton(chipX, toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.all"), b -> selectFilter(Filter.ALL))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.all", "rsi.control_center.filter.all.body")));
+            filterBtn1 = addRenderableWidget(new FlatButton(chipX + (chipW + chipGap), toolY, chipW, 20,
+                    Component.translatable("rsi.control_center.filter.favorited"), b -> selectFilter(Filter.FAVORITED))
+                    .tip(PlanTooltips.action("rsi.control_center.filter.favorited", "rsi.control_center.filter.favorited.body")));
+            filterBtn2 = null;
+            filterBtn3 = null;
+        }
+
+        // 底栏
+        int footerBtnY = panelY + panelHeight - footerHeight + (footerHeight - 20) / 2;
+        if (view == View.ALL_BOUND) {
+            enableAllButton = addRenderableWidget(new FlatButton(panelX + 10, footerBtnY, 92, 20,
+                    Component.empty(), b -> enableAllBlockedMachines())
+                    .style(FlatButton.Style.SUCCESS)
+                    .tip(PlanTooltips.action(
+                            "rsi.control_center.enable_all.title",
+                            "rsi.control_center.enable_all.body",
+                            "rsi.control_center.enable_all.hint")));
+        } else {
+            enableAllButton = null;
+        }
+        int backW = 78;
+        addRenderableWidget(new FlatButton(panelX + panelWidth - 10 - backW, footerBtnY, backW, 20,
+                Component.translatable("gui.back"), b -> onClose())
+                .tip(PlanTooltips.action(
+                        "gui.back",
+                        "rsi.control_center.back.body",
+                        "rsi.control_center.close.hint")));
+
+        refreshMachines();
         MachineTabHandler.requestBindingSync();
+    }
+
+    private void selectFilter(Filter filter) {
+        if (activeFilter == filter) return;
+        activeFilter = filter;
+        scrollRow = 0;
+        refilter();
+    }
+
+    private void enableAllBlockedMachines() {
+        List<BindingInfo> blockedList = new ArrayList<>();
+        for (BindingInfo info : machines) {
+            if (MachinePreferenceClient.isBlocked(info)) blockedList.add(info);
+        }
+        if (!blockedList.isEmpty()) {
+            MachinePreferenceClient.requestAutomationBlocked(blockedList, false);
+            refreshMachines();
+        }
     }
 
     @Override
     public void tick() {
         if (searchBox != null) searchBox.tick();
-        if (host != null) plansButton.active = host.rsi$canOpenPlans();
+        if (host != null && plansButton != null) plansButton.active = host.rsi$canOpenPlans();
         refreshMachines();
     }
 
@@ -152,30 +305,31 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     private void updateLayout() {
-        panelWidth = Math.max(1, Math.min(480, width - 24));
-        int maxHeight = Math.min(340, height - 24);
-        footerHeight = 32;
-        // 按整行卡片收束高度，不把多余空白扩成近乎全屏的窗口。
-        int rows = Math.max(1, (maxHeight - HEADER_HEIGHT - footerHeight + GRID_GAP) / (TILE_HEIGHT + GRID_GAP));
-        panelHeight = HEADER_HEIGHT + footerHeight + rows * (TILE_HEIGHT + GRID_GAP) - GRID_GAP;
+        panelWidth = ControlCenterChrome.panelWidth(width);
+        panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        footerHeight = FOOTER_H;
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
-        gridX = panelX + 12;
-        gridY = panelY + HEADER_HEIGHT;
-        gridWidth = Math.max(1, panelWidth - 28 - ScrollBarStyle.COMPACT_WIDTH);
-        gridHeight = Math.max(0, panelHeight - HEADER_HEIGHT - footerHeight);
+        wellX = panelX + 10;
+        wellY = panelY + HEADER_H + TOOLBAR_H + 5;
+        wellW = Math.max(40, panelWidth - 20);
+        wellH = Math.max(TILE_HEIGHT + 12, panelHeight - HEADER_H - TOOLBAR_H - footerHeight - 10);
+        gridX = wellX + 6;
+        gridY = wellY + 6;
+        gridWidth = Math.max(1, wellW - 12 - 7);
+        gridHeight = Math.max(TILE_HEIGHT, wellH - 12);
         tileWidth = Math.max(1, (gridWidth - (columns() - 1) * GRID_GAP) / columns());
     }
 
-    @Override public Rect2i panelBounds() {
+    @Override
+    public Rect2i panelBounds() {
         return new Rect2i(panelX, panelY, panelWidth, panelHeight);
     }
 
     private void refreshMachines() {
         machines.clear();
         for (BindingInfo info : MachineTabHandler.getAllBoundMachinesForManagement()) {
-            if (view == View.GUI_ONLY
-                    && !MachineEntryPolicy.isSelectable(info)) continue;
+            if (view == View.GUI_ONLY && !MachineEntryPolicy.isSelectable(info)) continue;
             machines.add(info);
         }
         machines.sort(Comparator
@@ -185,97 +339,186 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         refilter();
     }
 
-    private void refilter() {
-        filtered.clear();
-        String query = searchText == null ? "" : searchText.trim().toLowerCase();
-        for (BindingInfo info : machines) {
-            String name = displayName(info);
-            String searchable = name + " " + info.displayName() + " "
-                    + MachineDisplayNameResolver.defaultDisplayName(info).getString() + " "
-                    + info.blockKey() + " " + dimensionLabel(info.dim()) + " "
-                    + info.dim() + " " + info.pos().toShortString();
-            if (matches(query, searchable, name)) filtered.add(info);
-        }
-        clampScroll();
+    static boolean matchesFilter(BindingInfo info, Filter filter) {
+        return switch (filter) {
+            case ALL -> true;
+            case AUTO_ENABLED -> !MachinePreferenceClient.isBlocked(info);
+            case AUTO_BLOCKED -> MachinePreferenceClient.isBlocked(info);
+            case OPENABLE -> MachineEntryPolicy.isSelectable(info);
+            case FAVORITED -> MachinePreferenceClient.isFavorite(info);
+        };
     }
 
-    private boolean matches(String query, String searchable, String name) {
-        if (query.isEmpty() || searchable.toLowerCase().contains(query)) return true;
-        try {
-            return PinyinUtil.toPinyin(name).contains(query)
-                    || PinyinUtil.toPinyinInitials(name).contains(query);
-        } catch (RuntimeException ignored) {
-            return false;
+    private void refilter() {
+        filtered.clear();
+        for (BindingInfo info : machines) {
+            if (!matchesFilter(info, activeFilter)) continue;
+            String name = displayName(info);
+            String defaultName = MachineDisplayNameResolver.defaultDisplayName(info).getString();
+            if (ControlCenterChrome.matchesPinyinQuery(searchText,
+                    name, info.displayName(), defaultName, info.blockKey(),
+                    dimensionLabel(info.dim()), info.dim().toString(), info.pos().toShortString())) {
+                filtered.add(info);
+            }
         }
+        clampScroll();
+        updateFilterAndFooterState();
+    }
+
+    private int blockedCount() {
+        if (view != View.ALL_BOUND) return 0;
+        int count = 0;
+        for (BindingInfo info : machines) {
+            if (MachinePreferenceClient.isBlocked(info)) count++;
+        }
+        return count;
+    }
+
+    private int countForFilter(Filter filter) {
+        int count = 0;
+        for (BindingInfo info : machines) {
+            if (matchesFilter(info, filter)) count++;
+        }
+        return count;
+    }
+
+    private void updateFilterAndFooterState() {
+        if (filterBtn0 != null) {
+            updateChip(filterBtn0, Filter.ALL, "rsi.control_center.filter.all", machines.size());
+        }
+        if (view == View.ALL_BOUND) {
+            if (filterBtn1 != null) updateChip(filterBtn1, Filter.AUTO_ENABLED, "rsi.control_center.filter.auto_enabled", countForFilter(Filter.AUTO_ENABLED));
+            if (filterBtn2 != null) updateChip(filterBtn2, Filter.AUTO_BLOCKED, "rsi.control_center.filter.auto_blocked", countForFilter(Filter.AUTO_BLOCKED));
+            if (filterBtn3 != null) updateChip(filterBtn3, Filter.OPENABLE, "rsi.control_center.filter.openable", countForFilter(Filter.OPENABLE));
+        } else if (filterBtn1 != null) {
+            updateChip(filterBtn1, Filter.FAVORITED, "rsi.control_center.filter.favorited", countForFilter(Filter.FAVORITED));
+        }
+        if (enableAllButton != null) {
+            int blocked = blockedCount();
+            enableAllButton.visible = blocked > 0;
+            enableAllButton.active = blocked > 0;
+            enableAllButton.setMessage(Component.translatable("rsi.control_center.enable_all", blocked));
+        }
+    }
+
+    private void updateChip(FlatButton button, Filter filter, String key, int count) {
+        String label = Component.translatable(key).getString();
+        button.setMessage(Component.literal(count > 0 ? label + " " + count : label));
+        button.style(activeFilter == filter ? FlatButton.Style.SELECTED : FlatButton.Style.NORMAL);
     }
 
     private void clampScroll() {
         int rows = visibleRows();
-        int maxStart = Math.max(0, filtered.size() - columns() * rows);
-        scrollRow = Math.max(0, Math.min(scrollRow, (maxStart + columns() - 1) / columns()));
+        int totalRows = (filtered.size() + columns() - 1) / columns();
+        scrollRow = Math.max(0, Math.min(scrollRow, Math.max(0, totalRows - rows)));
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        searchBox.setTextColor(CraftingUiStyle.text());
-        searchBox.setTextColorUneditable(CraftingUiStyle.muted());
-        renderBackground(graphics);
-        CraftingUiStyle.panel(graphics, panelX, panelY, panelWidth, panelHeight);
-        renderMachineIcon(graphics, panelX + 14, panelY + 16);
-        graphics.drawString(font, title, panelX + 36, panelY + 13, CraftingUiStyle.text(), false);
-        Component hint = Component.translatable(view == View.GUI_ONLY
-                ? "rsi.control_center.hint.gui" : "rsi.control_center.hint.all");
-        long blocked = view == View.ALL_BOUND ? machines.stream().filter(MachinePreferenceClient::isBlocked).count() : 0;
-        String blockedSummary = blocked == 0 ? "" : Component.translatable("rsi.control_center.summary.blocked", blocked).getString();
-        int summaryWidth = blocked == 0 ? 0 : font.width(blockedSummary) + 12;
-        graphics.drawString(font, CraftingUiStyle.fit(font, hint.getString(), panelWidth - 50 - summaryWidth),
-                panelX + 36, panelY + 29, CraftingUiStyle.muted(), false);
-        if (blocked > 0) graphics.drawString(font, blockedSummary,
-                panelX + panelWidth - 14 - font.width(blockedSummary), panelY + 29, CraftingUiStyle.danger(), false);
-        CraftingUiStyle.surface(graphics, panelX + 12, panelY + 70, panelWidth - 24, 22,
-                CraftingUiColors.ROW.argb(), searchBox.isFocused() ? CraftingUiStyle.accent() : CraftingUiStyle.border());
-        int footerY = panelY + panelHeight - footerHeight;
-        graphics.fill(panelX + 12, footerY, panelX + panelWidth - 12, footerY + 1, CraftingUiStyle.border());
-        renderSummaryBadges(graphics);
-        renderGrid(graphics, mouseX, mouseY);
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderFooterHint(graphics);
-        if (!selectingBlacklist) renderHoveredTooltip(graphics, mouseX, mouseY);
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        int wheelMouseX = mouseX, wheelMouseY = mouseY;
+        boolean wheelOpen = themeButton != null && themeButton.isWheelOpen();
+        if (wheelOpen) mouseX = mouseY = -10000;
+
+        if (searchBox != null) {
+            searchBox.setTextColor(Color.TEXT.value());
+            searchBox.setTextColorUneditable(Color.MUTED.value());
+        }
+
+        ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
+                HEADER_H, footerHeight, partialTick);
+
+        // 顶栏左侧图标与标题
+        ControlCenterChrome.drawHubIcon(g, panelX + 10, panelY + 9, 18, 1);
+        int titleMaxW = Math.max(40, navWellX - (panelX + 34) - 8);
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, title.getString(), titleMaxW),
+                panelX + 34, panelY + 8, Color.TEXT.value(), false);
+        int blocked = blockedCount();
+        Component subtitle = blocked > 0
+                ? Component.translatable("rsi.control_center.subtitle.with_blocked", machines.size(), blocked)
+                : Component.translatable(view == View.GUI_ONLY
+                        ? "rsi.control_center.hint.gui" : "rsi.control_center.hint.all");
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, subtitle.getString(), titleMaxW),
+                panelX + 34, panelY + 20,
+                blocked > 0 ? Color.WARNING.value() : Color.MUTED.value(), false);
+
+        // 顶栏居中三段导航凹槽
+        PlanUiDraw.well(g, navWellX, navWellY, navWellW, 24);
+
+        // 工具条分割线 + 搜索框凹槽
+        g.fill(panelX + 1, panelY + HEADER_H + TOOLBAR_H, panelX + panelWidth - 1,
+                panelY + HEADER_H + TOOLBAR_H + 1, Color.BORDER.value());
+        PlanUiDraw.well(g, searchX, searchY, searchW, 20);
+        if (searchBox != null && searchBox.isFocused()) {
+            g.renderOutline(searchX, searchY, searchW, 20, Color.ACTIVE_BORDER.value());
+        }
+        if (!searchText.isEmpty()) {
+            boolean clearHover = inside(mouseX, mouseY, searchX + searchW - 16, searchY + 2, 14, 16);
+            g.drawString(font, "×", searchX + searchW - 11, PlanUiDraw.textCenterY(font, searchY, 20),
+                    clearHover ? Color.ERROR.value() : Color.MUTED.value(), false);
+        }
+
+        // 机器网格凹槽
+        PlanUiDraw.well(g, wellX, wellY, wellW, wellH);
+        renderGrid(g, mouseX, mouseY);
+
+        // 底栏提示与计数
+        renderFooterInfo(g);
+
+        super.render(g, mouseX, mouseY, partialTick);
+
+        if (!wheelOpen && !selectingBlacklist) {
+            if (!ControlCenterChrome.renderWidgetTooltips(g, font, children(), mouseX, mouseY, host != null)) {
+                if (!searchText.isEmpty() && inside(mouseX, mouseY, searchX + searchW - 16, searchY + 2, 14, 16)) {
+                    g.renderComponentTooltip(font, PlanTooltips.action(
+                            "rsi.control_center.search.clear.title",
+                            "rsi.control_center.search.clear.body"), mouseX, mouseY);
+                } else {
+                    renderHoveredTooltip(g, mouseX, mouseY);
+                }
+            }
+        }
+
+        if (themeButton != null) {
+            themeButton.renderWheel(g, font, width, height, wheelMouseX, wheelMouseY);
+        }
     }
 
-    private void renderSummaryBadges(GuiGraphics graphics) {
+    private void renderFooterInfo(GuiGraphics g) {
+        int footerTop = panelY + panelHeight - footerHeight;
+        int leftX = enableAllButton != null && enableAllButton.visible
+                ? enableAllButton.getX() + enableAllButton.getWidth() + 8
+                : panelX + 12;
+        int rightEdge = panelX + panelWidth - 10 - 78 - 8;
+        int y = PlanUiDraw.textCenterY(font, footerTop, footerHeight);
+
         String count = Component.translatable("rsi.control_center.summary.count",
                 filtered.size(), machines.size()).getString();
-        int titleEnd = panelX + 36 + font.width(title) + 8;
-        int countX = panelX + panelWidth - 14 - font.width(count);
-        if (countX >= titleEnd) graphics.drawString(font, count, countX, panelY + 13, CraftingUiStyle.muted(), false);
-    }
-
-    private void renderMachineIcon(GuiGraphics graphics, int x, int y) {
-        CraftingUiStyle.surface(graphics, x, y, 14, 16, CraftingUiColors.ROW.argb(), CraftingUiStyle.accent());
-        for (int row = 0; row < 2; row++) {
-            for (int column = 0; column < 2; column++) {
-                graphics.fill(x + 3 + column * 5, y + 4 + row * 5,
-                        x + 6 + column * 5, y + 7 + row * 5, CraftingUiStyle.accent());
+        int countW = font.width(count);
+        if (rightEdge - leftX >= countW) {
+            g.drawString(font, count, rightEdge - countW, y, Color.MUTED.value(), false);
+            int hintMaxW = rightEdge - countW - leftX - 10;
+            if (hintMaxW >= 60) {
+                String hint = Component.translatable(view == View.GUI_ONLY
+                        ? "rsi.control_center.hint.gui_footer"
+                        : "rsi.control_center.hint.selection_short").getString();
+                g.drawString(font, PlanWorkspaceChrome.fitText(font, hint, hintMaxW),
+                        leftX, y, Color.MUTED.value(), false);
             }
         }
     }
 
-    private void renderFooterHint(GuiGraphics graphics) {
-        String key = view == View.GUI_ONLY
-                ? "rsi.control_center.hint.gui_footer"
-                : "rsi.control_center.hint.selection";
-        String hint = Component.translatable(key).getString();
-        int maxWidth = Math.max(1, panelWidth - 130);
-        int y = panelY + panelHeight - footerHeight + (footerHeight - font.lineHeight) / 2;
-        graphics.drawString(font, CraftingUiStyle.fit(font, hint, maxWidth), panelX + 14, y, CraftingUiStyle.muted(), false);
-    }
-
-    private void renderGrid(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderGrid(GuiGraphics g, int mouseX, int mouseY) {
         if (filtered.isEmpty()) {
-            Component empty = Component.translatable("rsi.control_center.empty");
-            graphics.drawString(font, empty, panelX + (panelWidth - font.width(empty)) / 2,
-                    gridY + gridHeight / 2 - font.lineHeight / 2, CraftingUiStyle.muted(), false);
+            Component emptyTitle = Component.translatable(machines.isEmpty()
+                    ? "rsi.control_center.empty" : "rsi.control_center.empty_filtered");
+            Component emptyHint = Component.translatable(machines.isEmpty()
+                    ? "rsi.control_center.empty_hint" : "rsi.control_center.empty_filtered_hint");
+            int centerX = wellX + wellW / 2;
+            int centerY = wellY + wellH / 2 - 11;
+            String t = PlanWorkspaceChrome.fitText(font, emptyTitle.getString(), wellW - 24);
+            String h = PlanWorkspaceChrome.fitText(font, emptyHint.getString(), wellW - 24);
+            g.drawString(font, t, centerX - font.width(t) / 2, centerY, Color.TEXT.value(), false);
+            g.drawString(font, h, centerX - font.width(h) / 2, centerY + 14, Color.MUTED.value(), false);
             return;
         }
         int columns = columns();
@@ -284,6 +527,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         int end = Math.min(filtered.size(), start + columns * rows);
         int selectedCount = 0;
         int selectedBlockedCount = 0;
+
+        g.enableScissor(wellX + 1, wellY + 1, wellX + wellW - 1, wellY + wellH - 1);
         for (int index = start; index < end; index++) {
             int slot = index - start;
             int column = slot % columns;
@@ -298,129 +543,202 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                 selectedCount++;
                 if (MachinePreferenceClient.isBlocked(info)) selectedBlockedCount++;
             }
-            renderTile(graphics, info, x, y, mouseX, mouseY, selected);
+            renderTile(g, info, x, y, mouseX, mouseY, selected);
         }
         if (selectingBlacklist && selectionDragged()) {
             boolean willBlock = selectedCount > 0 && selectedBlockedCount < selectedCount;
-            renderSelection(graphics, selectedCount, willBlock);
+            renderSelection(g, selectedCount, willBlock);
         }
-        if (filtered.size() > columns * rows) {
-            renderScrollbar(graphics, panelX + panelWidth - 12 - ScrollBarStyle.COMPACT_WIDTH, gridY, gridHeight,
-                    columns, rows);
+        g.disableScissor();
+
+        int totalRows = (filtered.size() + columns - 1) / columns;
+        int maxScrollRow = Math.max(0, totalRows - rows);
+        if (maxScrollRow > 0) {
+            ControlCenterChrome.drawScrollbar(g, wellX + wellW - 5, wellY + 5, wellH - 10,
+                    scrollRow, maxScrollRow);
         }
     }
 
-    private void renderTile(GuiGraphics graphics, BindingInfo info,
+    private void renderTile(GuiGraphics g, BindingInfo info,
                             int x, int y, int mouseX, int mouseY, boolean selected) {
         boolean blocked = MachinePreferenceClient.isBlocked(info);
-        boolean hovered = !selectingBlacklist
-                && inside(mouseX, mouseY, x, y, tileWidth, TILE_HEIGHT);
-        int accent = blocked ? CraftingUiStyle.danger() : CraftingUiStyle.accent();
-        int background = selected ? SELECTED_TINT : blocked ? BLOCKED_TINT : hovered ? CraftingUiStyle.highlight() : CraftingUiColors.ROW.argb();
-        CraftingUiStyle.surface(graphics, x, y, tileWidth, TILE_HEIGHT, background,
-                selected || hovered ? CraftingUiStyle.accent() : CraftingUiStyle.border());
-        graphics.fill(x, y + 5, x + 2, y + TILE_HEIGHT - 5, accent);
-        graphics.fill(x + 8, y + 8, x + 34, y + 34, CraftingUiStyle.canvas());
-
-        ItemStack icon = MachineTabRenderer.resolveIcon(info);
-        int iconX = x + 13;
-        int iconY = y + 13;
-        if (!icon.isEmpty()) InkFluidRenderer.render(graphics, icon, iconX, iconY);
-
-        int textX = x + 42;
-        int nameWidth = Math.max(1, tileWidth - 60);
-        String name = CraftingUiStyle.fit(font, displayName(info), nameWidth);
-        graphics.drawString(font, name, textX, y + 8, CraftingUiStyle.text(), false);
+        boolean favorite = MachinePreferenceClient.isFavorite(info);
+        boolean openable = MachineEntryPolicy.isSelectable(info);
         boolean showBlocked = blocked && view == View.ALL_BOUND;
-        String status = showBlocked
-                ? Component.translatable("rsi.control_center.flag.blocked_short").getString()
-                : dimensionLabel(info.dim());
-        graphics.drawString(font, CraftingUiStyle.fit(font, status, tileWidth - 50),
-                textX, y + 24, showBlocked ? CraftingUiStyle.danger() : CraftingUiStyle.muted(), false);
+        boolean hovered = !selectingBlacklist && inside(mouseX, mouseY, x, y, tileWidth, TILE_HEIGHT);
 
-        graphics.fill(x + 8, y + 40, x + tileWidth - 8, y + 41, CraftingUiStyle.gridLine());
-        graphics.drawString(font, "XYZ", x + 8, y + 49, CraftingUiStyle.accent(), false);
-        String coords = info.pos().getX() + ", " + info.pos().getY()
-                + ", " + info.pos().getZ();
-        graphics.drawString(font,
-                CraftingUiStyle.fit(font, coords, tileWidth - 60),
-                x + 32, y + 49, CraftingUiStyle.muted(), false);
-        if (canRename(info)) renderRenameIcon(graphics, x + tileWidth - 23, y + 45,
-                inside(mouseX, mouseY, x + tileWidth - 23, y + 45, 16, 16));
+        int stripe = showBlocked ? Color.ERROR.value()
+                : (view == View.GUI_ONLY && favorite) ? Color.WARNING.value()
+                : Color.ACCENT.value();
+        PlanUiDraw.card(g, x, y, tileWidth, TILE_HEIGHT,
+                ControlCenterChrome.cardFill(selected, hovered, showBlocked),
+                ControlCenterChrome.cardBorder(selected, hovered, showBlocked),
+                stripe);
 
+        // 物品槽
+        PlanUiDraw.slot(g, x + 8, y + 7, 24, 24);
+        ItemStack icon = MachineTabRenderer.resolveIcon(info);
+        if (!icon.isEmpty()) InkFluidRenderer.render(g, icon, x + 12, y + 11);
+
+        // 右上角解绑/收藏按钮（保留与测试热区兼容的 16×16 命中区）
+        int actionX = x + tileWidth - 19;
+        int actionY = y + 3;
+        boolean actionHover = hovered && inside(mouseX, mouseY, actionX, actionY, 16, 16);
         if (view == View.GUI_ONLY) {
-            graphics.drawString(font, MachinePreferenceClient.isFavorite(info) ? "*" : "-",
-                    x + tileWidth - 11, y + 3,
-                    MachinePreferenceClient.isFavorite(info) ? CraftingUiStyle.warning() : CraftingUiStyle.hint(), false);
+            int btnFill = actionHover ? Color.SELECTED.value() : Color.BUTTON.value();
+            int btnBorder = favorite || actionHover ? Color.WARNING.value() : Color.BORDER.value();
+            PlanUiDraw.bevelButton(g, actionX, actionY, 16, 16, btnFill, btnBorder, false);
+            String star = favorite ? "★" : "☆";
+            g.drawString(font, star, actionX + (16 - font.width(star)) / 2,
+                    PlanUiDraw.textCenterY(font, actionY, 16),
+                    favorite ? Color.WARNING.value() : Color.MUTED.value(), false);
         } else {
-            graphics.drawString(font, "x",
-                    x + tileWidth - 10, y + 3, hovered ? CraftingUiStyle.danger() : CraftingUiStyle.muted(), false);
+            int btnFill = actionHover ? Color.ERROR_SURFACE.value() : Color.BUTTON.value();
+            int btnBorder = actionHover ? Color.ERROR.value() : Color.BORDER.value();
+            PlanUiDraw.bevelButton(g, actionX, actionY, 16, 16, btnFill, btnBorder, false);
+            g.drawString(font, "×", actionX + (16 - font.width("×")) / 2,
+                    PlanUiDraw.textCenterY(font, actionY, 16),
+                    actionHover ? Color.ERROR.value() : Color.MUTED.value(), false);
+        }
+
+        // 名称与状态微标
+        int textX = x + 37;
+        int nameMaxW = Math.max(16, actionX - textX - 4);
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, displayName(info), nameMaxW),
+                textX, y + 7, Color.TEXT.value(), false);
+
+        int tagY = y + 20;
+        if (view == View.ALL_BOUND) {
+            String autoLabel = Component.translatable(showBlocked
+                    ? "rsi.control_center.tag.blocked" : "rsi.control_center.tag.auto").getString();
+            int autoColor = showBlocked ? Color.ERROR.value() : Color.READY.value();
+            int usedW = ControlCenterChrome.drawTag(g, font, autoLabel, textX, tagY, autoColor);
+            if (openable) {
+                String guiLabel = Component.translatable("rsi.control_center.tag.gui").getString();
+                int guiW = font.width(guiLabel) + 8;
+                if (textX + usedW + 3 + guiW <= x + tileWidth - 5) {
+                    ControlCenterChrome.drawTag(g, font, guiLabel, textX + usedW + 3, tagY, Color.ACCENT.value());
+                }
+            }
+        } else if (favorite) {
+            ControlCenterChrome.drawTag(g, font,
+                    Component.translatable("rsi.control_center.flag.favorite").getString(),
+                    textX, tagY, Color.WARNING.value());
+        } else {
+            g.drawString(font, PlanWorkspaceChrome.fitText(font, dimensionLabel(info.dim()), tileWidth - 44),
+                    textX, tagY + 2, Color.MUTED.value(), false);
+        }
+
+        // 分割线 + 维度/坐标 + 右下角重命名铅笔按钮
+        g.fill(x + 7, y + 39, x + tileWidth - 7, y + 40, Color.BORDER.value());
+        int renameX = x + tileWidth - 21;
+        int renameY = y + 46;
+        int metaMaxW = Math.max(20, (canRename(info) ? renameX : x + tileWidth - 6) - (x + 8) - 4);
+        String dimText = dimensionLabel(info.dim());
+        String coords = info.pos().getX() + ", " + info.pos().getY() + ", " + info.pos().getZ();
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, dimText, metaMaxW),
+                x + 8, y + 44, Color.MUTED.value(), false);
+        g.drawString(font, PlanWorkspaceChrome.fitText(font, coords, metaMaxW),
+                x + 8, y + 55, Color.ACCENT.value(), false);
+
+        if (canRename(info)) {
+            boolean renameHover = hovered && inside(mouseX, mouseY, renameX, renameY, 16, 16);
+            renderRenameIcon(g, renameX, renameY, renameHover);
         }
     }
 
-    private void renderRenameIcon(GuiGraphics graphics, int x, int y, boolean hovered) {
-        if (hovered) CraftingUiStyle.surface(graphics, x, y, 16, 16,
-                CraftingUiStyle.highlight(), CraftingUiStyle.accent());
+    private void renderRenameIcon(GuiGraphics g, int x, int y, boolean hovered) {
+        int fill = hovered ? Color.SELECTED.value() : Color.BUTTON.value();
+        int border = hovered ? Color.ACCENT.value() : Color.BORDER.value();
+        PlanUiDraw.bevelButton(g, x, y, 16, 16, fill, border, false);
+        int fg = hovered ? Color.ACCENT.value() : Color.TEXT.value();
         for (int step = 0; step < 6; step++) {
-            graphics.fill(x + 4 + step, y + 10 - step,
-                    x + 6 + step, y + 12 - step, CraftingUiStyle.accent());
+            g.fill(x + 4 + step, y + 10 - step, x + 6 + step, y + 12 - step, fg);
         }
-        graphics.fill(x + 3, y + 12, x + 5, y + 13, CraftingUiStyle.text());
+        g.fill(x + 3, y + 12, x + 5, y + 13, Color.MUTED.value());
     }
 
-    private void renderHoveredTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        BindingInfo hovered = hoveredMachine(mouseX, mouseY);
-        if (hovered == null) return;
-        List<Component> lines = new ArrayList<>();
-        lines.add(displayComponent(hovered));
-        if (!hovered.customName().isEmpty()) {
-            lines.add(MachineDisplayNameResolver.defaultDisplayName(hovered)
-                    .copy().withStyle(ChatFormatting.GRAY));
-        }
-        String dimensionId = hovered.dim().toString();
-        String dimensionName = dimensionLabel(hovered.dim());
-        lines.add(Component.literal(dimensionName + " " + hovered.pos().toShortString())
-                .withStyle(ChatFormatting.DARK_GRAY));
-        if (!dimensionName.equals(dimensionId)) {
-            lines.add(Component.literal(dimensionId).withStyle(ChatFormatting.DARK_GRAY));
-        }
-        boolean blocked = MachinePreferenceClient.isBlocked(hovered);
-        if (canRename(hovered)) {
-            lines.add(Component.translatable("rsi.control_center.hint.rename")
-                    .withStyle(ChatFormatting.GRAY));
-        }
-        if (MachineEntryPolicy.isSelectable(hovered)) {
-            lines.add(Component.translatable("rsi.control_center.hint.open")
-                    .withStyle(ChatFormatting.GRAY));
-        }
-        if (view == View.GUI_ONLY) {
-            lines.add(Component.translatable("rsi.control_center.hint.favorite")
-                    .withStyle(ChatFormatting.GRAY));
-        } else {
-            lines.add(Component.translatable("rsi.control_center.hint.unbind")
-                    .withStyle(ChatFormatting.RED));
-            lines.add(Component.translatable(blocked
-                            ? "rsi.control_center.hint.allow_automation"
-                            : "rsi.control_center.hint.block_automation")
-                    .withStyle(blocked
-                            ? ChatFormatting.GREEN : ChatFormatting.GOLD));
-        }
-        graphics.renderTooltip(font, lines, Optional.empty(), mouseX, mouseY);
-    }
+    private void renderHoveredTooltip(GuiGraphics g, int mouseX, int mouseY) {
+        TileBounds bounds = hoveredTileBounds(mouseX, mouseY);
+        if (bounds == null) return;
+        BindingInfo info = bounds.info();
+        int x = bounds.x();
+        int y = bounds.y();
 
-    private void renderScrollbar(GuiGraphics graphics, int x, int y, int height,
-                                 int columns, int rows) {
-        int totalRows = Math.max(1, (filtered.size() + columns - 1) / columns);
-        int visible = Math.min(rows, totalRows);
-        int maxScroll = Math.max(1, totalRows - visible);
-        ScrollBarStyle.render(graphics, x, y, ScrollBarStyle.COMPACT_WIDTH, height,
-                scrollRow, maxScroll, false);
+        // 子控件精准悬浮提示
+        if (canRename(info) && inside(mouseX, mouseY, x + tileWidth - 21, y + 46, 16, 16)) {
+            g.renderComponentTooltip(font, PlanTooltips.action(
+                    "rsi.control_center.rename",
+                    "rsi.control_center.tooltip.rename_body",
+                    "rsi.control_center.tooltip.rename_hint"), mouseX, mouseY);
+            return;
+        }
+        if (inside(mouseX, mouseY, x + tileWidth - 19, y + 3, 16, 16)) {
+            if (view == View.ALL_BOUND) {
+                g.renderComponentTooltip(font, PlanTooltips.of(
+                        PlanTooltips.title(ChatFormatting.RED, "rsi.control_center.unbind"),
+                        PlanTooltips.body("rsi.control_center.rule.unbind"),
+                        PlanTooltips.hint("rsi.control_center.tooltip.unbind_hint")), mouseX, mouseY);
+            } else {
+                boolean fav = MachinePreferenceClient.isFavorite(info);
+                g.renderComponentTooltip(font, PlanTooltips.of(
+                        PlanTooltips.title(ChatFormatting.GOLD, fav
+                                ? "rsi.control_center.favorite.remove" : "rsi.control_center.favorite.add"),
+                        PlanTooltips.body("rsi.control_center.rule.favorite"),
+                        PlanTooltips.hint("rsi.control_center.tooltip.favorite_hint")), mouseX, mouseY);
+            }
+            return;
+        }
+
+        // 卡片正文规范 2~3 行悬浮提示（不使用难辨认的深灰）
+        boolean blocked = MachinePreferenceClient.isBlocked(info);
+        ChatFormatting titleColor = (view == View.ALL_BOUND && blocked) ? ChatFormatting.RED : ChatFormatting.AQUA;
+        List<Component> body = new ArrayList<>();
+        if (!info.customName().isEmpty()) {
+            body.add(PlanTooltips.body("rsi.control_center.tooltip.original_name",
+                    MachineDisplayNameResolver.defaultDisplayName(info)));
+        }
+        String dimName = dimensionLabel(info.dim());
+        String dimId = info.dim().toString();
+        String location = dimName.equals(dimId)
+                ? dimName + " · " + info.pos().toShortString()
+                : dimName + " (" + dimId + ") · " + info.pos().toShortString();
+        body.add(PlanTooltips.bodyText(location));
+        if (view == View.ALL_BOUND) {
+            body.add(PlanTooltips.body(blocked ? ChatFormatting.RED : ChatFormatting.GREEN,
+                    blocked ? "rsi.control_center.flag.blocked" : "rsi.control_center.tooltip.auto_enabled"));
+        }
+        String hintKey = view == View.GUI_ONLY
+                ? "rsi.control_center.tooltip.card_gui_hint"
+                : (MachineEntryPolicy.isSelectable(info)
+                        ? (blocked ? "rsi.control_center.tooltip.card_open_allow_hint"
+                                : "rsi.control_center.tooltip.card_open_block_hint")
+                        : (blocked ? "rsi.control_center.tooltip.card_allow_hint"
+                                : "rsi.control_center.tooltip.card_block_hint"));
+        g.renderComponentTooltip(font, PlanTooltips.of(
+                PlanTooltips.titleText(titleColor, displayName(info)),
+                body,
+                PlanTooltips.hint(hintKey)), mouseX, mouseY);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (themeButton != null && themeButton.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button == 0 && !searchText.isEmpty() && inside(mouseX, mouseY, searchX + searchW - 16, searchY + 2, 14, 16)) {
+            if (searchBox != null) searchBox.setValue("");
+            searchText = "";
+            scrollRow = 0;
+            refilter();
+            return true;
+        }
+        if (button == 0 && inside(mouseX, mouseY, searchX, searchY, searchW, 20) && searchBox != null) {
+            setFocused(searchBox);
+            searchBox.setFocused(true);
+            return searchBox.mouseClicked(mouseX, mouseY, button);
+        }
         if (view == View.ALL_BOUND && button == 1
                 && inside(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)) {
+            if (searchBox != null) searchBox.setFocused(false);
             selectingBlacklist = true;
             rightClickStartMachine = hoveredMachine(mouseX, mouseY);
             selectionStartX = clampX(mouseX);
@@ -431,14 +749,15 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         }
         BindingInfo info = hoveredMachine(mouseX, mouseY);
         if (info != null) {
+            if (searchBox != null) searchBox.setFocused(false);
             TileBounds bounds = hoveredTileBounds(mouseX, mouseY);
             if (canRename(info) && bounds != null && inside(mouseX, mouseY,
-                    bounds.x() + tileWidth - 23, bounds.y() + 45, 16, 16) && button == 0) {
+                    bounds.x() + tileWidth - 21, bounds.y() + 46, 16, 16) && button == 0) {
                 showPage(new MachineRenameScreen(info, () -> showPage(this)));
                 return true;
             }
             if (view == View.ALL_BOUND && bounds != null && inside(mouseX, mouseY,
-                    bounds.x() + tileWidth - 13, bounds.y() + 1, 12, 12)) {
+                    bounds.x() + tileWidth - 19, bounds.y() + 3, 16, 16)) {
                 if (button == 0) {
                     MachineTabHandler.onUnbind(info);
                     machines.remove(info);
@@ -447,7 +766,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                 return true;
             }
             if (view == View.GUI_ONLY && bounds != null && inside(mouseX, mouseY,
-                    bounds.x() + tileWidth - 13, bounds.y() + 1, 13, 13)) {
+                    bounds.x() + tileWidth - 19, bounds.y() + 3, 16, 16)) {
                 if (button == 0) {
                     MachinePreferenceClient.requestFavoriteToggle(info);
                     refreshMachines();
@@ -464,8 +783,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button,
-                                double dragX, double dragY) {
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (themeButton != null && themeButton.isWheelOpen()) return true;
         if (selectingBlacklist && button == 1) {
             selectionCurrentX = clampX(mouseX);
             selectionCurrentY = clampY(mouseY);
@@ -476,6 +795,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (themeButton != null && themeButton.isWheelOpen()) return true;
         if (selectingBlacklist && button == 1) {
             selectionCurrentX = clampX(mouseX);
             selectionCurrentY = clampY(mouseY);
@@ -488,10 +808,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             } else {
                 List<BindingInfo> selected = machinesInSelection();
                 if (!selected.isEmpty()) {
-                    boolean allBlocked = selected.stream()
-                            .allMatch(MachinePreferenceClient::isBlocked);
-                    MachinePreferenceClient.requestAutomationBlocked(
-                            selected, !allBlocked);
+                    boolean allBlocked = selected.stream().allMatch(MachinePreferenceClient::isBlocked);
+                    MachinePreferenceClient.requestAutomationBlocked(selected, !allBlocked);
                     refreshMachines();
                 }
             }
@@ -503,13 +821,38 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
         if (selectingBlacklist) clearSelection();
-        if (inside(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)) {
+        if (inside(mouseX, mouseY, wellX, wellY, wellW, wellH)) {
             scrollRow = Math.max(0, scrollRow - (int) Math.signum(delta));
             clampScroll();
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if (themeButton != null && themeButton.wheelKeyPressed(key)) return true;
+        if (searchBox != null && searchBox.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                if (!searchText.isEmpty()) {
+                    searchBox.setValue("");
+                    return true;
+                }
+                searchBox.setFocused(false);
+                return true;
+            }
+            if (searchBox.keyPressed(key, scan, modifiers)) return true;
+        }
+        return super.keyPressed(key, scan, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char character, int modifiers) {
+        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (searchBox != null && searchBox.isFocused()) return searchBox.charTyped(character, modifiers);
+        return super.charTyped(character, modifiers);
     }
 
     private int columns() {
@@ -553,8 +896,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         double top = Math.min(selectionStartY, selectionCurrentY);
         double right = Math.max(selectionStartX, selectionCurrentX);
         double bottom = Math.max(selectionStartY, selectionCurrentY);
-        return left < x + tileWidth && right > x
-                && top < y + TILE_HEIGHT && bottom > y;
+        return left < x + tileWidth && right > x && top < y + TILE_HEIGHT && bottom > y;
     }
 
     private List<BindingInfo> machinesInSelection() {
@@ -572,28 +914,25 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         return selected;
     }
 
-    private void renderSelection(GuiGraphics graphics, int selectedCount,
-                                 boolean willBlock) {
+    private void renderSelection(GuiGraphics g, int selectedCount, boolean willBlock) {
         int x = (int) Math.floor(Math.min(selectionStartX, selectionCurrentX));
         int y = (int) Math.floor(Math.min(selectionStartY, selectionCurrentY));
         int right = (int) Math.ceil(Math.max(selectionStartX, selectionCurrentX));
         int bottom = (int) Math.ceil(Math.max(selectionStartY, selectionCurrentY));
         int width = Math.max(1, right - x);
         int height = Math.max(1, bottom - y);
-        graphics.fill(x, y, right, bottom, SELECTION_FILL);
-        graphics.renderOutline(x, y, width, height, CraftingUiStyle.accent());
+        int color = willBlock ? Color.ERROR.value() : Color.READY.value();
+        g.fill(x, y, right, bottom, PlanUiDraw.withAlpha(color, 0x36));
+        g.renderOutline(x, y, width, height, color);
         if (selectedCount > 0) {
             String count = Component.translatable(
-                    willBlock
-                            ? "rsi.control_center.selection.block"
-                            : "rsi.control_center.selection.allow",
+                    willBlock ? "rsi.control_center.selection.block" : "rsi.control_center.selection.allow",
                     selectedCount).getString();
             int badgeWidth = font.width(count) + 10;
             int badgeX = Math.max(gridX, Math.min(right + 4, panelX + panelWidth - badgeWidth - 8));
-            int badgeY = Math.max(gridY + 2, y - 15);
-            CraftingUiStyle.surface(graphics, badgeX, badgeY, badgeWidth, 14,
-                    CraftingUiStyle.highlight(), CraftingUiStyle.accent());
-            graphics.drawString(font, count, badgeX + 5, badgeY + 3, CraftingUiStyle.text(), false);
+            int badgeY = Math.max(gridY + 2, y - 16);
+            PlanUiDraw.framed(g, badgeX, badgeY, badgeWidth, 14, 0, Color.SELECTED.value(), color);
+            g.drawString(font, count, badgeX + 5, PlanUiDraw.textCenterY(font, badgeY, 14), color, false);
         }
     }
 
@@ -630,8 +969,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         return displayComponent(info).getString();
     }
 
-    private static boolean inside(double mouseX, double mouseY,
-                                  int x, int y, int width, int height) {
+    private static boolean inside(double mouseX, double mouseY, int x, int y, int width, int height) {
         return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
 

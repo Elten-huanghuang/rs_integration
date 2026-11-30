@@ -11,11 +11,14 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.plan.MissingMaterialBookmarkList;
+import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -38,6 +41,8 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -49,6 +54,56 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PurePlanGraphAdapterTest extends BootstrapTest {
+    @ParameterizedTest
+    @ValueSource(ints = {0, 10})
+    void recursiveShortageSurvivesLegacyMaterialNetting(int netDemand) {
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var ironKey = IngredientKey.of(iron);
+        var smelt = recipe("smelt", iron, 1, demand(Items.RAW_IRON, 1));
+        var result = PureRecipePlanner.resolve(graph(smelt), Map.of(),
+                List.of(demand(Items.IRON_INGOT, 10)), 20);
+        assertEquals(List.of(demand(Items.IRON_INGOT, 10)), result.missing());
+        assertNotNull(result.previewTrace());
+
+        var target = new ItemStack(Items.DIAMOND);
+        List<PlanStep> steps = new ArrayList<>(List.of(new PlanStep(id("terminal"), target, 1,
+                List.of(iron.copyWithCount(10)))));
+        PurePlanGraphAdapter.attachPreviewTrace(steps, result.previewTrace(), Map.of(), 0);
+        var bill = PlanMaterialBill.summarize(Map.of(Items.IRON_INGOT, netDemand), Map.of(),
+                Map.of(), Map.of(), target, steps, 1, null, true,
+                PurePlanGraphAdapter.previewShortages(result, Map.of()));
+        var response = new PlanResponse(false, "", target, steps, bill.materials(),
+                List.of("minecraft:iron_ingot"), "test:terminal");
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 42)).plan();
+        assertFalse(decoded.canConfirmExecution());
+        assertEquals(new PlanResponse.Availability(10, 0, 10), decoded.materials().get(ironKey));
+        assertEquals(10, MissingMaterialBookmarkList.textEntries(decoded).get(0).missingCount());
+        assertEquals(10, PlanTreeModel.from(decoded).findByKey(ironKey).missingCount);
+    }
+
+    @Test
+    void partialStockIsNotDeductedTwiceFromATracedDraftGap() {
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var ironKey = IngredientKey.of(iron);
+        var available = Map.of(StackKey.of(iron, true), 4L);
+        var smelt = recipe("smelt", iron, 1, demand(Items.RAW_IRON, 1));
+        var result = PureRecipePlanner.resolve(graph(smelt),
+                ImmutableRecipeGraphProjector.projectAvailability(available),
+                List.of(demand(Items.IRON_INGOT, 10)), 20);
+        var gaps = PurePlanGraphAdapter.previewShortages(result, available);
+        assertNotNull(result.previewTrace());
+        assertEquals(Map.of(ironKey, 6L), gaps);
+
+        var target = new ItemStack(Items.DIAMOND);
+        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 4L),
+                available, target, List.of(), 1, null, true, gaps);
+        var draft = new PlanResponse(false, "", target, List.of(), bill.materials(), List.of(),
+                "test:terminal", List.of(), 1, PlanOutcome.BUDGET_EXHAUSTED, List.of());
+        assertEquals(gaps, PlanMaterialBill.draftGaps(draft));
+        assertFalse(draft.canConfirmExecution());
+        assertTrue(MissingMaterialBookmarkList.textEntries(draft).isEmpty());
+    }
+
     @Test
     void missingPreviewKeepsTheActualVariantAndSharedSurplusThroughThePacket() {
         var gem = new ItemStack(Items.DIAMOND);

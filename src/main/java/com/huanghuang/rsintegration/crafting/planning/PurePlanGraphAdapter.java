@@ -22,6 +22,8 @@ import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -105,6 +107,29 @@ public final class PurePlanGraphAdapter {
                                                           Map<Integer, Integer> cards) {
         return demands.stream().map(d -> new PlanStep.TraceInput(stack(d.material()), d.quantity(),
                 d.role(), cards.getOrDefault(d.producer(), -1))).toList();
+    }
+
+    public static Map<IngredientKey, Long> previewShortages(
+            PureRecipePlanner.Result result, Map<StackKey, ? extends Number> available) {
+        boolean traced = result.previewTrace() != null;
+        if (result.missing().isEmpty() || !traced && !PlanningSnapshot.hasPureShortage(result)) return Map.of();
+
+        Map<MaterialRef, Long> stock = traced ? Map.of() : ImmutableRecipeGraphProjector.projectAvailability(available);
+        Map<IngredientKey, Long> shortages = new LinkedHashMap<>();
+        for (IngredientRef demand : result.missing()) {
+            long count = demand.count();
+            // 草稿轨迹已扣除分配量；只有未生成轨迹的搜索诊断仍是原始需求。
+            if (!traced) {
+                long matching = stock.entrySet().stream()
+                        .filter(entry -> ImmutableRecipeGraphProjector.matchesIngredient(entry.getKey(), demand))
+                        .mapToLong(Map.Entry::getValue).reduce(0L, SaturatingLongMath::add);
+                count -= matching;
+            }
+            if (count > 0L) {
+                shortages.merge(IngredientKey.of(stack(demand.alternatives().get(0))), count, SaturatingLongMath::add);
+            }
+        }
+        return shortages;
     }
 
     private static ItemStack stack(MaterialRef material) {

@@ -2,9 +2,8 @@ package com.huanghuang.rsintegration.mods.jei;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
-import com.huanghuang.rsintegration.mods.rs.monitor.MonitorTaskList;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.refinedmods.refinedstorage.api.render.IElementDrawers;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
 import com.refinedmods.refinedstorage.screen.widget.sidebutton.SideButton;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
@@ -47,8 +46,7 @@ class MonitorJeiGuiHandlerTest extends BootstrapTest {
         screen.width = 640;
         screen.height = 360;
         mainPanel(screen, 142, 34, 400, 201);
-        MonitorTaskList tasks = new MonitorTaskList(52, 34, 86, 201,
-                mock(IElementDrawers.class), id -> {}, widget -> {});
+        MonitorTaskList tasks = new MonitorTaskList(52, 34, 86, 201, id -> {}, widget -> {});
         doReturn(List.of(tasks)).when(screen).children();
         SideButton visible = button(545, 40, 18, 18);
         SideButton hidden = button(590, 300, 18, 18);

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -72,5 +73,26 @@ class PlanBackgroundRevisionTest extends BootstrapTest {
         assertFalse(PlanBackgroundClient.dismiss(40));
         assertEquals(List.of(41L), List.copyOf(PlanBackgroundClient.completedPlans().keySet()));
         assertSame(second, PlanBackgroundClient.completedPlans().get(41L));
+    }
+
+    @Test void cancellingAPreviewRejectsLatePagesAndRequotesWithoutTouchingOtherTasks() {
+        var plan = mock(PlanResponse.class);
+        PlanBackgroundClient.remember(40, plan);
+        PlanBackgroundClient.expectRequote(41, 40);
+        PlanBackgroundClient.detach(41);
+        PlanningProgressTracker.start(43, RECIPE);
+        PlanningProgressTracker.start(44, RECIPE);
+        var sent = new ArrayList<Long>();
+
+        PlanBackgroundClient.cancelPlan(40, sent::add);
+        PlanBackgroundClient.cancelPlan(43, sent::add);
+
+        assertEquals(List.of(41L, 40L, 43L), sent);
+        assertFalse(PlanBackgroundClient.contains(40));
+        assertFalse(PlanBackgroundClient.capture(41, plan));
+        assertFalse(PlanBackgroundClient.capture(43, plan));
+        assertEquals(0L, PlanBackgroundClient.takeRequote(41));
+        for (long id : sent) assertFalse(PlanningProgressTracker.acceptsResponse(id));
+        assertTrue(PlanningProgressTracker.acceptsResponse(44));
     }
 }

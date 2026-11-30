@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
+
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;

@@ -17,7 +17,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -380,9 +379,15 @@ public final class PlanRenderEngine {
         }
         if (parallel.limitedBy() != null && !parallel.limitedBy().isBlank()) {
             if (details.length() > 0) details.append(" · ");
-            details.append(parallel.limitedBy());
+            details.append(formatParallelLimit(parallel.limitedBy()));
         }
         return details.length() == 0 ? base : details + " · " + base;
+    }
+
+    /** 将服务端下发的并行限制键（或旧版裸文案）转换为面向玩家的本地化文本。 */
+    public static String formatParallelLimit(@Nullable String limitedBy) {
+        if (limitedBy == null || limitedBy.isBlank()) return "";
+        return I18n.exists(limitedBy) ? I18n.get(limitedBy) : limitedBy;
     }
 
     @Nullable

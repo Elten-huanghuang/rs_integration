@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardBatchDelegat
 import com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 
-import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.mods.aether.AetherFurnaceBatchDelegate;
 import com.huanghuang.rsintegration.mods.aetherworks.AetherworksBatchDelegate;
@@ -20,7 +19,6 @@ import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSu
 import com.huanghuang.rsintegration.mods.farmersdelight.SkilletBatchDelegate;
 import com.huanghuang.rsintegration.mods.immortalersdelight.EnchantalCoolerBatchDelegate;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyBatchDelegate;
-import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketBatchDelegate;
 import com.huanghuang.rsintegration.mods.forbidden.ClibanoBatchDelegate;
 import com.huanghuang.rsintegration.mods.forbidden.FaBatchDelegate;
@@ -184,9 +182,7 @@ public final class PlanWarnings {
                 warnings.addAll(EreAlchemyBatchDelegate.getPlanWarnings(player, recipe, dim, pos));
                 break;
             case ModIds.ID_EMBERS_MINI_BOILER:
-                for (String key : EmbersMachineHints.tooltipKeys(ModType.byId(typeId))) {
-                    warnings.add(Component.translatable(key));
-                }
+                // EmbersMachineHints 已由 PlanTreeModel 挂到对应步骤节点的 hints 中，避免在顶层 modWarnings 重复出现。
                 break;
             case ModIds.ID_AETHERWORKS_ANVIL:
                 warnings.addAll(AetherworksBatchDelegate.getPlanWarnings(player, recipe, dim, pos));

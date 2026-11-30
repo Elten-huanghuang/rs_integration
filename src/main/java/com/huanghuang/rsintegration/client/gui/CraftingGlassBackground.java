@@ -31,7 +31,12 @@ public final class CraftingGlassBackground {
     private CraftingGlassBackground() {}
 
     public static void render(GuiGraphics graphics, CraftingUiTheme theme, float partialTick) {
-        if (theme != CraftingUiTheme.FROSTED_GLASS) { close(); return; }
+        if (theme == null || !theme.usesFrostBlur()) { close(); return; }
+        renderBlur(graphics, partialTick);
+    }
+
+    /** 始终对当前主帧缓冲执行 2-pass 磨砂背景模糊（不影响 GameRenderer 全局特效，适用于全主题界面背板）。 */
+    public static void renderBlur(GuiGraphics graphics, float partialTick) {
         Minecraft game = Minecraft.getInstance();
         RenderTarget main = game == null ? null : game.getMainRenderTarget();
         if (main == null || failed || !RenderSystem.isOnRenderThread()) return;

@@ -265,4 +265,45 @@ public final class CraftProgressOverlay {
         return Math.max(0, Math.min(99,
                 Math.round(snapshot.completedNodes() * 100f / snapshot.totalNodes())));
     }
+
+    /** 单步骤实时完成比例：综合已完成操作数与机器本轮实时加工进度（如熔炉烧制条）。 */
+    static float nodeProgressFraction(CraftProgressSnapshot.NodeProgress node) {
+        if (node == null) return 0f;
+        if (node.state() == CraftProgressSnapshot.NodeState.SUCCEEDED) return 1f;
+        if (node.totalOperations() <= 0) return 0f;
+        double done = node.completedOperations();
+        MachineCycleProgress cycle = node.machineProgress();
+        if (node.state() == CraftProgressSnapshot.NodeState.RUNNING && !node.draining()
+                && cycle != null && cycle.known()) {
+            double cycleFrac = (double) cycle.completedTicks() / cycle.totalTicks();
+            double inFlight = cycleFrac * Math.max(1, cycle.reportingMachines());
+            done = Math.min(node.totalOperations() - 0.01, done + inFlight);
+        }
+        return (float) Math.max(0.0, Math.min(1.0, done / node.totalOperations()));
+    }
+
+    /** 监控中心总进度百分比：汇总各步骤操作进度与机器本轮进度，避免单步批量加工时长期停在 0%。 */
+    static int detailedProgressPercent(CraftProgressSnapshot snapshot) {
+        if (snapshot == null) return 0;
+        if (snapshot.result() == CraftProgressSnapshot.Result.SUCCEEDED) return 100;
+        int totalNodes = Math.max(snapshot.totalNodes(), snapshot.nodes().size());
+        if (totalNodes <= 0) return 0;
+        if (snapshot.nodes().isEmpty()) return hudProgressPercent(snapshot);
+
+        double sum = 0.0;
+        int succeededInList = 0;
+        for (CraftProgressSnapshot.NodeProgress node : snapshot.nodes()) {
+            if (node.state() == CraftProgressSnapshot.NodeState.SUCCEEDED) succeededInList++;
+            sum += nodeProgressFraction(node);
+        }
+        int extraCompleted = Math.max(0, snapshot.completedNodes() - succeededInList);
+        sum += extraCompleted;
+        int nodePercent = (int) Math.floor((sum * 100.0) / totalNodes);
+        CraftOutputProgress output = snapshot.outputProgress();
+        if (output != null && output.known() && totalNodes == 1) {
+            int outputPercent = (int) ((output.completed() * 100.0) / output.total());
+            nodePercent = Math.max(nodePercent, outputPercent);
+        }
+        return Math.max(0, Math.min(99, nodePercent));
+    }
 }

@@ -7,7 +7,9 @@ import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationServer.Result;
+import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket.Result;
+import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
+import net.minecraftforge.fml.ModList;
 import com.refinedmods.refinedstorage.api.IRSAPI;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingManager;
 import com.refinedmods.refinedstorage.api.autocrafting.task.ICraftingTask;
@@ -99,16 +101,15 @@ class RsMonitorNavigationTest extends BootstrapTest {
 
     @Test void previewReferenceRequiresCurrentAccessAndCannotFallBackToAnotherNetwork() {
         var fixture = new Fixture();
-        var request = new RsOpenMonitorForCraftPacket(1, fixture.reference, null);
         try (var access = mockStatic(RSIntegrationNetwork.class);
              var resolver = mockStatic(RefinedStorageBackend.class);
              var menus = mockStatic(RsMonitorMenus.class)) {
-            assertEquals(Result.DENIED, RsMonitorNavigationServer.openForTask(fixture.player, request));
+            assertEquals(Result.DENIED, RsMonitorNavigationServer.openForTask(fixture.player, fixture.reference, false));
             resolver.verifyNoInteractions();
             access.when(() -> RSIntegrationNetwork.hasCurrentNetworkAccess(fixture.player, fixture.reference)).thenReturn(true);
             resolver.when(() -> RefinedStorageBackend.resolveNativeNetwork(fixture.reference, fixture.player))
                     .thenReturn(fixture.network);
-            assertEquals(Result.OPENED, RsMonitorNavigationServer.openForTask(fixture.player, request));
+            assertEquals(Result.OPENED, RsMonitorNavigationServer.openForTask(fixture.player, fixture.reference, false));
             menus.verify(() -> RsMonitorMenus.open(fixture.player, fixture.network));
         }
     }
@@ -122,26 +123,32 @@ class RsMonitorNavigationTest extends BootstrapTest {
         when(chain.monitorStorageReference()).thenReturn(fixture.reference);
         try (var singleton = mockStatic(AsyncCraftManager.class);
              var resolver = mockStatic(RefinedStorageBackend.class);
-             var menus = mockStatic(RsMonitorMenus.class)) {
+             var menus = mockStatic(RsMonitorMenus.class);
+             var mods = mockStatic(ModList.class)) {
+            var modList = mock(ModList.class);
+            mods.when(ModList::get).thenReturn(modList);
+            when(modList.isLoaded("refinedstorage")).thenReturn(true);
             singleton.when(AsyncCraftManager::getInstance).thenReturn(manager);
-            var request = new RsOpenMonitorForCraftPacket(1, null, craft);
-            assertEquals(Result.UNAVAILABLE, RsMonitorNavigationServer.openForTask(fixture.player, request));
+            var request = new MonitorOpenPacket(1, null, craft, -1);
+            assertEquals(Result.UNAVAILABLE, request.open(fixture.player).result());
             resolver.verifyNoInteractions();
             when(chain.belongsTo(fixture.player.getUUID())).thenReturn(true);
             resolver.when(() -> RefinedStorageBackend.resolveNativeNetwork(fixture.reference, fixture.player))
                     .thenReturn(fixture.network);
-            assertEquals(Result.OPENED, RsMonitorNavigationServer.openForTask(fixture.player, request));
+            assertEquals(Result.OPENED, request.open(fixture.player).result());
             menus.verify(() -> RsMonitorMenus.open(fixture.player, fixture.network));
             when(chain.isDone()).thenReturn(true);
-            assertEquals(Result.UNAVAILABLE, RsMonitorNavigationServer.openForTask(fixture.player, request));
+            assertEquals(Result.UNAVAILABLE, request.open(fixture.player).result());
         }
     }
 
     @Test void bdTargetUsesGenericMonitorWithoutResolvingRs() {
         var fixture = new Fixture();
         try (var resolver = mockStatic(RefinedStorageBackend.class)) {
-            assertEquals(Result.GENERIC, RsMonitorNavigationServer.openForTask(fixture.player,
-                    new RsOpenMonitorForCraftPacket(1, new StorageReference(new StorageBackendId("beyonddimensions"), "7"), null)));
+            var network = new StorageReference(new StorageBackendId("beyonddimensions"), "7");
+            var result = new MonitorOpenPacket(1, network, null, -1).open(fixture.player);
+            assertEquals(Result.GENERIC, result.result());
+            assertEquals(network, result.network());
             resolver.verifyNoInteractions();
         }
     }

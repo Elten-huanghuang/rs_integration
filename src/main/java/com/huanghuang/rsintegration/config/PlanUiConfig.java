@@ -90,8 +90,8 @@ public final class PlanUiConfig {
                 .defineInRange("connectorWidth", 2, 1, 4);
         SHOW_NODE_NAMES = builder.comment("在树节点内显示物品名称和数量；关闭可恢复紧凑图标布局。")
                 .define("showNodeNames", true);
-        SHOW_LEAF_NAMES = builder.comment("在原材料叶子上也显示名称；默认以紧凑物品槽显示，减小大树横向宽度。")
-                .define("showLeafNames", false);
+        SHOW_LEAF_NAMES = builder.comment("标准视图中在原材料叶子上同样显示完整卡片；缩放到 65% 以下自动统一切换为图标 LOD。")
+                .define("showLeafNames", true);
         NODE_LABEL_WIDTH = builder.comment("树节点文字区域宽度。")
                 .defineInRange("nodeLabelWidth", 78, 60, 180);
         MINIMAP_WIDTH = builder.comment("右下缩略导航期望宽度；小窗口会自动缩小。")
@@ -101,7 +101,7 @@ public final class PlanUiConfig {
         builder.pop();
         builder.comment("颜色支持 #RRGGBB（不透明）或 #AARRGGBB（含透明度）。",
                 "AA 为透明度：00 完全透明，FF 完全不透明。",
-                "client.toml 的 craftingUi.treeTheme 为 CUSTOM 时使用这些颜色；预设模式不改写这些值。")
+                "client.toml 的 craftingUi.theme 为 CUSTOM 时使用这些颜色；预设模式不改写这些值。")
                 .push("colors");
         for (Color color : Color.values()) {
             color.config = builder.comment(color.label).define(color.key,

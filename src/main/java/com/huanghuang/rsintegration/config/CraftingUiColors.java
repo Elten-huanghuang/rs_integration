@@ -67,7 +67,7 @@ public enum CraftingUiColors {
                         "计划列表、计划材料格、合成监控器和共用控件的本地配色。",
                         "使用引号包围的 #RRGGBB 或 #AARRGGBB；AA 为透明度，FF 不透明，00 全透明。",
                         "配置重新加载后生效；可在游戏内客户端配置界面修改并应用。",
-                        "监控器 theme 为 CUSTOM 时使用以下颜色；递归树由 treeTheme 单独控制。")
+                        "theme 为 CUSTOM 时使用以下颜色，所有合成与控制中心界面共用同一套主题。")
                 .push("craftingUi");
         CraftingUiTheme.define(builder);
         for (CraftingUiColors color : values()) {
@@ -77,6 +77,8 @@ public enum CraftingUiColors {
         }
         builder.pop();
     }
+
+    public int defaultArgb() { return defaultArgb; }
 
     public int argb() {
         CraftingUiTheme theme = CraftingUiTheme.current();

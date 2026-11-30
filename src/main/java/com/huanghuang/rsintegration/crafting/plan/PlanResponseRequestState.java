@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import java.util.Objects;
+import java.util.function.LongConsumer;
 
 /** 关联最新预览及延迟刷新，未展示有效的新计划前不允许执行。 */
 final class PlanResponseRequestState {
@@ -9,13 +10,16 @@ final class PlanResponseRequestState {
     }
 
     private long activeRequestId;
+    private long displayedRequestId;
     private String expectedRecipeId;
     private boolean pending;
     private boolean refreshScheduled;
     private boolean retryRequired;
+    private boolean cancelled;
 
     PlanResponseRequestState(long requestId, String recipeId) {
         activeRequestId = requestId;
+        displayedRequestId = requestId;
         expectedRecipeId = recipeId;
     }
 
@@ -67,7 +71,7 @@ final class PlanResponseRequestState {
     }
 
     Confirmation confirmation(boolean readOnly, boolean inventoryRequiresReplan, boolean executable) {
-        if (readOnly) return Confirmation.BLOCKED;
+        if (cancelled || readOnly) return Confirmation.BLOCKED;
         if (refreshScheduled) return Confirmation.RECALCULATE;
         if (pending) return Confirmation.WAIT;
         if (retryRequired || inventoryRequiresReplan) return Confirmation.RECALCULATE;
@@ -76,7 +80,7 @@ final class PlanResponseRequestState {
 
     boolean accept(long requestId, String recipeId) {
         // 配方相同也可能是独立任务；只有本页面发起的请求才能更新页面。
-        if (requestId != activeRequestId) return false;
+        if (cancelled || requestId != activeRequestId) return false;
         boolean error = recipeId == null || recipeId.isEmpty();
         if (!error && !Objects.equals(recipeId, expectedRecipeId)) return false;
         pending = false;
@@ -94,5 +98,25 @@ final class PlanResponseRequestState {
 
     boolean pending() {
         return pending;
+    }
+
+    void displayed() {
+        displayedRequestId = activeRequestId;
+    }
+
+    void cancel(LongConsumer discard) {
+        if (cancelled) return;
+        cancelled = true;
+        pending = false;
+        refreshScheduled = false;
+        retryRequired = false;
+        if (activeRequestId > 0L) discard.accept(activeRequestId);
+        if (displayedRequestId > 0L && displayedRequestId != activeRequestId) {
+            discard.accept(displayedRequestId);
+        }
+    }
+
+    boolean cancelled() {
+        return cancelled;
     }
 }

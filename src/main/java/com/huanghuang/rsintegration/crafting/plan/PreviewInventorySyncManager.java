@@ -160,6 +160,11 @@ public final class PreviewInventorySyncManager {
         LAST_WATCH_IDS.remove(playerId);
     }
 
+    public static void discardPreview(UUID playerId, long requestId) {
+        Session removed = SESSIONS.remove(new SessionKey(playerId, requestId));
+        if (removed != null) removed.close();
+    }
+
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;

@@ -11,9 +11,12 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /** 整树缩略导航：真实节点、连线、当前视野和点击定位均来自同一布局。 */
@@ -23,8 +26,10 @@ public final class PlanTreeMiniMap {
     private boolean dragging;
     private PlanTreeLayout cachedLayout;
     private long cachedRevision = -1;
+    private int cachedStatusHash = Integer.MIN_VALUE;
     private Rect cachedBounds;
-    private List<Rect> connectors = List.of(), nodes = List.of();
+    private List<Rect> connectors = List.of(), readyNodes = List.of(),
+            stepNodes = List.of(), warningNodes = List.of(), missingNodes = List.of();
 
     public void render(GuiGraphics g, Font font, PlanTreeLayout layout, Rect viewport,
                        double panX, double panY, double zoom, PlanTreeNode selected) {
@@ -50,19 +55,25 @@ public final class PlanTreeMiniMap {
         scale = Math.min((width - 12.0) / Math.max(1, layout.totalWidth()), (height - 22.0) / Math.max(1, layout.totalHeight() + 18));
         originX = bounds.x() + (bounds.width() - layout.totalWidth() * scale) / 2;
         originY = bounds.y() + 17;
-        if (cachedLayout != layout || cachedRevision != layout.revision() || !bounds.equals(cachedBounds)) {
+        int statusHash = computeStatusHash(layout);
+        if (cachedLayout != layout || cachedRevision != layout.revision()
+                || cachedStatusHash != statusHash || !bounds.equals(cachedBounds)) {
             cacheProjection(layout);
             cachedLayout = layout;
             cachedRevision = layout.revision();
+            cachedStatusHash = statusHash;
             cachedBounds = bounds;
         }
         g.enableScissor(bounds.x() + 2, bounds.y() + 15, bounds.right() - 2, bounds.bottom() - 2);
         try {
             g.drawManaged(() -> {
                 for (Rect rect : connectors) fill(g, rect, Color.CONNECTOR_PENDING);
-                for (Rect rect : nodes) fill(g, rect, Color.READY);
+                for (Rect rect : readyNodes) fill(g, rect, Color.READY);
+                for (Rect rect : stepNodes) fill(g, rect, Color.ACCENT);
+                for (Rect rect : warningNodes) fill(g, rect, Color.WARNING);
+                for (Rect rect : missingNodes) fill(g, rect, Color.ERROR);
                 PlanTreeLayout.Box selectedBox = selected == null ? null : layout.boxFor(selected);
-                if (selectedBox != null) fill(g, projectedNode(selectedBox), Color.ACCENT);
+                if (selectedBox != null) fill(g, projectedNode(selectedBox), Color.TEXT);
             });
             int left = sx((viewport.x() - panX) / zoom), top = sy((viewport.y() - panY) / zoom);
             int right = sx((viewport.right() - panX) / zoom), bottom = sy((viewport.bottom() - panY) / zoom);
@@ -74,9 +85,14 @@ public final class PlanTreeMiniMap {
         } finally { g.disableScissor(); }
     }
 
-    /** 只在布局/尺寸变化时投影；合并同色像素，静止和平移时不再遍历整树或重复叠画。 */
+    /** 只在布局/尺寸或节点缺料状态变化时投影；缺货/阻断链路以醒目红色分层覆盖绘制，加工步骤为强调色。 */
     private void cacheProjection(PlanTreeLayout layout) {
-        BitSet[] edgePixels = pixels(), nodePixels = pixels();
+        BitSet[] edgePixels = pixels();
+        BitSet[] readyPixels = pixels();
+        BitSet[] stepPixels = pixels();
+        BitSet[] warningPixels = pixels();
+        BitSet[] missingPixels = pixels();
+        Set<PlanTreeNode> missingChain = collectMissingChain(layout);
         for (PlanTreeLayout.Box box : layout.boxes()) {
             for (PlanTreeNode child : box.node().children) {
                 PlanTreeLayout.Box target = layout.boxFor(child);
@@ -87,10 +103,49 @@ public final class PlanTreeMiniMap {
                 paint(edgePixels, new Rect(Math.min(x1, x2), middle, Math.abs(x2 - x1) + 1, 1));
                 paint(edgePixels, new Rect(x2, middle, 1, y2 - middle));
             }
-            paint(nodePixels, projectedNode(box));
+            PlanTreeNode node = box.node();
+            Rect proj = projectedNode(box);
+            if (missingChain.contains(node) || node.cycle) {
+                paint(missingPixels, proj);
+            } else if (!node.warnings.isEmpty() || node.limited) {
+                paint(warningPixels, proj);
+            } else if (node.step != null) {
+                paint(stepPixels, proj);
+            } else {
+                paint(readyPixels, proj);
+            }
         }
         connectors = merge(edgePixels);
-        nodes = merge(nodePixels);
+        readyNodes = merge(readyPixels);
+        stepNodes = merge(stepPixels);
+        warningNodes = merge(warningPixels);
+        missingNodes = merge(missingPixels);
+    }
+
+    private static Set<PlanTreeNode> collectMissingChain(PlanTreeLayout layout) {
+        Set<PlanTreeNode> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (!layout.boxes().isEmpty()) markMissing(layout.boxes().get(0).node(), out);
+        return out;
+    }
+
+    private static boolean markMissing(PlanTreeNode node, Set<PlanTreeNode> out) {
+        boolean bad = node.missingCount > 0 || node.prerequisiteBlocked;
+        for (PlanTreeNode child : node.children) {
+            if (markMissing(child, out)) bad = true;
+        }
+        if (bad) out.add(node);
+        return bad;
+    }
+
+    private static int computeStatusHash(PlanTreeLayout layout) {
+        int h = 1;
+        for (PlanTreeLayout.Box box : layout.boxes()) {
+            PlanTreeNode n = box.node();
+            int code = (n.missingCount > 0 || n.prerequisiteBlocked || n.cycle) ? 2
+                    : (!n.warnings.isEmpty() || n.limited) ? 1 : 0;
+            h = 31 * h + code;
+        }
+        return h;
     }
 
     private Rect projectedNode(PlanTreeLayout.Box box) {

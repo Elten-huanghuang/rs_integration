@@ -77,15 +77,17 @@ final class PlanTreeSearchPanel {
     boolean isOpen() { return open; }
     boolean contains(double x, double y) { return open && bounds != null && bounds.contains(x, y); }
 
-    void render(GuiGraphics g, Rect anchor, Rect frame, int mouseX, int mouseY) {
-        if (!open) return;
-        int width = Math.min(Math.max(300, anchor.width()), frame.width() - 8);
-        int x = Math.max(frame.x() + 4, Math.min(anchor.x(), frame.right() - width - 4));
-        int y = anchor.bottom() + 2;
-        visibleRows = Math.min(6, Math.max(1, (frame.bottom() - 4 - y - HEADER_HEIGHT - FOOTER_HEIGHT) / ROW_HEIGHT));
+    void render(GuiGraphics g, Rect anchor, Rect container, int mouseX, int mouseY) {
+        if (!open || anchor == null) return;
+        int width = Math.min(Math.max(256, anchor.width()), Math.max(180, container.width() - 8));
+        int x = Math.max(container.x() + 4, Math.min(anchor.x(), container.right() - width - 4));
+        int y = anchor.bottom() + 4;
+        visibleRows = Math.min(6, Math.max(1, (container.bottom() - 6 - y - HEADER_HEIGHT - FOOTER_HEIGHT) / ROW_HEIGHT));
         int rows = Math.max(1, Math.min(visibleRows, matches.size()));
         int height = HEADER_HEIGHT + rows * ROW_HEIGHT + FOOTER_HEIGHT;
-        y = Math.min(y, frame.bottom() - height - 4);
+        if (y + height > container.bottom() - 4) {
+            y = Math.max(container.y() + 4, container.bottom() - height - 4);
+        }
         bounds = new Rect(x, y, width, height);
         firstRow = Math.max(0, Math.min(firstRow, Math.max(0, matches.size() - visibleRows)));
         g.flush();
@@ -93,34 +95,44 @@ final class PlanTreeSearchPanel {
         // 候选配方页在侧栏内还有一层浮层，搜索结果应盖住它及其物品图标。
         g.pose().translate(0, 0, 1500);
         try {
+            PlanUiDraw.dropShadow(g, bounds.x(), bounds.y(), bounds.width(), bounds.height(), 3);
             PlanWorkspaceChrome.panel(g, bounds, Color.PANEL, Color.ACTIVE_BORDER);
-            chrome.label(g, text("search_results", matches.size()), x + 8, y + 6, width - 16, Color.ACCENT);
+            chrome.label(g, text("search_results", matches.size()), x + 8,
+                    PlanUiDraw.textCenterY(font, y, HEADER_HEIGHT), width - 16, Color.ACCENT);
+            g.fill(x + 4, y + HEADER_HEIGHT - 1, x + width - 4, y + HEADER_HEIGHT, Color.BORDER.value());
             if (matches.isEmpty()) {
-                chrome.label(g, text("search_empty"), x + 8, y + HEADER_HEIGHT + 10, width - 16, Color.MUTED);
+                chrome.label(g, text("search_empty"), x + 8,
+                        PlanUiDraw.textCenterY(font, y + HEADER_HEIGHT, ROW_HEIGHT), width - 16, Color.MUTED);
             }
             for (int row = 0; row < rows && firstRow + row < matches.size(); row++) {
                 int index = firstRow + row;
                 Entry entry = matches.get(index);
                 int top = y + HEADER_HEIGHT + row * ROW_HEIGHT;
-                Rect hit = new Rect(x + 3, top, width - 6, ROW_HEIGHT);
-                g.fill(hit.x(), top, hit.right(), top + ROW_HEIGHT - 1,
-                        (hit.contains(mouseX, mouseY) ? Color.HOVER : index == selected ? Color.SELECTED : Color.SURFACE).value());
-                if (index == selected) g.fill(x + 3, top + 2, x + 5, top + ROW_HEIGHT - 3, Color.ACCENT.value());
-                InkFluidRenderer.render(g, entry.node().displayStack, x + 9, top + 7);
+                Rect hit = new Rect(x + 4, top + 1, width - 8, ROW_HEIGHT - 2);
+                boolean hover = hit.contains(mouseX, mouseY);
+                PlanUiDraw.card(g, hit.x(), hit.y(), hit.width(), hit.height(),
+                        (hover ? Color.HOVER : index == selected ? Color.SELECTED : Color.SURFACE).value(),
+                        index == selected || hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(),
+                        index == selected ? Color.ACCENT.value() : 0);
+                PlanUiDraw.slot(g, hit.x() + 5, hit.y() + (hit.height() - 20) / 2, 20, 20);
+                InkFluidRenderer.render(g, entry.node().displayStack, hit.x() + 7, hit.y() + (hit.height() - 16) / 2);
                 String amount = InkFluidRenderer.compactQuantity(entry.node().displayStack, entry.node().displayAmount());
                 int amountWidth = Math.min(width / 3, font.width(amount));
-                chrome.label(g, entry.name(), x + 31, top + 4, width - 49 - amountWidth, Color.TEXT);
-                chrome.label(g, amount, x + width - amountWidth - 12, top + 4, amountWidth, Color.MUTED);
+                int textX = hit.x() + 30;
+                chrome.label(g, entry.name(), textX, hit.y() + 5, hit.right() - textX - amountWidth - 10, Color.TEXT);
+                chrome.label(g, amount, hit.right() - amountWidth - 6, hit.y() + 5, amountWidth, Color.MUTED);
                 String context = entry.parent().isEmpty() ? text("search_root")
                         : text("search_parent", entry.position(), entry.parent());
-                chrome.label(g, context, x + 31, top + 18, width - 45, Color.MUTED);
+                chrome.label(g, context, textX, hit.y() + 17, hit.right() - textX - 6, Color.MUTED);
             }
             if (matches.size() > visibleRows) {
                 int track = rows * ROW_HEIGHT, thumb = Math.max(8, track * visibleRows / matches.size());
                 int top = y + HEADER_HEIGHT + (track - thumb) * firstRow / (matches.size() - visibleRows);
                 g.fill(bounds.right() - 4, top, bounds.right() - 2, top + thumb, Color.ACCENT.value());
             }
-            chrome.label(g, text("search_keys"), x + 8, bounds.bottom() - 12, width - 16, Color.MUTED);
+            g.fill(x + 4, bounds.bottom() - FOOTER_HEIGHT, x + width - 4, bounds.bottom() - FOOTER_HEIGHT + 1, Color.BORDER.value());
+            chrome.label(g, text("search_keys"), x + 8,
+                    PlanUiDraw.textCenterY(font, bounds.bottom() - FOOTER_HEIGHT, FOOTER_HEIGHT), width - 16, Color.MUTED);
         } finally { g.flush(); g.pose().popPose(); }
     }
 

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -9,7 +10,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlanUiConfigTest {
     @AfterEach
-    void unload() { PlanUiConfig.SPEC.setConfig(null); }
+    void unload() {
+        PlanUiConfig.SPEC.setConfig(null);
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
+    }
+
+    private static void enableCustomTheme() {
+        CommentedConfig client = CommentedConfig.inMemory();
+        client.set("craftingUi.theme", "CUSTOM");
+        RSIntegrationConfig.CLIENT_SPEC.correct(client);
+        RSIntegrationConfig.CLIENT_SPEC.setConfig(client);
+    }
 
     @Test
     void rgbIsOpaqueAndArgbPreservesTransparency() {
@@ -23,6 +34,7 @@ class PlanUiConfigTest {
 
     @Test
     void reloadingThemeUpdatesColorsAndLayoutWithoutRestarting() {
+        enableCustomTheme();
         CommentedConfig first = CommentedConfig.inMemory();
         first.set("colors.accent", "#336699");
         first.set("layout.panelWidth", 280);
@@ -40,6 +52,7 @@ class PlanUiConfigTest {
 
     @Test
     void invalidConfigurationIsCorrectedToUsableDefaults() {
+        enableCustomTheme();
         CommentedConfig values = CommentedConfig.inMemory();
         values.set("colors.text", "broken");
         values.set("layout.listRowHeight", -1);

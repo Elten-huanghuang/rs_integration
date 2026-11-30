@@ -3,14 +3,18 @@ package com.huanghuang.rsintegration.client.gui;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.mojang.logging.LogUtils;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** 像素调色盘；直接换色不重建界面，保留搜索、缩放、材料选择与监控滚动位置。 */
@@ -20,7 +24,6 @@ public final class CraftingThemeButton extends Button {
             "   #####   ", " ######### ", "###########", "###########",
             "###########", "########## ", "########   ", " #######   ", "  #####    "
     };
-    private final boolean tree;
     private final CraftingUiTheme.Scope scope;
     private final CraftingThemeWheel wheel = new CraftingThemeWheel();
     private boolean open;
@@ -28,10 +31,10 @@ public final class CraftingThemeButton extends Button {
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY = Integer.MIN_VALUE;
     private CraftingUiTheme lastTheme;
     private boolean saveFailed;
+    private List<Component> tooltipLines = List.of();
 
     public CraftingThemeButton(int x, int y, boolean tree) {
         super(x, y, SIZE, SIZE, Component.empty(), button -> ((CraftingThemeButton) button).toggleWheel(), DEFAULT_NARRATION);
-        this.tree = tree;
         this.scope = tree ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR;
         updateState();
     }
@@ -129,22 +132,35 @@ public final class CraftingThemeButton extends Button {
         if (lastTheme == theme) return;
         lastTheme = theme;
         setMessage(Component.translatable("rsi.theme.current", themeName(theme)));
-        Component hint = Component.translatable(tree ? "rsi.theme.tree" : "rsi.theme.monitor").append("\n")
-                .append(getMessage()).append("\n").append(Component.translatable("rsi.theme.cycle"));
-        if (saveFailed) hint = hint.copy().append("\n").append(Component.translatable("rsi.theme.save_failed"));
-        setTooltip(open ? null : Tooltip.create(hint));
+        List<Component> lines = new ArrayList<>(4);
+        lines.add(PlanTooltips.keyValueTitle(
+                ChatFormatting.AQUA,
+                "rsi.theme.tree",
+                themeName(theme)));
+        lines.add(PlanTooltips.body("rsi.theme.cycle"));
+        lines.add(PlanTooltips.hint("rsi.plan.tooltip.theme_hint"));
+        if (saveFailed) {
+            lines.add(PlanTooltips.body(ChatFormatting.RED, "rsi.theme.save_failed"));
+        }
+        tooltipLines = List.copyOf(lines);
+        setTooltip(open ? null : PlanTooltips.toWidgetTooltip(lines));
+    }
+
+    /** 供托管在原生容器内的控制中心页面主动绘制主题按钮悬浮提示。 */
+    public List<Component> currentTooltipLines() {
+        updateState();
+        return open ? List.of() : tooltipLines;
     }
 
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         updateState();
-        int background = tree ? (isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value()
-                : isHoveredOrFocused() ? CraftingUiStyle.highlight() : CraftingUiStyle.panel();
-        int border = tree ? Color.BORDER.value() : CraftingUiStyle.border();
+        int background = (isHoveredOrFocused() ? Color.HOVER : Color.BUTTON).value();
+        int border = (open || isHoveredOrFocused() ? Color.ACTIVE_BORDER : Color.BORDER).value();
         graphics.drawManaged(() -> {
-            graphics.fill(getX(), getY(), getX() + width, getY() + height, border);
-            graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, background);
-            int x = getX() + 3, y = getY() + 4;
+            PlanUiDraw.bevelButton(
+                    graphics, getX(), getY(), width, height, background, border, open);
+            int x = getX() + (width - 11) / 2, y = getY() + (height - ICON.length) / 2;
             for (int row = 0; row < ICON.length; row++) {
                 int left = ICON[row].indexOf('#'), right = ICON[row].lastIndexOf('#') + 1;
                 graphics.fill(x + left, y + row, x + right, y + row + 1, 0xFF493A2B);

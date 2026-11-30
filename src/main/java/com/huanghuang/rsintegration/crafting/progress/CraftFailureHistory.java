@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
+import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.world.item.ItemStack;
+import javax.annotation.Nullable;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -19,8 +21,13 @@ final class CraftFailureHistory {
     }
 
     boolean record(CraftProgressSnapshot snapshot, ItemStack target, CraftFailureContext context) {
+        return record(snapshot, target, context, null);
+    }
+
+    boolean record(CraftProgressSnapshot snapshot, ItemStack target, CraftFailureContext context,
+                   @Nullable StorageReference network) {
         if (snapshot.result() != CraftProgressSnapshot.Result.FAILED || !seen.add(snapshot.craftId())) return false;
-        entries.put(snapshot.craftId(), new Entry(snapshot, target, context));
+        entries.put(snapshot.craftId(), new Entry(snapshot, target, context, network));
         while (entries.size() > MAX_ENTRIES) entries.remove(entries.keySet().iterator().next());
         return true;
     }
@@ -39,7 +46,8 @@ final class CraftFailureHistory {
     Entry get(UUID id) { return entries.get(id); }
     void clear() { entries.clear(); seen.clear(); }
 
-    record Entry(CraftProgressSnapshot snapshot, ItemStack target, CraftFailureContext context) {
+    record Entry(CraftProgressSnapshot snapshot, ItemStack target, CraftFailureContext context,
+                 @Nullable StorageReference network) {
         Entry { target = target.copy(); }
         @Override public ItemStack target() { return target.copy(); }
     }

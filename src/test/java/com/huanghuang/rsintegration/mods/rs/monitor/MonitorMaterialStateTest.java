@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsResponse;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
@@ -74,6 +75,11 @@ class MonitorMaterialStateTest extends BootstrapTest {
         try {
             packet.encode(buffer);
             assertEquals(packet, RsMonitorMaterialsPacket.decode(buffer));
+            assertFalse(buffer.isReadable());
+            buffer.clear();
+            var response = new MonitorMaterialsResponse(3, packet.craft(), 7, new CraftMaterialView(rows, false));
+            response.encode(buffer);
+            assertEquals(response, MonitorMaterialsResponse.decode(buffer));
             assertFalse(buffer.isReadable());
         } finally { buffer.release(); }
         var view = new CraftMaterialView.Builder();

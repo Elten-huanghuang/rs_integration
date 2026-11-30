@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -204,6 +205,147 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
         clearInvocations(root);
         assertFalse(root.hasAlternatives());
         verify(root, never()).containsCycle();
+    }
+
+    @Test
+    void onlyMissingFilterDimsUnrelatedBranch() {
+        PlanTreeNode root = node();
+        root.step = step(true);
+        PlanTreeNode missingLeaf = node();
+        missingLeaf.missingCount = 4;
+        PlanTreeNode okLeaf = node();
+        root.children.add(missingLeaf);
+        root.children.add(okLeaf);
+
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+
+        Font font = mock(Font.class);
+        GuiGraphics graphics = mock(GuiGraphics.class);
+        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
+
+        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
+        renderer.setOnlyMissing(true, java.util.Set.of(root, missingLeaf));
+        int veilColor = PlanUiDraw.withAlpha(
+                PlanUiConfig.Color.BACKGROUND.value(), 0xBA);
+        PlanTreeLayout.Box okBox = layout.boxFor(okLeaf);
+        renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 1000, 1000);
+        verify(graphics, atLeastOnce()).fill(eq(okBox.x()), eq(okBox.y()), anyInt(), anyInt(), eq(veilColor));
+    }
+
+    @Test
+    void standardViewHonorsLeafLabelsAndHoverDoesNotHighlightSiblingBusSpan() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("layout.showNodeNames", true);
+        config.set("layout.showLeafNames", false);
+        PlanUiConfig.SPEC.setConfig(config);
+
+        PlanTreeNode root = node();
+        root.step = step(false);
+        PlanTreeNode leftOk = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 2, 1, null);
+        PlanTreeNode midStep = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 1, 1, step(false));
+        midStep.missingCount = 1;
+        PlanTreeNode rightMissing = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 4, 1, null);
+        rightMissing.missingCount = 4;
+        root.children.addAll(List.of(leftOk, midStep, rightMissing));
+
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+
+        assertFalse(PlanTreeLayout.showsLabel(leftOk));
+        assertFalse(PlanTreeLayout.showsLabel(rightMissing));
+        assertTrue(PlanTreeLayout.showsLabel(midStep));
+        assertTrue(layout.boxFor(leftOk).w() < layout.boxFor(midStep).w());
+        config.set("layout.showLeafNames", true);
+        PlanUiConfig.SPEC.afterReload();
+        layout.ensureLayout(root);
+        assertEquals(PlanTreeLayout.NODE_HEIGHT, layout.boxFor(leftOk).h());
+        assertEquals(PlanTreeLayout.NODE_HEIGHT, layout.boxFor(rightMissing).h());
+        assertEquals(layout.boxFor(midStep).h(), layout.boxFor(leftOk).h());
+
+        // 悬停中间节点时，水平总线不应把红/青高亮带到左侧无关兄弟节点
+        Font font = mock(Font.class);
+        GuiGraphics graphics = mock(GuiGraphics.class);
+        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
+
+        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
+        renderer.setOnlyMissing(false, java.util.Set.of(root, midStep, rightMissing));
+        renderer.setActivePathNodes(java.util.Set.of(root, midStep));
+
+        int leftChildX = layout.boxFor(leftOk).connectorX();
+        int rightChildX = layout.boxFor(rightMissing).connectorX();
+        int errColor = PlanUiConfig.Color.ERROR.value();
+        int accentColor = PlanUiConfig.Color.ACCENT.value();
+
+        renderer.render(graphics, layout, new SelectedPath(), midStep, -100, -100, 1200, 500);
+        verify(graphics, never()).fill(eq(leftChildX), anyInt(), eq(rightChildX), anyInt(), eq(errColor));
+        verify(graphics, never()).fill(eq(leftChildX), anyInt(), eq(rightChildX), anyInt(), eq(accentColor));
+    }
+
+    @Test
+    void iconLodLayoutCompactsNodeSpacingAndKeepsHitTestingAndConnectorsAligned() {
+        PlanTreeNode root = node();
+        root.step = step(false);
+        for (int i = 0; i < 6; i++) {
+            PlanTreeNode child = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                    new ItemStack(Items.IRON_INGOT), 1, 1, null);
+            root.children.add(child);
+        }
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+        int stdWidth = layout.totalWidth();
+        int stdHeight = layout.totalHeight();
+
+        layout.setIconLod(true);
+        layout.ensureLayout(root);
+        assertTrue(layout.totalWidth() < stdWidth / 2, "图标 LOD 应显著压缩节点水平间距");
+        assertTrue(layout.totalHeight() < stdHeight, "图标 LOD 应压缩层级垂直间距");
+        for (PlanTreeLayout.Box box : layout.boxes()) {
+            assertSame(box, layout.hitTest(box.centerX(), box.y() + box.h() / 2));
+        }
+        List<PlanTreeLayout.Connector> plain = new ArrayList<>();
+        List<PlanTreeLayout.Connector> styled = new ArrayList<>();
+        layout.forEachVisibleConnector(-100, -100, 1000, 1000, 2, plain::add);
+        layout.forEachVisibleStyledConnector(-100, -100, 1000, 1000, 2, sc -> styled.add(sc.geometry()));
+        assertEquals(plain, styled);
+        assertFalse(plain.isEmpty());
+    }
+
+    @Test
+    void offscreenMissingChildStillKeepsVisibleHorizontalBusHighlighted() {
+        PlanTreeNode root = node();
+        root.step = step(false);
+        PlanTreeNode leftOk = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 1, 1, null);
+        PlanTreeNode midOk = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 1, 1, null);
+        PlanTreeNode farRightMissing = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
+                new ItemStack(Items.IRON_INGOT), 4, 1, null);
+        farRightMissing.missingCount = 4;
+        root.children.addAll(List.of(leftOk, midOk, farRightMissing));
+
+        PlanTreeLayout layout = new PlanTreeLayout();
+        layout.ensureLayout(root);
+        PlanTreeLayout.Box rootBox = layout.boxFor(root);
+        PlanTreeLayout.Box farRightBox = layout.boxFor(farRightMissing);
+        // 视口右边界截断在 farRightMissing 之前，模拟下级节点在屏幕右侧被遮挡
+        int clippedRight = farRightBox.x() - 10;
+        assertTrue(clippedRight > rootBox.connectorX());
+
+        Font font = mock(Font.class);
+        GuiGraphics graphics = mock(GuiGraphics.class);
+        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
+
+        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
+        renderer.setOnlyMissing(true, java.util.Set.of(root, farRightMissing));
+        int errColor = PlanUiConfig.Color.ERROR.value();
+        renderer.render(graphics, layout, new SelectedPath(), null, 0, 0, clippedRight, 300);
+
+        // 即使 farRightMissing 已被裁出视口，父节点到视口右边缘的红色水平总线依然必须渲染
+        verify(graphics, atLeastOnce()).fill(anyInt(), anyInt(), eq(clippedRight), anyInt(), eq(errColor));
     }
 
     private static PlanStep step(boolean alternatives) {

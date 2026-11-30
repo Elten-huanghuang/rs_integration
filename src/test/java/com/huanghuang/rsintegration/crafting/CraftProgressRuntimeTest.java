@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.graph.ConcurrentNodeExecutor;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.InputPortId;
 import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import java.util.List;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -497,6 +499,21 @@ class CraftProgressRuntimeTest extends BootstrapTest {
             assertTrue(runtime.outputsComplete());
             assertTrue(runtime.drainIncrementalOutputs().isEmpty());
         }
+    }
+
+    @Test
+    void incrementalPublishedOutputUpdatesReportedOperationsForBufferedMachines() {
+        NodeId nodeId = new NodeId(1);
+        OutputPortId port = new OutputPortId(nodeId, 0);
+        var declaration = OutputDeclaration.item(port, MaterialKey.of(new ItemStack(Items.IRON_INGOT)),
+                52L, OutputKind.PRIMARY);
+        var node = mock(CraftNode.class);
+        when(node.outputs()).thenReturn(List.of(declaration));
+
+        assertEquals(0, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of()));
+        assertEquals(14, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, 14L)));
+        assertEquals(51, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, 52L)));
+        assertEquals(51, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, Long.MAX_VALUE)));
     }
 
     private static StubDelegate bufferedDelegate(int operations, MachineOperation.CraftPhase phase) {

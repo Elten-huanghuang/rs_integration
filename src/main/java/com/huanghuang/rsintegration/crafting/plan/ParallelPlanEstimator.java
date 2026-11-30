@@ -158,10 +158,15 @@ public final class ParallelPlanEstimator {
             if (cooking && burnTicks < 0) burnTicks = bestBurnTicks(available);
             long catalystPerWorker = perWorkerAmount(inputs, DemandRole.CATALYST);
             long durabilityPerWorker = perWorkerAmount(inputs, DemandRole.DURABILITY);
-            String limitedBy = decision.limit() != null
-                    ? decision.limit()
-                    : limitedBy(executions, machines.size(), reusableLimit, cooking, burnTicks,
-                            catalystPerWorker > 0L, durabilityPerWorker > 0L);
+            String limitedBy = null;
+            if (decision.limit() != null) {
+                if (inferencePending || (executions > 1 && machines.size() > 1)) {
+                    limitedBy = decision.limit();
+                }
+            } else {
+                limitedBy = limitedBy(executions, machines.size(), reusableLimit, cooking, burnTicks,
+                        catalystPerWorker > 0L, durabilityPerWorker > 0L);
+            }
 
             int base = executions / workerCount;
             int remainder = executions % workerCount;
@@ -196,10 +201,12 @@ public final class ParallelPlanEstimator {
             if (delegate != null && !GraphConcurrencyPolicy.decide(key.type().id(), delegate).exclusive()) {
                 return new ProbeDecision(null);
             }
-            return new ProbeDecision(key.inference() ? "配方代码未知，需先推断" : "机器契约不支持并行");
+            return new ProbeDecision(key.inference()
+                    ? "rsi.plan.parallel.limit.infer" : "rsi.plan.parallel.limit.single_machine");
         } catch (RuntimeException | LinkageError failure) {
             // 可选模组的探针失败只影响并行提示，不影响完整材料计划。
-            return new ProbeDecision(key.inference() ? "配方代码未知，需先推断" : "机器契约不可用");
+            return new ProbeDecision(key.inference()
+                    ? "rsi.plan.parallel.limit.infer" : "rsi.plan.parallel.limit.single_machine");
         }
     }
 
@@ -271,11 +278,14 @@ public final class ParallelPlanEstimator {
                                     boolean cooking, int burnTicks,
                                     boolean hasCatalyst, boolean hasDurability) {
         if (reusableLimit < Math.min(executions, machineCount)) {
-            if (hasDurability) return hasCatalyst ? "催化剂/工具不足" : "工具不足";
-            return "催化剂不足";
+            if (hasDurability) {
+                return hasCatalyst
+                        ? "rsi.plan.parallel.limit.reusable_both"
+                        : "rsi.plan.parallel.limit.tool";
+            }
+            return "rsi.plan.parallel.limit.catalyst";
         }
-        if (machineCount < executions) return "绑定机器不足";
-        if (cooking && burnTicks <= 0) return "缺少燃料";
+        if (cooking && burnTicks <= 0) return "rsi.plan.parallel.limit.fuel";
         return null;
     }
 

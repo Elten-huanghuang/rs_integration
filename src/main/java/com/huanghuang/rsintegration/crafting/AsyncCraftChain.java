@@ -111,6 +111,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import javax.annotation.Nullable;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -2881,6 +2882,13 @@ public final class AsyncCraftChain {
         return buildProgressSnapshot(isDone());
     }
 
+    /** 发送给客户端的全量状态快照，同时更新增量发布器基线避免后续 delta 失步。 */
+    public CraftProgressSnapshot nextSentStatusSnapshot() {
+        CraftProgressSnapshot snapshot = buildProgressSnapshot(isDone());
+        progressPublisher.recordSent(snapshot);
+        return snapshot;
+    }
+
     /** 监控器沿用进度发布节奏，只为当前选中任务采样。 */
     public int monitorMaterialRevision() { return progressSequence; }
 
@@ -3030,6 +3038,13 @@ public final class AsyncCraftChain {
         int completedOps = runtime != null ? runtime.completedOperations()
                 : schedulerState == DagScheduler.NodeState.SUCCEEDED ? totalOps : 0;
         int runningOps = runtime != null ? runtime.runningOperations() : 0;
+        if (schedulerState != DagScheduler.NodeState.SUCCEEDED && completedOps < totalOps) {
+            int publishedCompleted = incrementalCompletedOperations(node, totalOps, publishedOutputQuantities);
+            if (publishedCompleted > completedOps) {
+                completedOps = publishedCompleted;
+                runningOps = Math.min(runningOps, Math.max(0, totalOps - completedOps));
+            }
+        }
         String detail = runtime != null && runtime.failureReason() != null
                 ? runtime.failureReason() : graphFailureDetails.getOrDefault(nodeId, "");
         CraftFailureCode nodeFailureCode = runtime != null
@@ -3052,6 +3067,25 @@ public final class AsyncCraftChain {
                 runtime != null && runtime.isDraining(),
                 graphWaitingInputs(nodeId, schedulerState, runtime == null), false,
                 runtime != null && runtime.delegate() != null ? runtime.delegate().monitorCycleProgress() : MachineCycleProgress.UNKNOWN);
+    }
+
+    /** 对支持单批缓冲的机器（如原版熔炉一次投入 52 个矿），按主产物已入账数量实时反映已完成操作数。 */
+    static int incrementalCompletedOperations(@Nullable CraftNode node, int totalOps,
+                                              Map<OutputPortId, Long> publishedQuantities) {
+        if (node == null || totalOps <= 1 || publishedQuantities == null || publishedQuantities.isEmpty()) return 0;
+        for (OutputDeclaration output : node.outputs()) {
+            if (output.kind() != OutputKind.PRIMARY) continue;
+            long expected = output.guaranteedMinimum();
+            if (expected <= 0L) expected = output.quantity();
+            if (expected <= 0L) continue;
+            long produced = publishedQuantities.getOrDefault(output.id(), 0L);
+            if (produced <= 0L) return 0;
+            if (produced >= expected) return totalOps - 1;
+            if (produced <= Long.MAX_VALUE / totalOps) return (int) (produced * totalOps / expected);
+            return BigInteger.valueOf(produced).multiply(BigInteger.valueOf(totalOps))
+                    .divide(BigInteger.valueOf(expected)).intValueExact();
+        }
+        return 0;
     }
 
     private List<WaitingInput> graphWaitingInputs(NodeId nodeId, DagScheduler.NodeState state, boolean notStarted) {
@@ -4160,7 +4194,7 @@ public final class AsyncCraftChain {
         int total = stepsCount();
         BatchCraftNetworkHandler.CHANNEL.sendTo(
                 new CraftStartedPacket(craftId, total, true, displayTarget(), outputProgress(),
-                        confirmedPreviewRequestId),
+                        confirmedPreviewRequestId, monitorStorageReference()),
                 online.connection.connection,
                 NetworkDirection.PLAY_TO_CLIENT);
     }

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCodec;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.network.FriendlyByteBuf;
@@ -39,16 +40,7 @@ public record RsMonitorMaterialsPacket(int containerId, UUID session, UUID craft
         buf.writeBoolean(full);
         buf.writeBoolean(complete);
         buf.writeVarInt(changed.size());
-        for (var row : changed) {
-            InkFluidSupport.writePacket(buf, row.material().toStack(1));
-            buf.writeVarLong(row.available());
-            buf.writeVarLong(row.processing());
-            buf.writeVarLong(row.crafting());
-            buf.writeVarLong(row.scheduled());
-            buf.writeVarLong(row.toExtract());
-            buf.writeVarLong(row.produced());
-            buf.writeBoolean(row.uncertain());
-        }
+        for (var row : changed) MonitorMaterialCodec.writeRow(buf, row);
         buf.writeVarInt(removed.size());
         for (var key : removed) InkFluidSupport.writePacket(buf, key.toStack(1));
     }
@@ -58,25 +50,13 @@ public record RsMonitorMaterialsPacket(int containerId, UUID session, UUID craft
         UUID session = buf.readUUID(), craft = buf.readUUID();
         long revision = buf.readVarLong(), base = buf.readVarLong();
         boolean full = buf.readBoolean(), complete = buf.readBoolean();
-        int count = count(buf);
+        int count = MonitorMaterialCodec.readCount(buf);
         var rows = new ArrayList<CraftMaterialView.Row>(count);
-        for (int i = 0; i < count; i++) rows.add(new CraftMaterialView.Row(key(buf), buf.readVarLong(),
-                buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readBoolean()));
-        count = count(buf);
+        for (int i = 0; i < count; i++) rows.add(MonitorMaterialCodec.readRow(buf));
+        count = MonitorMaterialCodec.readCount(buf);
         var removed = new ArrayList<MaterialKey>(count);
-        for (int i = 0; i < count; i++) removed.add(key(buf));
+        for (int i = 0; i < count; i++) removed.add(MonitorMaterialCodec.readKey(buf));
         return new RsMonitorMaterialsPacket(menu, session, craft, revision, base, full, rows, removed, complete);
-    }
-
-    private static MaterialKey key(FriendlyByteBuf buf) {
-        var stack = InkFluidSupport.readPacket(buf);
-        if (stack.isEmpty()) throw new IllegalArgumentException("empty monitor material");
-        return MaterialKey.of(stack);
-    }
-    private static int count(FriendlyByteBuf buf) {
-        int count = buf.readVarInt();
-        if (count < 0 || count > CraftMaterialView.MAX_ROWS) throw new IllegalArgumentException("invalid material count");
-        return count;
     }
 
     public static void handle(RsMonitorMaterialsPacket packet, Supplier<NetworkEvent.Context> supplier) {

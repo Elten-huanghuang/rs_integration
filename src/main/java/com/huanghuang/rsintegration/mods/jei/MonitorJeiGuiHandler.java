@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.jei;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
-import com.huanghuang.rsintegration.mods.rs.monitor.MonitorTaskList;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskList;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
 import com.refinedmods.refinedstorage.screen.widget.sidebutton.SideButton;
 import mezz.jei.api.gui.handlers.IGuiProperties;

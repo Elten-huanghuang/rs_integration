@@ -3,9 +3,11 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsOpenCraftingMonitorPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsReturnToCraftingTerminalPacket;
-import com.huanghuang.rsintegration.mods.rs.monitor.RsOpenMonitorForCraftPacket;
-import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationResultPacket;
+import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
+import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsNetworkMonitorSelectPacket;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsRequest;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsResponse;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket;
@@ -95,6 +97,18 @@ public final class BatchCraftNetworkHandler {
         ch.registerMessage(NetworkPacketIds.CRAFT_STATUS_SYNC, CraftStatusSyncPacket.class,
                 CraftStatusSyncPacket::encode, CraftStatusSyncPacket::decode, CraftStatusSyncPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        ch.registerMessage(NetworkPacketIds.MONITOR_MATERIALS_REQUEST, MonitorMaterialsRequest.class,
+                MonitorMaterialsRequest::encode, MonitorMaterialsRequest::decode, MonitorMaterialsRequest::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(NetworkPacketIds.MONITOR_MATERIALS_RESPONSE, MonitorMaterialsResponse.class,
+                MonitorMaterialsResponse::encode, MonitorMaterialsResponse::decode, MonitorMaterialsResponse::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        ch.registerMessage(NetworkPacketIds.OPEN_EXECUTION_MONITOR, MonitorOpenPacket.class,
+                MonitorOpenPacket::encode, MonitorOpenPacket::decode,
+                MonitorOpenPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(NetworkPacketIds.MONITOR_NAVIGATION_RESULT, MonitorNavigationResultPacket.class,
+                MonitorNavigationResultPacket::encode, MonitorNavigationResultPacket::decode,
+                MonitorNavigationResultPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         if (ModList.get().isLoaded(ModIds.FTB_QUESTS)) {
             ch.registerMessage(NetworkPacketIds.FTB_QUEST_SUBMISSION_REQUEST,
                     QuestSubmissionRequestPacket.class,
@@ -125,12 +139,6 @@ public final class BatchCraftNetworkHandler {
             ch.registerMessage(NetworkPacketIds.RS_RETURN_TO_CRAFTING_TERMINAL, RsReturnToCraftingTerminalPacket.class,
                     RsReturnToCraftingTerminalPacket::encode, RsReturnToCraftingTerminalPacket::decode,
                     RsReturnToCraftingTerminalPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
-            ch.registerMessage(NetworkPacketIds.RS_OPEN_MONITOR_FOR_CRAFT, RsOpenMonitorForCraftPacket.class,
-                    RsOpenMonitorForCraftPacket::encode, RsOpenMonitorForCraftPacket::decode,
-                    RsOpenMonitorForCraftPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
-            ch.registerMessage(NetworkPacketIds.RS_MONITOR_NAVIGATION_RESULT, RsMonitorNavigationResultPacket.class,
-                    RsMonitorNavigationResultPacket::encode, RsMonitorNavigationResultPacket::decode,
-                    RsMonitorNavigationResultPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             ch.registerMessage(NetworkPacketIds.RS_MONITOR_MATERIALS, RsMonitorMaterialsPacket.class,
                     RsMonitorMaterialsPacket::encode, RsMonitorMaterialsPacket::decode,
                     RsMonitorMaterialsPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));

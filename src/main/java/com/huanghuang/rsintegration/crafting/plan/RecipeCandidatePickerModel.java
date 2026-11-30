@@ -6,7 +6,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 
 /** 候选列表的搜索、滚动和键盘导航，不依赖客户端渲染环境。 */
 public final class RecipeCandidatePickerModel {
@@ -27,6 +26,7 @@ public final class RecipeCandidatePickerModel {
     }
 
     private final List<Candidate> candidates;
+    private final List<MaterialSearchMatcher.SearchText> searchIndex;
     private List<Candidate> filtered;
     private int cursor;
     private int firstRow;
@@ -36,6 +36,13 @@ public final class RecipeCandidatePickerModel {
         var unique = new LinkedHashMap<ResourceLocation, Candidate>();
         for (Candidate candidate : candidates) unique.putIfAbsent(candidate.recipeId(), candidate);
         this.candidates = List.copyOf(unique.values());
+        List<MaterialSearchMatcher.SearchText> index = new ArrayList<>(this.candidates.size());
+        for (Candidate candidate : this.candidates) {
+            String display = candidate.name() + " " + candidate.machine() + " " + candidate.searchText();
+            String metadata = candidate.recipeId() + " " + candidate.modTypeId() + " x" + candidate.outputCount();
+            index.add(MaterialSearchMatcher.prepare(display, metadata));
+        }
+        this.searchIndex = List.copyOf(index);
         this.filtered = this.candidates;
         this.cursor = indexOf(selected);
         revealCursor();
@@ -43,17 +50,12 @@ public final class RecipeCandidatePickerModel {
 
     public void search(String query) {
         Candidate previous = active();
-        String normalized = query.strip().toLowerCase(Locale.ROOT);
-        String[] terms = normalized.isEmpty() ? new String[0] : normalized.split("\\s+");
+        String normalized = MaterialSearchMatcher.normalizeQuery(query);
         List<Candidate> matches = new ArrayList<>();
-        for (Candidate candidate : candidates) {
-            String text = (candidate.recipeId() + " " + candidate.modTypeId() + " "
-                    + candidate.name() + " " + candidate.machine() + " x"
-                    + candidate.outputCount() + " " + candidate.searchText())
-                    .toLowerCase(Locale.ROOT);
-            boolean match = true;
-            for (String term : terms) if (!text.contains(term)) { match = false; break; }
-            if (match) matches.add(candidate);
+        for (int i = 0; i < candidates.size(); i++) {
+            if (searchIndex.get(i).matches(normalized)) {
+                matches.add(candidates.get(i));
+            }
         }
         filtered = List.copyOf(matches);
         cursor = indexOf(previous == null ? null : previous.recipeId());

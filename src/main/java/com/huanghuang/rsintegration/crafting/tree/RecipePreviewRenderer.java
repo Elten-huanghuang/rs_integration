@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
@@ -17,7 +19,6 @@ import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
-import com.huanghuang.rsintegration.util.UIRenderer;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.forge.ForgeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
@@ -57,6 +58,7 @@ public final class RecipePreviewRenderer {
     private final Map<ResourceLocation, Optional<IRecipeLayoutDrawable<?>>> cache = new HashMap<>();
     private final Map<ResourceLocation, Optional<IDrawable>> iconCache = new HashMap<>();
     private final Map<ResourceLocation, Optional<Component>> titleCache = new HashMap<>();
+    private final Map<ResourceLocation, ItemStack> workstationCache = new HashMap<>();
     private final Map<ResourceLocation, CandidateDetails> candidateCache = new HashMap<>();
     private final Minecraft mc;
     @Nullable
@@ -89,6 +91,7 @@ public final class RecipePreviewRenderer {
         cache.clear();
         iconCache.clear();
         titleCache.clear();
+        workstationCache.clear();
         candidateCache.clear();
     }
 
@@ -152,6 +155,7 @@ public final class RecipePreviewRenderer {
         cache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
         iconCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
         titleCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
+        workstationCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
         candidateCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
     }
 
@@ -263,22 +267,24 @@ public final class RecipePreviewRenderer {
         px = Math.max(2, Math.min(px, screenW - panelW - 2));
         py = Math.max(2, Math.min(py, screenH - panelH - 2));
 
-        // Custom dark rounded panel: 1px emerald border (drawn as a slightly larger rounded
-        // rect underlay) + a 0xF0151515 body on top, leaving the border as a thin ring. Elevated
-        // to z=390 (just under the recipe's z=400) so it sits above the tree drawn afterwards.
+        // 主题统一的锐利工业浮层边框 + 柔和投影，抬升至 z=890/900 避免被右侧详情栏或树控件遮挡
+        gfx.flush();
         gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 390);
-        UIRenderer.rounded(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 3f, 0xFF44AA66);
-        UIRenderer.rounded(gfx, px, py, panelW, panelH, 2f, 0xF0151515);
+        gfx.pose().translate(0, 0, 890);
+        PlanUiDraw.dropShadow(gfx, px, py, panelW, panelH, 3);
+        PlanUiDraw.framed(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 0,
+                Color.PANEL.value(), Color.ACCENT.value());
+        gfx.flush();
         gfx.pose().popPose();
 
         int recipeX = px + pad;
         int recipeY = py + pad;
         drawable.setPosition(recipeX, recipeY);
         gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 400);
+        gfx.pose().translate(0, 0, 900);
         drawable.drawRecipe(gfx, mouseX, mouseY);
         drawable.drawOverlays(gfx, mouseX, mouseY);
+        gfx.flush();
         gfx.pose().popPose();
     }
 
@@ -311,25 +317,22 @@ public final class RecipePreviewRenderer {
         px = Math.max(2, Math.min(px, screenW - panelW - 2));
         py = Math.max(2, Math.min(py, screenH - panelH - 2));
 
-        // Elevate the whole fallback (bg + grid + items + text) to z=390 so it sits above the
-        // tree drawn afterwards; relative depth is preserved, so item icons still render on top.
+        gfx.flush();
         gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 390);
-        UIRenderer.rounded(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 3f, 0xFF44AA66);
-        UIRenderer.rounded(gfx, px, py, panelW, panelH, 2f, 0xF0151515);
+        gfx.pose().translate(0, 0, 890);
+        PlanUiDraw.dropShadow(gfx, px, py, panelW, panelH, 3);
+        PlanUiDraw.framed(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 0,
+                Color.PANEL.value(), Color.ACCENT.value());
 
         String title = recipe.getId().getPath();
         title = font.plainSubstrByWidth(title, panelW - pad * 2);
-        gfx.drawString(font, title, px + pad + 2, py + pad, 0xFF889988, false);
+        gfx.drawString(font, title, px + pad + 2, py + pad, Color.MUTED.value(), false);
 
         int gridTop = py + pad + titleH;
         for (int i = 0; i < inputs.size(); i++) {
             int cx = px + pad + (i % cols) * cell + 4;
             int cy = gridTop + (i / cols) * cell + 4;
-            gfx.fill(cx - 1, cy - 1, cx + cell - 2, cy, 0xFF3A6A3A);
-            gfx.fill(cx - 1, cy + cell - 3, cx + cell - 2, cy + cell - 2, 0xFF3A6A3A);
-            gfx.fill(cx - 1, cy - 1, cx, cy + cell - 2, 0xFF3A6A3A);
-            gfx.fill(cx + cell - 3, cy - 1, cx + cell - 2, cy + cell - 2, 0xFF3A6A3A);
+            PlanUiDraw.slot(gfx, cx - 2, cy - 2, 20, 20);
             ItemStack[] items = inputs.get(i).getItems();
             if (items.length > 0) {
                 InkFluidRenderer.render(gfx, items[0], cx, cy);
@@ -339,18 +342,20 @@ public final class RecipePreviewRenderer {
         int arrowX = px + pad + gridW;
         int arrowY = gridTop + (rows * cell) / 2 - 4;
         if (!inputs.isEmpty()) {
-            gfx.fill(arrowX, arrowY, arrowX + arrowW - 4, arrowY + 1, 0xFF44AA66);
-            gfx.fill(arrowX + arrowW - 8, arrowY - 3, arrowX + arrowW - 4, arrowY + 4, 0xFF44AA66);
+            gfx.fill(arrowX, arrowY, arrowX + arrowW - 4, arrowY + 2, Color.ACCENT.value());
+            gfx.fill(arrowX + arrowW - 8, arrowY - 2, arrowX + arrowW - 4, arrowY + 4, Color.ACCENT.value());
         }
 
         int outX = inputs.isEmpty() ? px + pad : arrowX + arrowW;
         int outY = gridTop + (rows * cell) / 2 - cell / 2;
         if (!output.isEmpty()) {
+            PlanUiDraw.slot(gfx, outX + 2, outY + 2, 20, 20, Color.ACCENT.value());
             InkFluidRenderer.render(gfx, output, outX + 4, outY + 4);
             String cnt = InkFluidRenderer.quantity(output, output.getCount());
             gfx.drawString(font, cnt, outX + cell + 2, outY + (cell - font.lineHeight) / 2,
-                    0xFFBBCCBB, false);
+                    Color.TEXT.value(), false);
         }
+        gfx.flush();
         gfx.pose().popPose();
     }
 
@@ -429,6 +434,11 @@ public final class RecipePreviewRenderer {
                 // Registry lookup/rendering must not prevent the recipe tree from drawing.
             }
         }
+        // 优先直接用原版 GuiGraphics.renderItem 绘制真实工作方块（支持 z=500 浮层，不会像部分 JEI IDrawable 那样被深度或矩阵吞掉）
+        ItemStack workstation = workstationStack(recipeId);
+        if (!workstation.isEmpty() && renderItemStackIcon(gfx, workstation, x, y, size)) {
+            return true;
+        }
         IDrawable icon = null;
         if (currentJeiRuntime() != null && mc.level != null) {
             if (isFluidContainerRecipe(recipeId)) refreshFluidRecipeCache();
@@ -502,18 +512,95 @@ public final class RecipePreviewRenderer {
     private static boolean renderItemIcon(GuiGraphics gfx, @Nullable Item item,
                                           int x, int y, int size) {
         if (item == null || item == Items.AIR) return false;
+        return renderItemStackIcon(gfx, new ItemStack(item), x, y, size);
+    }
+
+    private static boolean renderItemStackIcon(GuiGraphics gfx, ItemStack stack,
+                                               int x, int y, int size) {
+        if (stack == null || stack.isEmpty()) return false;
         gfx.pose().pushPose();
         try {
             gfx.pose().translate(x, y, 0);
             float scale = size / 16.0f;
             gfx.pose().scale(scale, scale, 1.0f);
-            gfx.renderItem(new ItemStack(item), 0, 0);
+            gfx.renderItem(stack, 0, 0);
             return true;
         } catch (RuntimeException ignored) {
             return false;
         } finally {
             gfx.pose().popPose();
         }
+    }
+
+    /**
+     * 解析配方对应的真实工作方块（如工作台、熔炉、黑暗祭坛、动力合成器等）。
+     * 优先查询合成规则对应的特殊工作方块与 JEI Recipe Catalysts，再回退到原版 {@link Recipe#getToastSymbol()}。
+     */
+    public ItemStack workstationStack(ResourceLocation recipeId) {
+        if (recipeId == null) return ItemStack.EMPTY;
+        if (isFluidContainerRecipe(recipeId) && mc.level != null) refreshFluidRecipeCache();
+        return workstationCache.computeIfAbsent(recipeId, this::resolveWorkstationStack);
+    }
+
+    public Optional<Component> workstationName(ResourceLocation recipeId) {
+        ItemStack stack = workstationStack(recipeId);
+        if (!stack.isEmpty()) return Optional.of(stack.getHoverName());
+        return categoryTitle(recipeId);
+    }
+
+    private ItemStack resolveWorkstationStack(ResourceLocation recipeId) {
+        if (isIronSpellBooksRecipe(recipeId)) {
+            String path = recipeId.getPath();
+            String id = (path.startsWith("irons_spellbooks/recycle/") || path.startsWith("irons_spellbooks/bottle/"))
+                    ? "alchemist_cauldron"
+                    : path.startsWith("irons_spellbooks/scroll_forge/") ? "scroll_forge" : "arcane_anvil";
+            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("irons_spellbooks", id));
+            if (item != null && item != Items.AIR) return new ItemStack(item);
+        }
+        if (isGoetyRitualRecipe(recipeId)) {
+            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("goety", "dark_altar"));
+            if (item != null && item != Items.AIR) return new ItemStack(item);
+        }
+        if (isPmmoSalvageRecipe(recipeId)) {
+            ItemStack salvage = PmmoSalvageAccess.salvageBlock();
+            if (!salvage.isEmpty()) return salvage;
+        }
+        if (isSyntheticBrewingRecipe(recipeId)) return new ItemStack(Items.BREWING_STAND);
+        if (isSyntheticGemCuttingRecipe(recipeId)) {
+            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("apotheosis", "gem_cutting_table"));
+            if (item != null && item != Items.AIR) return new ItemStack(item);
+        }
+        if (isVirtualMarketRecipe(recipeId)) {
+            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("farmingforblockheads", "market"));
+            if (item != null && item != Items.AIR) return new ItemStack(item);
+        }
+        if (mc.level == null) return ItemStack.EMPTY;
+        Recipe<?> vanilla = resolveRecipe(recipeId);
+        if (vanilla == null) return ItemStack.EMPTY;
+        IJeiRuntime jei = currentJeiRuntime();
+        if (jei != null) {
+            try {
+                Optional<IRecipeCategory<?>> cat = findHandlingCategory(jei, vanilla);
+                if (cat.isPresent()) {
+                    Optional<ItemStack> catalyst = jei.getRecipeManager()
+                            .createRecipeCatalystLookup(cat.get().getRecipeType())
+                            .get()
+                            .map(typed -> typed.getIngredient(VanillaTypes.ITEM_STACK).orElse(ItemStack.EMPTY))
+                            .filter(s -> !s.isEmpty())
+                            .findFirst();
+                    if (catalyst.isPresent()) return catalyst.get().copy();
+                }
+            } catch (RuntimeException | LinkageError ignored) {
+                // JEI 催化物查询失败时回退到原版 ToastSymbol
+            }
+        }
+        try {
+            ItemStack toast = vanilla.getToastSymbol();
+            if (toast != null && !toast.isEmpty()) return toast.copy();
+        } catch (RuntimeException ignored) {
+            // 某些自定义配方可能不安全实现 getToastSymbol
+        }
+        return ItemStack.EMPTY;
     }
 
     private static boolean isSyntheticGemCuttingRecipe(ResourceLocation recipeId) {

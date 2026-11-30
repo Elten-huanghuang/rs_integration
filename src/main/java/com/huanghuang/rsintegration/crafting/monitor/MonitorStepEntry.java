@@ -1,16 +1,11 @@
-package com.huanghuang.rsintegration.mods.rs.monitor;
+package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
+import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
-import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -76,53 +71,36 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
         return List.copyOf(entries);
     }
 
-    public static List<MonitorStepEntry> forNative(List<ICraftingMonitorElement> elements) {
-        var entries = new ArrayList<MonitorStepEntry>();
-        for (int index = 0; index < elements.size(); index++) {
-            var original = elements.get(index);
-            var base = original instanceof MonitorErrorAccessor error ? error.rsi$base() : original;
-            ItemStack item = base instanceof MonitorItemAccessor accessor ? accessor.rsi$stack() : ItemStack.EMPTY;
-            FluidStack fluid = base instanceof MonitorFluidAccessor accessor ? accessor.rsi$stack() : FluidStack.EMPTY;
-            var tooltip = original.getTooltip();
-            Component title = !item.isEmpty() ? item.getHoverName() : !fluid.isEmpty() ? fluid.getDisplayName()
-                    : tooltip.isEmpty() ? Component.literal(original.getId().toString()) : tooltip.get(0);
-            String resource = !item.isEmpty() ? String.valueOf(ForgeRegistries.ITEMS.getKey(item.getItem()))
-                    : !fluid.isEmpty() ? String.valueOf(ForgeRegistries.FLUIDS.getKey(fluid.getFluid())) : original.getId().toString();
-            boolean error = original instanceof MonitorErrorAccessor;
-            Component state = Component.translatable("rsi.monitor.native_details");
-            Component counts = Component.empty();
-            int rank = error ? 0 : 3;
-            boolean active = true;
-            if (base instanceof MonitorAmountsAccessor amount) {
-                long running = Math.max(0L, amount.rsi$processing()) + Math.max(0L, amount.rsi$crafting());
-                long pending = Math.max(0L, amount.rsi$scheduled());
-                long missing = Math.max(0L, amount.rsi$missing());
-                active = error || running > 0 || pending > 0 || missing > 0;
-                rank = error || missing > 0 ? 0 : running > 0 ? 1 : active ? 3 : 4;
-                state = Component.translatable(error || missing > 0 ? "rsi.monitor.native_blocked"
-                        : running > 0 ? "rsi.monitor.native_running" : active ? "rsi.monitor.native_pending" : "rsi.monitor.native_stored");
-                String unit = fluid.isEmpty() ? "" : " mB";
-                counts = Component.translatable("rsi.monitor.native_counts", Math.max(0, amount.rsi$processing()) + unit,
-                        Math.max(0, amount.rsi$crafting()) + unit, pending + unit);
-                if (!active) counts = Component.translatable("rsi.monitor.native_stored_count", Math.max(0, amount.rsi$stored()) + unit);
-            }
-            entries.add(new MonitorStepEntry(resource + ":" + original.baseElementHashCode(), index,
-                    item, fluid, title, state, counts, Component.empty(), List.copyOf(tooltip), title.getString() + " " + resource,
-                    rank, active, -1));
-        }
-        return List.copyOf(entries);
-    }
-
     public static List<MonitorStepEntry> filter(List<MonitorStepEntry> source, String query, boolean onlyActive) {
         return filterInOrder(source, query, onlyActive).stream()
                 .sorted(Comparator.comparingInt(MonitorStepEntry::priority)).toList();
     }
 
     public static List<MonitorStepEntry> filterInOrder(List<MonitorStepEntry> source, String query, boolean onlyActive) {
-        String normalized = query.strip().toLowerCase(Locale.ROOT);
-        return source.stream().filter(entry -> !onlyActive || entry.active())
-                .filter(entry -> entry.searchText().toLowerCase(Locale.ROOT).contains(normalized))
+        String normalized = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return onlyActive ? source.stream().filter(MonitorStepEntry::active).toList() : List.copyOf(source);
+        }
+        String[] terms = normalized.split("\\s+");
+        return source.stream()
+                .filter(entry -> !onlyActive || entry.active())
+                .filter(entry -> matchesSearch(entry.searchText(), terms))
                 .toList();
+    }
+
+    private static boolean matchesSearch(String rawText, String[] terms) {
+        String lower = rawText == null ? "" : rawText.toLowerCase(Locale.ROOT);
+        String pinyin = null;
+        String initials = null;
+        for (String term : terms) {
+            if (term.isEmpty() || lower.contains(term)) continue;
+            if (pinyin == null) {
+                pinyin = PinyinUtil.toPinyin(lower);
+                initials = PinyinUtil.toPinyinInitials(lower);
+            }
+            if (!pinyin.contains(term) && !initials.contains(term)) return false;
+        }
+        return true;
     }
 
     /** 首次按重要程度排列；后续状态更新保留旧位置，新步骤追加到末尾。 */

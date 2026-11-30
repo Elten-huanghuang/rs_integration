@@ -110,8 +110,7 @@ public final class CraftingThemeWheel {
             var line = lines.get(i);
             graphics.drawString(font, line, layout.x - font.width(line) / 2, textY + i * (font.lineHeight + 1), 0xFFF7E4BD, false);
         }
-        centered(graphics, font, Component.translatable(scope == CraftingUiTheme.Scope.TREE
-                        ? "rsi.theme.tree" : "rsi.theme.monitor").getString(), width / 2, Math.max(4,
+        centered(graphics, font, Component.translatable("rsi.theme.tree").getString(), width / 2, Math.max(4,
                 layout.y - layout.radiusY - layout.cardHeight / 2 - 20), 0xFFF4F0E8);
         String hint = Component.translatable(saveFailed ? "rsi.theme.save_failed_short" : "rsi.theme.wheel_hint").getString();
         centered(graphics, font, CraftingUiStyle.fit(font, hint, width - 12), width / 2,

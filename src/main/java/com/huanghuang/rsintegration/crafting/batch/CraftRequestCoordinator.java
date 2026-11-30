@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressServer;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
+import com.huanghuang.rsintegration.crafting.plan.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.crafting.PreviewRateLimiter;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -310,10 +311,13 @@ public final class CraftRequestCoordinator {
     }
 
     public static void cancelPlanning(ServerPlayer player, long requestId) {
-        long generation = PlanningProgressServer.generationForRequest(player.getUUID(), requestId);
-        if (generation == 0L || !CraftPlanningRuntime.planRequests().cancel(player.getUUID(), generation)) return;
-        CraftPlanningRuntime.typedPreviewRequests().remove(player.getUUID(), generation);
-        CraftRequestQueues.cancelPreview(player.getUUID(), generation);
+        UUID playerId = player.getUUID();
+        CraftPlanningRuntime.planCache().discardPreview(playerId, requestId);
+        PreviewInventorySyncManager.discardPreview(playerId, requestId);
+        long generation = PlanningProgressServer.generationForRequest(playerId, requestId);
+        if (generation == 0L || !CraftPlanningRuntime.planRequests().cancel(playerId, generation)) return;
+        CraftPlanningRuntime.typedPreviewRequests().remove(playerId, generation);
+        CraftRequestQueues.cancelPreview(playerId, generation);
         PlanningProgressServer.cancelled(player, generation);
     }
 

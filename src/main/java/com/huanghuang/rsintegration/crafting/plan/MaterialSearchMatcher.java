@@ -34,14 +34,25 @@ final class MaterialSearchMatcher {
         }
 
         boolean matches(String normalizedQuery) {
-            if (normalizedQuery.isEmpty() || name.contains(normalizedQuery) || registry.contains(normalizedQuery)) {
+            if (normalizedQuery.isEmpty()) return true;
+            if (normalizedQuery.indexOf(' ') < 0 && normalizedQuery.indexOf('\t') < 0) {
+                return matchesTerm(normalizedQuery);
+            }
+            for (String term : normalizedQuery.split("\\s+")) {
+                if (!term.isEmpty() && !matchesTerm(term)) return false;
+            }
+            return true;
+        }
+
+        private boolean matchesTerm(String term) {
+            if (name.contains(term) || registry.contains(term)) {
                 return true;
             }
             if (pinyin == null) {
                 pinyin = PinyinUtil.toPinyin(name);
                 initials = PinyinUtil.toPinyinInitials(name);
             }
-            return pinyin.contains(normalizedQuery) || initials.contains(normalizedQuery);
+            return pinyin.contains(term) || initials.contains(term);
         }
     }
 }

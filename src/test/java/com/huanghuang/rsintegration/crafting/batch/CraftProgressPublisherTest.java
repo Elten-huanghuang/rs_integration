@@ -42,7 +42,7 @@ class CraftProgressPublisherTest {
     }
 
     @Test
-    void terminalUpdatesPreferDeltaAndPeriodicRefreshKeepsFullPackets() {
+    void terminalUpdatesAndPeriodicRefreshUseSelfContainedFullPackets() {
         UUID id = UUID.randomUUID();
         CraftProgressSnapshot previous = snapshot(id, 1, 0);
         CraftProgressSnapshot running = snapshot(id, 2, 1);
@@ -54,7 +54,7 @@ class CraftProgressPublisherTest {
         assertFalse(CraftProgressPublisher.shouldSendDelta(null, running, 20));
         assertTrue(CraftProgressPublisher.shouldSendDelta(previous, running, 20));
         assertFalse(CraftProgressPublisher.shouldSendDelta(previous, running, 100));
-        assertTrue(CraftProgressPublisher.shouldSendDelta(previous, terminal, 100));
+        assertFalse(CraftProgressPublisher.shouldSendDelta(previous, terminal, 20));
     }
 
     private static CraftProgressSnapshot snapshot(UUID id, int sequence, int completed) {
@@ -72,5 +72,16 @@ class CraftProgressPublisherTest {
                 null, List.of(), CraftOutputProgress.UNKNOWN, new CraftProgressTiming(2_000, 2_000));
         assertFalse(CraftProgressPublisher.samePayload(first, second));
         assertTrue(CraftProgressPublisher.changedNodes(first, second).isEmpty());
+    }
+
+    @Test
+    void recordSentUpdatesBaselineSoSubsequentDeltasUseNewSequence() throws Exception {
+        UUID id = UUID.randomUUID();
+        CraftProgressPublisher publisher = new CraftProgressPublisher(id);
+        CraftProgressSnapshot manual = snapshot(id, 7, 1);
+        publisher.recordSent(manual);
+        var field = CraftProgressPublisher.class.getDeclaredField("lastSent");
+        field.setAccessible(true);
+        assertTrue(field.get(publisher) == manual);
     }
 }

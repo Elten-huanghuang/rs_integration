@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.util.UIRenderer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -87,10 +88,18 @@ public final class RecipeCandidatePanel {
     private List<MissingMaterialBookmarkList.TextEntry> planMissing = List.of();
     private List<Component> planWarnings = List.of();
     private final List<CardHit> cardHits = new ArrayList<>();
+    /** 同一个产物切换替代路线时保持候选卡片原始顺序，不把新选中项强行跳到首位。 */
+    private final Map<String, List<ResourceLocation>> stableOrderByKey = new LinkedHashMap<>();
+    @Nullable
+    private String lastOrderKey;
+    /** 刚刚点击、等待服务端确认的配方 ID，用于即时反馈选中态并在响应/回滚后清除。 */
+    @Nullable
+    private ResourceLocation pendingRecipeId;
+    private boolean suppressSearchResponder;
     private ItemStack hoveredCardItem = ItemStack.EMPTY;
     private Candidate hoveredCardCandidate;
 
-    private record CardHit(int index, int y, int height) {}
+    private record CardHit(int index, ResourceLocation recipeId, int y, int height) {}
 
     public RecipeCandidatePanel(Font font, RecipePreviewRenderer preview,
                                 BiConsumer<PlanTreeNode, ResourceLocation> onSelect,
@@ -108,11 +117,12 @@ public final class RecipeCandidatePanel {
         this.preferencesPath = preferencesPath;
         this.onBookmarkAll = onBookmarkAll;
         this.canBookmarkAll = canBookmarkAll;
-        search = new EditBox(font, 0, 0, 100, 16, Component.translatable("rsi.plan.recipe_picker.search"));
+        search = new PlanFlatEditBox(font, 0, 0, 100, 16, Component.translatable("rsi.plan.recipe_picker.search"));
         search.setHint(Component.translatable("rsi.plan.recipe_picker.search"));
         search.setMaxLength(100);
         search.setBordered(false);
         search.setResponder(query -> {
+            if (suppressSearchResponder) return;
             if (model != null) model.search(query);
             cardScroll = 0;
             keyboardNavigation = true;
@@ -163,7 +173,12 @@ public final class RecipeCandidatePanel {
         this.defaultRecipeId = defaultChoice == null ? null : defaultChoice.serialize();
         this.noRecipeSelected = defaultChoice == RecipeChoice.NoRecipe.INSTANCE;
         this.excludedRecipes = new LinkedHashSet<>(preferences.excludedRecipes());
-        Map<ResourceLocation, String> options = RecipeCandidateRules.optionsFor(node);
+        String orderKey = preferenceKey != null ? preferenceKey : node.key.toString();
+        boolean sameKey = orderKey.equals(lastOrderKey);
+        int preservedScroll = sameKey ? cardScroll : 0;
+
+        Map<ResourceLocation, String> rawOptions = RecipeCandidateRules.optionsFor(node);
+        Map<ResourceLocation, String> options = applyStableOrder(orderKey, rawOptions);
         List<Candidate> candidates = new ArrayList<>();
         int widestPreview = 0;
         for (Map.Entry<ResourceLocation, String> option : options.entrySet()) {
@@ -174,7 +189,9 @@ public final class RecipeCandidatePanel {
                 continue;
             }
             var details = preview.candidateDetails(id, node.displayStack);
-            Component title = preview.categoryTitle(id).orElse(null);
+            var station = preview.workstationName(id);
+            Component title = (station != null && station.isPresent())
+                    ? station.get() : preview.categoryTitle(id).orElse(null);
             String boundMachine = PlanRenderEngine.findBoundMachineLabel(mod, id);
             String machine = boundMachine != null
                     ? boundMachine
@@ -198,11 +215,17 @@ public final class RecipeCandidatePanel {
         preferredWidth = widestPreview <= 0 ? 0 : widestPreview + 34;
         model = new RecipeCandidatePickerModel(candidates,
                 node.step == null ? null : node.step.recipeId());
-        search.setValue("");
+        pendingRecipeId = null;
+        String preservedQuery = sameKey ? search.getValue() : "";
+        if (!sameKey) {
+            setSearchValueSilently("");
+        } else if (!preservedQuery.isEmpty()) {
+            model.search(preservedQuery);
+        }
         search.visible = search.active = true;
         search.setFocused(false);
         keyboardNavigation = false;
-        cardScroll = 0;
+        cardScroll = preservedScroll;
         cardMaxScroll = 0;
         diagnosticsScroll = 0;
         diagnosticsMaxScroll = 0;
@@ -211,15 +234,50 @@ public final class RecipeCandidatePanel {
         cardHits.clear();
         previewSizeCache.clear();
         activeTab = Tab.NODE;
+        lastOrderKey = orderKey;
         noRecipeCardW = 0;
         forgetW = 0;
         bookmarkAllW = 0;
+    }
+
+    private void setSearchValueSilently(String value) {
+        suppressSearchResponder = true;
+        try {
+            search.setValue(value);
+        } finally {
+            suppressSearchResponder = false;
+        }
+    }
+
+    private Map<ResourceLocation, String> applyStableOrder(String orderKey, Map<ResourceLocation, String> rawOptions) {
+        if (rawOptions.size() <= 1) return rawOptions;
+        List<ResourceLocation> remembered = stableOrderByKey.get(orderKey);
+        if (remembered == null) {
+            stableOrderByKey.put(orderKey, List.copyOf(rawOptions.keySet()));
+            return rawOptions;
+        }
+        Map<ResourceLocation, String> ordered = new LinkedHashMap<>();
+        for (ResourceLocation id : remembered) {
+            if (rawOptions.containsKey(id)) ordered.put(id, rawOptions.get(id));
+        }
+        List<ResourceLocation> updated = null;
+        for (Map.Entry<ResourceLocation, String> entry : rawOptions.entrySet()) {
+            if (ordered.putIfAbsent(entry.getKey(), entry.getValue()) == null) {
+                if (updated == null) updated = new ArrayList<>(remembered);
+                updated.add(entry.getKey());
+            }
+        }
+        if (updated != null) {
+            stableOrderByKey.put(orderKey, List.copyOf(updated));
+        }
+        return ordered;
     }
 
     public void close() {
         node = null;
         model = null;
         bounds = null;
+        pendingRecipeId = null;
         search.visible = search.active = false;
         search.setFocused(false);
         preferenceKey = null;
@@ -259,9 +317,12 @@ public final class RecipeCandidatePanel {
         bounds = new Bounds(x, y, Math.max(1, width), Math.max(1, height), 30, 1);
         layoutContents();
         noRecipeCardH = 0;
+        forgetW = 0;
         rowsTop = y + 24;
         cardViewportTop = rowsTop;
-        search.setY(y + 7);
+        cardViewportBottom = y + bounds.height() - 2;
+        search.setPosition(x + 12, PlanUiDraw.textCenterY(font, y + 2, 18));
+        search.setWidth(Math.max(10, bounds.width() - 24));
     }
 
     private void layoutContents() {
@@ -295,11 +356,39 @@ public final class RecipeCandidatePanel {
         return model == null ? List.of() : model.filtered();
     }
 
+    int totalCandidates() {
+        return model == null ? 0 : model.total();
+    }
+
+    void clearSearch() {
+        setSearchValueSilently("");
+        if (model != null) model.search("");
+        cardScroll = 0;
+    }
+
     boolean stockOnlySelected() {
         return noRecipeSelected;
     }
 
+    boolean canForgetPreference() {
+        return defaultRecipeId != null || noRecipeSelected;
+    }
+
+    void forgetCurrentPreference() {
+        if (canForgetPreference()) forgetPreference();
+    }
+
     boolean scrolledToTop() { return cardScroll == 0; }
+    int cardScroll() { return cardScroll; }
+
+    /** 返回当前卡片列表里应该高亮为选中/切换中的配方 ID。 */
+    @Nullable
+    ResourceLocation displayedActiveRecipeId() {
+        if (pendingRecipeId != null) return pendingRecipeId;
+        if (noRecipeSelected || node == null) return null;
+        if (node.step != null) return node.step.recipeId();
+        return defaultRecipeId == null ? null : ResourceLocation.tryParse(defaultRecipeId);
+    }
 
     /** 嵌入侧栏中的改动只形成请求草稿，由屏幕收到成功预览后持久化。 */
     CraftingPlanPreferences.Snapshot draftPreferences() {
@@ -335,19 +424,20 @@ public final class RecipeCandidatePanel {
         int x = bounds.x(), y = bounds.y(), w = bounds.width(), h = bounds.height();
         hoveredCardItem = ItemStack.EMPTY;
         hoveredCardCandidate = null;
-        // 先结束主视图批次，侧栏的背景、内容和提示按顺序绘制。
+        // 嵌入右侧栏时与左右两栏共处同一基准深度（z=0），避免挡住左侧物料悬浮 Tooltip（原版 z=400）；
+        // 独立浮层模式才抬升到 z=500 覆盖主视图。
         graphics.flush();
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 500);
+        if (!embedded) {
+            graphics.pose().translate(0, 0, 500);
+        }
         try {
             if (embedded) {
-                graphics.fill(x + 6, y + 3, x + w - 6, y + 20,
-                        Color.SURFACE.value());
+                PlanUiDraw.well(graphics, x + 6, y + 2, Math.max(1, w - 12), 18);
                 search.visible = search.active = true;
                 search.setTextColor(Color.TEXT.value());
                 search.render(graphics, mouseX, mouseY, 0);
                 renderCandidateCards(graphics, mouseX, mouseY);
-                renderForgetButton(graphics, mouseX, mouseY);
                 graphics.flush();
                 return;
             }
@@ -409,22 +499,49 @@ public final class RecipeCandidatePanel {
         if (!hoveredCardItem.isEmpty() && contains(mouseX, mouseY)) {
             if (InkFluidSupport.isToken(hoveredCardItem)) {
                 graphics.renderComponentTooltip(font, List.of(hoveredCardItem.getHoverName(),
-                        Component.literal(hoveredCardItem.getCount() + " mB")), mouseX, mouseY);
+                        Component.literal(hoveredCardItem.getCount() + " mB").withStyle(ChatFormatting.AQUA)),
+                        mouseX, mouseY);
             } else graphics.renderTooltip(font, hoveredCardItem, mouseX, mouseY);
         } else if (hoveredCardCandidate != null) {
-            graphics.renderComponentTooltip(font, List.of(Component.literal(hoveredCardCandidate.name()),
-                    Component.literal(hoveredCardCandidate.machine()), Component.literal(hoveredCardCandidate.recipeId().toString())),
-                    mouseX, mouseY);
+            ModType modType = ModType.findById(hoveredCardCandidate.modTypeId());
+            boolean bound = hoveredCardCandidate.modTypeId().isEmpty()
+                    || "generic".equals(hoveredCardCandidate.modTypeId())
+                    || (modType != null && modType.isVirtual())
+                    || boundMachines.contains(hoveredCardCandidate.modTypeId());
+            boolean canExclude = node != null && RecipeCandidateRules.canExclude(
+                    node.depth, model.filtered().size());
+            boolean excluded = canExclude && excludedRecipes.contains(
+                    hoveredCardCandidate.recipeId().toString());
+            List<Component> lines = new ArrayList<>(4);
+            lines.add(Component.literal(hoveredCardCandidate.name()).withStyle(ChatFormatting.WHITE));
+            String machineLine = hoveredCardCandidate.machine() + " · ×" + hoveredCardCandidate.outputCount();
+            if (!bound) {
+                machineLine += " · " + Component.translatable("rsi.plan.recipe_picker.unbound").getString();
+            }
+            if (excluded) {
+                machineLine += " · " + Component.translatable("rsi.plan.recipe_picker.excluded").getString();
+            }
+            lines.add(Component.literal(machineLine).withStyle(
+                    excluded ? ChatFormatting.RED : (bound ? ChatFormatting.AQUA : ChatFormatting.GOLD)));
+            if (excluded) {
+                lines.add(PlanTooltips.hint("rsi.plan.recipe_picker.tip_excluded"));
+            } else if (canExclude) {
+                lines.add(PlanTooltips.hint("rsi.plan.recipe_picker.tip_interact"));
+            } else {
+                lines.add(PlanTooltips.hint("rsi.plan.recipe_picker.tip_select"));
+            }
+            if (Minecraft.getInstance().options.advancedItemTooltips) {
+                lines.add(Component.literal(hoveredCardCandidate.recipeId().toString())
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
     }
 
     /** 嵌入模式的提示在外层解除裁剪后绘制，避免 JEI 槽位提示被侧栏边缘截断。 */
     public void renderEmbeddedTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
         if (!embedded || !isOpen()) return;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 500);
-        try { renderHoveredTooltip(graphics, mouseX, mouseY); }
-        finally { graphics.flush(); graphics.pose().popPose(); }
+        renderHoveredTooltip(graphics, mouseX, mouseY);
     }
 
     private void renderForgetButton(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -435,11 +552,13 @@ public final class RecipeCandidatePanel {
                 && mouseX >= forgetX && mouseX < forgetX + forgetW
                 && mouseY >= forgetY && mouseY < forgetY + forgetH;
         int border = !canForget ? Color.BORDER.value()
-                : hover ? Color.ACCENT.value() : Color.BORDER.value();
-        PlanUiDraw.rounded(graphics, forgetX, forgetY, forgetW, forgetH, 3f, border);
-        PlanUiDraw.rounded(graphics, forgetX + 1, forgetY + 1, forgetW - 2, forgetH - 2,
-                2f, canForget ? Color.SELECTED.value() : Color.SURFACE.value());
-        graphics.drawString(font, ellipsize(label, forgetW - 10), forgetX + 5, forgetY + 3,
+                : hover ? Color.ACCENT.value() : Color.ACTIVE_BORDER.value();
+        int fill = !canForget ? Color.SURFACE.value()
+                : hover ? Color.HOVER.value() : Color.BUTTON.value();
+        PlanUiDraw.bevelButton(graphics, forgetX, forgetY, forgetW, forgetH, fill, border, false);
+        String visible = ellipsize(label, forgetW - 8);
+        graphics.drawString(font, visible, forgetX + (forgetW - font.width(visible)) / 2,
+                PlanUiDraw.textCenterY(font, forgetY, forgetH),
                 canForget ? (hover ? Color.TEXT.value() : Color.MUTED.value()) : Color.DISABLED.value(), false);
     }
 
@@ -454,12 +573,12 @@ public final class RecipeCandidatePanel {
         bookmarkAllY = forgetY;
         boolean hover = mouseX >= bookmarkAllX && mouseX < bookmarkAllX + bookmarkAllW
                 && mouseY >= bookmarkAllY && mouseY < bookmarkAllY + bookmarkAllH;
-        PlanUiDraw.rounded(graphics, bookmarkAllX, bookmarkAllY,
-                bookmarkAllW, bookmarkAllH, bookmarkAllH / 2f,
-                hover ? Color.HOVER.value() : Color.SELECTED.value());
+        PlanUiDraw.bevelButton(graphics, bookmarkAllX, bookmarkAllY, bookmarkAllW, bookmarkAllH,
+                hover ? Color.HOVER.value() : Color.SELECTED.value(),
+                hover ? Color.ACCENT.value() : Color.ACTIVE_BORDER.value(), false);
         graphics.drawString(font, label,
                 bookmarkAllX + (bookmarkAllW - font.width(label)) / 2,
-                bookmarkAllY + (bookmarkAllH - font.lineHeight) / 2,
+                PlanUiDraw.textCenterY(font, bookmarkAllY, bookmarkAllH),
                 hover ? Color.ACCENT.value() : Color.READY.value(), false);
     }
 
@@ -467,16 +586,15 @@ public final class RecipeCandidatePanel {
                            int height, boolean active, int mouseX, int mouseY) {
         boolean hover = mouseX >= x && mouseX < x + width
                 && mouseY >= y && mouseY < y + height;
-        int border = active ? Color.ACCENT.value() : hover ? Color.HOVER.value() : Color.BORDER.value();
-        PlanUiDraw.rounded(graphics, x, y, width, height, 3f, border);
-        PlanUiDraw.rounded(graphics, x + 1, y + 1, width - 2, height - 2, 2f,
-                active ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.SURFACE.value());
+        int border = active ? Color.ACCENT.value() : hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+        int fill = active ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.SURFACE.value();
+        PlanUiDraw.bevelButton(graphics, x, y, width, height, fill, border, false);
         String text = ellipsize(label, width - 8);
         graphics.drawString(font, text, x + (width - font.width(text)) / 2,
-                y + (height - font.lineHeight) / 2,
+                PlanUiDraw.textCenterY(font, y, height),
                 active ? Color.TEXT.value() : Color.MUTED.value(), false);
         if (active) {
-            graphics.fill(x + 4, y + height - 2, x + width - 4, y + height,
+            graphics.fill(x + 2, y + height - 2, x + width - 2, y + height - 1,
                     Color.ACCENT.value());
         }
     }
@@ -486,17 +604,14 @@ public final class RecipeCandidatePanel {
                 node.depth, model.total())) return;
         boolean hover = mouseX >= noRecipeCardX && mouseX < noRecipeCardX + noRecipeCardW
                 && mouseY >= noRecipeCardY && mouseY < noRecipeCardY + noRecipeCardH;
-        int border = noRecipeSelected ? Color.ERROR.value()
-                : hover ? Color.ERROR.value() : Color.ERROR_SURFACE.value();
-        PlanUiDraw.rounded(graphics, noRecipeCardX, noRecipeCardY,
-                noRecipeCardW, noRecipeCardH, 3f, border);
-        PlanUiDraw.rounded(graphics, noRecipeCardX + 1, noRecipeCardY + 1,
-                noRecipeCardW - 2, noRecipeCardH - 2, 2f,
-                noRecipeSelected ? Color.ERROR_SURFACE.value() : Color.ERROR_SURFACE.value());
-        graphics.fill(noRecipeCardX + 6, noRecipeCardY + 7,
-                noRecipeCardX + 16, noRecipeCardY + 17,
+        int border = noRecipeSelected || hover ? Color.ERROR.value() : Color.BORDER.value();
+        PlanUiDraw.card(graphics, noRecipeCardX, noRecipeCardY, noRecipeCardW, noRecipeCardH,
+                Color.ERROR_SURFACE.value(), border, noRecipeSelected ? Color.ERROR.value() : 0);
+        int textY = PlanUiDraw.textCenterY(font, noRecipeCardY, noRecipeCardH);
+        graphics.fill(noRecipeCardX + 6, noRecipeCardY + (noRecipeCardH - 10) / 2,
+                noRecipeCardX + 16, noRecipeCardY + (noRecipeCardH - 10) / 2 + 10,
                 noRecipeSelected ? Color.ERROR.value() : Color.ERROR_SURFACE.value());
-        graphics.drawString(font, "×", noRecipeCardX + 8, noRecipeCardY + 8,
+        graphics.drawString(font, "×", noRecipeCardX + 8, textY,
                 Color.ERROR_SURFACE.value(), false);
         String current = Component.translatable(
                 "rsi.plan.recipe_picker.current").getString();
@@ -504,12 +619,12 @@ public final class RecipeCandidatePanel {
         int labelW = noRecipeCardW - 22 - (noRecipeSelected ? currentW + 14 : 7);
         graphics.drawString(font, ellipsize(Component.translatable(
                         "rsi.plan.recipe_picker.stock_only").getString(), labelW),
-                noRecipeCardX + 22, noRecipeCardY + 8,
-                noRecipeSelected ? Color.ERROR.value() : Color.ERROR.value(), false);
+                noRecipeCardX + 22, textY,
+                Color.ERROR.value(), false);
         if (noRecipeSelected) {
             graphics.drawString(font, current,
                     noRecipeCardX + noRecipeCardW - currentW - 7,
-                    noRecipeCardY + 8, Color.ERROR.value(), false);
+                    textY, Color.ERROR.value(), false);
         }
         graphics.fill(noRecipeCardX, rowsTop - 3,
                 noRecipeCardX + noRecipeCardW, rowsTop - 2, Color.BORDER.value());
@@ -652,13 +767,8 @@ public final class RecipeCandidatePanel {
             return;
         }
 
-        int selectedIndex = -1;
-        if (!noRecipeSelected && node.step != null) {
-            // “current” 永远表示服务端这一次实际采用的配方。持久偏好只作为
-            // default 徽标，不能在失败预览后被误画成已经生效。
-            selectedIndex = indexOfRecipe(filtered, node.step.recipeId());
-            if (selectedIndex < 0) selectedIndex = 0;
-        }
+        ResourceLocation activeRecipeId = displayedActiveRecipeId();
+        int selectedIndex = activeRecipeId == null ? -1 : indexOfRecipe(filtered, activeRecipeId);
         int contentHeight = 0;
         for (int i = 0; i < filtered.size(); i++) {
             contentHeight += cardHeight(filtered.get(i));
@@ -669,17 +779,27 @@ public final class RecipeCandidatePanel {
 
         int cardX = x + 5;
         int cardW = w - 14;
+        boolean lightTheme = PlanUiDraw.isLight(Color.PANEL.value());
+        int unselectedFill = lightTheme ? Color.PANEL.value() : Color.SURFACE.value();
+        int selectedFill = PlanUiDraw.blend(Color.SELECTED.value(), Color.ACCENT.value(),
+                lightTheme ? 0.16f : 0.22f);
         graphics.enableScissor(x + 4, cardViewportTop, x + w - 4, cardViewportBottom);
         try {
             int cardY = cardViewportTop - cardScroll;
             for (int index = 0; index < filtered.size(); index++) {
                 Candidate candidate = filtered.get(index);
-                boolean selected = index == selectedIndex;
+                boolean switching = pendingRecipeId != null
+                        && candidate.recipeId().equals(pendingRecipeId);
+                boolean selected = pendingRecipeId == null && index == selectedIndex
+                        && node.step != null;
+                boolean stockPreferred = pendingRecipeId == null && index == selectedIndex
+                        && node.step == null;
+                boolean highlighted = switching || selected || stockPreferred;
                 int cardH = cardHeight(candidate);
                 boolean onScreen = cardY + cardH > cardViewportTop
                         && cardY < cardViewportBottom;
                 if (!onScreen) {
-                    cardHits.add(new CardHit(index, cardY, cardH));
+                    cardHits.add(new CardHit(index, candidate.recipeId(), cardY, cardH));
                     cardY += cardH + CARD_GAP;
                     continue;
                 }
@@ -690,6 +810,7 @@ public final class RecipeCandidatePanel {
                     if (!keyboardNavigation) model.hover(index);
                     hoveredCardCandidate = candidate;
                 }
+                boolean cursorFocus = keyboardNavigation && index == model.cursor();
 
                 boolean isDefault = !noRecipeSelected
                         && candidate.recipeId().toString().equals(defaultRecipeId);
@@ -697,32 +818,43 @@ public final class RecipeCandidatePanel {
                         node.depth, filtered.size())
                         && excludedRecipes.contains(candidate.recipeId().toString());
                 int cardBorder = excluded ? Color.ERROR.value()
+                        : highlighted ? Color.ACCENT.value()
                         : isDefault ? Color.WARNING.value()
-                        : hover ? Color.HOVER.value() : Color.BORDER.value();
-                int cardFill = selected ? Color.SELECTED.value()
+                        : (hover || cursorFocus) ? Color.ACTIVE_BORDER.value() : Color.BORDER.value();
+                int cardFill = highlighted && !excluded ? selectedFill
                         : excluded ? Color.ERROR_SURFACE.value()
-                        : hover ? Color.HOVER.value() : Color.PANEL.value();
-                PlanUiDraw.rounded(graphics, cardX, cardY, cardW, cardH, 5f,
-                        selected && !excluded ? Color.ACCENT.value() : cardBorder);
-                PlanUiDraw.rounded(graphics, cardX + 1, cardY + 1,
-                        cardW - 2, cardH - 2, 4f, cardFill);
+                        : (hover || cursorFocus) ? Color.HOVER.value() : unselectedFill;
+                int stripe = excluded ? Color.ERROR.value()
+                        : highlighted ? Color.ACCENT.value()
+                        : isDefault ? Color.WARNING.value() : 0;
+                PlanUiDraw.card(graphics, cardX, cardY, cardW, cardH, cardFill, cardBorder, stripe);
+                if (highlighted && !excluded && cardW > 6 && cardH > 6) {
+                    int accent = Color.ACCENT.value();
+                    graphics.fill(cardX + 1, cardY + 1, cardX + cardW - 1, cardY + 2, accent);
+                    graphics.fill(cardX + 1, cardY + cardH - 2, cardX + cardW - 1, cardY + cardH - 1, accent);
+                    graphics.fill(cardX + cardW - 2, cardY + 1, cardX + cardW - 1, cardY + cardH - 1, accent);
+                    graphics.fill(cardX + 1, cardY + 1, cardX + 4, cardY + cardH - 1, accent);
+                }
                 graphics.flush();
-                preview.drawCategoryIcon(graphics, candidate.recipeId(),
-                        cardX + 7, cardY + 6, 14);
+                boolean drewIcon = preview.drawCategoryIcon(graphics, candidate.recipeId(),
+                        cardX + 7, cardY + 4, 14);
 
                 ModType modType = ModType.findById(candidate.modTypeId());
                 boolean bound = candidate.modTypeId().isEmpty() || "generic".equals(candidate.modTypeId())
                         || modType != null && modType.isVirtual()
                         || boundMachines.contains(candidate.modTypeId());
-                String machine = "x" + candidate.outputCount() + " · "
-                        + candidate.machine() + (bound ? "" : " · "
-                        + Component.translatable("rsi.plan.recipe_picker.unbound").getString());
+                String machine = candidate.machine() + " · ×" + candidate.outputCount()
+                        + (bound ? "" : " · " + Component.translatable("rsi.plan.recipe_picker.unbound").getString());
                 List<String> badges = new ArrayList<>(3);
-                if (selected) {
-                    badges.add(Component.translatable("rsi.plan.recipe_picker.current").getString());
-                }
-                if (isDefault) {
-                    badges.add(Component.translatable("rsi.plan.recipe_picker.default").getString());
+                if (switching) {
+                    badges.add(Component.translatable("rsi.plan.recipe_picker.switching").getString());
+                } else {
+                    if (selected) {
+                        badges.add(Component.translatable("rsi.plan.recipe_picker.current").getString());
+                    }
+                    if (isDefault) {
+                        badges.add(Component.translatable("rsi.plan.recipe_picker.default").getString());
+                    }
                 }
                 if (excluded) {
                     badges.add(Component.translatable("rsi.plan.recipe_picker.excluded").getString());
@@ -730,16 +862,26 @@ public final class RecipeCandidatePanel {
                 String badge = ellipsize(String.join(" · ", badges),
                         Math.max(1, cardW / 2));
                 int badgeW = badge.isEmpty() ? 0 : font.width(badge);
-                int machineWidth = Math.max(1, cardW - 33 - badgeW);
+                int pillW = badge.isEmpty() ? 0 : badgeW + 8;
+                int machineX = drewIcon ? cardX + 24 : cardX + 8;
+                int machineWidth = Math.max(1, cardX + cardW - 7 - pillW - machineX - (pillW > 0 ? 4 : 0));
                 graphics.drawString(font, ellipsize(machine, machineWidth),
-                        cardX + 25, cardY + 5,
-                        bound ? Color.MUTED.value() : Color.WARNING.value(), false);
+                        machineX, cardY + 6,
+                        bound ? Color.TEXT.value() : Color.WARNING.value(), false);
                 graphics.drawString(font, ellipsize(candidate.name(), cardW - 16),
-                        cardX + 8, cardY + 18, Color.TEXT.value(), false);
+                        cardX + 8, cardY + 19, Color.MUTED.value(), false);
                 if (!badge.isEmpty()) {
-                    graphics.drawString(font, badge,
-                            cardX + cardW - badgeW - 7, cardY + 5,
-                            excluded ? Color.ERROR.value() : Color.ACCENT.value(), false);
+                    int badgeColor = excluded ? Color.ERROR.value()
+                            : highlighted ? Color.ACCENT.value()
+                            : isDefault ? Color.WARNING.value() : Color.ACCENT.value();
+                    int pillH = 12;
+                    int pillX = cardX + cardW - pillW - 6;
+                    int pillY = cardY + 4;
+                    PlanUiDraw.framed(graphics, pillX, pillY, pillW, pillH, 0,
+                            PlanUiDraw.withAlpha(badgeColor, highlighted ? 0x30 : 0x20),
+                            PlanUiDraw.withAlpha(badgeColor, highlighted ? 0xCC : 0x80));
+                    graphics.drawString(font, badge, pillX + 4,
+                            PlanUiDraw.textCenterY(font, pillY, pillH), badgeColor, false);
                 }
 
                 int previewX = cardX + 8;
@@ -757,7 +899,7 @@ public final class RecipeCandidatePanel {
                     graphics.disableScissor();
                 }
 
-                cardHits.add(new CardHit(index, cardY, cardH));
+                cardHits.add(new CardHit(index, candidate.recipeId(), cardY, cardH));
                 cardY += cardH + CARD_GAP;
             }
         } finally {
@@ -785,8 +927,8 @@ public final class RecipeCandidatePanel {
                 return true;
             }
             CardHit hit = cardHitAt(y);
-            if (hit != null) {
-                String recipeId = model.filtered().get(hit.index()).recipeId().toString();
+            if (hit != null && x >= bounds.x() + 5 && x < bounds.x() + bounds.width() - 9) {
+                String recipeId = hit.recipeId().toString();
                 boolean excluded = !excludedRecipes.contains(recipeId);
                 excludedRecipes = new LinkedHashSet<>(excludedRecipes);
                 if (excluded) excludedRecipes.add(recipeId);
@@ -828,7 +970,10 @@ public final class RecipeCandidatePanel {
             selectNoRecipe();
             return true;
         }
-        if (y >= search.getY() - 2 && y < search.getY() + search.getHeight()) {
+        boolean overSearch = embedded
+                ? (y >= bounds.y() + 2 && y < bounds.y() + 20)
+                : (y >= search.getY() - 2 && y < search.getY() + search.getHeight());
+        if (overSearch) {
             search.setFocused(true);
             search.mouseClicked(x, y, button);
             return true;
@@ -842,9 +987,12 @@ public final class RecipeCandidatePanel {
             return true;
         }
         CardHit hit = cardHitAt(y);
-        if (hit != null) {
-            model.hover(hit.index());
-            choose();
+        if (hit != null && x >= bounds.x() + 5 && x < bounds.x() + bounds.width() - 9) {
+            int idx = indexOfRecipe(model.filtered(), hit.recipeId());
+            if (idx >= 0) {
+                model.hover(idx);
+                chooseRecipe(hit.recipeId());
+            }
         }
         return true;
     }
@@ -914,23 +1062,30 @@ public final class RecipeCandidatePanel {
     }
 
     private void choose() {
-        Candidate candidate = model.active();
+        Candidate candidate = model == null ? null : model.active();
         if (candidate == null) return;
+        chooseRecipe(candidate.recipeId());
+    }
+
+    private void chooseRecipe(ResourceLocation recipeId) {
         PlanTreeNode owner = node;
+        if (owner == null || recipeId == null || !RecipeCandidateRules.canSelect(owner, recipeId)) return;
         excludedRecipes = new LinkedHashSet<>(excludedRecipes);
-        excludedRecipes.remove(candidate.recipeId().toString());
-        defaultRecipeId = candidate.recipeId().toString();
+        excludedRecipes.remove(recipeId.toString());
+        defaultRecipeId = recipeId.toString();
         noRecipeSelected = false;
+        pendingRecipeId = embedded ? recipeId : null;
         if (!embedded) close();
         // 即使卡片显示的配方等于旧计划，也必须提交一次显式选择：失败预览
         // 可能已把 SelectedPath 改成另一配方，静默跳过会留下错误 forced map。
-        onSelect.accept(owner, candidate.recipeId());
+        onSelect.accept(owner, recipeId);
     }
 
     void selectNoRecipe() {
         if (!RecipeCandidateRules.canChooseStockOnly(node.depth, model.total())) return;
         boolean cancel = noRecipeSelected;
         noRecipeSelected = !cancel;
+        pendingRecipeId = null;
         defaultRecipeId = cancel ? null : RecipeChoice.NoRecipe.INSTANCE.serialize();
         if (!embedded) CraftingPlanPreferences.saveRecipeChoice(preferencesPath, preferenceKey,
                 cancel ? null : RecipeChoice.NoRecipe.INSTANCE);
@@ -947,6 +1102,7 @@ public final class RecipeCandidatePanel {
 
     private void forgetPreference() {
         PlanTreeNode owner = node;
+        pendingRecipeId = null;
         defaultRecipeId = null;
         noRecipeSelected = false;
         if (!embedded) CraftingPlanPreferences.saveRecipeChoice(

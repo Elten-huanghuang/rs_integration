@@ -1,41 +1,40 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
-
-
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
+import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 import javax.annotation.Nullable;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Client-side tracker for running craft progress.
- * Receives S2C updates and deduplicates by sequence number.
- * Terminal entries auto-expire after 5 seconds.
- */
+/** 客户端合成进度按序列去重，已结束的实时条目在五秒后过期。 */
 @OnlyIn(Dist.CLIENT)
 public final class CraftProgressTracker {
 
     private static final Map<UUID, CraftProgressSnapshot> ACTIVE = new LinkedHashMap<>();
     private static final Map<UUID, ItemStack> TARGETS = new LinkedHashMap<>();
+    private static final Map<UUID, StorageReference> NETWORKS = new LinkedHashMap<>();
     private static final Map<UUID, Long> TERMINAL_SINCE = new LinkedHashMap<>();
     private static final Map<UUID, Long> LAST_UPDATED = new LinkedHashMap<>();
-    private static final Map<UUID, Long> LAST_STATUS_REQUEST = new LinkedHashMap<>();
     private static final CraftFailureHistory FAILURES = new CraftFailureHistory();
     private static final Map<UUID, Boolean> GRAPH_MODES = new LinkedHashMap<>();
     private static long sessionGeneration;
     private static final long TERMINAL_TIMEOUT_MS = 5_000;
     private static final long STALE_STATUS_MS = 5_000;
+    private static long nextStatusRequest;
+    private static boolean statusSyncPending;
     private static boolean visible = true;
 
     private CraftProgressTracker() {}
@@ -48,7 +47,8 @@ public final class CraftProgressTracker {
                         CraftProgressSnapshot.Result.RUNNING, CraftProgressSnapshot.Reason.NONE,
                         0, packet.totalNodes(), 0, null, List.of(), packet.outputProgress()));
         TARGETS.put(packet.craftId(), packet.target());
-        LAST_UPDATED.putIfAbsent(packet.craftId(), System.currentTimeMillis());
+        if (packet.network() != null) NETWORKS.put(packet.craftId(), packet.network());
+        LAST_UPDATED.putIfAbsent(packet.craftId(), Util.getMillis());
     }
 
     public static boolean onProgress(CraftProgressSnapshot snapshot) {
@@ -57,25 +57,26 @@ public final class CraftProgressTracker {
         if (existing != null && (existing.isTerminal()
                 || snapshot.sequence() <= existing.sequence() && !snapshot.isTerminal())) return false;
         ACTIVE.put(snapshot.craftId(), snapshot);
-        LAST_UPDATED.put(snapshot.craftId(), System.currentTimeMillis());
-        LAST_STATUS_REQUEST.remove(snapshot.craftId());
+        long now = Util.getMillis();
+        LAST_UPDATED.put(snapshot.craftId(), now);
         if (snapshot.isTerminal()) {
-            TERMINAL_SINCE.putIfAbsent(snapshot.craftId(), System.currentTimeMillis());
+            TERMINAL_SINCE.putIfAbsent(snapshot.craftId(), now);
             if (snapshot.result() == CraftProgressSnapshot.Result.FAILED) {
                 ItemStack target = target(snapshot.craftId());
                 return FAILURES.record(snapshot, target,
-                        CraftFailureContext.capture(snapshot, target, GRAPH_MODES.get(snapshot.craftId())));
+                        CraftFailureContext.capture(snapshot, target, GRAPH_MODES.get(snapshot.craftId())),
+                        NETWORKS.get(snapshot.craftId()));
             }
         }
         return false;
     }
 
-    /** Apply a delta only when it is based on the latest local full state. */
     public static boolean onDelta(CraftProgressDeltaPacket delta) {
         if (FAILURES.seen(delta.craftId())) return false;
         CraftProgressSnapshot existing = ACTIVE.get(delta.craftId());
+        if (existing != null && (existing.isTerminal() || delta.sequence() <= existing.sequence())) return false;
         if (existing == null || existing.sequence() != delta.baseSequence()) {
-            requestFullStatus(delta.craftId());
+            requestStatusSync();
             return false;
         }
         Map<Integer, CraftProgressSnapshot.NodeProgress> nodes = new LinkedHashMap<>();
@@ -86,23 +87,37 @@ public final class CraftProgressTracker {
                 delta.technicalDetail(), List.copyOf(nodes.values()), delta.outputProgress(), delta.timing()));
     }
 
-    private static void requestFullStatus(UUID craftId) {
-        long now = System.currentTimeMillis();
-        long requested = LAST_STATUS_REQUEST.getOrDefault(craftId, 0L);
-        if (now - requested < STALE_STATUS_MS) return;
-        LAST_STATUS_REQUEST.put(craftId, now);
-        BatchCraftNetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket(craftId));
+    public static void requestStatusSync() {
+        statusSyncPending = true;
+    }
+
+    static void tickStatusSync() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() == null) return;
+        expireTerminal();
+        tickStatusSync(Util.getMillis(),
+                () -> BatchCraftNetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket()));
+    }
+
+    /** 界面、重连和丢失增量均走同一处全量同步，避免和服务端的玩家限流互相挤占。 */
+    static void tickStatusSync(long now, Runnable send) {
+        if (now < nextStatusRequest) return;
+        if (!statusSyncPending && ACTIVE.values().stream().noneMatch(snapshot -> !snapshot.isTerminal()
+                && now - LAST_UPDATED.getOrDefault(snapshot.craftId(), now) >= STALE_STATUS_MS)) return;
+        send.run();
+        statusSyncPending = false;
+        nextStatusRequest = now + STALE_STATUS_MS;
     }
 
     private static void expireTerminal() {
-        long now = System.currentTimeMillis();
+        long now = Util.getMillis();
         TERMINAL_SINCE.entrySet().removeIf(entry -> {
             if (now - entry.getValue() > TERMINAL_TIMEOUT_MS) {
                 ACTIVE.remove(entry.getKey());
                 TARGETS.remove(entry.getKey());
+                NETWORKS.remove(entry.getKey());
                 GRAPH_MODES.remove(entry.getKey());
                 LAST_UPDATED.remove(entry.getKey());
-                LAST_STATUS_REQUEST.remove(entry.getKey());
                 return true;
             }
             return false;
@@ -114,28 +129,21 @@ public final class CraftProgressTracker {
         return ACTIVE.get(craftId);
     }
 
-    private static void requestStaleStatuses() {
-        long now = System.currentTimeMillis();
-        for (Map.Entry<UUID, CraftProgressSnapshot> entry : List.copyOf(ACTIVE.entrySet())) {
-            if (entry.getValue().isTerminal()) continue;
-            long updated = LAST_UPDATED.getOrDefault(entry.getKey(), now);
-            long requested = LAST_STATUS_REQUEST.getOrDefault(entry.getKey(), 0L);
-            if (now - updated < STALE_STATUS_MS || now - requested < STALE_STATUS_MS) continue;
-            LAST_STATUS_REQUEST.put(entry.getKey(), now);
-            BatchCraftNetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket(entry.getKey()));
-        }
-    }
-
     @Nullable
     public static CraftProgressSnapshot first() {
         expireTerminal();
-        requestStaleStatuses();
         return ACTIVE.values().stream().findFirst().orElse(null);
     }
 
     public static ItemStack target(UUID craftId) {
         ItemStack target = TARGETS.get(craftId);
         return target == null ? FAILURES.target(craftId) : target.copy();
+    }
+
+    @Nullable public static StorageReference network(UUID craftId) {
+        var network = NETWORKS.get(craftId);
+        var failure = network == null ? FAILURES.get(craftId) : null;
+        return failure == null ? network : failure.network();
     }
 
     public static Collection<CraftProgressSnapshot> taskSnapshots() {
@@ -161,29 +169,31 @@ public final class CraftProgressTracker {
         GRAPH_MODES.remove(craftId);
         ACTIVE.remove(craftId);
         TARGETS.remove(craftId);
+        NETWORKS.remove(craftId);
         TERMINAL_SINCE.remove(craftId);
         LAST_UPDATED.remove(craftId);
-        LAST_STATUS_REQUEST.remove(craftId);
     }
 
-    /** Reconcile local state against one authoritative full-status response. */
+    /** 清理服务端已不存在的运行任务，保留短暂的完成提示和独立失败历史。 */
     public static void retainOnly(Collection<UUID> craftIds) {
-        HashSet<UUID> active = new HashSet<>(craftIds);
-        ACTIVE.keySet().removeIf(craftId -> !active.contains(craftId));
-        TARGETS.keySet().removeIf(craftId -> !active.contains(craftId));
-        GRAPH_MODES.keySet().removeIf(craftId -> !active.contains(craftId));
-        TERMINAL_SINCE.keySet().removeIf(craftId -> !active.contains(craftId));
-        LAST_UPDATED.keySet().removeIf(craftId -> !active.contains(craftId));
-        LAST_STATUS_REQUEST.keySet().removeIf(craftId -> !active.contains(craftId));
+        expireTerminal();
+        HashSet<UUID> reported = new HashSet<>(craftIds);
+        for (CraftProgressSnapshot snapshot : List.copyOf(ACTIVE.values())) {
+            if (!reported.contains(snapshot.craftId())
+                    && (!snapshot.isTerminal() || snapshot.result() == CraftProgressSnapshot.Result.FAILED)) {
+                remove(snapshot.craftId());
+            }
+        }
     }
 
-    /** Clear all client-only state on disconnect before joining another server. */
     public static void clear() {
         ACTIVE.clear();
         TARGETS.clear();
+        NETWORKS.clear();
         TERMINAL_SINCE.clear();
         LAST_UPDATED.clear();
-        LAST_STATUS_REQUEST.clear();
+        nextStatusRequest = 0L;
+        statusSyncPending = false;
         FAILURES.clear();
         GRAPH_MODES.clear();
         sessionGeneration++;

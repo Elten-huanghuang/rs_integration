@@ -40,4 +40,18 @@ class CraftStatusRequestPacketTest extends BootstrapTest {
         assertEquals(craftId, decoded.craftId());
         assertEquals(0, buf.readableBytes());
     }
+
+    @Test
+    void rejectedRequestsDoNotExtendCooldownAndLogoutResetsIt() {
+        UUID player = UUID.randomUUID();
+        try {
+            assertTrue(CraftStatusRequestPacket.tryAcceptRequest(player, 1_000));
+            assertFalse(CraftStatusRequestPacket.tryAcceptRequest(player, 1_499));
+            assertTrue(CraftStatusRequestPacket.tryAcceptRequest(player, 1_500));
+            CraftStatusRequestPacket.onPlayerLogout(player);
+            assertTrue(CraftStatusRequestPacket.tryAcceptRequest(player, 1_501));
+        } finally {
+            CraftStatusRequestPacket.onPlayerLogout(player);
+        }
+    }
 }

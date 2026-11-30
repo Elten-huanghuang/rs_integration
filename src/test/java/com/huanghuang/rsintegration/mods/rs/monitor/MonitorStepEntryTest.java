@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.monitor.MonitorStepEntry;
+
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
@@ -47,6 +49,16 @@ class MonitorStepEntryTest extends BootstrapTest {
         assertTrue(MonitorStepEntry.filter(entries, "unknown material", false).isEmpty());
     }
 
+    @Test void stepSearchAcceptsFullPinyinInitialsAndMixedTerms() {
+        var empty = Component.empty();
+        var entries = List.of(new MonitorStepEntry("node:1", 0, ItemStack.EMPTY, net.minecraftforge.fluids.FluidStack.EMPTY,
+                empty, empty, empty, empty, List.of(), "\u94c1\u952d test:furnace", 1, true, 0.5));
+        for (String query : List.of("tieding", "td", "TD furnace", "\u94c1\u952d")) {
+            assertEquals(entries, MonitorStepEntry.filter(entries, query, true));
+        }
+        assertTrue(MonitorStepEntry.filter(entries, "td stone", true).isEmpty());
+    }
+
     @Test void cancellingInFlightStepStaysVisibleUntilSettled() {
         var base = node(1, NodeState.RUNNING, Reason.PLAYER_CANCELLED, 3, 10, 2);
         var draining = new NodeProgress(base.nodeId(), NodeState.CANCELLED, base.recipeId(), base.modTypeId(),
@@ -58,7 +70,7 @@ class MonitorStepEntryTest extends BootstrapTest {
 
     @Test void nativeInputOutputAndScheduledCountsStayDistinctAndHaveNoInventedPercentage() {
         var element = nativeElement(Integer.MAX_VALUE, Integer.MAX_VALUE, 15, 4, 8);
-        var entry = MonitorStepEntry.forNative(List.of(element)).get(0);
+        var entry = RsMonitorViewAdapter.steps(List.of(element)).get(0);
         assertEquals(-1, entry.completedFraction());
         assertTrue(entry.active());
         assertEquals(0, entry.priority());
@@ -68,7 +80,7 @@ class MonitorStepEntryTest extends BootstrapTest {
     }
 
     @Test void storedOnlyNativeMaterialIsAvailableInAllButNotActive() {
-        var entries = MonitorStepEntry.forNative(List.of(nativeElement(0, 0, 0, 0, 123)));
+        var entries = RsMonitorViewAdapter.steps(List.of(nativeElement(0, 0, 0, 0, 123)));
         assertTrue(MonitorStepEntry.filter(entries, "", true).isEmpty());
         assertEquals(1, MonitorStepEntry.filter(entries, "minecraft:diamond", false).size());
     }

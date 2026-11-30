@@ -3,10 +3,13 @@ package com.huanghuang.rsintegration.crafting.plan;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -60,6 +63,29 @@ class PlanNodeSelectionTest extends BootstrapTest {
         PlanTreeNode after = node(Items.CRAFTING_TABLE, null);
         after.children.add(node(Items.OAK_PLANKS, "other#planks"));
         assertSame(after, selection.resolve(after));
+    }
+
+    @Test
+    void producerSelectionPrefersActiveProducerStepOverStockLeafOrReferenceCopy() {
+        ItemStack ingot = new ItemStack(Items.IRON_INGOT);
+        PlanStep oldStep = new PlanStep(new ResourceLocation("test", "old_route"), ingot, 1, List.of());
+        PlanStep newStep = new PlanStep(new ResourceLocation("test", "new_route"), ingot, 1, List.of());
+
+        PlanTreeNode before = node(Items.CRAFTING_TABLE, null);
+        PlanTreeNode producerBefore = new PlanTreeNode(IngredientKey.of(ingot), ingot, 1, 1, oldStep);
+        before.children.add(producerBefore);
+        PlanNodeSelection selection = PlanNodeSelection.capture(before, producerBefore);
+
+        PlanTreeNode after = node(Items.CRAFTING_TABLE, null);
+        PlanTreeNode stockLeaf = node(Items.IRON_INGOT, null);
+        PlanTreeNode referenceCopy = new PlanTreeNode(IngredientKey.of(ingot), ingot, 1, 1, newStep);
+        referenceCopy.referenceOnly = true;
+        PlanTreeNode producerAfter = new PlanTreeNode(IngredientKey.of(ingot), ingot, 1, 1, newStep);
+        after.children.add(stockLeaf);
+        after.children.add(referenceCopy);
+        after.children.add(producerAfter);
+
+        assertSame(producerAfter, selection.resolve(after, true));
     }
 
     private static PlanTreeNode node(Item item, String materialKey) {

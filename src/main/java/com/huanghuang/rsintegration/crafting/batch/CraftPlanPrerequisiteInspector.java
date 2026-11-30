@@ -80,7 +80,7 @@ final class CraftPlanPrerequisiteInspector {
         if (totalBotaniaMana > 0) {
             warnings.add(Component.translatable(
                     "rsi.botania.warn.total_mana_required",
-                    totalBotaniaMana));
+                    String.format("%,d", totalBotaniaMana)));
         }
 
         long totalArsSource =

@@ -1,7 +1,11 @@
-package com.huanghuang.rsintegration.mods.rs.monitor;
+package com.huanghuang.rsintegration.crafting.monitor;
 
 /** 保留三列五行，按 JEI 两侧所需空间选择展开或折叠步骤栏。 */
 public record MonitorLayout(int materialWidth, int cellWidth, int cellHeight, int detailsWidth, int railWidth) {
+    public static final int COLUMNS = 3;
+    public static final int ROWS = 5;
+    public static final int GRID_X = 7;
+    public static final int GRID_Y = 20;
     // 四列 JEI 物品加边距和控件，不能只预留原先的 52～64 像素。
     public static final int JEI_SIDE_SPACE = 90;
 
@@ -29,9 +33,13 @@ public record MonitorLayout(int materialWidth, int cellWidth, int cellHeight, in
         int leftExtension = railWidth + 4;
         return leftExtension + (viewportWidth - leftExtension - width() - 22) / 2;
     }
-    public int gridHeight() { return (cellHeight + 1) * 5 - 1; }
+    public int railLeft(int mainLeft) { return Math.max(1, mainLeft - railWidth - 4); }
+    public int cellX(int index) { return GRID_X + index % COLUMNS * (cellWidth + 1); }
+    public int cellY(int index) { return GRID_Y + index / COLUMNS * (cellHeight + 1); }
+    public int maxGridOffset(int count) { return Math.max(0, (count + COLUMNS - 1) / COLUMNS - ROWS); }
+    public int gridHeight() { return (cellHeight + 1) * ROWS - 1; }
     public int height() { return gridHeight() + 52; }
     public int footerY() { return height() - 27; }
     public int footerButtonWidth() { return Math.min(76, (materialWidth - 22) / 3); }
-    public int gridRight() { return 7 + (cellWidth + 1) * 3 - 1; }
+    public int gridRight() { return GRID_X + (cellWidth + 1) * COLUMNS - 1; }
 }

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorExecution;
 import com.refinedmods.refinedstorage.api.render.IElementDrawer;
 import com.refinedmods.refinedstorage.apiimpl.API;
 import com.refinedmods.refinedstorage.screen.CraftingMonitorScreen;
@@ -13,7 +13,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
-import java.util.List;
 import java.util.UUID;
 
 /** 兼容原生标签内部的 Task 强转；执行仍由 RSI 管理。 */
@@ -21,7 +20,7 @@ public final class RsiMonitorTask extends CraftingMonitorScreen.Task {
     private final ItemStack target;
     private final CraftProgressSnapshot snapshot;
     private final CraftMaterialView materials;
-    private final MonitorDiagnostics diagnostics;
+    private final MonitorExecution execution;
 
     public RsiMonitorTask(ItemStack target, CraftProgressSnapshot snapshot) {
         this(target, snapshot, CraftMaterialView.EMPTY);
@@ -34,23 +33,13 @@ public final class RsiMonitorTask extends CraftingMonitorScreen.Task {
         this.target = target.copy();
         this.snapshot = snapshot;
         this.materials = materials;
-        this.diagnostics = MonitorDiagnostics.from(snapshot);
+        this.execution = new MonitorExecution(this.target, snapshot, materials);
     }
 
     public UUID craftId() { return snapshot.craftId(); }
-    public Component title() { return target.getHoverName(); }
     public CraftProgressSnapshot snapshot() { return snapshot; }
     public CraftMaterialView materials() { return materials; }
-    public MonitorDiagnostics diagnostics() { return diagnostics; }
-
-    public int materialIndex(ItemStack output) {
-        if (output.isEmpty()) return -1;
-        MaterialKey key = MaterialKey.of(output);
-        for (int i = 0; i < materials.rows().size(); i++) {
-            if (key.equals(materials.rows().get(i).material())) return i;
-        }
-        return -1;
-    }
+    public MonitorExecution execution() { return execution; }
 
     @Override public void drawIcon(GuiGraphics graphics, int x, int y,
                                    IElementDrawer<ItemStack> items, IElementDrawer<FluidStack> fluids) {
@@ -58,11 +47,6 @@ public final class RsiMonitorTask extends CraftingMonitorScreen.Task {
     }
 
     @Override public void drawTooltip(Font font, GuiGraphics graphics, int x, int y) {
-        Component amount = snapshot.outputProgress().known()
-                ? Component.translatable("rsi.monitor.produced", snapshot.outputProgress().completed(), snapshot.outputProgress().total())
-                : Component.translatable("rsi.monitor.nodes", snapshot.completedNodes(), snapshot.totalNodes());
-        graphics.renderComponentTooltip(font, List.of(target.getHoverName(),
-                Component.translatable("rsi.monitor.source"), amount,
-                diagnostics.category(), diagnostics.label(), MonitorDiagnostics.timingLabel(snapshot)), x, y);
+        graphics.renderComponentTooltip(font, execution.tooltip(), x, y);
     }
 }

@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static com.huanghuang.rsintegration.crafting.plan.PlanResponseRequestState.Confirmation.BLOCKED;
 import static com.huanghuang.rsintegration.crafting.plan.PlanResponseRequestState.Confirmation.EXECUTE;
 import static com.huanghuang.rsintegration.crafting.plan.PlanResponseRequestState.Confirmation.RECALCULATE;
@@ -14,6 +17,33 @@ class PlanResponseRequestStateTest {
     private static final String POPPY = "the_long_travail:spring_game/poppy";
     private static final String DANDELION = "the_long_travail:spring_game/dandelion";
     private static final String PITCHER_PLANT = "the_long_travail:spring_game/pitcher_plant";
+
+    @Test
+    void cancelDropsTheDisplayedAndPendingPreviewWithoutSendingADebouncedRefresh() {
+        var state = new PlanResponseRequestState(10L, POPPY);
+        state.beginPreview(11L, DANDELION);
+        state.scheduleRefresh();
+        var cancelled = new ArrayList<Long>();
+        state.cancel(cancelled::add);
+        state.cancel(cancelled::add);
+
+        assertEquals(List.of(11L, 10L), cancelled);
+        assertFalse(state.waitingForPreview());
+        assertFalse(state.accept(11L, DANDELION));
+        assertEquals(BLOCKED, state.confirmation(false, false, true));
+    }
+
+    @Test
+    void cancelOnlySendsOneRequestWhenTheLatestPreviewIsDisplayed() {
+        var state = new PlanResponseRequestState(10L, POPPY);
+        state.beginPreview(11L, POPPY);
+        assertTrue(state.accept(11L, POPPY));
+        state.displayed();
+        var cancelled = new ArrayList<Long>();
+        state.cancel(cancelled::add);
+
+        assertEquals(List.of(11L), cancelled);
+    }
 
     @Test
     void rootFlowerSwitchAcceptsTheRequestedRecipeInsteadOfTheDisplayedRecipe() {
