@@ -86,6 +86,7 @@
     "minecraft.AnvilMenuAccessor",
     "refinedstorage.BaseContainerSmithingQuickMoveMixin",
     "minecraft.AbstractFurnaceAccessor",
+    "minecraft.VanillaFurnaceOutputMixin",
     "ironfurnaces.BlockIronFurnaceTileBaseMixin",
     "ironsspellbooks.SpellConfigManagerMixin",
     "itemcollectors.CollectorBlockEntityMixin",

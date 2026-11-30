@@ -62,7 +62,6 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         CALCULATING
     }
 
-    private static final int HEADER_H = ControlCenterChrome.HEADER_HEIGHT;
     private static final int TOOLBAR_H = 30;
     private static final int FOOTER_H = ControlCenterChrome.FOOTER_HEIGHT;
     private static final int CARD_H = 44;
@@ -93,7 +92,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     private CraftingThemeButton themeButton;
 
     private int panelX, panelY, panelWidth, panelHeight;
-    private int navWellX, navWellY, navWellW;
+    private ControlCenterChrome.NavLayout nav;
     private int searchX, searchY, searchW;
     private int listX, listY, listW, listH;
 
@@ -130,6 +129,15 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         var ids = new LinkedHashSet<>(PlanBackgroundClient.completedPlans().keySet());
         for (var task : PlanningProgressTracker.tasks()) ids.add(task.requestId());
         return ids.size();
+    }
+
+    public static boolean hasAttentionPlans() {
+        for (var plan : PlanBackgroundClient.completedPlans().values()) {
+            if (plan == null) continue;
+            Status status = classify(plan);
+            if (status == Status.MISSING || status == Status.BLOCKED || status == Status.DRAFT) return true;
+        }
+        return false;
     }
 
     private static int runningExecutionCount() {
@@ -293,15 +301,12 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
     protected void init() {
         clearWidgets();
         panelWidth = ControlCenterChrome.panelWidth(width);
-        panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        panelHeight = ControlCenterChrome.panelHeight(height);
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
 
         // 顶栏居中三段导航 + 右侧主题轮盘与关闭按钮
-        ControlCenterChrome.NavLayout nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
-        navWellX = nav.wellX();
-        navWellY = nav.wellY();
-        navWellW = nav.wellW();
+        nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
         int tabW = nav.tabW();
 
         themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, false));
@@ -312,7 +317,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
                         "rsi.control_center.close.body",
                         "rsi.control_center.close.hint")));
 
-        addRenderableWidget(new NavTabButton(navWellX + 2, navWellY + 2, tabW, 20,
+        addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.open"), true,
                 () -> rows.size(), () -> countByFilter(Filter.ATTENTION) > 0, b -> {})
                 .tip(PlanTooltips.action(
@@ -320,13 +325,14 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
                         "rsi.control_center.nav.plans.body",
                         "rsi.control_center.nav.current_hint")));
 
-        executionMonitorButton = addRenderableWidget(new NavTabButton(navWellX + 4 + tabW, navWellY + 2, tabW, 20,
+        executionMonitorButton = addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), false,
-                PlanningTasksScreen::runningExecutionCount, PlanningTasksScreen::hasFailedExecution,
+                host == null ? PlanningTasksScreen::runningExecutionCount : host::rsi$monitorTaskCount,
+                host == null ? PlanningTasksScreen::hasFailedExecution : host::rsi$monitorNeedsAttention,
                 b -> openExecutionMonitor()));
         updateExecutionMonitorTooltip();
 
-        addRenderableWidget(new NavTabButton(navWellX + 6 + tabW * 2, navWellY + 2, tabW, 20,
+        addRenderableWidget(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.control_center.machines"), false,
                 PlanningTasksScreen::boundMachineCount, PlanningTasksScreen::hasBlockedMachine,
                 b -> openMachines())
@@ -336,7 +342,8 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
                         "rsi.control_center.nav.switch_hint")));
 
         // 工具条：左侧拼音搜索 + 右侧 4 个状态筛选胶囊
-        int toolY = panelY + HEADER_H + 5;
+        int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
+        int toolY = panelY + headerHeight + 5;
         int chipGap = 3;
         var filters = ControlCenterChrome.layoutFilters(panelWidth - 20, 4, panelWidth >= 500 ? 64 : 52, 96);
         int chipW = filters.chipWidth();
@@ -372,9 +379,9 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
         // 列表凹槽区域
         listX = panelX + 10;
-        listY = panelY + HEADER_H + TOOLBAR_H + 5;
+        listY = panelY + headerHeight + TOOLBAR_H + 5;
         listW = panelWidth - 20;
-        listH = Math.max(48, panelHeight - HEADER_H - TOOLBAR_H - FOOTER_H - 10);
+        listH = Math.max(48, panelHeight - headerHeight - TOOLBAR_H - FOOTER_H - 10);
 
         // 底栏
         int footerBtnY = panelY + panelHeight - FOOTER_H + 6;
@@ -554,25 +561,22 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
             searchBox.setTextColorUneditable(Color.MUTED.value());
         }
 
+        int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
         ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
-                HEADER_H, FOOTER_H, partialTick);
+                headerHeight, FOOTER_H, partialTick);
 
         // 顶栏左侧图标与标题
         ControlCenterChrome.drawHubIcon(g, panelX + 10, panelY + 9, 18, 0);
-        int titleMaxW = Math.max(40, navWellX - (panelX + 34) - 8);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, title.getString(), titleMaxW),
-                panelX + 34, panelY + 8, Color.TEXT.value(), false);
         Component subtitle = monitorNotice != null ? monitorNotice : buildSubtitle();
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, subtitle.getString(), titleMaxW),
-                panelX + 34, panelY + 20,
-                monitorNotice != null ? Color.ERROR.value() : Color.MUTED.value(), false);
+        ControlCenterChrome.drawHeaderTitle(g, font, panelX + 34, panelY, nav.titleRight(), title, subtitle,
+                monitorNotice != null ? Color.ERROR.value() : Color.MUTED.value());
 
         // 顶栏居中三段导航凹槽
-        PlanUiDraw.well(g, navWellX, navWellY, navWellW, 24);
+        ControlCenterChrome.drawHeaderNav(g, nav, panelY, false);
 
         // 工具条分割线 + 搜索框凹槽
-        g.fill(panelX + 1, panelY + HEADER_H + TOOLBAR_H, panelX + panelWidth - 1,
-                panelY + HEADER_H + TOOLBAR_H + 1, Color.BORDER.value());
+        g.fill(panelX + 1, panelY + headerHeight + TOOLBAR_H, panelX + panelWidth - 1,
+                panelY + headerHeight + TOOLBAR_H + 1, Color.BORDER.value());
         PlanUiDraw.well(g, searchX, searchY, searchW, 20);
         if (searchBox != null && searchBox.isFocused()) {
             g.renderOutline(searchX, searchY, searchW, 20, Color.ACTIVE_BORDER.value());

@@ -6,9 +6,11 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.huanghuang.rsintegration.util.SharedText;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public record MonitorExecution(ItemStack target, CraftProgressSnapshot snapshot, CraftMaterialView materials,
@@ -40,14 +42,31 @@ public record MonitorExecution(ItemStack target, CraftProgressSnapshot snapshot,
                 : snapshot.totalNodes() > 0 ? (float) snapshot.completedNodes() / snapshot.totalNodes() : -1f;
         return new MonitorTaskView(snapshot.craftId(), title(), progress, diagnostics.kind(), fraction,
                 (g, x, y) -> { if (!target.isEmpty()) InkFluidRenderer.render(g, target, x, y); },
-                (font, g, x, y) -> g.renderComponentTooltip(font, tooltip(), x, y));
+                (font, g, x, y) -> g.renderComponentTooltip(font, tooltip(), x, y), null);
     }
 
     public List<Component> tooltip() {
+        ChatFormatting statusColor = switch (diagnostics.kind()) {
+            case ATTENTION -> ChatFormatting.RED;
+            case QUEUED, DEPENDENCIES -> ChatFormatting.GOLD;
+            case SUCCEEDED -> ChatFormatting.GREEN;
+            case CANCELLED -> ChatFormatting.GRAY;
+            default -> ChatFormatting.AQUA;
+        };
         Component amount = snapshot.outputProgress().known()
                 ? Component.translatable("rsi.monitor.produced", snapshot.outputProgress().completed(), snapshot.outputProgress().total())
                 : Component.translatable("rsi.monitor.nodes", snapshot.completedNodes(), snapshot.totalNodes());
-        return List.of(title(), Component.translatable("rsi.monitor.source"), amount,
-                diagnostics.category(), diagnostics.label(), MonitorDiagnostics.timingLabel(snapshot));
+        var lines = new ArrayList<Component>(6);
+        lines.add(title().copy().withStyle(statusColor));
+        lines.add(Component.translatable("rsi.monitor.source").withStyle(ChatFormatting.GRAY));
+        lines.add(amount.copy().withStyle(ChatFormatting.WHITE));
+        Component cat = diagnostics.category();
+        Component lbl = diagnostics.label();
+        lines.add(Component.translatable("rsi.monitor.diagnosis.title", cat).withStyle(statusColor));
+        if (!lbl.getString().equals(cat.getString())) {
+            lines.add(lbl.copy().withStyle(ChatFormatting.GRAY));
+        }
+        lines.add(MonitorDiagnostics.timingLabel(snapshot).copy().withStyle(ChatFormatting.GRAY));
+        return List.copyOf(lines);
     }
 }

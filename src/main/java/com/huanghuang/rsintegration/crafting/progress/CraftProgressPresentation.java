@@ -2,8 +2,6 @@ package com.huanghuang.rsintegration.crafting.progress;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanRenderEngine;
 import com.huanghuang.rsintegration.util.SharedText;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -75,9 +73,8 @@ final class CraftProgressPresentation {
         Component type = node.modTypeId().isEmpty()
                 ? Component.translatable("rsi.progress.step.machine_unknown")
                 : Component.literal(PlanRenderEngine.formatModTypeLabel(node.modTypeId()));
-        Component location = formatMachineLabel(node.machineLabel());
-        if (location.getString().isEmpty()) return type;
-        return SharedText.DETAIL_PAIR.text(type, location);
+        if (node.machineLabel().isBlank()) return type;
+        return SharedText.DETAIL_PAIR.text(type, SharedText.machineLocation(node.machineLabel()));
     }
 
     static Component machineWithReason(CraftProgressSnapshot.NodeProgress node) {
@@ -85,28 +82,6 @@ final class CraftProgressPresentation {
         if (node.reason() == CraftProgressSnapshot.Reason.NONE) return machine;
         return SharedText.DETAIL_PAIR.text(machine,
                 Component.translatable(node.reason().translationKey()));
-    }
-
-    private static Component formatMachineLabel(String label) {
-        if (label.isEmpty()) return Component.empty();
-        int at = label.indexOf('@');
-        String dimension = at >= 0 ? label.substring(0, at) : label;
-        String position = at >= 0 ? label.substring(at + 1) : "";
-        Component translated = translateDimension(dimension);
-        return position.isEmpty() ? translated
-                : SharedText.DETAIL_PAIR.text(translated, position);
-    }
-
-    private static Component translateDimension(String dimension) {
-        ResourceLocation id = ResourceLocation.tryParse(dimension);
-        if (id == null) return Component.literal(dimension);
-        String key = "dimension." + id.getNamespace() + "." + id.getPath();
-        if (I18n.exists(key)) return Component.translatable(key);
-        if (Minecraft.getInstance().level != null
-                && Minecraft.getInstance().level.dimension().location().equals(id)) {
-            return Component.translatable("rsi.progress.step.dimension.current");
-        }
-        return Component.literal(id.getPath().replace('_', ' '));
     }
 
     record Selection(List<CraftProgressSnapshot.NodeProgress> nodes, int remaining) {}

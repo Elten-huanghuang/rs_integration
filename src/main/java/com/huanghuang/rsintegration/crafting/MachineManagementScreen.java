@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
@@ -21,6 +22,7 @@ import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import net.minecraft.ChatFormatting;
@@ -28,7 +30,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -54,7 +55,6 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         FAVORITED
     }
 
-    private static final int HEADER_H = ControlCenterChrome.HEADER_HEIGHT;
     private static final int TOOLBAR_H = 30;
     private static final int FOOTER_H = ControlCenterChrome.FOOTER_HEIGHT;
     private static final int GRID_GAP = 8;
@@ -87,9 +87,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     private int panelY;
     private int panelWidth;
     private int panelHeight;
-    private int navWellX;
-    private int navWellY;
-    private int navWellW;
+    private ControlCenterChrome.NavLayout nav;
     private int searchX;
     private int searchY;
     private int searchW;
@@ -126,6 +124,17 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         this.host = host;
     }
 
+    public static int boundMachineCount() {
+        return BindingCache.getInstance().getAll().size();
+    }
+
+    public static boolean hasBlockedMachine() {
+        for (var info : BindingCache.getInstance().getAll()) {
+            if (MachinePreferenceClient.isBlocked(info)) return true;
+        }
+        return false;
+    }
+
     private static int runningExecutionCount() {
         int count = 0;
         for (CraftProgressSnapshot s : CraftProgressTracker.taskSnapshots()) {
@@ -148,10 +157,6 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         updateLayout();
 
         // 顶栏居中三段导航 + 右侧主题轮盘与关闭按钮
-        ControlCenterChrome.NavLayout nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
-        navWellX = nav.wellX();
-        navWellY = nav.wellY();
-        navWellW = nav.wellW();
         int tabW = nav.tabW();
 
         themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, false));
@@ -162,18 +167,19 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                         "rsi.control_center.close.body",
                         "rsi.control_center.close.hint")));
 
-        plansButton = addRenderableWidget(new NavTabButton(navWellX + 2, navWellY + 2, tabW, 20,
+        plansButton = addRenderableWidget(new NavTabButton(nav.tabX(0), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.open"), false,
-                PlanningTasksScreen::taskCount, null, b -> openPlans())
+                PlanningTasksScreen::taskCount, PlanningTasksScreen::hasAttentionPlans, b -> openPlans())
                 .tip(PlanTooltips.action(
                         "rsi.planning.tasks.open",
                         "rsi.control_center.nav.plans.body",
                         "rsi.control_center.nav.switch_hint")));
         plansButton.active = host == null || host.rsi$canOpenPlans();
 
-        addRenderableWidget(new NavTabButton(navWellX + 4 + tabW, navWellY + 2, tabW, 20,
+        addRenderableWidget(new NavTabButton(nav.tabX(1), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.planning.tasks.executions"), false,
-                MachineManagementScreen::runningExecutionCount, MachineManagementScreen::hasFailedExecution,
+                host == null ? MachineManagementScreen::runningExecutionCount : host::rsi$monitorTaskCount,
+                host == null ? MachineManagementScreen::hasFailedExecution : host::rsi$monitorNeedsAttention,
                 b -> {
                     if (host != null) host.rsi$setPlanPage(null);
                     else if (minecraft != null && parent instanceof CraftProgressScreen) minecraft.setScreen(parent);
@@ -184,7 +190,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                         "rsi.control_center.nav.monitor.body",
                         "rsi.control_center.nav.switch_hint")));
 
-        addRenderableWidget(new NavTabButton(navWellX + 6 + tabW * 2, navWellY + 2, tabW, 20,
+        addRenderableWidget(new NavTabButton(nav.tabX(2), nav.tabY(), tabW, 20,
                 Component.translatable("rsi.control_center.machines"), true,
                 () -> machines.size(), () -> blockedCount() > 0, b -> {})
                 .tip(PlanTooltips.action(
@@ -193,7 +199,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                         "rsi.control_center.nav.current_hint")));
 
         // 工具条：左侧拼音搜索 + 右侧状态筛选胶囊
-        int toolY = panelY + HEADER_H + 5;
+        int toolY = panelY + ControlCenterChrome.headerHeight(panelWidth) + 5;
         int chipGap = 3;
         int chipCount = view == View.ALL_BOUND ? 4 : 2;
         int preferredChip = view == View.ALL_BOUND
@@ -306,14 +312,16 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     private void updateLayout() {
         panelWidth = ControlCenterChrome.panelWidth(width);
-        panelHeight = Math.max(210, Math.min(ControlCenterChrome.PANEL_MAX_HEIGHT, height - 24));
+        panelHeight = ControlCenterChrome.panelHeight(height);
         footerHeight = FOOTER_H;
         panelX = (width - panelWidth) / 2;
         panelY = (height - panelHeight) / 2;
+        nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
+        int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
         wellX = panelX + 10;
-        wellY = panelY + HEADER_H + TOOLBAR_H + 5;
+        wellY = panelY + headerHeight + TOOLBAR_H + 5;
         wellW = Math.max(40, panelWidth - 20);
-        wellH = Math.max(TILE_HEIGHT + 12, panelHeight - HEADER_H - TOOLBAR_H - footerHeight - 10);
+        wellH = Math.max(TILE_HEIGHT + 12, panelHeight - headerHeight - TOOLBAR_H - footerHeight - 10);
         gridX = wellX + 6;
         gridY = wellY + 6;
         gridWidth = Math.max(1, wellW - 12 - 7);
@@ -424,29 +432,26 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
             searchBox.setTextColorUneditable(Color.MUTED.value());
         }
 
+        int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
         ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
-                HEADER_H, footerHeight, partialTick);
+                headerHeight, footerHeight, partialTick);
 
         // 顶栏左侧图标与标题
         ControlCenterChrome.drawHubIcon(g, panelX + 10, panelY + 9, 18, 1);
-        int titleMaxW = Math.max(40, navWellX - (panelX + 34) - 8);
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, title.getString(), titleMaxW),
-                panelX + 34, panelY + 8, Color.TEXT.value(), false);
         int blocked = blockedCount();
         Component subtitle = blocked > 0
                 ? Component.translatable("rsi.control_center.subtitle.with_blocked", machines.size(), blocked)
                 : Component.translatable(view == View.GUI_ONLY
                         ? "rsi.control_center.hint.gui" : "rsi.control_center.hint.all");
-        g.drawString(font, PlanWorkspaceChrome.fitText(font, subtitle.getString(), titleMaxW),
-                panelX + 34, panelY + 20,
-                blocked > 0 ? Color.WARNING.value() : Color.MUTED.value(), false);
+        ControlCenterChrome.drawHeaderTitle(g, font, panelX + 34, panelY, nav.titleRight(), title, subtitle,
+                blocked > 0 ? Color.WARNING.value() : Color.MUTED.value());
 
         // 顶栏居中三段导航凹槽
-        PlanUiDraw.well(g, navWellX, navWellY, navWellW, 24);
+        ControlCenterChrome.drawHeaderNav(g, nav, panelY, false);
 
         // 工具条分割线 + 搜索框凹槽
-        g.fill(panelX + 1, panelY + HEADER_H + TOOLBAR_H, panelX + panelWidth - 1,
-                panelY + HEADER_H + TOOLBAR_H + 1, Color.BORDER.value());
+        g.fill(panelX + 1, panelY + headerHeight + TOOLBAR_H, panelX + panelWidth - 1,
+                panelY + headerHeight + TOOLBAR_H + 1, Color.BORDER.value());
         PlanUiDraw.well(g, searchX, searchY, searchW, 20);
         if (searchBox != null && searchBox.isFocused()) {
             g.renderOutline(searchX, searchY, searchW, 20, Color.ACTIVE_BORDER.value());
@@ -954,7 +959,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
     }
 
     static String dimensionLabel(ResourceLocation dimension) {
-        return Language.getInstance().getOrDefault(dimension.toLanguageKey("dimension"), dimension.toString());
+        return SharedText.dimensionName(dimension).getString();
     }
 
     private Component displayComponent(BindingInfo info) {

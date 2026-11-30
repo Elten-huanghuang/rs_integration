@@ -97,6 +97,16 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     @Override
     protected boolean supportsNetworkOutputReception() { return kind == MachineKind.FURNACE && acceptsFixedOutput(); }
 
+    private void activateFurnaceOutput() {
+        if (production == null) return;
+        production.activate();
+        if (outputBatch() != null && furnaceBE instanceof FurnaceOutputHook hook) {
+            // Receive from the owning furnace before a neighboring importer can
+            // route the output to a different batch waiting for the same item.
+            hook.rsi$setAfterCooking(this::collectFurnaceOutput);
+        }
+    }
+
     private void transferAvailable(ServerLevel playerLevel) {
         if (outputBatch() == null || outputBatch().closed()) return;
         ServerLevel level = resolveMachineLevel(playerLevel);
@@ -164,12 +174,12 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.pendingResult = ItemStack.EMPTY;
         this.craftDone = false;
         this.startFailureDetail = null;
+        resetFurnaceOwnership();
         this.furnaceBE = null;
         this.plannedFurnaceOperations = 1;
         this.activeFurnaceOperations = 1;
         this.activeVirtualOperations = 1;
         this.pendingVirtualResults.clear();
-        resetFurnaceOwnership();
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
@@ -672,7 +682,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             return false;
         }
 
-        if (production != null) production.activate();
+        activateFurnaceOutput();
         furnaceBE.setChanged();
         myLevel.sendBlockUpdated(myPos,
                 myLevel.getBlockState(myPos), myLevel.getBlockState(myPos), 3);
@@ -699,7 +709,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             return false;
         }
 
-        if (production != null) production.activate();
+        activateFurnaceOutput();
         furnaceBE.setChanged();
         myLevel.sendBlockUpdated(myPos,
                 myLevel.getBlockState(myPos), myLevel.getBlockState(myPos), 3);
@@ -911,6 +921,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     }
 
     private void resetFurnaceOwnership() {
+        if (furnaceInventoryLease && furnaceBE instanceof FurnaceOutputHook hook) hook.rsi$setAfterCooking(null);
         furnaceInventoryLease = false;
         baselineFurnaceFuel = ItemStack.EMPTY;
         suppliedFurnaceInput = ItemStack.EMPTY;
@@ -1042,6 +1053,19 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         if (output.isEmpty() || output.getCount() < output.getMaxStackSize()) {
             refillFuelWhileWorking(furnaceBE);
         }
+    }
+
+    @Override
+    public String describeExecutionState() {
+        if (kind != MachineKind.FURNACE || furnaceBE == null || furnaceBE.isRemoved()) {
+            return super.describeExecutionState();
+        }
+        var batch = outputBatch();
+        String receipt = batch == null ? "legacy" : batch.received("vanilla:primary") + " received, "
+                + batch.remaining("vanilla:primary") + " missing";
+        int cookTicks = furnaceBE instanceof AbstractFurnaceAccessor timer ? timer.rsi$getCookingProgress() : -1;
+        return "input=" + furnaceBE.getItem(0) + " fuel=" + furnaceBE.getItem(1) + " output=" + furnaceBE.getItem(2)
+                + " burnTicks=" + readLitTime(furnaceBE) + " cookTicks=" + cookTicks + " receipt=" + receipt;
     }
 
     @NotNull
@@ -1272,6 +1296,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     @Override
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
         releaseCampfireOperation();
+        resetFurnaceOwnership();
     }
 
     @Override

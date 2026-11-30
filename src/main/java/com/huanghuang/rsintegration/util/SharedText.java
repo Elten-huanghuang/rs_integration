@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.util;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 
 /** 多个功能共享的文案。保留翻译组件，由游戏按当前语言渲染。 */
 public enum SharedText {
@@ -43,5 +44,18 @@ public enum SharedText {
 
     public static String machineTypeKey(String typeId) {
         return "rsi.batch.mod." + typeId;
+    }
+
+    public static MutableComponent dimensionName(ResourceLocation dimension) {
+        return Component.translatableWithFallback(dimension.toLanguageKey("dimension"), dimension.toString());
+    }
+
+    public static Component machineLocation(String label) {
+        int separator = label.indexOf('@');
+        if (separator < 0) return Component.literal(label);
+        var dimension = ResourceLocation.tryParse(label.substring(0, separator).strip());
+        if (dimension == null) return Component.literal(label);
+        String position = label.substring(separator + 1).strip();
+        return position.isEmpty() ? dimensionName(dimension) : DETAIL_PAIR.text(dimensionName(dimension), position);
     }
 }

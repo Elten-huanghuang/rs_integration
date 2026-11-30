@@ -74,8 +74,16 @@ class MonitorStepEntryTest extends BootstrapTest {
         assertEquals(-1, entry.completedFraction());
         assertTrue(entry.active());
         assertEquals(0, entry.priority());
-        assertArrayEquals(new Object[]{"2147483647", "2147483647", "15"},
-                ((TranslatableContents) entry.counts().getContents()).getArgs());
+        var counts = entry.counts().getSiblings().stream()
+                .map(Component::getContents)
+                .filter(TranslatableContents.class::isInstance)
+                .map(TranslatableContents.class::cast)
+                .toList();
+        assertEquals(List.of("missing", "processing", "crafting", "scheduled", "available").stream()
+                        .map(key -> "rsi.monitor.material.short." + key).toList(),
+                counts.stream().map(TranslatableContents::getKey).toList());
+        assertEquals(List.of("4", "2.1G", "2.1G", "15", "8"),
+                counts.stream().map(count -> count.getArgs()[0]).toList());
         assertEquals(element.getTooltip(), entry.tooltip());
     }
 
@@ -90,7 +98,6 @@ class MonitorStepEntryTest extends BootstrapTest {
         var queued = MonitorStepEntry.forRsi(snapshot(List.of(node(2, NodeState.READY, Reason.MACHINE_BUSY, 0, 10, 0)))).get(0);
         assertEquals("rsi.common.detail_pair", ((TranslatableContents) running.machine().getContents()).getKey());
         assertEquals("rsi.monitor.machine_candidate", ((TranslatableContents) queued.machine().getContents()).getKey());
-        assertTrue(running.tooltip().stream().anyMatch(line -> line.getString().equals("furnace @ 1,2,3")));
         assertArrayEquals(new Object[]{Component.translatableWithFallback("rsi.batch.mod.vanilla_furnace", "vanilla furnace"), "1,2,3"},
                 ((TranslatableContents) running.machine().getContents()).getArgs());
     }
@@ -112,7 +119,7 @@ class MonitorStepEntryTest extends BootstrapTest {
 
     private static NodeProgress node(int id, NodeState state, Reason reason, int completed, int total, int running) {
         return new NodeProgress(id, state, "test:step_" + id, "vanilla_furnace", new ItemStack(Items.IRON_INGOT),
-                completed, total, running, "furnace @ 1,2,3", reason, "", false);
+                completed, total, running, "minecraft:overworld@1,2,3", reason, "", false);
     }
 
     private static CraftProgressSnapshot snapshot(List<NodeProgress> nodes) {

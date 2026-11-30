@@ -63,14 +63,27 @@ public final class RsMonitorServer {
 
     private static void synchronizeMaterials(ServerPlayer player, CraftingMonitorContainerMenu menu,
                                               MonitorScopeState state, List<AsyncCraftChain> chains) {
+        if (chains.isEmpty()) return;
         UUID selected = menu.getCraftingMonitor().getTabSelected().orElse(null);
-        if (selected == null) return;
-        for (AsyncCraftChain chain : chains) if (selected.equals(chain.getCraftId())) {
-            if (!state.materials().shouldSample(selected, chain.monitorMaterialRevision())) return;
-            var packet = state.materials().update(menu.containerId, state.current().session(), selected, chain.monitorMaterialView());
-            if (packet != null) NetworkHandler.CHANNEL.sendTo(packet, player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
-            return;
+        AsyncCraftChain target = resolveMaterialTarget(selected, menu.getCraftingMonitor().getTasks().isEmpty(), chains);
+        if (target == null) return;
+        UUID craftId = target.getCraftId();
+        if (!state.materials().shouldSample(craftId, target.monitorMaterialRevision())) return;
+        var packet = state.materials().update(menu.containerId, state.current().session(), craftId, target.monitorMaterialView());
+        if (packet != null) NetworkHandler.CHANNEL.sendTo(packet, player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
+    }
+
+    /** 优先同步服务端已选中的 RSI 任务；首次打开或旧选中已结束且无 RS 原生任务时，立即同步首个可见任务避免空等。 */
+    @Nullable
+    static AsyncCraftChain resolveMaterialTarget(@Nullable UUID selected, boolean noNativeTasks,
+                                                 List<AsyncCraftChain> chains) {
+        if (chains.isEmpty()) return null;
+        if (selected != null) {
+            for (AsyncCraftChain chain : chains) {
+                if (selected.equals(chain.getCraftId())) return chain;
+            }
         }
+        return noNativeTasks ? chains.get(0) : null;
     }
 
     public static void cancel(ServerPlayer player, RsMonitorCancelPacket packet) {

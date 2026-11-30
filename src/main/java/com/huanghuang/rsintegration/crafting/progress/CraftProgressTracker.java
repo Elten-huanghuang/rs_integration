@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -208,6 +209,17 @@ public final class CraftProgressTracker {
     public static boolean isVisible() { return visible; }
 
     static CraftFailureHistory.Entry failure(UUID id) { return FAILURES.get(id); }
+
+    public static boolean hasFailure(@Nullable UUID id) {
+        return id != null && FAILURES.get(id) != null;
+    }
+
+    @Nullable
+    public static Screen createFailureScreen(@Nullable Screen parent, @Nullable UUID id, @Nullable Runnable onCloseAction) {
+        if (id == null) return null;
+        CraftFailureHistory.Entry entry = FAILURES.get(id);
+        return entry == null ? null : new CraftFailureScreen(parent, entry, onCloseAction);
+    }
 
     static long sessionGeneration() { return sessionGeneration; }
 

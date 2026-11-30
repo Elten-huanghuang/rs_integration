@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Node
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -87,7 +88,7 @@ public final class MonitorDependencyDetails {
         }
         rows.add(new Row(Component.translatable("rsi.monitor.wait.machine"),
                 node.machineLabel().isBlank() ? Component.translatable("rsi.monitor.wait.no_machine")
-                        : Component.literal(node.machineLabel()), ItemStack.EMPTY, -1));
+                        : SharedText.machineLocation(node.machineLabel()), ItemStack.EMPTY, -1));
         var cycle = node.machineProgress();
         if (cycle.known()) rows.add(new Row(Component.translatable("rsi.monitor.cycle.progress", cycle.percent()),
                 Component.translatable("rsi.monitor.cycle.coverage", cycle.reportingMachines(), cycle.activeMachines()), ItemStack.EMPTY, -1));

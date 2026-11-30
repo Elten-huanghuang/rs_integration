@@ -1,45 +1,148 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
-/** 保留三列五行，按 JEI 两侧所需空间选择展开或折叠步骤栏。 */
-public record MonitorLayout(int materialWidth, int cellWidth, int cellHeight, int detailsWidth, int railWidth) {
-    public static final int COLUMNS = 3;
-    public static final int ROWS = 5;
-    public static final int GRID_X = 7;
-    public static final int GRID_Y = 20;
-    // 四列 JEI 物品加边距和控件，不能只预留原先的 52～64 像素。
-    public static final int JEI_SIDE_SPACE = 90;
+import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
+import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
 
-    public static MonitorLayout forViewport(int width, int height) {
-        // 26 为任务栏间隔和右侧按钮，剩余预算才属于三个面板。
-        int budget = width - 2 * JEI_SIDE_SPACE - 26;
-        if (budget >= 310 + 166 + 96 && height >= 300) {
-            return new MonitorLayout(310, 92, 35, 166, 96);
-        }
-        if (budget >= 254 + 146 + 86) {
-            return new MonitorLayout(254, 73, 29, 146, 86);
-        }
-        if (budget >= 214 + 126 + 30) {
-            return new MonitorLayout(214, 60, 29, 126, Math.min(86, budget - 214 - 126));
-        }
-        // 小视口通过侧按钮查看步骤，材料和任务仍能直接操作。
-        int materialWidth = budget >= 254 + 30 ? 254 : budget >= 214 + 30 ? 214 : 184;
-        int cellWidth = materialWidth == 254 ? 73 : materialWidth == 214 ? 60 : 50;
-        return new MonitorLayout(materialWidth, cellWidth, 29, 0,
-                Math.max(30, Math.min(66, budget - materialWidth)));
+/**
+ * 统一单窗体三栏监控器布局（与计划列表、绑定机器完全同宽同高，切换顶部页签零跳动）：
+ * 顶部居中三段导航栏 + 中部（左任务栏 | 中概览与三列材料网格 | 右步骤详情与诊断）+ 统一底栏。
+ * 小视口自动折叠右栏并在中栏顶部提供原地切换。
+ */
+public record MonitorLayout(int width, int height, int railWidth, int materialWidth,
+                            int cellWidth, int rows, int detailsWidth,
+                            int overviewHeight, int colHeaderHeight) {
+    public static final int COLUMNS = 3;
+    public static final int FOOTER_HEIGHT = ControlCenterChrome.FOOTER_HEIGHT;
+    public static final int PAD_X = 10;
+    public static final int PAD_TOP = 6;
+    public static final int PAD_BOTTOM = 6;
+    public static final int COL_GAP = 6;
+    public static final int OVERVIEW_GAP = 4;
+    public static final int WELL_PAD = 4;
+    public static final int CELL_GAP = 1;
+    public static final int BAR_GAP = ScrollBarStyle.CONTENT_GAP;
+    public static final int GRID_BAR_WIDTH = ScrollBarStyle.WIDTH;
+    private static final int MIN_CELL_HEIGHT = 21;
+    private static final int MAX_CELL_HEIGHT = 35;
+    private static final int PREFERRED_CELL_HEIGHT = 29;
+    private static final int THREE_COLUMN_PANEL_WIDTH = 460;
+
+    public static MonitorLayout forViewport(int viewportWidth, int viewportHeight) {
+        // 与计划列表、绑定机器共享完全一致的主窗体尺寸，保证顶部三段页签切换时不缩放、不跳位
+        return forPanelWidth(ControlCenterChrome.panelWidth(viewportWidth), viewportHeight);
     }
-    public int width() { return materialWidth + detailsWidth; }
-    /** 任务栏、主面板和右侧按钮一起居中，防止加宽左栏后越界。 */
+
+    public static MonitorLayout forViewport(int viewportWidth, int viewportHeight, boolean jeiLoaded) {
+        return forPanelWidth(ControlCenterChrome.panelWidth(viewportWidth, jeiLoaded), viewportHeight);
+    }
+
+    private static MonitorLayout forPanelWidth(int panelW, int viewportHeight) {
+        int panelH = ControlCenterChrome.panelHeight(viewportHeight);
+        int innerW = Math.max(180, panelW - PAD_X * 2);
+        int gridChromeW = WELL_PAD * 2 + (COLUMNS - 1) * CELL_GAP + BAR_GAP + GRID_BAR_WIDTH;
+
+        int railWidth;
+        int materialWidth;
+        int cellWidth;
+        int detailsWidth;
+
+        if (panelW >= THREE_COLUMN_PANEL_WIDTH) {
+            int colsW = innerW - COL_GAP * 2;
+            railWidth = Math.max(80, Math.min(102, colsW * 18 / 100));
+            int targetDetails = Math.max(142, Math.min(166, colsW * 29 / 100));
+            int materialBudget = colsW - railWidth - targetDetails;
+            cellWidth = (materialBudget - gridChromeW) / COLUMNS;
+            materialWidth = gridChromeW + COLUMNS * cellWidth;
+            detailsWidth = colsW - railWidth - materialWidth;
+        } else {
+            detailsWidth = 0;
+            int colsW = innerW - COL_GAP;
+            int targetRail = Math.max(64, Math.min(124, colsW * 24 / 100));
+            railWidth = Math.min(targetRail, colsW - gridChromeW - COLUMNS * 44);
+            materialWidth = colsW - railWidth;
+            cellWidth = (materialWidth - gridChromeW) / COLUMNS;
+        }
+
+        int bodyH = panelH - ControlCenterChrome.headerHeight(panelW) - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM;
+        int overviewHeight = 32;
+        int colHeaderHeight = 13;
+        int gridHeight = bodyH - overviewHeight - OVERVIEW_GAP - colHeaderHeight - WELL_PAD * 2;
+        int heightWithGap = gridHeight + CELL_GAP;
+        int maxRowPitch = Math.min(MAX_CELL_HEIGHT, cellWidth * 2 / 3) + CELL_GAP;
+        int compactRows = Math.min(3, heightWithGap / (MIN_CELL_HEIGHT + CELL_GAP));
+        int preferredRows = heightWithGap / (PREFERRED_CELL_HEIGHT + CELL_GAP);
+        int rowsToFit = (heightWithGap + maxRowPitch - 1) / maxRowPitch;
+        int rows = Math.max(rowsToFit, Math.max(compactRows, preferredRows));
+
+        return new MonitorLayout(panelW, panelH, railWidth, materialWidth, cellWidth, rows,
+                detailsWidth, overviewHeight, colHeaderHeight);
+    }
+
     public int mainLeft(int viewportWidth) {
-        int leftExtension = railWidth + 4;
-        return leftExtension + (viewportWidth - leftExtension - width() - 22) / 2;
+        return (viewportWidth - width) / 2;
     }
-    public int railLeft(int mainLeft) { return Math.max(1, mainLeft - railWidth - 4); }
-    public int cellX(int index) { return GRID_X + index % COLUMNS * (cellWidth + 1); }
-    public int cellY(int index) { return GRID_Y + index / COLUMNS * (cellHeight + 1); }
-    public int maxGridOffset(int count) { return Math.max(0, (count + COLUMNS - 1) / COLUMNS - ROWS); }
-    public int gridHeight() { return (cellHeight + 1) * ROWS - 1; }
-    public int height() { return gridHeight() + 52; }
-    public int footerY() { return height() - 27; }
-    public int footerButtonWidth() { return Math.min(76, (materialWidth - 22) / 3); }
-    public int gridRight() { return GRID_X + (cellWidth + 1) * COLUMNS - 1; }
+
+    public int mainTop(int viewportHeight) {
+        return (viewportHeight - height) / 2;
+    }
+
+    public int nativeSideButtonX(int viewportWidth) {
+        return mainLeft(viewportWidth) + width + ControlCenterChrome.NATIVE_SIDE_BUTTON_GAP;
+    }
+
+    public int headerHeight() { return ControlCenterChrome.headerHeight(width); }
+    public int bodyTop() { return headerHeight() + PAD_TOP; }
+    public int bodyHeight() { return height - headerHeight() - FOOTER_HEIGHT - PAD_TOP - PAD_BOTTOM; }
+    public int footerTop() { return height - FOOTER_HEIGHT; }
+    public int footerY() { return footerTop() + (FOOTER_HEIGHT - 20) / 2; }
+
+    // ── 左栏：运行任务列表（窗体内部坐标） ──────────────────────────────────
+    public int railX() { return PAD_X; }
+    public int railY() { return bodyTop(); }
+    public int railHeight() { return bodyHeight(); }
+
+    // ── 中栏：选中任务概览条 + 三列材料网格 ─────────────────────────────────
+    public int centerX() { return PAD_X + railWidth + COL_GAP; }
+    public int overviewX() { return centerX(); }
+    public int overviewY() { return bodyTop(); }
+    public int overviewWidth() { return materialWidth; }
+
+    public int gridHeaderY() { return bodyTop() + overviewHeight + OVERVIEW_GAP; }
+    public int gridWellX() { return centerX(); }
+    public int gridWellY() { return gridHeaderY() + colHeaderHeight; }
+    public int gridWellWidth() { return materialWidth; }
+    public int gridWellHeight() { return bodyHeight() - overviewHeight - OVERVIEW_GAP - colHeaderHeight; }
+
+    public int gridX() { return gridWellX() + WELL_PAD; }
+    public int gridY() { return gridWellY() + WELL_PAD; }
+    public int gridWidth() { return COLUMNS * cellWidth + (COLUMNS - 1) * CELL_GAP; }
+    public int gridRight() { return gridX() + gridWidth(); }
+    public int gridHeight() { return gridWellHeight() - WELL_PAD * 2; }
+    public int gridScrollbarX() { return gridWellX() + gridWellWidth() - WELL_PAD - GRID_BAR_WIDTH; }
+    public int gridScrollbarHeight() { return gridHeight(); }
+
+    public boolean overGrid(double localX, double localY) {
+        return localX >= gridWellX() && localX < gridWellX() + gridWellWidth()
+                && localY >= gridWellY() && localY < gridWellY() + gridWellHeight();
+    }
+
+    public int cellX(int index) { return gridX() + (index % COLUMNS) * (cellWidth + CELL_GAP); }
+    public int cellY(int index) { return gridY() + rowOffset(index / COLUMNS); }
+    public int cellHeight(int index) {
+        int row = index / COLUMNS;
+        return rowOffset(row + 1) - rowOffset(row) - CELL_GAP;
+    }
+
+    private int rowOffset(int row) {
+        return row * (gridHeight() + CELL_GAP) / rows;
+    }
+
+    public static int materialRows(int count) { return (count + COLUMNS - 1) / COLUMNS; }
+    public int maxGridOffset(int count) { return Math.max(0, materialRows(count) - rows); }
+
+    // ── 右栏：步骤详情与诊断（宽视口独立右栏，窄视口复用中栏） ──────────────
+    public int detailsX() { return detailsWidth > 0 ? centerX() + materialWidth + COL_GAP : centerX(); }
+    public int detailsY() { return bodyTop(); }
+    public int detailsPanelWidth() { return detailsWidth > 0 ? detailsWidth : materialWidth; }
+    public int detailsHeight() { return bodyHeight(); }
 }

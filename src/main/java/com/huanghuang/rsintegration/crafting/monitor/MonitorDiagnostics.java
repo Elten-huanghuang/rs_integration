@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
+import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -96,6 +99,10 @@ public record MonitorDiagnostics(Kind kind, Reason reason, int count, Set<String
     public Component label() { return groupLabel(kind, reason, count); }
 
     public Component category() {
+        return category(kind);
+    }
+
+    public static Component category(Kind kind) {
         return Component.translatable("rsi.monitor.diagnosis." + kind.name().toLowerCase(Locale.ROOT));
     }
 
@@ -153,6 +160,33 @@ public record MonitorDiagnostics(Kind kind, Reason reason, int count, Set<String
         if (!timing.known()) return Component.translatable("rsi.monitor.timing_unknown");
         return snapshot.isTerminal() ? Component.translatable("rsi.monitor.timing_finished", duration(timing.elapsedMillis()))
                 : Component.translatable("rsi.monitor.timing", duration(timing.elapsedMillis()), duration(timing.sinceProgressMillis()));
+    }
+
+    public static Component elapsedLabel(long elapsedMillis) {
+        return elapsedMillis < 0 ? Component.translatable("rsi.monitor.timing_unknown")
+                : Component.translatable("rsi.monitor.overview_elapsed", duration(elapsedMillis));
+    }
+
+    static String fitElapsedLabel(Font font, Component label, int width) {
+        String text = label.getString();
+        if (font.width(text) > width && label.getContents() instanceof TranslatableContents translated
+                && translated.getKey().equals("rsi.monitor.overview_elapsed")
+                && translated.getArgs().length == 1 && translated.getArgs()[0] instanceof String elapsed) {
+            text = elapsed;
+        }
+        return PlanWorkspaceChrome.fitText(font, text, width);
+    }
+
+    static String fitTimingLabel(Font font, CraftProgressSnapshot snapshot, int width) {
+        String full = timingLabel(snapshot).getString();
+        var timing = snapshot.timing();
+        if (!timing.known() || font.width(full) <= width) {
+            return PlanWorkspaceChrome.fitText(font, full, width);
+        }
+        String duration = duration(timing.elapsedMillis());
+        String elapsed = Component.translatable(snapshot.isTerminal()
+                ? "rsi.monitor.overview_total_time" : "rsi.monitor.overview_elapsed", duration).getString();
+        return PlanWorkspaceChrome.fitText(font, font.width(elapsed) <= width ? elapsed : duration, width);
     }
 
     static String duration(long millis) {

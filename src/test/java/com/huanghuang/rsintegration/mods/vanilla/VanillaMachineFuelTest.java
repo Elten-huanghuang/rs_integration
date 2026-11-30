@@ -379,6 +379,38 @@ class VanillaMachineFuelTest extends BootstrapTest {
     }
 
     @Test
+    void furnaceClaimsItsOwnOutputBeforeAnImporterCanCreditAnotherBatch() {
+        stock(64);
+        var iron = new ItemStack(Items.IRON_INGOT);
+        var resource = TaskOutputReception.resource(iron);
+        var network = new Object();
+        try (var other = TaskOutputReception.open(); var own = TaskOutputReception.open()) {
+            other.bindNetwork(network, () -> true);
+            other.prepare(List.of(new TaskOutputReception.Demand("iron", resource, 2, 2))).activate();
+            own.bindNetwork(network, () -> true);
+            delegate.bindProduction(own.writer());
+            assertTrue(start(2));
+
+            for (int i = 1; i <= 2; i++) {
+                furnace.setItem(0, i == 2 ? ItemStack.EMPTY : new ItemStack(Items.IRON_ORE));
+                furnace.setItem(2, iron.copy());
+                assertNotNull(furnace.afterCooking);
+                furnace.afterCooking.run();
+                var outputForImporter = furnace.getItem(2);
+                assertTrue(outputForImporter.isEmpty());
+                assertEquals(i, own.received(resource));
+                assertEquals(0, other.received(resource));
+            }
+
+            assertEquals(CraftPhase.WORKING, observe(1));
+            assertEquals(CraftPhase.DONE, observe(2));
+            assertEquals(2, own.drainStacks().get(0).getCount());
+            delegate.cleanup(player);
+            assertNull(furnace.afterCooking);
+        }
+    }
+
+    @Test
     void oldEntryWithoutReceptionStillReturnsTheActualSlotOutput() {
         stock(64);
         assertTrue(start(2));
@@ -503,9 +535,10 @@ class VanillaMachineFuelTest extends BootstrapTest {
         field.set(delegate, value);
     }
 
-    private static final class TestFurnace extends FurnaceBlockEntity implements AbstractFurnaceAccessor {
+    private static final class TestFurnace extends FurnaceBlockEntity implements AbstractFurnaceAccessor, FurnaceOutputHook {
         private int progress;
         private Runnable onInputInserted;
+        private Runnable afterCooking;
 
         private TestFurnace() {
             super(POS, Blocks.FURNACE.defaultBlockState());
@@ -520,5 +553,6 @@ class VanillaMachineFuelTest extends BootstrapTest {
         @Override public int rsi$getCookingProgress() { return progress; }
         @Override public int rsi$getCookingTotalTime() { return 200; }
         @Override public int rsi$callGetBurnDuration(ItemStack stack) { return stack.is(Items.COAL) ? 1600 : 0; }
+        @Override public void rsi$setAfterCooking(Runnable listener) { afterCooking = listener; }
     }
 }
