@@ -79,7 +79,7 @@ public final class CraftStatusRequestPacket {
         BatchCraftNetworkHandler.CHANNEL.sendTo(
                 new CraftStartedPacket(chain.getCraftId(), chain.stepsCount(),
                         chain.isGraphExecution(), chain.displayTarget(), chain.outputProgress(),
-                        chain.confirmedPreviewRequestId()),
+                        chain.confirmedPreviewRequestId(), chain.monitorStorageReference()),
                 player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         BatchCraftNetworkHandler.CHANNEL.sendTo(
                 new CraftProgressPacket(chain.nextSentStatusSnapshot()),

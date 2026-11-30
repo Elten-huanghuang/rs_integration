@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
@@ -24,6 +25,7 @@ public final class CraftProgressTracker {
 
     private static final Map<UUID, CraftProgressSnapshot> ACTIVE = new LinkedHashMap<>();
     private static final Map<UUID, ItemStack> TARGETS = new LinkedHashMap<>();
+    private static final Map<UUID, StorageReference> NETWORKS = new LinkedHashMap<>();
     private static final Map<UUID, Long> TERMINAL_SINCE = new LinkedHashMap<>();
     private static final Map<UUID, Long> LAST_UPDATED = new LinkedHashMap<>();
     private static final CraftFailureHistory FAILURES = new CraftFailureHistory();
@@ -45,6 +47,7 @@ public final class CraftProgressTracker {
                         CraftProgressSnapshot.Result.RUNNING, CraftProgressSnapshot.Reason.NONE,
                         0, packet.totalNodes(), 0, null, List.of(), packet.outputProgress()));
         TARGETS.put(packet.craftId(), packet.target());
+        if (packet.network() != null) NETWORKS.put(packet.craftId(), packet.network());
         LAST_UPDATED.putIfAbsent(packet.craftId(), Util.getMillis());
     }
 
@@ -61,7 +64,8 @@ public final class CraftProgressTracker {
             if (snapshot.result() == CraftProgressSnapshot.Result.FAILED) {
                 ItemStack target = target(snapshot.craftId());
                 return FAILURES.record(snapshot, target,
-                        CraftFailureContext.capture(snapshot, target, GRAPH_MODES.get(snapshot.craftId())));
+                        CraftFailureContext.capture(snapshot, target, GRAPH_MODES.get(snapshot.craftId())),
+                        NETWORKS.get(snapshot.craftId()));
             }
         }
         return false;
@@ -111,6 +115,7 @@ public final class CraftProgressTracker {
             if (now - entry.getValue() > TERMINAL_TIMEOUT_MS) {
                 ACTIVE.remove(entry.getKey());
                 TARGETS.remove(entry.getKey());
+                NETWORKS.remove(entry.getKey());
                 GRAPH_MODES.remove(entry.getKey());
                 LAST_UPDATED.remove(entry.getKey());
                 return true;
@@ -133,6 +138,12 @@ public final class CraftProgressTracker {
     public static ItemStack target(UUID craftId) {
         ItemStack target = TARGETS.get(craftId);
         return target == null ? FAILURES.target(craftId) : target.copy();
+    }
+
+    @Nullable public static StorageReference network(UUID craftId) {
+        var network = NETWORKS.get(craftId);
+        var failure = network == null ? FAILURES.get(craftId) : null;
+        return failure == null ? network : failure.network();
     }
 
     public static Collection<CraftProgressSnapshot> taskSnapshots() {
@@ -158,6 +169,7 @@ public final class CraftProgressTracker {
         GRAPH_MODES.remove(craftId);
         ACTIVE.remove(craftId);
         TARGETS.remove(craftId);
+        NETWORKS.remove(craftId);
         TERMINAL_SINCE.remove(craftId);
         LAST_UPDATED.remove(craftId);
     }
@@ -177,6 +189,7 @@ public final class CraftProgressTracker {
     public static void clear() {
         ACTIVE.clear();
         TARGETS.clear();
+        NETWORKS.clear();
         TERMINAL_SINCE.clear();
         LAST_UPDATED.clear();
         nextStatusRequest = 0L;

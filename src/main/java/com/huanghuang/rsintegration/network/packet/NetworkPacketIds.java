@@ -156,8 +156,10 @@ public final class NetworkPacketIds {
     public static final int RS_MONITOR_MATERIALS = 169;
     public static final int RS_OPEN_CRAFTING_MONITOR = 170;
     public static final int RS_RETURN_TO_CRAFTING_TERMINAL = 171;
-    public static final int RS_OPEN_MONITOR_FOR_CRAFT = 172;
-    public static final int RS_MONITOR_NAVIGATION_RESULT = 173;
+    public static final int OPEN_EXECUTION_MONITOR = 172;
+    public static final int MONITOR_NAVIGATION_RESULT = 173;
     public static final int RS_NETWORK_MONITOR_SELECT = 174;
     public static final int MACHINE_RENAME = 175;
+    public static final int MONITOR_MATERIALS_REQUEST = 176;
+    public static final int MONITOR_MATERIALS_RESPONSE = 177;
 }

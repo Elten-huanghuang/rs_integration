@@ -1,17 +1,11 @@
-package com.huanghuang.rsintegration.mods.rs.monitor;
+package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.util.PinyinUtil;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
 import com.huanghuang.rsintegration.util.SharedText;
-import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -73,43 +67,6 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
                     title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
                     + " " + node.modTypeId() + " " + node.machineLabel() + " " + state.getString(), rank, active,
                     node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
-        }
-        return List.copyOf(entries);
-    }
-
-    public static List<MonitorStepEntry> forNative(List<ICraftingMonitorElement> elements) {
-        var entries = new ArrayList<MonitorStepEntry>();
-        for (int index = 0; index < elements.size(); index++) {
-            var original = elements.get(index);
-            var base = original instanceof MonitorErrorAccessor error ? error.rsi$base() : original;
-            ItemStack item = base instanceof MonitorItemAccessor accessor ? accessor.rsi$stack() : ItemStack.EMPTY;
-            FluidStack fluid = base instanceof MonitorFluidAccessor accessor ? accessor.rsi$stack() : FluidStack.EMPTY;
-            var tooltip = original.getTooltip();
-            Component title = !item.isEmpty() ? item.getHoverName() : !fluid.isEmpty() ? fluid.getDisplayName()
-                    : tooltip.isEmpty() ? Component.literal(original.getId().toString()) : tooltip.get(0);
-            String resource = !item.isEmpty() ? String.valueOf(ForgeRegistries.ITEMS.getKey(item.getItem()))
-                    : !fluid.isEmpty() ? String.valueOf(ForgeRegistries.FLUIDS.getKey(fluid.getFluid())) : original.getId().toString();
-            boolean error = original instanceof MonitorErrorAccessor;
-            Component state = Component.translatable("rsi.monitor.native_details");
-            Component counts = Component.empty();
-            int rank = error ? 0 : 3;
-            boolean active = true;
-            if (base instanceof MonitorAmountsAccessor amount) {
-                long running = Math.max(0L, amount.rsi$processing()) + Math.max(0L, amount.rsi$crafting());
-                long pending = Math.max(0L, amount.rsi$scheduled());
-                long missing = Math.max(0L, amount.rsi$missing());
-                active = error || running > 0 || pending > 0 || missing > 0;
-                rank = error || missing > 0 ? 0 : running > 0 ? 1 : active ? 3 : 4;
-                state = Component.translatable(error || missing > 0 ? "rsi.monitor.native_blocked"
-                        : running > 0 ? "rsi.monitor.native_running" : active ? "rsi.monitor.native_pending" : "rsi.monitor.native_stored");
-                String unit = fluid.isEmpty() ? "" : " mB";
-                counts = Component.translatable("rsi.monitor.native_counts", Math.max(0, amount.rsi$processing()) + unit,
-                        Math.max(0, amount.rsi$crafting()) + unit, pending + unit);
-                if (!active) counts = Component.translatable("rsi.monitor.native_stored_count", Math.max(0, amount.rsi$stored()) + unit);
-            }
-            entries.add(new MonitorStepEntry(resource + ":" + original.baseElementHashCode(), index,
-                    item, fluid, title, state, counts, Component.empty(), List.copyOf(tooltip), title.getString() + " " + resource,
-                    rank, active, -1));
         }
         return List.copyOf(entries);
     }

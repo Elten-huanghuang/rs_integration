@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
@@ -175,7 +176,8 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
                 MachineManagementScreen::runningExecutionCount, MachineManagementScreen::hasFailedExecution,
                 b -> {
                     if (host != null) host.rsi$setPlanPage(null);
-                    else if (minecraft != null) minecraft.setScreen(new CraftProgressScreen());
+                    else if (minecraft != null && parent instanceof CraftProgressScreen) minecraft.setScreen(parent);
+                    else if (minecraft != null) ExecutionMonitorClient.open();
                 })
                 .tip(PlanTooltips.action(
                         "rsi.planning.tasks.executions",

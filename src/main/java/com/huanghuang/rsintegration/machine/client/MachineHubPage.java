@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
+import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -53,6 +54,14 @@ public final class MachineHubPage {
     /** 自动进食页签：注册在最后，位置正好在“设置”上面。 */
     public static final ResourceLocation AUTO_EAT_PAGE_ID =
             new ResourceLocation("rs_integration", "auto_eat");
+    private static final ResourceLocation MONITOR_PAGE_ID = new ResourceLocation("rs_integration", "crafting_monitor");
+    private static final String MONITOR_KEY = "rsi.monitor.open_crafting_monitor";
+    private static final String[] MONITOR_ICON = {
+            "................", "................", "..############..", "..#..........#..",
+            "..#.########.#..", "..#..........#..", "..#.########.#..", "..#..........#..",
+            "..#.########.#..", "..#..........#..", "..############..", "......####......",
+            "....########....", "................", "................", "................"
+    };
     /**
      * 机器中心图标：纯字符像素画，不引用任何贴图。
      * '#' 点亮、'.' 留空，四块方块表示机器网格。
@@ -135,6 +144,7 @@ public final class MachineHubPage {
             sizeType = Class.forName(MOD_PAGE_PACKAGE + "BdPageSize", true, loader);
             registerPage(MACHINE_PAGE_ID, menuType, "rsi.machine_hub.page", MACHINE_ICON);
             registerPage(BACKPACK_PAGE_ID, menuType, SharedText.RESONANCE_BACKPACK.key(), BACKPACK_ICON);
+            registerPage(MONITOR_PAGE_ID, menuType, MONITOR_KEY, MONITOR_ICON);
             // 最后注册，侧边栏里正好落在“设置”上面。
             registerPage(AUTO_EAT_PAGE_ID, menuType, SharedText.AUTO_EAT.key(), AUTO_EAT_ICON);
         } catch (Throwable error) {
@@ -161,6 +171,10 @@ public final class MachineHubPage {
             AutoEatClientEvents.toggleModernControls();
             return true;
         }
+        if (pageId.equals(MONITOR_PAGE_ID.toString())) {
+            ExecutionMonitorClient.openBeyondDimensionsTerminal(Minecraft.getInstance().screen);
+            return true;
+        }
         return false;
     }
 
@@ -180,16 +194,16 @@ public final class MachineHubPage {
         return MACHINE_ICON.clone();
     }
 
-    /** 三个页签的 id，按注册顺序排列。 */
+    /** 页签 id 按注册顺序排列。 */
     public static List<String> pageIds() {
         return List.of(MACHINE_PAGE_ID.toString(),
-                BACKPACK_PAGE_ID.toString(), AUTO_EAT_PAGE_ID.toString());
+                BACKPACK_PAGE_ID.toString(), MONITOR_PAGE_ID.toString(), AUTO_EAT_PAGE_ID.toString());
     }
 
-    /** 三个页签的标题翻译键，按注册顺序排列。 */
+    /** 页签标题翻译键按注册顺序排列。 */
     public static List<String> actionKeys() {
         return List.of("rsi.machine_hub.page",
-                SharedText.RESONANCE_BACKPACK.key(), SharedText.AUTO_EAT.key());
+                SharedText.RESONANCE_BACKPACK.key(), MONITOR_KEY, SharedText.AUTO_EAT.key());
     }
 
     static String[] backpackIconArt() {

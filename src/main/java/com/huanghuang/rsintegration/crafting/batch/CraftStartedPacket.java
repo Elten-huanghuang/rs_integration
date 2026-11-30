@@ -2,6 +2,9 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
+import javax.annotation.Nullable;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -11,7 +14,6 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** S2C metadata for one accepted craft. */
 public final class CraftStartedPacket {
 
     private final UUID craftId;
@@ -20,6 +22,7 @@ public final class CraftStartedPacket {
     private final ItemStack target;
     private final CraftOutputProgress outputProgress;
     private final long previewRequestId;
+    private final StorageReference network;
 
     public CraftStartedPacket(UUID craftId, int totalNodes, boolean graphMode) {
         this(craftId, totalNodes, graphMode, ItemStack.EMPTY);
@@ -36,6 +39,11 @@ public final class CraftStartedPacket {
 
     public CraftStartedPacket(UUID craftId, int totalNodes, boolean graphMode, ItemStack target,
                               CraftOutputProgress outputProgress, long previewRequestId) {
+        this(craftId, totalNodes, graphMode, target, outputProgress, previewRequestId, null);
+    }
+
+    public CraftStartedPacket(UUID craftId, int totalNodes, boolean graphMode, ItemStack target,
+                              CraftOutputProgress outputProgress, long previewRequestId, @Nullable StorageReference network) {
         if (previewRequestId < 0L) throw new IllegalArgumentException("negative preview request");
         this.craftId = craftId;
         this.totalNodes = totalNodes;
@@ -43,6 +51,7 @@ public final class CraftStartedPacket {
         this.target = target == null ? ItemStack.EMPTY : target.copy();
         this.outputProgress = outputProgress == null ? CraftOutputProgress.UNKNOWN : outputProgress;
         this.previewRequestId = previewRequestId;
+        this.network = network;
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -51,6 +60,7 @@ public final class CraftStartedPacket {
         buf.writeBoolean(graphMode);
         InkFluidSupport.writePacket(buf, target);
         buf.writeVarLong(previewRequestId);
+        StorageReferenceCodec.write(buf, network);
         // 产出数量是可选包尾，不能在其后追加其他字段。
         CraftProgressPacket.writeOutputProgress(buf, outputProgress);
     }
@@ -61,7 +71,8 @@ public final class CraftStartedPacket {
         boolean graph = buf.readBoolean();
         ItemStack target = InkFluidSupport.readPacket(buf);
         long preview = buf.readVarLong();
-        return new CraftStartedPacket(id, nodes, graph, target, CraftProgressPacket.readOutputProgress(buf), preview);
+        var network = StorageReferenceCodec.read(buf);
+        return new CraftStartedPacket(id, nodes, graph, target, CraftProgressPacket.readOutputProgress(buf), preview, network);
     }
 
     public static void handle(CraftStartedPacket packet, Supplier<NetworkEvent.Context> ctx) {
@@ -76,4 +87,5 @@ public final class CraftStartedPacket {
     public ItemStack target() { return target.copy(); }
     public CraftOutputProgress outputProgress() { return outputProgress; }
     public long previewRequestId() { return previewRequestId; }
+    @Nullable public StorageReference network() { return network; }
 }

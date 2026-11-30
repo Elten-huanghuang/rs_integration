@@ -4194,7 +4194,7 @@ public final class AsyncCraftChain {
         int total = stepsCount();
         BatchCraftNetworkHandler.CHANNEL.sendTo(
                 new CraftStartedPacket(craftId, total, true, displayTarget(), outputProgress(),
-                        confirmedPreviewRequestId),
+                        confirmedPreviewRequestId, monitorStorageReference()),
                 online.connection.connection,
                 NetworkDirection.PLAY_TO_CLIENT);
     }

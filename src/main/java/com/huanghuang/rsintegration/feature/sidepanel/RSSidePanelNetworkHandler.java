@@ -18,6 +18,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.crafting.batch.CraftCancelPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsRequest;
 import com.huanghuang.rsintegration.crafting.batch.CraftRequestCoordinator;
 import com.huanghuang.rsintegration.crafting.PreviewRateLimiter;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
@@ -509,6 +510,7 @@ public final class RSSidePanelNetworkHandler {
         RSIntegrationNetwork.clearNetworkResolutionCache();
         CraftCancelPacket.clearServerState();
         CraftStatusRequestPacket.clearServerState();
+        MonitorMaterialsRequest.clearAll();
     }
 
     /** @return true if the player has an active storage-cache listener. */
@@ -623,6 +625,7 @@ public final class RSSidePanelNetworkHandler {
             SidePanelRequestRateLimiter.onPlayerLogout(pid);
             CraftCancelPacket.onPlayerLogout(pid);
             CraftStatusRequestPacket.onPlayerLogout(pid);
+            MonitorMaterialsRequest.clear(pid);
             CraftRequestCoordinator.onPlayerLogout(pid);
         }
     }

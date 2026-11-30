@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
+
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
@@ -46,7 +48,7 @@ class NativeMonitorContractTest extends BootstrapTest {
         assertMethod(tabs, "drawTooltip", "(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/gui/Font;II)V");
     }
 
-    @Test void nativeElementDrawRedirectHasExactlyOneMatchingCallSite() throws IOException {
+    @Test void nativeMaterialRenderingCanBeReplacedAtForegroundEntry() throws IOException {
         var screen = read("com/refinedmods/refinedstorage/screen/CraftingMonitorScreen");
         int matches = 0;
         for (var method : screen.methods) if (method.name.equals("renderForeground")) {
@@ -97,7 +99,7 @@ class NativeMonitorContractTest extends BootstrapTest {
         var text = (TranslatableContents) elements.get(0).getTooltip().get(2).getContents();
         assertEquals("rsi.monitor.material.available", text.getKey());
         assertArrayEquals(new Object[]{"9000000000"}, text.getArgs());
-        assertEquals(MonitorGridStyle.RUNNING, MonitorGridStyle.nativeElement(elements.get(0)));
+        assertEquals(MonitorCellStyle.RUNNING, MonitorGridStyle.nativeElement(elements.get(0)));
     }
 
     @Test void returnButtonPassesTheScreenNavigationSeparatelyFromTheNativeMenu() throws IOException {

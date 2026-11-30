@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.client.recipe.FluidContainerRecipeCategory;
 import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import net.minecraft.client.Minecraft;
 import com.huanghuang.rsintegration.machine.client.BeyondDimensionsMachineHubClient;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
@@ -291,6 +292,8 @@ public final class RSJeiPlugin implements IModPlugin {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGuiScreenHandler(PlanningTasksScreen.class,
+                screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
+        registration.addGuiScreenHandler(CraftProgressScreen.class,
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));
         registration.addGuiScreenHandler(MachineManagementScreen.class,
                 screen -> CraftingGuiProperties.of(screen, screen.panelBounds()));

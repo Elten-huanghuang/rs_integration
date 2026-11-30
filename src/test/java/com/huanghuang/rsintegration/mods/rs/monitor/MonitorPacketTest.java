@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket;
+import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -24,11 +26,12 @@ class MonitorPacketTest extends BootstrapTest {
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         var network = new StorageReference(new StorageBackendId("refinedstorage"), "v1|minecraft:overworld@0,64,0");
         try {
-            for (var request : List.of(new RsOpenMonitorForCraftPacket(1, network, null),
-                    new RsOpenMonitorForCraftPacket(2, null, UUID.randomUUID()),
-                    new RsOpenMonitorForCraftPacket(3, null, null))) {
+            for (var request : List.of(new MonitorOpenPacket(1, network, null, -1),
+                    new MonitorOpenPacket(2, null, UUID.randomUUID(), -1),
+                    new MonitorOpenPacket(3, null, null, -1),
+                    new MonitorOpenPacket(4, null, null, 17))) {
                 request.encode(buffer);
-                assertEquals(request, RsOpenMonitorForCraftPacket.decode(buffer));
+                assertEquals(request, MonitorOpenPacket.decode(buffer));
             }
             for (var request : List.of(new RsReturnToCraftingTerminalPacket(17, GlobalPos.of(Level.NETHER, new BlockPos(1, 64, -4))),
                     new RsReturnToCraftingTerminalPacket(18, null))) {
@@ -41,12 +44,13 @@ class MonitorPacketTest extends BootstrapTest {
             var selection = new RsNetworkMonitorSelectPacket(17, UUID.randomUUID());
             selection.encode(buffer);
             assertEquals(selection, RsNetworkMonitorSelectPacket.decode(buffer));
-            var result = new RsMonitorNavigationResultPacket(12, RsMonitorNavigationServer.Result.DENIED);
+            var result = new MonitorNavigationResultPacket(12, MonitorNavigationResultPacket.Result.GENERIC, network);
             result.encode(buffer);
-            assertEquals(result, RsMonitorNavigationResultPacket.decode(buffer));
+            assertEquals(result, MonitorNavigationResultPacket.decode(buffer));
             assertFalse(buffer.isReadable());
-            assertThrows(IllegalArgumentException.class, () -> new RsOpenMonitorForCraftPacket(4, network, UUID.randomUUID()));
-            assertThrows(IllegalArgumentException.class, () -> new RsOpenMonitorForCraftPacket(0, null, null));
+            assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(4, network, UUID.randomUUID(), -1));
+            assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(0, null, null, -1));
+            assertThrows(IllegalArgumentException.class, () -> new MonitorOpenPacket(4, network, null, 17));
         } finally { buffer.release(); }
     }
 
@@ -73,11 +77,13 @@ class MonitorPacketTest extends BootstrapTest {
         UUID craft = UUID.randomUUID();
         var output = new CraftOutputProgress(3_000_000_000L, Long.MAX_VALUE);
         try {
-            new CraftStartedPacket(craft, 23, true, new ItemStack(Items.DIAMOND), output, Long.MAX_VALUE).encode(buffer);
+            var network = new StorageReference(new StorageBackendId("beyonddimensions"), "42");
+            new CraftStartedPacket(craft, 23, true, new ItemStack(Items.DIAMOND), output, Long.MAX_VALUE, network).encode(buffer);
             var decoded = CraftStartedPacket.decode(buffer);
             assertEquals(craft, decoded.craftId());
             assertEquals(Long.MAX_VALUE, decoded.previewRequestId());
             assertEquals(output, decoded.outputProgress());
+            assertEquals(network, decoded.network());
             assertEquals(Items.DIAMOND, decoded.target().getItem());
             assertFalse(buffer.isReadable());
             new CraftStartedPacket(craft, 1, false).encode(buffer);

@@ -19,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
@@ -98,6 +99,10 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
     public PlanningTasksScreen(Screen previous) {
         this(previous, null, null, null);
+    }
+
+    public PlanningTasksScreen(Screen previous, StorageReference network) {
+        this(previous, network, null, null);
     }
 
     /** 原生监控器内的计划组件，切页不调用 Minecraft.setScreen。 */
@@ -906,7 +911,10 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         }
         monitorNotice = null;
         updateExecutionMonitorTooltip();
-        if (minecraft != null) minecraft.setScreen(new CraftProgressScreen());
+        if (minecraft != null) {
+            if (previous instanceof CraftProgressScreen) minecraft.setScreen(previous);
+            else ExecutionMonitorClient.open();
+        }
     }
 
     private void openMachines() {

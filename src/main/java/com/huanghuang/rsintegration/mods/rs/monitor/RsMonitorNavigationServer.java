@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket.Result;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
@@ -25,29 +24,7 @@ import java.util.Comparator;
 public final class RsMonitorNavigationServer {
     private RsMonitorNavigationServer() {}
 
-    public enum Result {
-        OPENED(null), GENERIC(null), UNAVAILABLE("rsi.monitor.navigation.unavailable"),
-        DENIED("rsi.monitor.navigation.denied"),
-        NO_TERMINAL("rsi.monitor.navigation.no_terminal");
-
-        @Nullable public final String messageKey;
-        Result(@Nullable String messageKey) { this.messageKey = messageKey; }
-    }
-
-    static Result openForTask(ServerPlayer player, RsOpenMonitorForCraftPacket request) {
-        StorageReference reference = request.network();
-        boolean ownsCraft = false;
-        if (request.craftId() != null) {
-            var chain = AsyncCraftManager.getInstance().getCraft(request.craftId());
-            if (chain == null || chain.isDone() || !chain.belongsTo(player.getUUID())) return Result.UNAVAILABLE;
-            reference = chain.monitorStorageReference();
-            ownsCraft = true;
-        } else if (reference == null) {
-            var endpoint = CraftStorageEndpoints.resolveDefault(player).orElse(null);
-            if (endpoint == null || endpoint.session() == null) return Result.GENERIC;
-            reference = endpoint.session().reference();
-        }
-        if (reference == null || !"refinedstorage".equals(reference.backendId().value())) return Result.GENERIC;
+    public static Result openForTask(ServerPlayer player, StorageReference reference, boolean ownsCraft) {
         // 计划里的坐标仅用于定位；只有当前访问上下文或本人正在执行的订单才允许导航。
         if (!ownsCraft && !RSIntegrationNetwork.hasCurrentNetworkAccess(player, reference)) return Result.DENIED;
         return openMonitor(player, RefinedStorageBackend.resolveNativeNetwork(reference, player));

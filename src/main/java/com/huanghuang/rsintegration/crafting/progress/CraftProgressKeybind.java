@@ -8,6 +8,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -58,10 +59,12 @@ public final class CraftProgressKeybind {
                 if (host.rsi$planPage() != null && host.rsi$planPage().getFocused() instanceof EditBox) continue;
                 if (host.rsi$planPage() == null) host.rsi$openPlans();
                 else host.rsi$setPlanPage(null);
-            } else if (minecraft.screen instanceof CraftProgressScreen
-                    || minecraft.screen instanceof PlanningTasksScreen
+            } else if (minecraft.screen instanceof CraftProgressScreen monitor) {
+                monitor.onClose();
+            } else if (minecraft.screen instanceof PlanningTasksScreen
                     || minecraft.screen instanceof MachineManagementScreen) {
-                minecraft.setScreen(null);
+                Screen controlCenter = minecraft.screen;
+                controlCenter.onClose();
             } else if (minecraft.screen == null) {
                 minecraft.setScreen(new PlanningTasksScreen(null));
             }

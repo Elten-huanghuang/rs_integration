@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 import com.huanghuang.rsintegration.mixin.plugin.RSIntegrationMixinPlugin;
 import org.junit.jupiter.api.Test;
 
@@ -42,9 +43,22 @@ class BeyondDimensionsGuiMixinTest {
                 "beyonddimensions.DimensionsNetGuiAutoEatMixin",
                 "beyonddimensions.DimensionsNetGuiSidebarMixin",
                 "beyonddimensions.BDStorageScreenOverlayMixin",
-                "beyonddimensions.BDStorageScreenAutoEatMixin"}) {
+                "beyonddimensions.BDStorageScreenAutoEatMixin",
+                "beyonddimensions.BdPageSelectionMixin"}) {
             assertTrue(clientMixins.contains(name), "rs_integration.mixins.json 缺少 " + name);
         }
+    }
+
+    @Test
+    void monitorRailFollowsTheTerminalVersion() {
+        RSIntegrationMixinPlugin plugin = new RSIntegrationMixinPlugin();
+        boolean modern = testClassLoader().getResource(MODERN_MARKER) != null;
+        assertEquals(!modern, plugin.shouldApplyMixin(LEGACY_SCREEN, DimensionsNetGuiSidebarMixin.class.getName()));
+        assertEquals(modern, plugin.shouldApplyMixin(
+                "com.wintercogs.beyonddimensions.client.ui.base.BdPageSelection", BdPageSelectionMixin.class.getName()));
+        int monitor = MachineHubPage.pageIds().indexOf("rs_integration:crafting_monitor");
+        assertTrue(monitor >= 0);
+        assertEquals("rsi.monitor.open_crafting_monitor", MachineHubPage.actionKeys().get(monitor));
     }
 
     @Test

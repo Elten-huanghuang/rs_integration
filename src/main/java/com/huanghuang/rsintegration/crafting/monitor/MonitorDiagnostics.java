@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.mods.rs.monitor;
+package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;

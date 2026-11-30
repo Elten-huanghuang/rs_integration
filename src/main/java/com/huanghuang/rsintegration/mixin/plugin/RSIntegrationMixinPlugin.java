@@ -655,11 +655,6 @@ public final class RSIntegrationMixinPlugin implements IMixinConfigPlugin {
             return !isModernBeyondDimensions()
                     && isClassPresent("com.wintercogs.beyonddimensions.client.gui.DimensionsNetGUI")
                     && hasField(targetClassName, "leftButtonSidebar")
-                    // The sidebar mixin shadows the vanilla screen widget
-                    // registration method. Disable it when BD changes or
-                    // hides that method; an invalid shadow crashes at startup.
-                    && (hasMethod(targetClassName, "addRenderableWidget")
-                    || hasMethod(targetClassName, "m_142416_"))
                     && (hasMethod(targetClassName, "init") || hasMethod(targetClassName, "m_7856_"));
         }
         if (mixinClassName.contains("beyonddimensions.BDBaseGuiOverlayMixin")) {

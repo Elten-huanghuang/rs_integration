@@ -18,6 +18,7 @@ public final class CraftProgressClientEvents {
 
     public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         CraftProgressTracker.clear();
+        ExecutionMonitorClient.clear();
         PlanningProgressTracker.clear();
     }
 }

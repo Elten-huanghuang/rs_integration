@@ -2,7 +2,9 @@ package com.huanghuang.rsintegration.storage;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
 
+import javax.annotation.Nullable;
 import java.util.Optional;
 
 /** Versioned persistent representation used by bindings and upgrade items. */
@@ -13,6 +15,19 @@ public final class StorageReferenceCodec {
     private static final String NETWORK_KEY = "network";
 
     private StorageReferenceCodec() {}
+
+    public static void write(FriendlyByteBuf buffer, @Nullable StorageReference reference) {
+        buffer.writeBoolean(reference != null);
+        if (reference == null) return;
+        buffer.writeUtf(reference.backendId().value(), StorageBackendId.MAX_LENGTH);
+        buffer.writeUtf(reference.networkId(), StorageReference.MAX_NETWORK_ID_LENGTH);
+    }
+
+    @Nullable public static StorageReference read(FriendlyByteBuf buffer) {
+        return buffer.readBoolean() ? new StorageReference(
+                new StorageBackendId(buffer.readUtf(StorageBackendId.MAX_LENGTH)),
+                buffer.readUtf(StorageReference.MAX_NETWORK_ID_LENGTH)) : null;
+    }
 
     public static CompoundTag encode(StorageReference reference) {
         CompoundTag tag = new CompoundTag();

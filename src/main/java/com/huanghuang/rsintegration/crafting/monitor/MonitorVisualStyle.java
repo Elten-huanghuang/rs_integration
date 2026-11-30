@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.mods.rs.monitor;
+package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import net.minecraft.client.gui.GuiGraphics;

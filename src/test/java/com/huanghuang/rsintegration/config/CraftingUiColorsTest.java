@@ -4,7 +4,7 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
-import com.huanghuang.rsintegration.mods.rs.monitor.MonitorGridStyle;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +42,7 @@ class CraftingUiColorsTest extends BootstrapTest {
     void loadedAndReloadedColorsReachAlreadyInitializedUiAndMaterialStyles() {
         assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
         assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MaterialCellStyle.RUNNING.color());
-        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorGridStyle.RUNNING.color());
+        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorCellStyle.RUNNING.color());
 
         CommentedConfig first = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(first);
@@ -52,7 +52,7 @@ class CraftingUiColorsTest extends BootstrapTest {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(first);
         assertEquals(0xFF123456, CraftingUiStyle.panel());
         assertEquals(0x80402010, MaterialCellStyle.RUNNING.color());
-        assertEquals(0x80402010, MonitorGridStyle.RUNNING.color());
+        assertEquals(0x80402010, MonitorCellStyle.RUNNING.color());
 
         CommentedConfig second = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(second);
@@ -62,11 +62,11 @@ class CraftingUiColorsTest extends BootstrapTest {
         RSIntegrationConfig.CLIENT_SPEC.setConfig(second);
         assertEquals(0xFFABCDEF, CraftingUiStyle.panel());
         assertEquals(0xFF112233, MaterialCellStyle.RUNNING.color());
-        assertEquals(0xFF112233, MonitorGridStyle.RUNNING.color());
+        assertEquals(0xFF112233, MonitorCellStyle.RUNNING.color());
 
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
         assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
-        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorGridStyle.RUNNING.color());
+        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorCellStyle.RUNNING.color());
     }
 
     @Test
@@ -86,7 +86,7 @@ class CraftingUiColorsTest extends BootstrapTest {
         assertTrue(option.isValid());
         model.save(ignored -> {});
         assertEquals(0xFFCC1122, MaterialCellStyle.BLOCKED.color());
-        assertEquals(0xFFCC1122, MonitorGridStyle.BLOCKED.color());
+        assertEquals(0xFFCC1122, MonitorCellStyle.BLOCKED.color());
     }
 
     @Test
