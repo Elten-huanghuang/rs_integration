@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
@@ -48,20 +49,19 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             tooltip.add(state.copy().withStyle(accent));
             tooltip.add(counts.copy().withStyle(ChatFormatting.WHITE));
             tooltip.add(Component.translatable("rsi.monitor.pending_operations", pending).withStyle(ChatFormatting.GRAY));
-            Component type = Component.translatableWithFallback(SharedText.machineTypeKey(node.modTypeId()),
-                    node.modTypeId().replace('_', ' '));
-            Component machine;
             String machineLabel = node.machineLabel();
+            Component machineName = MachineDisplayNameResolver.displayName(node.modTypeId(), node.recipeId(), machineLabel);
+            Component machine;
             Component location = SharedText.machineLocation(machineLabel);
             if (machineLabel.isBlank()) {
-                machine = "generic".equals(node.modTypeId()) ? type
-                        : Component.translatable("rsi.monitor.machine_unassigned", type);
+                machine = "generic".equals(node.modTypeId()) ? machineName
+                        : Component.translatable("rsi.monitor.machine_unassigned", machineName);
             } else {
                 String position = machineLabel.substring(machineLabel.indexOf('@') + 1).strip();
                 boolean candidate = node.state() == CraftProgressSnapshot.NodeState.READY
                         || node.state() == CraftProgressSnapshot.NodeState.BLOCKED;
-                machine = candidate ? Component.translatable("rsi.monitor.machine_candidate", type, position)
-                        : SharedText.DETAIL_PAIR.text(type, position);
+                machine = candidate ? Component.translatable("rsi.monitor.machine_candidate", machineName, position)
+                        : SharedText.DETAIL_PAIR.text(machineName, position);
             }
             tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
             if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
@@ -79,7 +79,8 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             tooltip.add(PlanTooltips.hint("rsi.monitor.wait.open_hint"));
             entries.add(new MonitorStepEntry("node:" + node.nodeId(), index, item, FluidStack.EMPTY,
                     title, state, counts, machine, List.copyOf(tooltip), title.getString() + " " + node.recipeId()
-                    + " " + node.modTypeId() + " " + machineLabel + " " + location.getString() + " " + state.getString(), rank, active,
+                    + " " + node.modTypeId() + " " + machineName.getString() + " " + machineLabel + " " + location.getString()
+                    + " " + state.getString(), rank, active,
                     node.totalOperations() > 0 ? (double) node.completedOperations() / node.totalOperations() : -1));
         }
         return List.copyOf(entries);

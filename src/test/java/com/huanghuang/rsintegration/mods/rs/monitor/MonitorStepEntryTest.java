@@ -1,23 +1,36 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorStepEntry;
-
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
+import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
+import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -100,6 +113,67 @@ class MonitorStepEntryTest extends BootstrapTest {
         assertEquals("rsi.monitor.machine_candidate", ((TranslatableContents) queued.machine().getContents()).getKey());
         assertArrayEquals(new Object[]{Component.translatableWithFallback("rsi.batch.mod.vanilla_furnace", "vanilla furnace"), "1,2,3"},
                 ((TranslatableContents) running.machine().getContents()).getArgs());
+    }
+
+    @Test void machineLineUsesTheBindingAtTheReportedDimensionAndPosition() {
+        var pos = new BlockPos(1, -63, -28);
+        var cache = BindingCache.getInstance();
+        var previous = cache.getAll();
+        cache.updateBindings(List.of(
+                new BindingInfo("test:machine", new ResourceLocation("minecraft", "overworld"), pos,
+                        "block.aether.freezer", "", null, null, null, null, "Wrong machine"),
+                new BindingInfo("test:machine", new ResourceLocation("aether", "the_aether"), pos,
+                        "block.aether.freezer", "", null, null, null, null, "Cold Room")));
+        try {
+            var node = new NodeProgress(1, NodeState.RUNNING, "test:freeze", "aether_freezer", ItemStack.EMPTY,
+                    0, 10, 1, "aether:the_aether@1, -63, -28 (+2)", Reason.NONE, "", false);
+            var entry = MonitorStepEntry.forRsi(snapshot(List.of(node))).get(0);
+            assertArrayEquals(new Object[]{Component.literal("Cold Room"), "1, -63, -28 (+2)"},
+                    ((TranslatableContents) entry.machine().getContents()).getArgs());
+            assertEquals(List.of(entry), MonitorStepEntry.filter(List.of(entry), "Cold Room", false));
+        } finally {
+            cache.updateBindings(previous);
+        }
+    }
+
+    @Test void unassignedMachineUsesRegisteredBlocksAndRecipeCompatibilityForAnyType() throws Exception {
+        var type = ModType.register("test_monitor_machine", new String[0], new String[0], new String[0], null);
+        var target = new BindingEventHandler.MachineBindingTarget("minecraft", type, mock(ForgeConfigSpec.BooleanValue.class),
+                List.of(), List.of("minecraft:blast_furnace", "minecraft:smoker"), null, true);
+        var client = mock(Minecraft.class);
+        client.level = mock(ClientLevel.class);
+        var recipes = mock(RecipeManager.class);
+        when(client.level.getRecipeManager()).thenReturn(recipes);
+        var recipe = mock(CraftingRecipe.class);
+        doReturn(Optional.of(recipe)).when(recipes).byKey(new ResourceLocation("test", "smoking"));
+        var handler = mock(ModRecipeHandler.class);
+        when(handler.modType(recipe)).thenReturn(type);
+        when(handler.isCompatibleBinding(recipe, Blocks.SMOKER.getDescriptionId())).thenReturn(true);
+        var targetField = BindingEventHandler.class.getDeclaredField("TARGETS");
+        targetField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var targets = (List<BindingEventHandler.MachineBindingTarget>) targetField.get(null);
+        try (var game = mockStatic(Minecraft.class);
+             var handlers = mockStatic(ModRecipeHandlers.class)) {
+            targets.add(target);
+            game.when(Minecraft::getInstance).thenReturn(client);
+            handlers.when(() -> ModRecipeHandlers.claimFor(recipe)).thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+            var nodes = List.of(unassigned(1, "test:smoking", type.id()), unassigned(2, "test:unknown", type.id()));
+            var entries = MonitorStepEntry.forRsi(snapshot(nodes));
+            assertEquals(List.of("block.minecraft.smoker", "rsi.batch.mod." + type.id()),
+                    entries.stream().map(entry -> {
+                        var line = (TranslatableContents) entry.machine().getContents();
+                        assertEquals("rsi.monitor.machine_unassigned", line.getKey());
+                        return ((TranslatableContents) ((Component) line.getArgs()[0]).getContents()).getKey();
+                    }).toList());
+        } finally {
+            targets.remove(target);
+        }
+    }
+
+    private static NodeProgress unassigned(int id, String recipe, String type) {
+        return new NodeProgress(id, NodeState.READY, recipe, type, ItemStack.EMPTY,
+                0, 10, 0, "", Reason.NONE, "", false);
     }
 
     private static ICraftingMonitorElement nativeElement(int processing, int crafting, int scheduled, int missing, int stored) {

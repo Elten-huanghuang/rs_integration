@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageStructure;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -75,6 +76,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BindingEventHandler {
 
     private static final List<MachineBindingTarget> TARGETS = new ArrayList<>();
+    private static final Map<String, List<RegisteredMachineBlock>> REGISTERED_MACHINE_BLOCKS = new ConcurrentHashMap<>();
     private static final Object BINDING_LOCK = new Object();
     private static final ThreadLocal<Boolean> EXPLICIT_BIND_REQUEST =
             ThreadLocal.withInitial(() -> false);
@@ -126,6 +128,7 @@ public final class BindingEventHandler {
 
     public static void registerTarget(MachineBindingTarget target) {
         TARGETS.add(target);
+        REGISTERED_MACHINE_BLOCKS.clear();
         for (String className : target.blockClassNames) {
             CLASS_TARGET_MAP.merge(className, target,
                     (existing, candidate) ->
@@ -135,6 +138,44 @@ public final class BindingEventHandler {
         String prefix = target.blockKeyPrefix != null ? target.blockKeyPrefix : "";
         PREFIX_GUI_MAP.merge(prefix, target.supportsGui, (old, cur) -> old || cur);
     }
+
+    /** 未确定位置时，只有注册目标和配方能确定唯一方块名称才返回。 */
+    @Nullable
+    public static Component findRegisteredMachineName(ModType type, @Nullable Recipe<?> recipe) {
+        var candidates = REGISTERED_MACHINE_BLOCKS.computeIfAbsent(type.id(), BindingEventHandler::collectRegisteredMachineBlocks);
+        String descriptionId = null;
+        Component name = null;
+        for (var candidate : candidates) {
+            if (recipe != null && !AltarBindingRegistry.isRecipeBindingCompatible(recipe, type, candidate.blockKey())) {
+                continue;
+            }
+            Block block = candidate.block();
+            if (descriptionId != null && !descriptionId.equals(block.getDescriptionId())) return null;
+            if (descriptionId == null) {
+                descriptionId = block.getDescriptionId();
+                name = block.getName();
+            }
+        }
+        return name;
+    }
+
+    private static List<RegisteredMachineBlock> collectRegisteredMachineBlocks(String typeId) {
+        var targets = TARGETS.stream()
+                .filter(target -> target.modType != null && typeId.equals(target.modType.id())).toList();
+        if (targets.isEmpty()) return List.of();
+        var candidates = new ArrayList<RegisteredMachineBlock>();
+        for (Block block : BuiltInRegistries.BLOCK) {
+            String className = block.getClass().getName();
+            for (var target : targets) {
+                if (target.matchesRegisteredBlock(block, className)) {
+                    candidates.add(new RegisteredMachineBlock(block, target.blockKey(block)));
+                }
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    private record RegisteredMachineBlock(Block block, String blockKey) {}
 
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
@@ -648,13 +689,18 @@ public final class BindingEventHandler {
                     .isBindingBlock(block)) {
                 return true;
             }
+            return matchesRegisteredBlock(block, className);
+        }
+
+        // 注册表候选只依赖固定的类和注册 ID，不缓存由当前存档配置决定的匹配。
+        private boolean matchesRegisteredBlock(Block block, String className) {
             for (String name : blockClassNames) {
                 if (className.equals(name)) return true;
             }
             // Walk superclass hierarchy — Apotheosis and other mods may
             // replace vanilla blocks with subclasses (e.g. ApothAnvilBlock
             // extends AnvilBlock), so exact leaf-name matching is not enough.
-            Class<?> clazz = block.getClass().getSuperclass();
+            Class<?> clazz = blockClassNames.isEmpty() ? null : block.getClass().getSuperclass();
             while (clazz != null) {
                 for (String name : blockClassNames) {
                     if (clazz.getName().equals(name)) return true;

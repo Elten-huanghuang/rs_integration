@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.machine.client.data;
 
+import com.huanghuang.rsintegration.machine.MachineStatusKey;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineBindingInfoFactory;
@@ -24,6 +25,7 @@ public final class BindingCache {
 
     /** All bound machines in insertion order. */
     private List<BindingInfo> allBindings = List.of();
+    private final Map<MachineStatusKey, BindingInfo> byLocation = new HashMap<>();
     private final Map<UUID, List<BindingInfo>> byBookId = new LinkedHashMap<>();
     private final Map<UUID, List<BindingStorage.BindingEntry>> entriesByBookId =
             new LinkedHashMap<>();
@@ -37,6 +39,7 @@ public final class BindingCache {
     /** Replace all bindings with a fresh list from the server. */
     public void updateBindings(List<BindingInfo> bindings) {
         byItemKey.clear();
+        byLocation.clear();
         byBookId.clear();
         entriesByBookId.clear();
         if (bindings == null) {
@@ -47,6 +50,7 @@ public final class BindingCache {
         for (var info : bindings) {
             if (info != null && info.itemKey() != null) {
                 byItemKey.computeIfAbsent(info.itemKey(), k -> new ArrayList<>()).add(info);
+                if (info.dim() != null && info.pos() != null) byLocation.putIfAbsent(MachineStatusKey.of(info), info);
                 updated.add(info);
                 if (info.bindingBookId() != null) {
                     byBookId.computeIfAbsent(info.bindingBookId(), k -> new ArrayList<>())
@@ -89,6 +93,11 @@ public final class BindingCache {
         return allBindings;
     }
 
+    @Nullable
+    public BindingInfo getByLocation(MachineStatusKey location) {
+        return byLocation.get(location);
+    }
+
     public List<BindingInfo> getByBookId(@Nullable UUID bookId) {
         if (bookId == null) return List.of();
         List<BindingInfo> bindings = byBookId.get(bookId);
@@ -123,6 +132,7 @@ public final class BindingCache {
     /** Reset all state (e.g. on world unload). */
     public void clear() {
         byItemKey.clear();
+        byLocation.clear();
         allBindings = List.of();
         byBookId.clear();
         entriesByBookId.clear();

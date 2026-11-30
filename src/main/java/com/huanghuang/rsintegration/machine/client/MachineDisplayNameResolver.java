@@ -2,20 +2,28 @@ package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.feature.craftingstation.MachineTypeCompatibility;
+import com.huanghuang.rsintegration.machine.MachineStatusKey;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.util.SharedText;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 import javax.annotation.Nullable;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** 客户端机器名称解析：优先读取实际绑定方块，缺失时才回退到类型标签。 */
 @OnlyIn(Dist.CLIENT)
 public final class MachineDisplayNameResolver {
+    private static final Pattern MACHINE_LOCATION = Pattern.compile("([^@]+)@\\s*(-?\\d+),\\s*(-?\\d+),\\s*(-?\\d+)(?: \\(\\+\\d+\\))?");
+
     private MachineDisplayNameResolver() {}
 
     public static Component displayName(BindingInfo info) {
@@ -30,6 +38,45 @@ public final class MachineDisplayNameResolver {
 
     public static String displayText(BindingInfo info) {
         return displayName(info).getString();
+    }
+
+    /** 优先使用实际机器；没有实际位置时，只显示能从注册目标确定的方块名称。 */
+    public static Component displayName(String typeId, String recipeId, String machineLocation) {
+        Minecraft client = Minecraft.getInstance();
+        var level = client == null ? null : client.level;
+        MachineStatusKey location = parseLocation(machineLocation);
+        if (location != null) {
+            BindingInfo binding = BindingCache.getInstance().getByLocation(location);
+            if (binding != null) return displayName(binding);
+            if (level != null && level.dimension().location().equals(location.dimension())
+                    && level.hasChunkAt(location.pos())) {
+                var state = level.getBlockState(location.pos());
+                if (!state.isAir()) return state.getBlock().getName();
+            }
+        }
+
+        ModType type = ModType.findById(typeId);
+        if (type != null && type != ModType.GENERIC && !type.isVirtual()) {
+            ResourceLocation id = ResourceLocation.tryParse(recipeId);
+            Recipe<?> recipe = level == null || id == null ? null : level.getRecipeManager().byKey(id).orElse(null);
+            Component name = BindingEventHandler.findRegisteredMachineName(type, recipe);
+            if (name != null) return name;
+        }
+        return Component.translatableWithFallback(SharedText.machineTypeKey(typeId), typeId.replace('_', ' '));
+    }
+
+    @Nullable
+    private static MachineStatusKey parseLocation(String label) {
+        var match = MACHINE_LOCATION.matcher(label);
+        if (!match.matches()) return null;
+        ResourceLocation dimension = ResourceLocation.tryParse(match.group(1));
+        if (dimension == null) return null;
+        try {
+            return new MachineStatusKey(dimension, new BlockPos(Integer.parseInt(match.group(2)),
+                    Integer.parseInt(match.group(3)), Integer.parseInt(match.group(4))));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     /**
