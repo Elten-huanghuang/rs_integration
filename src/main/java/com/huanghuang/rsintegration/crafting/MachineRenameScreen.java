@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -135,7 +136,8 @@ final class MachineRenameScreen extends Screen {
         ItemStack icon = MachineTabRenderer.resolveIcon(machine);
         if (!icon.isEmpty()) InkFluidRenderer.render(g, icon, panelX + 16, panelY + 46);
         String original = MachineDisplayNameResolver.defaultDisplayName(machine).getString();
-        String location = machine.dim().getPath() + " · " + machine.pos().toShortString();
+        String location = SharedText.DETAIL_PAIR.text(MachineManagementScreen.dimensionLabel(machine.dim()),
+                machine.pos().toShortString()).getString();
         g.drawString(font, PlanWorkspaceChrome.fitText(font, original, panelWidth - 54),
                 panelX + 42, panelY + 44, Color.TEXT.value(), false);
         g.drawString(font, PlanWorkspaceChrome.fitText(font, location, panelWidth - 54),

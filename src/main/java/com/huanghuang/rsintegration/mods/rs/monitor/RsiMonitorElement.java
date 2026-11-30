@@ -24,7 +24,7 @@ public final class RsiMonitorElement implements ICraftingMonitorElement {
         cell = MonitorMaterialCell.from(row, complete);
     }
 
-    public MonitorCellStyle style() { return MonitorMaterialCell.style(row); }
+    public MonitorCellStyle style() { return cell.style(); }
     public MonitorMaterialCell cell() { return cell; }
 
     public static List<ICraftingMonitorElement> elements(CraftMaterialView view) {
@@ -32,7 +32,7 @@ public final class RsiMonitorElement implements ICraftingMonitorElement {
     }
 
     @Override public void draw(GuiGraphics graphics, int x, int y, IElementDrawers drawers) {
-        MonitorVisualStyle.cell(graphics, x, y, 73, 29, cell.color(), false);
+        MonitorVisualStyle.materialCell(graphics, x, y, 73, 29, style(), false);
         cell.draw(graphics, x, y, 73, 29);
     }
     @Override public ResourceLocation getBaseId() { return ID; }

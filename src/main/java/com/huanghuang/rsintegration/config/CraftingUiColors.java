@@ -78,6 +78,8 @@ public enum CraftingUiColors {
         builder.pop();
     }
 
+    public int defaultArgb() { return defaultArgb; }
+
     public int argb() {
         CraftingUiTheme theme = CraftingUiTheme.current();
         if (theme != CraftingUiTheme.CUSTOM) return theme.craftingColor(this);

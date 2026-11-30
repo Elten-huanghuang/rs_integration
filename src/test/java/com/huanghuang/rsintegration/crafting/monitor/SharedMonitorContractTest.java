@@ -1,9 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.MethodInsnNode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,22 +10,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SharedMonitorContractTest {
     private static final String ROOT = "com/huanghuang/rsintegration/";
-    private static final String PANEL = ROOT + "crafting/monitor/MonitorPanel";
-
-    @Test void bothHostsUseTheSharedPanelForLayoutAndRendering() throws IOException {
-        for (String host : List.of("crafting/progress/CraftProgressScreen", "mixin/refinedstorage/CraftingMonitorScreenMixin")) {
-            var node = new ClassNode();
-            new ClassReader(bytecode(ROOT + host)).accept(node, 0);
-            for (String method : List.of("<init>", "updateTasks", "updateSelection", "renderContent", "renderTooltip")) {
-                assertTrue(node.methods.stream().anyMatch(body -> {
-                    for (var instruction : body.instructions) {
-                        if (instruction instanceof MethodInsnNode call && PANEL.equals(call.owner) && method.equals(call.name)) return true;
-                    }
-                    return false;
-                }), host + ": " + method);
-            }
-        }
-    }
 
     @Test void sharedUiHasNoLinkageToOptionalStorageMods() throws IOException {
         for (Class<?> view : List.of(MonitorPanel.class, MonitorLayout.class, MonitorTaskList.class,

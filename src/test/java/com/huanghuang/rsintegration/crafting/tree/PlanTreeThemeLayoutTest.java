@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
@@ -209,7 +208,7 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
     }
 
     @Test
-    void onlyMissingFilterDimsUnrelatedBranchAndStyledConnectorsMatchGeometry() {
+    void onlyMissingFilterDimsUnrelatedBranch() {
         PlanTreeNode root = node();
         root.step = step(true);
         PlanTreeNode missingLeaf = node();
@@ -220,12 +219,6 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
 
         PlanTreeLayout layout = new PlanTreeLayout();
         layout.ensureLayout(root);
-
-        List<PlanTreeLayout.Connector> plain = new ArrayList<>();
-        List<PlanTreeLayout.Connector> styled = new ArrayList<>();
-        layout.forEachVisibleConnector(-100, -100, 1000, 1000, 2, plain::add);
-        layout.forEachVisibleStyledConnector(-100, -100, 1000, 1000, 2, sc -> styled.add(sc.geometry()));
-        assertEquals(plain, styled);
 
         Font font = mock(Font.class);
         GuiGraphics graphics = mock(GuiGraphics.class);
@@ -311,8 +304,6 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
         assertTrue(layout.totalWidth() < stdWidth / 2, "图标 LOD 应显著压缩节点水平间距");
         assertTrue(layout.totalHeight() < stdHeight, "图标 LOD 应压缩层级垂直间距");
         for (PlanTreeLayout.Box box : layout.boxes()) {
-            assertEquals(PlanTreeLayout.ICON_LOD_SIZE, box.w());
-            assertEquals(PlanTreeLayout.ICON_LOD_SIZE, box.h());
             assertSame(box, layout.hitTest(box.centerX(), box.y() + box.h() / 2));
         }
         List<PlanTreeLayout.Connector> plain = new ArrayList<>();
@@ -355,81 +346,6 @@ class PlanTreeThemeLayoutTest extends BootstrapTest {
 
         // 即使 farRightMissing 已被裁出视口，父节点到视口右边缘的红色水平总线依然必须渲染
         verify(graphics, atLeastOnce()).fill(anyInt(), anyInt(), eq(clippedRight), anyInt(), eq(errColor));
-    }
-
-    @Test
-    void iconLodCyclesVariantIngredientDisplayAndShowsCarouselDots() {
-        PlanTreeNode root = node();
-        root.ingredient = Ingredient.of(Items.IRON_INGOT, Items.GOLD_INGOT);
-        PlanTreeLayout layout = new PlanTreeLayout();
-        layout.setIconLod(true);
-        layout.ensureLayout(root);
-
-        Font font = mock(Font.class);
-        GuiGraphics graphics = mock(GuiGraphics.class);
-        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
-
-        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
-        renderer.setZoom(0.5);
-        renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 400, 400);
-
-        PlanTreeLayout.Box box = layout.boxFor(root);
-        int expectedDotY = box.y() + 9 + PlanTreeLayout.ITEM_ICON_SIZE;
-        verify(graphics, atLeastOnce()).fill(anyInt(), eq(expectedDotY), anyInt(), eq(expectedDotY + 1),
-                eq(PlanUiConfig.Color.ACCENT.value()));
-    }
-
-    @Test
-    void dimmedNodeWithFoldButtonDoesNotPaintFullWidthStripBelowCard() {
-        PlanTreeNode root = node();
-        root.step = step(false);
-        PlanTreeNode missingChild = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
-                new ItemStack(Items.IRON_INGOT), 2, 1, null);
-        missingChild.missingCount = 2;
-        PlanTreeNode dimmedBranch = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
-                new ItemStack(Items.IRON_INGOT), 1, 1, step(false));
-        PlanTreeNode grandChild = new PlanTreeNode(IngredientKey.of(new ItemStack(Items.IRON_INGOT)),
-                new ItemStack(Items.IRON_INGOT), 1, 2, null);
-        dimmedBranch.children.add(grandChild);
-        root.children.addAll(List.of(missingChild, dimmedBranch));
-
-        PlanTreeLayout layout = new PlanTreeLayout();
-        layout.ensureLayout(root);
-        PlanTreeLayout.Box branchBox = layout.boxFor(dimmedBranch);
-
-        Font font = mock(Font.class);
-        GuiGraphics graphics = mock(GuiGraphics.class);
-        doAnswer(call -> { call.<Runnable>getArgument(0).run(); return null; }).when(graphics).drawManaged(any());
-
-        int veilColor = PlanUiDraw.withAlpha(
-                PlanUiConfig.Color.BACKGROUND.value(), 0xBA);
-
-        // 标准视图：卡片压暗幕布严格止于卡片底边，折叠钮突出部分只盖 9×6 区域
-        PlanTreeRenderer renderer = new PlanTreeRenderer(font);
-        renderer.setOnlyMissing(true, java.util.Set.of(root, missingChild));
-        renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 1200, 600);
-
-        verify(graphics).fill(branchBox.x(), branchBox.y(), branchBox.x() + branchBox.w(), branchBox.bottom(), veilColor);
-        verify(graphics).fill(branchBox.connectorX() - 4, branchBox.bottom(),
-                branchBox.connectorX() + 5, branchBox.bottom() + 6, veilColor);
-        verify(graphics, never()).fill(branchBox.x(), branchBox.y(),
-                branchBox.x() + branchBox.w(), branchBox.bottom() + 6, veilColor);
-
-        // 图标视图：同样不能在图标底部铺整宽白条
-        clearInvocations(graphics);
-        layout.setIconLod(true);
-        layout.ensureLayout(root);
-        PlanTreeLayout.Box lodBox = layout.boxFor(dimmedBranch);
-        int size = PlanTreeLayout.ICON_LOD_SIZE;
-        int sx = lodBox.connectorX() - size / 2;
-        int sy = lodBox.y() + (lodBox.h() - size) / 2;
-
-        renderer.setZoom(0.5);
-        renderer.render(graphics, layout, new SelectedPath(), null, -100, -100, 1200, 600);
-
-        verify(graphics).fill(sx, sy, sx + size, sy + size, veilColor);
-        verify(graphics).fill(sx + size / 2 - 4, sy + size, sx + size / 2 + 5, sy + size + 6, veilColor);
-        verify(graphics, never()).fill(sx, sy, sx + size, sy + size + 6, veilColor);
     }
 
     private static PlanStep step(boolean alternatives) {

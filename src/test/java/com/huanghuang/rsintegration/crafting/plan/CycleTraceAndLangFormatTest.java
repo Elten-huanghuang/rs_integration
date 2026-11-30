@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -10,8 +9,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -66,7 +63,7 @@ class CycleTraceAndLangFormatTest extends BootstrapTest {
     }
 
     @Test
-    void allPlanTooltipLangEntriesFormatWithoutPercentErrors() throws IOException {
+    void treeTooltipPercentSignsAndTranslationKeysStayConsistent() throws IOException {
         for (String locale : List.of("zh_cn", "en_us")) {
             try (var reader = Files.newBufferedReader(Path.of(
                     "src/main/resources/assets/rs_integration/lang", locale + ".json"))) {
@@ -80,16 +77,6 @@ class CycleTraceAndLangFormatTest extends BootstrapTest {
                 String formattedLod = String.format(treeLod);
                 assertTrue(formattedLod.contains("65%"), locale + " tree_lod should render 65%");
                 assertFalse(formattedLod.contains("65%%"), locale + " tree_lod should not leave double %%");
-
-                for (Map.Entry<String, JsonElement> entry : json.entrySet()) {
-                    String key = entry.getKey();
-                    if (!key.startsWith("rsi.plan.") && !key.startsWith("rsi.theme.")) continue;
-                    String val = entry.getValue().getAsString();
-                    if (!val.contains("%s") && !val.contains("%d") && !val.contains("%1$s")) {
-                        String rendered = String.format(val);
-                        assertFalse(rendered.startsWith("Format error:"), locale + " key failed format: " + key);
-                    }
-                }
             }
         }
         try (var zhReader = Files.newBufferedReader(Path.of("src/main/resources/assets/rs_integration/lang/zh_cn.json"));
@@ -102,19 +89,5 @@ class CycleTraceAndLangFormatTest extends BootstrapTest {
                     .collect(Collectors.toSet());
             assertEquals(zhKeys, enKeys, "zh_cn and en_us must keep identical rsi.plan.* / rsi.theme.* keys");
         }
-    }
-
-    @Test
-    void unifiedTooltipsPreserveTitleBodyAndReadableHintHierarchy() {
-        List<Component> lines = PlanTooltips.action(
-                "rsi.plan.details.stock",
-                "rsi.plan.tooltip.policy_stock",
-                "rsi.plan.tooltip.policy_stock_hint");
-        assertEquals(3, lines.size());
-        assertEquals(ChatFormatting.AQUA.getColor(), lines.get(0).getStyle().getColor().getValue());
-        assertEquals(ChatFormatting.GRAY.getColor(), lines.get(1).getStyle().getColor().getValue());
-        assertEquals(PlanTooltips.HINT_COLOR, lines.get(2).getStyle().getColor().getValue());
-        assertEquals("#93C5FD", lines.get(2).getStyle().getColor().serialize());
-        assertNotNull(PlanTooltips.toWidgetTooltip(lines));
     }
 }

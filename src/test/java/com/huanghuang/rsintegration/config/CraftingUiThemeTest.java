@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.config;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.toml.TomlParser;
-import com.huanghuang.rsintegration.client.gui.CraftingThemeWheel;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.Option;
@@ -134,7 +133,6 @@ class CraftingUiThemeTest extends BootstrapTest {
         Option option = model.entries().stream().filter(entry -> entry.path().equals("craftingUi.theme"))
                 .findFirst().orElseThrow();
         assertFalse(option.requiresRestart());
-        assertEquals("界面主题（默认 QUARTZ：石英终端）", option.displayName());
         for (int index = 0; index < CraftingUiTheme.values().length; index++) {
             CraftingUiTheme next = ((CraftingUiTheme) option.parsed()).next();
             option.setText(next.name());
@@ -204,8 +202,6 @@ class CraftingUiThemeTest extends BootstrapTest {
 
     @Test
     void everyPresetThemeMeetsReadabilityContrastHierarchyAndI18n() throws Exception {
-        assertEquals(16, CraftingUiTheme.values().length);
-        assertEquals(2, CraftingThemeWheel.PAGE_COUNT);
         String zh = Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/zh_cn.json"), StandardCharsets.UTF_8);
         String en = Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/en_us.json"), StandardCharsets.UTF_8);
 

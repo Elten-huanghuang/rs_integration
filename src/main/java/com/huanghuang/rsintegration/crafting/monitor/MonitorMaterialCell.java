@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public interface MonitorMaterialCell {
-    int color();
+    MonitorCellStyle style();
     List<Component> tooltip();
     void draw(GuiGraphics graphics, int x, int y, int width, int height);
 
@@ -57,8 +57,6 @@ public interface MonitorMaterialCell {
             lines = List.copyOf(lines);
             tooltip = List.copyOf(tooltip);
         }
-
-        @Override public int color() { return style.color(); }
 
         @Override public void draw(GuiGraphics graphics, int x, int y, int width, int height) {
             var font = Minecraft.getInstance().font;

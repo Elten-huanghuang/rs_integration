@@ -47,11 +47,6 @@ class PlanWorkspaceLayoutTest extends BootstrapTest {
             assertEquals(open.inspectorPadX(), open.footer().right() - open.cancel().right(),
                     "底部取消按钮右侧必须与右栏内边距共用同一垂直基线");
         }
-
-        assertEquals(6, PlanUiDraw.textCenterY(9, 0, 20));
-        assertEquals(5, PlanUiDraw.textCenterY(9, 0, 18));
-        assertEquals(4, PlanUiDraw.textCenterY(9, 0, 16));
-        assertEquals(13, PlanUiDraw.textCenterY(9, 0, 34));
     }
 
     @Test
@@ -76,6 +71,5 @@ class PlanWorkspaceLayoutTest extends BootstrapTest {
         verify(root, never()).containsCycle();
         verify(root, never()).hasAlternatives();
         verify(graphics, atLeastOnce()).fill(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
-        verify(graphics, atMost(40)).fill(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
     }
 }

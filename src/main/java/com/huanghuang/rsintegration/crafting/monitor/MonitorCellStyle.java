@@ -1,15 +1,17 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
-import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
+import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 
 public enum MonitorCellStyle {
-    STORED(MaterialCellStyle.STORED), RUNNING(MaterialCellStyle.RUNNING), SCHEDULED(MaterialCellStyle.SCHEDULED),
-    BLOCKED(MaterialCellStyle.BLOCKED), STOPPING(MaterialCellStyle.STOPPING), COMPLETED(MaterialCellStyle.COMPLETED);
+    STORED(CraftingUiColors.MATERIAL_STORED), RUNNING(CraftingUiColors.MATERIAL_RUNNING),
+    SCHEDULED(CraftingUiColors.MATERIAL_SCHEDULED), BLOCKED(CraftingUiColors.MATERIAL_BLOCKED),
+    STOPPING(CraftingUiColors.MATERIAL_STOPPING), COMPLETED(CraftingUiColors.MATERIAL_COMPLETED);
 
-    private final MaterialCellStyle style;
-    MonitorCellStyle(MaterialCellStyle style) { this.style = style; }
-    public int color() { return style.color(); }
+    private final CraftingUiColors color;
+    MonitorCellStyle(CraftingUiColors color) { this.color = color; }
+    public int color() { return color.argb(); }
+    CraftingUiColors colorKey() { return color; }
 
     public static MonitorCellStyle node(CraftProgressSnapshot.NodeProgress node) {
         if (node.draining()) return STOPPING;

@@ -71,7 +71,7 @@ public final class RsMonitorViewAdapter {
             }, lines, element.getTooltip());
         }
         return new MonitorMaterialCell() {
-            @Override public int color() { return style.color(); }
+            @Override public MonitorCellStyle style() { return style; }
             @Override public List<Component> tooltip() { return element.getTooltip(); }
             @Override public void draw(GuiGraphics g, int x, int y, int width, int height) {
                 element.draw(g, x, y, drawers);

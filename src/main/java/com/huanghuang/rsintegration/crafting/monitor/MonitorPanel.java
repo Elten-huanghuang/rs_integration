@@ -122,8 +122,8 @@ public final class MonitorPanel {
                 int cellX = x + layout.cellX(index);
                 int cellY = y + layout.cellY(index);
                 int slot = offset * COLUMNS + index;
-                int color = slot < cells.size() ? cells.get(slot).color() : CraftingUiStyle.canvas();
-                MonitorVisualStyle.cell(graphics, cellX, cellY, layout.cellWidth(), layout.cellHeight(), color,
+                var style = slot < cells.size() ? cells.get(slot).style() : null;
+                MonitorVisualStyle.materialCell(graphics, cellX, cellY, layout.cellWidth(), layout.cellHeight(), style,
                         overCell(index, mouseX - x, mouseY - y));
             }
             graphics.drawManaged(() -> CraftingThemeDecoration.sigil(graphics, x + GRID_X, y + GRID_Y,
