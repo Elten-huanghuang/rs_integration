@@ -190,7 +190,7 @@ public final class CraftingPlanScreen extends Screen {
     private PlanTreeSearchPanel treeSearch;
     private Rect workspaceSearchBounds;
     private PlanUiButton cancelButton;
-    private boolean materialView = true, embersDetailsOpen;
+    private boolean materialView = PlanUiConfig.lastViewMaterials(), embersDetailsOpen;
     private int embersScroll;
     @Nullable
     private PendingCandidateSwitch pendingCandidateSwitch;
@@ -1335,7 +1335,7 @@ public final class CraftingPlanScreen extends Screen {
         int tx = segWell.x() + 2;
         Rect matTabRect = new Rect(tx, tabY, wMat, tabH);
         chrome.segmentedTab(g, matTabRect, tMat, materialView && !embersDetailsOpen,
-                mouseX, mouseY, () -> switchView(true, false));
+                mouseX, mouseY, () -> selectMainView(true));
         if (matTabRect.contains(mouseX, mouseY)) {
             hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.overview_tab", "rsi.plan.tooltip.tab_overview");
             hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
@@ -1343,7 +1343,7 @@ public final class CraftingPlanScreen extends Screen {
         tx += wMat + 2;
         Rect treeTabRect = new Rect(tx, tabY, wTree, tabH);
         chrome.segmentedTab(g, treeTabRect, tTree, !materialView && !embersDetailsOpen,
-                mouseX, mouseY, () -> switchView(false, false));
+                mouseX, mouseY, () -> selectMainView(false));
         if (treeTabRect.contains(mouseX, mouseY)) {
             hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.tree", "rsi.plan.tooltip.tab_tree");
             hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
@@ -1596,6 +1596,11 @@ public final class CraftingPlanScreen extends Screen {
             if (m.state() == MachineCandidateView.State.READY) ready++;
         }
         return ready;
+    }
+
+    private void selectMainView(boolean materials) {
+        switchView(materials, false);
+        PlanUiConfig.rememberView(materials);
     }
 
     private void switchView(boolean materials, boolean embers) {

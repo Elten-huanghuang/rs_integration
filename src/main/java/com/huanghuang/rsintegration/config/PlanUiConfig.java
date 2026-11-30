@@ -4,7 +4,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.Locale;
 
-/** 递归合成界面的本地主题，不参与服务端配置同步。 */
+/** 递归合成界面的本地显示设置，不参与服务端配置同步。 */
 public final class PlanUiConfig {
     public enum Color {
         BACKGROUND("background", "树画布背景", 0xFF111E17),
@@ -68,6 +68,7 @@ public final class PlanUiConfig {
     }
 
     public static final ForgeConfigSpec SPEC;
+    private static final ForgeConfigSpec.BooleanValue LAST_VIEW_MATERIALS;
     public static final ForgeConfigSpec.IntValue PANEL_WIDTH;
     public static final ForgeConfigSpec.IntValue LIST_ROW_HEIGHT;
     public static final ForgeConfigSpec.IntValue CONNECTOR_WIDTH;
@@ -82,6 +83,8 @@ public final class PlanUiConfig {
         builder.comment("递归合成树界面布局；尺寸使用 Minecraft GUI 像素。",
                 "仅影响本机显示。修改并保存后可在重新打开界面时查看效果。")
                 .push("layout");
+        LAST_VIEW_MATERIALS = builder.comment("上次手动选择的页签：true 为物料总览，false 为合成树。")
+                .define("lastViewMaterials", true);
         PANEL_WIDTH = builder.comment("右侧详情面板期望宽度；小屏幕自动收缩并为树保留空间。")
                 .defineInRange("panelWidth", 270, 180, 480);
         LIST_ROW_HEIGHT = builder.comment("材料候选、材料清单和步骤列表的行高。")
@@ -113,6 +116,17 @@ public final class PlanUiConfig {
     }
 
     private PlanUiConfig() {}
+
+    public static boolean lastViewMaterials() {
+        return SPEC.isLoaded() ? LAST_VIEW_MATERIALS.get() : LAST_VIEW_MATERIALS.getDefault();
+    }
+
+    public static void rememberView(boolean materials) {
+        if (SPEC.isLoaded() && LAST_VIEW_MATERIALS.get() != materials) {
+            LAST_VIEW_MATERIALS.set(materials);
+            SPEC.save();
+        }
+    }
 
     public static int panelWidth() { return SPEC.isLoaded() ? PANEL_WIDTH.get() : PANEL_WIDTH.getDefault(); }
     public static int rowHeight() { return SPEC.isLoaded() ? LIST_ROW_HEIGHT.get() : LIST_ROW_HEIGHT.getDefault(); }
