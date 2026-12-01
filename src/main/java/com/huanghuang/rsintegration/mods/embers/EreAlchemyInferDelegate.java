@@ -9,9 +9,7 @@ import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.mods.embers.EreAlchemyBatchDelegate;
-import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
-import com.huanghuang.rsintegration.mods.embers.KnownCodeSavedData;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.EmbersReflection;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -73,6 +71,7 @@ extends DrivenMachineDelegate {
     private boolean succeeded;
     private MaterialPlan firstAttemptMaterials;
     private int[] aspectEquivClasses;
+    private final List<ItemStack> retainedAspects = new ArrayList<>();
 
     private void saveProgress(UUID playerId) {
         if (this.level == null || this.recipe == null || playerId == null) {
@@ -206,16 +205,39 @@ extends DrivenMachineDelegate {
                     p.pos().below().toShortString(), bottomStack.getHoverName().getString()));
             return false;
         }
-        long total = EreAlchemyInferDelegate.pow(this.aspectsSize, this.inputsSize);
-        if (total > MAX_COMBINATIONS) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] {} combinations exceeds limit {}",
-                    (Object)total, (Object)MAX_COMBINATIONS);
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.embers.error.too_many_combos", total, MAX_COMBINATIONS));
+        KnownCodeSavedData codes = KnownCodeSavedData.get(player.serverLevel());
+        codes.setWorldSeed(lvl.getSeed());
+        int[] known = codes.getCode(recipeId.toString());
+        if (known != null && known.length == this.inputsSize
+                && Arrays.stream(known).allMatch(index -> index >= 0 && index < this.aspectsSize)) {
+            this.allCombinations = List.of(known);
+            this.candidates = new ArrayList<>(this.allCombinations);
+            this.currentGuess = known.clone();
+        } else {
+            long total = pow(this.aspectsSize, this.inputsSize);
+            if (total > MAX_COMBINATIONS) {
+                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] {} combinations exceeds limit {}", total, MAX_COMBINATIONS);
+                player.sendSystemMessage(Component.translatable(
+                        "rsi.embers.error.too_many_combos", total, MAX_COMBINATIONS));
+                return false;
+            }
+            this.restoreInferenceProgress(player, recipeId);
+        }
+        this.succeeded = false;
+        this.phase = Phase.INIT;
+        this.buildFirstAttemptSpecs();
+        this.lockLease = EreAlchemyLock.tryAcquire(lvl.dimension(), (BlockPos)pos, player.getUUID());
+        if (this.lockLease == null) {
             return false;
         }
+        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Init OK: recipe={} aspects={} inputs={} combos={} firstGuess={}", (Object)recipeId, (Object)this.aspectsSize, (Object)this.inputsSize, (Object)this.allCombinations.size(), (Object)Arrays.toString(this.currentGuess));
+        player.displayClientMessage(Component.translatable("rsi.embers.infer.started", this.allCombinations.size(), RSIntegrationConfig.EMBERS_INFER_MAX_ATTEMPTS.get()), true);
+        return true;
+    }
+
+    private void restoreInferenceProgress(ServerPlayer player, ResourceLocation recipeId) {
         this.generateAllCombinations();
-        EreAlchemyProgressSavedData progressData = EreAlchemyProgressSavedData.get(lvl);
+        EreAlchemyProgressSavedData progressData = EreAlchemyProgressSavedData.get(this.level);
         EreAlchemyProgressSavedData.Progress saved = progressData.getProgress(
                 player.getUUID(), recipeId.toString());
         if (saved != null && saved.aspectsSize() == this.aspectsSize && saved.inputsSize() == this.inputsSize) {
@@ -234,18 +256,6 @@ extends DrivenMachineDelegate {
             this.attemptCount = 0;
             this.consecutiveZeroBlackPins = 0;
         }
-        this.succeeded = false;
-        this.phase = Phase.INIT;
-        this.buildFirstAttemptSpecs();
-        this.lockLease = EreAlchemyLock.tryAcquire(lvl.dimension(), (BlockPos)pos, player.getUUID());
-        if (this.lockLease == null) {
-            return false;
-        }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Init OK: recipe={} aspects={} inputs={} combos={} firstGuess={}", (Object)recipeId, (Object)this.aspectsSize, (Object)this.inputsSize, (Object)this.allCombinations.size(), (Object)Arrays.toString(this.currentGuess));
-        if (player != null) {
-            player.displayClientMessage(Component.translatable("rsi.embers.infer.started", this.allCombinations.size(), RSIntegrationConfig.EMBERS_INFER_MAX_ATTEMPTS.get()), true);
-        }
-        return true;
     }
 
     public boolean startSingleOperation(ServerPlayer player) {
@@ -278,9 +288,7 @@ extends DrivenMachineDelegate {
         }
         ++this.attemptCount;
         this.waitStartTick = this.level.getServer().getTickCount();
-        // Stop using sharedLedger after first placement — the chain has already
-        // committed it. Retries extract directly from the network instead.
-        this.usingSharedLedger = false;
+        // 后续试错只申请补料，不回滚任务已提交的整批材料。
         RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Attempt {} started: guess={}", (Object)this.attemptCount, (Object)Arrays.toString(this.currentGuess));
         return true;
     }
@@ -408,7 +416,10 @@ extends DrivenMachineDelegate {
             int[] codeIndices = (int[])this.currentGuess.clone();
             ResourceLocation rid = ((Recipe<?>) this.recipe).getId();
             if (rid != null) {
-                KnownCodeSavedData.get((ServerLevel)this.level).putCode(rid.toString(), codeIndices);
+                KnownCodeSavedData codes = KnownCodeSavedData.get(
+                        this.player == null ? this.level : this.player.serverLevel());
+                codes.setWorldSeed(this.level.getSeed());
+                codes.putCode(rid.toString(), codeIndices);
             }
             this.clearSavedProgress();
             RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] SUCCESS after {} attempts: code={}", (Object)this.attemptCount, (Object)Arrays.toString(codeIndices));
@@ -514,7 +525,7 @@ extends DrivenMachineDelegate {
             ItemStack out = ItemStack.isSameItemSameTags(visible, successResult)
                     ? extractTabletOrBinResult() : ItemStack.EMPTY;
             successResult = ItemStack.EMPTY;
-            this.clearAndRefundSurvivors();
+            this.clearAndRefundSurvivors(!out.isEmpty());
             return out;
         }
         return ItemStack.EMPTY;
@@ -524,6 +535,57 @@ extends DrivenMachineDelegate {
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         releaseAlchemyLease();
         this.clearAndRefundSurvivors();
+    }
+
+    @Override
+    public boolean transferReusableMaterialsTo(@NotNull IBatchDelegate successor) {
+        if (!(successor instanceof EreAlchemyInferDelegate next)
+                || this.recipe != next.recipe || this.level != next.level
+                || this.machinePos == null || !this.machinePos.equals(next.machinePos)
+                || next.firstAttemptMaterials == null || !next.retainedAspects.isEmpty()) return false;
+        List<MaterialPlan.Entry> aspects = next.firstAttemptMaterials.supplementalEntries();
+        if (this.retainedAspects.size() != aspects.size()) return false;
+        for (int i = 0; i < aspects.size(); i++) {
+            ItemStack stack = this.retainedAspects.get(i);
+            if (stack.getCount() != 1 || !aspects.get(i).spec().ingredient().test(stack)) return false;
+        }
+        next.retainedAspects.addAll(this.retainedAspects);
+        this.retainedAspects.clear();
+        return true;
+    }
+
+    @Override
+    public List<ItemStack> collectReusableMaterials(@NotNull ServerPlayer player) {
+        return drainRetainedAspects();
+    }
+
+    private List<ItemStack> drainRetainedAspects() {
+        List<ItemStack> actual = List.copyOf(this.retainedAspects);
+        this.retainedAspects.clear();
+        return actual;
+    }
+
+    @Override
+    public void releaseReusableMaterials(@NotNull ServerPlayer player) {
+        refundStacks(player, collectReusableMaterials(player));
+    }
+
+    @Override
+    protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
+        refundStacks(player != null ? player : this.player, drainRetainedAspects());
+    }
+
+    @Override
+    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        clearUnavailableMachineState(player);
+    }
+
+    @Nullable
+    @Override
+    public ExpectedProduction getExpectedProduction() {
+        if (this.recipe == null || this.level == null) return null;
+        ItemStack output = getRecipeOutput();
+        return output.isEmpty() ? null : new ExpectedProduction(output, output.getCount());
     }
 
     public void cleanup(@NotNull ServerPlayer player) {
@@ -680,22 +742,25 @@ extends DrivenMachineDelegate {
             }
             return false;
         }
+        boolean reuseAspects = !this.retainedAspects.isEmpty();
+        if (reuseAspects && this.retainedAspects.size() != this.inputsSize) return false;
         int idx = 0;
         try {
             Object tabletInv = Reflect.getField((Object)this.tablet, "inventory").orElse(null);
-            if (tabletInv != null) {
+            if (hasTablet && tabletInv != null) {
                 Reflect.invoke(tabletInv, "setStackInSlot", 0, materials.get(idx++));
             }
             ((BlockEntity) this.tablet).setChanged();
             for (int i = 0; i < this.inputsSize; ++i) {
                 EreAlchemyBatchDelegate.PedestalInfo pi = this.pedestals.get(i);
                 BlockPos bottomPos = pi.pos().below();
-                if (!this.level.isLoaded(bottomPos)) continue;
-                BlockEntity be = this.level.getBlockEntity(bottomPos);
+                BlockEntity be = this.level.isLoaded(bottomPos) ? this.level.getBlockEntity(bottomPos) : null;
                 if (be != null && EmbersReflection.alchemyPedestalBEClass != null && EmbersReflection.alchemyPedestalBEClass.isInstance(be)) {
                     Object bottomInv = Reflect.getField((Object)be, "inventory").orElse(null);
                     if (bottomInv != null) {
-                        Reflect.invoke(bottomInv, "setStackInSlot", 0, materials.get(idx++));
+                        ItemStack aspect = reuseAspects ? this.retainedAspects.get(0) : materials.get(idx);
+                        Reflect.invoke(bottomInv, "setStackInSlot", 0, aspect);
+                        if (reuseAspects) this.retainedAspects.remove(0);
                     }
                 } else {
                     RSIntegrationMod.LOGGER.error("[RSI-Embers-Infer] No bottom pedestal at {}", (Object)bottomPos);
@@ -705,6 +770,7 @@ extends DrivenMachineDelegate {
                     this.clearAndRefundSurvivors();
                     return false;
                 }
+                idx++;
                 be.setChanged();
                 Object topInv = Reflect.getField((Object)pi.be(), "inventory").orElse(null);
                 if (topInv != null) {
@@ -780,7 +846,7 @@ extends DrivenMachineDelegate {
 
     private boolean pauseForMissingMaterial(String translationKey, Ingredient missing,
                                             List<ItemStack> partialMaterials) {
-        this.refundPartial(partialMaterials);
+        refundStacks(this.player, partialMaterials);
         int remainingCandidates = this.candidates != null ? this.candidates.size() : 0;
         RSIntegrationMod.LOGGER.info(
                 "[RSI-Embers-Infer] Paused after {} attempts with {} candidates: missing {}",
@@ -797,41 +863,34 @@ extends DrivenMachineDelegate {
     }
 
     private ItemStack extractOne(Ingredient ing) {
-        if (this.usingSharedLedger && this.sharedLedger != null) {
-            return CraftPacketUtils.ensureMaterialAvailable((ServerPlayer)this.player, this.level.dimension(), (BlockPos)this.machinePos, (Ingredient)ing, (int)1, (ExtractionLedger)this.sharedLedger);
-        }
         if (storageEndpoint() != null) {
-            var result = materialAccess().extractExact(this.player, storageEndpoint(), ing.getItems().length == 0
-                    ? ItemStack.EMPTY : ing.getItems()[0], 1, false);
+            var result = materialAccess().extractMatching(this.player, storageEndpoint(), ing, 1, false);
             return result.extractedStacks().stream().findFirst().map(ItemStack::copy).orElse(ItemStack.EMPTY);
         }
         return ItemStack.EMPTY;
     }
 
-    private void refundPartial(List<ItemStack> stacks) {
-        if (this.usingSharedLedger && this.sharedLedger != null) {
-            this.sharedLedger.rollback(this.player);
-            return;
-        }
-        if (storageEndpoint() == null) {
-            for (ItemStack s : stacks) {
-                if (s.isEmpty() || this.player == null) continue;
-                ItemHandlerHelper.giveItemToPlayer(this.player, s.copy());
-            }
-            return;
-        }
-        for (ItemStack s : stacks) {
-            ItemStack leftover;
-            if (s.isEmpty()) continue;
-            if ((leftover = refundMaterial(player, s)).isEmpty()) continue;
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Refund leftover: {} x{}", (Object)leftover.getHoverName().getString(), (Object)leftover.getCount());
-            if (this.player == null) continue;
-            ItemHandlerHelper.giveItemToPlayer(this.player, (ItemStack)leftover);
+    private void refundStacks(@Nullable ServerPlayer player, List<ItemStack> stacks) {
+        for (ItemStack stack : stacks) {
+            if (stack.isEmpty()) continue;
+            ItemStack leftover = refundMaterial(player, stack);
+            if (leftover.isEmpty()) continue;
+            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Refund leftover: {} x{}",
+                    leftover.getHoverName().getString(), leftover.getCount());
+            if (player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
         }
     }
 
     private void clearAndRefundSurvivors() {
+        clearAndRefundSurvivors(false);
+    }
+
+    private void clearAndRefundSurvivors(boolean retainAspects) {
         ArrayList<ItemStack> toRefund = new ArrayList<ItemStack>();
+        if (!retainAspects) {
+            toRefund.addAll(this.retainedAspects);
+            this.retainedAspects.clear();
+        }
 
         // Clear tablet inventory — use direct BlockEntity call, not reflection
         BlockEntity tabletBE = this.level.getBlockEntity(this.machinePos);
@@ -849,7 +908,8 @@ extends DrivenMachineDelegate {
 
         // Clear pedestals
         if (this.pedestals != null) {
-            for (EreAlchemyBatchDelegate.PedestalInfo top : this.pedestals) {
+            for (int i = 0; i < this.pedestals.size(); i++) {
+                EreAlchemyBatchDelegate.PedestalInfo top = this.pedestals.get(i);
                 // Top pedestal
                 BlockEntity topBE = this.level.getBlockEntity(top.pos());
                 if (topBE != null && !topBE.isRemoved()) {
@@ -873,7 +933,9 @@ extends DrivenMachineDelegate {
                         if (botInv != null) {
                             ItemStack is = Reflect.invoke(botInv, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY);
                             if (!is.isEmpty()) {
-                                toRefund.add(is.copy());
+                                // 后续操作只复用真实取回的象征，不再次使用预留模板。
+                                if (retainAspects && i < this.inputsSize) this.retainedAspects.add(is.copy());
+                                else toRefund.add(is.copy());
                                 Reflect.invoke(botInv, "setStackInSlot", 0, ItemStack.EMPTY);
                                 be.setChanged();
                             }
@@ -882,23 +944,7 @@ extends DrivenMachineDelegate {
                 }
             }
         }
-        if (storageEndpoint() == null) {
-            for (ItemStack s2 : toRefund) {
-                if (s2.isEmpty() || this.player == null) continue;
-                ItemHandlerHelper.giveItemToPlayer(this.player, (ItemStack)s2.copy());
-            }
-            return;
-        }
-        if (!toRefund.isEmpty()) {
-            for (ItemStack s2 : toRefund) {
-                ItemStack leftover;
-                if (s2.isEmpty()) continue;
-                if ((leftover = insertIntoStorage(player, s2, false)).isEmpty()) continue;
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Survivor refund partial: {} x{}", (Object)leftover.getHoverName().getString(), (Object)leftover.getCount());
-                if (this.player == null) continue;
-                ItemHandlerHelper.giveItemToPlayer(this.player, (ItemStack)leftover);
-            }
-        }
+        refundStacks(this.player, toRefund);
     }
 
     private ItemStack getRecipeOutput() {

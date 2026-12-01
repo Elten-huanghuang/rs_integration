@@ -9,16 +9,26 @@ import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
+import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
+import com.huanghuang.rsintegration.crafting.graph.InputPortId;
+import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.reflection.probes.EmbersReflection;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.rekindled.embers.recipe.AlchemyRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -32,15 +42,19 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -194,6 +208,54 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
     }
 
     @Test
+    void aetherPearlWithoutPlannedAspectsUsesInferenceAndKeepsTheSixProducedGems() {
+        Ingredient gem = Ingredient.of(Items.DIAMOND);
+        Ingredient amalgam = Ingredient.of(Items.COPPER_INGOT);
+        Ingredient aspect = Ingredient.of(Items.GOLD_INGOT);
+        List<Ingredient> input = List.of(gem, gem, gem, gem, gem, amalgam);
+        List<Ingredient> code = List.of(aspect, aspect, aspect, aspect, aspect, aspect);
+        MaterialPlan fixed = EreAlchemyMaterials.create(gem, code, input);
+        MaterialPlan inference = EreAlchemyMaterials.createInference(gem, code, input);
+        CraftNode firstOrder = pearlNode(inference.graphEntries(), false);
+        assertTrue(EreAlchemyDelegateMode.shouldUseInference(firstOrder));
+        assertTrue(EreAlchemyDelegateMode.shouldUseInference(pearlNode(inference.graphEntries(), true)));
+        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), false)));
+        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), true)),
+                "已确认的象征必须从执行图领取，不能另取一份");
+
+        assertThrows(IllegalArgumentException.class, () -> reservePearlMaterials(fixed));
+        CountedOperationMaterials reserved = reservePearlMaterials(inference);
+        assertEquals(13, reserved.batchMaterials(0, 0, 1).size());
+        assertEquals(6, reserved.materials(Origin.PRODUCER, 0, 1).stream()
+                .mapToInt(ItemStack::getCount).sum());
+        assertEquals(6, reserved.reusableMaterials(Origin.INITIAL, 0).stream()
+                .mapToInt(ItemStack::getCount).sum());
+    }
+
+    private static CraftNode pearlNode(List<MaterialPlan.Entry> entries, boolean inferMode) {
+        NodeId id = new NodeId(3);
+        List<InputDemand> inputs = entries.stream().map(entry -> new InputDemand(
+                new InputPortId(id, entry.inputSlot()), entry.spec().ingredient(), 1,
+                entry.spec().role(), ItemStack.EMPTY)).toList();
+        return new CraftNode(id, new ResourceLocation("aetherworks", "alchemy/aether_pearl"),
+                ModIds.ID_EMBERS_ALCHEMY, new ResourceLocation("embers", "alchemy"),
+                1, List.of(), List.of(), inferMode, null, null, inputs, List.of());
+    }
+
+    private static CountedOperationMaterials reservePearlMaterials(MaterialPlan plan) {
+        Pool graph = new Pool().add(Origin.PRODUCER, new ItemStack(Items.DIAMOND, 6), 6)
+                .add(Origin.INITIAL, new ItemStack(Items.COPPER_INGOT), 1);
+        Pool extra = new Pool().add(Origin.INITIAL, new ItemStack(Items.GOLD_INGOT, 6), 6);
+        CountedOperationMaterials.Builder builder = new CountedOperationMaterials.Builder(1, 1);
+        for (MaterialPlan.Entry entry : plan.entries()) {
+            if (entry.allocation() == MaterialPlan.Allocation.SUPPLEMENTAL) builder.add(entry, extra);
+            else if (entry.reusable()) builder.addGraphReusable(entry, graph, extra);
+            else builder.add(entry, graph);
+        }
+        return builder.build();
+    }
+
+    @Test
     void twoAshenFabricOperationsNeedOnlyTwoCopperAndTwoIronCatalysts() {
         MaterialPlan materials = EreAlchemyMaterials.create(
                 Ingredient.of(Items.CLAY_BALL),
@@ -274,6 +336,96 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
         }
     }
 
+    @Test
+    void inferredOperationHandsOffActualAspectsRatherThanReusingReservationTemplates() throws Exception {
+        try (AlchemyFixture fixture = new AlchemyFixture();
+             var ignition = mockStatic(EmbersBeamCannonIgnition.class)) {
+            when(fixture.level.getServer()).thenReturn(mock(MinecraftServer.class));
+            ignition.when(() -> EmbersBeamCannonIgnition.ignite(
+                    fixture.level, fixture.pos, fixture.tablet))
+                    .thenReturn(EmbersBeamCannonIgnition.Result.STARTED);
+            EreAlchemyInferDelegate first = fixture.inferDelegate();
+            fixture.completeOperation();
+            set(first, "succeeded", true);
+            set(first, "successResult", new ItemStack(Items.SLIME_BALL));
+            assertFalse(first.outputSource().collectFinal(fixture.player).stacks().isEmpty());
+            EreAlchemyInferDelegate next = fixture.inferDelegate();
+            assertTrue(first.transferReusableMaterialsTo(next));
+            assertTrue(first.collectReusableMaterials(fixture.player).isEmpty());
+            assertTrue(next.startPreparedOperation(fixture.player, List.of(
+                    new ItemStack(Items.CLAY_BALL), new ItemStack(Items.GOLD_INGOT),
+                    new ItemStack(Items.BONE_MEAL), new ItemStack(Items.GOLD_INGOT),
+                    new ItemStack(Items.BONE_MEAL)), ExtractionLedger.external()));
+            for (InventoryBlockEntity bottom : fixture.bottoms) {
+                assertEquals("actual", bottom.inventory.getStackInSlot(0).getTag().getString("owner"));
+            }
+            verify(fixture.endpoint, never()).insert(eq(fixture.player), any(), eq(false));
+        }
+    }
+
+    @Test
+    void inferredOperationDoesNotReplaceAMissingAspectWithAReservationTemplate() throws Exception {
+        try (AlchemyFixture fixture = new AlchemyFixture()) {
+            EreAlchemyInferDelegate first = fixture.inferDelegate();
+            fixture.completeOperation();
+            fixture.bottoms.get(0).inventory.setStackInSlot(0, ItemStack.EMPTY);
+            set(first, "succeeded", true);
+            set(first, "successResult", new ItemStack(Items.SLIME_BALL));
+            assertFalse(first.outputSource().collectFinal(fixture.player).stacks().isEmpty());
+            EreAlchemyInferDelegate next = fixture.inferDelegate();
+            assertFalse(first.transferReusableMaterialsTo(next));
+            assertTrue(next.collectReusableMaterials(fixture.player).isEmpty());
+            List<ItemStack> recovered = first.collectReusableMaterials(fixture.player);
+            assertEquals(1, recovered.size());
+            assertEquals("actual", recovered.get(0).getTag().getString("owner"));
+        }
+    }
+
+    @Test
+    void inferredRetryWithMissingAspectsReturnsOnlyPhysicalSurvivorsAndPartialRetryInputs() throws Exception {
+        try (AlchemyFixture fixture = new AlchemyFixture();
+             var saved = mockStatic(EreAlchemyProgressSavedData.class)) {
+            EreAlchemyProgressSavedData progress = new EreAlchemyProgressSavedData();
+            saved.when(() -> EreAlchemyProgressSavedData.get(fixture.level)).thenReturn(progress);
+            UUID playerId = UUID.randomUUID();
+            when(fixture.player.getUUID()).thenReturn(playerId);
+            when(fixture.level.getServer()).thenReturn(mock(MinecraftServer.class));
+            when(fixture.level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            EreAlchemyInferDelegate delegate = fixture.inferDelegate();
+            Ingredient ironOrCopper = Ingredient.of(Items.IRON_INGOT, Items.COPPER_INGOT);
+            set(delegate, "aspects", List.of(Ingredient.of(Items.GOLD_INGOT), ironOrCopper));
+            set(delegate, "inputs", fixture.recipe.inputs);
+            set(delegate, "aspectsSize", 2);
+            set(delegate, "aspectEquivClasses", new int[]{0, 1});
+            set(delegate, "candidates", List.of(new int[]{0, 0}, new int[]{1, 1}));
+            set(delegate, "attemptCount", 1);
+            fixture.bottoms.get(0).inventory.setStackInSlot(0, ItemStack.EMPTY);
+            ItemStack failed = new ItemStack(Items.CHARCOAL);
+            fixture.tablet.outputHandler.setStackInSlot(0, failed);
+            when(fixture.endpoint.extractMatching(fixture.player, fixture.recipe.inputs.get(0), 1, false))
+                    .thenReturn(extracted(new ItemStack(Items.BONE_MEAL)));
+            when(fixture.endpoint.extractMatching(fixture.player, fixture.recipe.tablet, 1, false))
+                    .thenReturn(extracted(new ItemStack(Items.CLAY_BALL)));
+            when(fixture.endpoint.extractMatching(fixture.player, ironOrCopper, 1, false))
+                    .thenReturn(extracted(new ItemStack(Items.COPPER_INGOT)), extracted(ItemStack.EMPTY));
+
+            Method processResult = EreAlchemyInferDelegate.class.getDeclaredMethod("processResult", ItemStack.class);
+            processResult.setAccessible(true);
+            assertEquals(true, processResult.invoke(delegate, failed));
+            assertTrue(fixture.tablet.outputHandler.getStackInSlot(0).isEmpty());
+            assertNotNull(progress.getProgress(playerId, fixture.recipe.getId().toString()));
+            var returned = ArgumentCaptor.forClass(ItemStack.class);
+            verify(fixture.endpoint, times(4)).insert(eq(fixture.player), returned.capture(), eq(false));
+            assertEquals(List.of(Items.GOLD_INGOT, Items.CLAY_BALL, Items.COPPER_INGOT, Items.BONE_MEAL),
+                    returned.getAllValues().stream().map(ItemStack::getItem).toList());
+        }
+    }
+
+    private static StorageOperationResult extracted(ItemStack stack) {
+        return StorageOperationResult.extracted(StorageOperationMode.PERFORM, 1,
+                stack.isEmpty() ? List.of() : List.of(stack));
+    }
+
     private static AlchemyRecipe adhesiveRecipe() {
         return new AlchemyRecipe(new ResourceLocation("embers", "alchemy/adhesive"),
                 Ingredient.of(Items.CLAY_BALL),
@@ -328,6 +480,23 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
             return delegate;
         }
 
+        EreAlchemyInferDelegate inferDelegate() throws Exception {
+            EreAlchemyInferDelegate delegate = new EreAlchemyInferDelegate();
+            set(delegate, "level", level);
+            set(delegate, "player", player);
+            set(delegate, "machinePos", pos);
+            set(delegate, "recipe", recipe);
+            set(delegate, "tablet", tablet);
+            set(delegate, "inputsSize", recipe.inputs.size());
+            set(delegate, "currentGuess", new int[]{0, 0});
+            set(delegate, "pedestals", tops.stream().map(top ->
+                    new EreAlchemyBatchDelegate.PedestalInfo(top.getBlockPos(), top)).toList());
+            set(delegate, "firstAttemptMaterials", EreAlchemyMaterials.createInference(
+                    recipe.tablet, recipe.getCode(0L), recipe.inputs));
+            delegate.setStorageEndpoint(endpoint);
+            return delegate;
+        }
+
         void completeOperation() {
             tablet.inventory.setStackInSlot(0, ItemStack.EMPTY);
             tops.forEach(top -> top.inventory.setStackInSlot(0, ItemStack.EMPTY));
@@ -350,7 +519,7 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
     }
 
     private static void set(Object target, String name, Object value) throws Exception {
-        Field field = EreAlchemyBatchDelegate.class.getDeclaredField(name);
+        Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
     }

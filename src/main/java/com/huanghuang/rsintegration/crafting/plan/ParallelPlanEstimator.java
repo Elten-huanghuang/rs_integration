@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.GraphConcurrencyPolicy;
+import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
 import com.huanghuang.rsintegration.mods.embers.KnownCodeSavedData;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -118,8 +119,11 @@ public final class ParallelPlanEstimator {
                 inputs.add(new InputAmount(stacks.get(i), role, Math.max(1L, stacks.get(i).getCount())));
             }
             long executions = Math.max(1L, step.batches());
+            boolean inferencePending = step.inferMode()
+                    && ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
+                    && !embersCodeKnown(player, step.recipeId());
             return estimate(step.recipeId(), step.modType().id(),
-                    (int) Math.min(Integer.MAX_VALUE, executions), inputs, step.inferMode());
+                    (int) Math.min(Integer.MAX_VALUE, executions), inputs, inferencePending);
         }
 
         @Nullable
@@ -129,12 +133,13 @@ public final class ParallelPlanEstimator {
                 inputs.add(new InputAmount(input.displayHint(), input.role(), Math.max(1L, input.quantity())));
             }
             return estimate(node.recipeId(), node.modTypeId(),
-                    Math.max(1, node.executions()), inputs, node.inferMode());
+                    Math.max(1, node.executions()), inputs, ModIds.ID_EMBERS_ALCHEMY.equals(node.modTypeId())
+                            && EreAlchemyDelegateMode.shouldUseInference(node));
         }
 
         @Nullable
         private ParallelPlan estimate(ResourceLocation recipeId, String modTypeId, int executions,
-                                      List<InputAmount> inputs, boolean inferMode) {
+                                      List<InputAmount> inputs, boolean inferencePending) {
             ModType type = ModType.findById(modTypeId);
             if (type == null) return null;
             List<AltarBindingRegistry.BoundMachine> machines = bindings.computeIfAbsent(
@@ -145,9 +150,6 @@ public final class ParallelPlanEstimator {
             int reusableLimit = reusableLimit(inputs, available);
             int machineLimit = Math.min(executions, machines.size());
             int workerCount = Math.max(1, Math.min(machineLimit, reusableLimit));
-            boolean inferencePending = inferMode
-                    && ModIds.ID_EMBERS_ALCHEMY.equals(type.id())
-                    && !embersCodeKnown(player, recipeId);
             ProbeDecision decision = probes.computeIfAbsent(new ProbeKey(type, inferencePending),
                     ParallelPlanEstimator::probe);
             if (decision.limit() != null) workerCount = 1;
@@ -210,9 +212,7 @@ public final class ParallelPlanEstimator {
         }
     }
 
-    /**
-     * 与执行端一致：Embers 代码已缓存/已保存时视为已知，不再按“推断中”独占。
-     */
+    /** 无执行图的旧版计划只能根据请求模式和密码缓存估算。 */
     private static boolean embersCodeKnown(ServerPlayer player, ResourceLocation recipeId) {
         ServerLevel level = player.serverLevel();
         KnownCodeSavedData savedData = KnownCodeSavedData.get(level);

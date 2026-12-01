@@ -15,11 +15,11 @@ import net.minecraftforge.common.MinecraftForge;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
+import com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
-import com.huanghuang.rsintegration.mods.embers.KnownCodeSavedData;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
@@ -1415,7 +1415,8 @@ public final class AsyncCraftChain {
     private boolean isNodeExclusive(NodeId nodeId) {
         CraftingResolver.ResolutionStep step = graphStep(nodeId);
         if (step.recipeId().equals(CraftingResolver.TAINT_EARTH_HEART_STEP)) return true;
-        IBatchDelegate probe = createStepDelegate(step);
+        IBatchDelegate probe = createStepDelegate(step, null,
+                EreAlchemyDelegateMode.shouldUseInference(graphNodes.get(nodeId)));
         GraphConcurrencyPolicy.Decision decision = concurrencyDecision(step, probe);
         if (decision.exclusive()) {
             RSIntegrationMod.LOGGER.debug(
@@ -1445,8 +1446,8 @@ public final class AsyncCraftChain {
                 new GraphConcurrencyEligibility.Context(
                         step.modType().id(),
                         recipeClass,
-                        // 已猜出代码的 Embers 配方不再按“推断中”处理，可正常并行。
-                        step.inferMode() && !embersCodeKnown(step)));
+                        ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
+                                ? delegate instanceof EreAlchemyInferDelegate : step.inferMode()));
         return GraphConcurrencyPolicy.decide(
                 step.modType().id(), delegate, recipeCapability);
     }
@@ -1831,7 +1832,8 @@ public final class AsyncCraftChain {
                 + (machines.size() > 1 ? " (+" + (machines.size() - 1) + ")" : "");
         graphMonitorDiagnostics.put(nodeId, new NodeDiagnostic(Reason.NONE, "", label));
         graphWaitingMachines.put(nodeId, leasedMachineKeys(machines, step.modType().id()));
-        IBatchDelegate delegate = createStepDelegate(step);
+        boolean useInference = EreAlchemyDelegateMode.shouldUseInference(graphNodes.get(nodeId));
+        IBatchDelegate delegate = createStepDelegate(step, null, useInference);
         if (delegate == null) {
             return PreparationResult.fatal("No delegate for mod type " + step.modType().id());
         }
@@ -1906,7 +1908,7 @@ public final class AsyncCraftChain {
                     protectionRejection = true;
                     continue;
                 }
-                candidate = createStepDelegate(step, machine.type());
+                candidate = createStepDelegate(step, machine.type(), useInference);
                 if (candidate == null) {
                     fatalDetail = "delegate factory returned null for " + step.modType().id();
                     continue;
@@ -2133,11 +2135,14 @@ public final class AsyncCraftChain {
                                                      NodeId nodeId, ServerPlayer online) {
         CraftingResolver.ResolutionStep step = prepared.step();
         var capability = concurrencyDecision(step, prepared.delegate()).capabilities();
+        // 同一组后续操作继续使用已经预留的材料布局，不能因首轮写入密码缓存而换代理。
+        boolean useInference = ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
+                ? prepared.delegate() instanceof EreAlchemyInferDelegate : step.inferMode();
         boolean atomicBatch = prepared.delegate().usesAtomicMaterialBatch();
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
-                step.recipeId(), online, atomicBatch ? 1 : step.executions(), step.inferMode(), capability,
+                step.recipeId(), online, atomicBatch ? 1 : step.executions(), useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
-                machine -> createStepDelegate(step, machine.type()), prepared.delegate(), materialAccess);
+                machine -> createStepDelegate(step, machine.type(), useInference), prepared.delegate(), materialAccess);
         if (atomicBatch) group.setAtomicBatchOperations(step.executions());
         group.setMachineServer(server);
         group.setMachineLeases(machineLeases);
@@ -4222,32 +4227,11 @@ public final class AsyncCraftChain {
 
     //  delegate factory
 
-    private IBatchDelegate createStepDelegate(CraftingResolver.ResolutionStep step) {
-        boolean codeKnown = embersCodeKnown(step);
-        boolean useInference = EreAlchemyDelegateMode.shouldUseInference(
-                step.modType().id(), step.inferMode(), codeKnown);
-        return bindMaterials(useInference ? step.modType().createInferDelegate() : createDelegate(step.modType()));
-    }
-
-    /**
-     * Embers 的配方代码一旦已经猜出（缓存或已保存），后续合成就不再是“推断中”，
-     * 应与固定配方一样允许并行；只有真正未知的推断才保持独占。
-     */
-    private boolean embersCodeKnown(CraftingResolver.ResolutionStep step) {
-        if (!step.inferMode() || !ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())) {
-            return false;
-        }
-        ServerPlayer player = resolvePlayer();
-        ServerLevel dataLevel = player != null ? player.serverLevel() : server.overworld();
-        KnownCodeSavedData savedData = KnownCodeSavedData.get(dataLevel);
-        savedData.setWorldSeed(dataLevel.getSeed());
-        return savedData.hasCode(step.recipeId().toString());
-    }
-
     private IBatchDelegate createStepDelegate(CraftingResolver.ResolutionStep step,
-                                               ModType machineType) {
+                                               @Nullable ModType machineType, boolean useInference) {
         if (machineType == null || machineType == step.modType()) {
-            return createStepDelegate(step);
+            return bindMaterials(useInference
+                    ? step.modType().createInferDelegate() : createDelegate(step.modType()));
         }
         // Compatible binding aliases describe the recipe using one type and the
         // physical worker using another. Inference is a recipe-type feature and
