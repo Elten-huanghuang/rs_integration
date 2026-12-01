@@ -221,6 +221,7 @@
     "refinedstorage.SearchWidgetHistoryMixin",
     "refinedstorage.GridViewImplSearchMixin",
     "refinedstorage.UnifiedGridScreenMixin",
+    "refinedstorage.BaseScreenBulkDepositMixin",
     "refinedstorage.UnifiedGridLegacySnapshotMixin",
     "refinedstorage.UnifiedGridIngredientTrackerMixin",
     "refinedstorage.TooltipGridFilterMixin",

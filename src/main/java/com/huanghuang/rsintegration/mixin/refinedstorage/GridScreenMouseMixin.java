@@ -4,6 +4,7 @@ import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridClient;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.machine.client.MachineHubInputHandler;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
@@ -110,6 +111,7 @@ public abstract class GridScreenMouseMixin {
 
         if (RSIntegrationConfig.ENABLE_RS_GRID_SWIPE_EXTRACT.get()
                 && Screen.hasControlDown() && button == 0
+                && !UnifiedGridClient.wantsBulkExtract(currentScreen, mouseX, mouseY, button)
                 && !MachineTabHandler.isMachineCenterHovered()) {
             GridScreen screen = currentScreen;
             double relX = mouseX - screen.getGuiLeft();

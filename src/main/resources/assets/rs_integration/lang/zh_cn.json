@@ -1148,6 +1148,7 @@
   "key.rsi.mod_filter": "按模组过滤",
   "key.rsi.transfer_recipe": "传输配方",
   "key.rsi.swipe_extract": "RS 网格滑动提取",
+  "key.rsi.rs_bulk_transfer": "RS 网格批量存取",
   "key.rsi.bind_nearby": "绑定附近机器",
   "key.rsi.jei_give_one": "JEI：领取一个",
   "key.rsi.jei_give_stack": "JEI：领取一组",

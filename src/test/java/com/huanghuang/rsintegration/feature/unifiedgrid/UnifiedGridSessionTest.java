@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
@@ -195,6 +196,24 @@ class UnifiedGridSessionTest extends BootstrapTest {
         assertTrue(f.frames.stream().allMatch(packet -> packet.kind() == GridResourceKind.item()));
         assertTrue(f.entry(GridResourceKind.item()).serial() > old.serial());
         assertTrue(f.frame(GridResourceKind.item()).epoch() > before.epoch());
+    }
+
+    @Test void bulkExtractUsesTheStoredUuidOnlyForACurrentItemRow() {
+        Fixture f = new Fixture();
+        f.session.tick();
+        UnifiedGridUpdatePacket frame = f.frame(GridResourceKind.item());
+        int serial = f.entry(GridResourceKind.item()).serial();
+        var action = UnifiedGridActionPacket.Action.BULK_EXTRACT_ITEM;
+        try (MockedStatic<RSBulkTransfer> transfer = mockStatic(RSBulkTransfer.class)) {
+            f.session.handle(new UnifiedGridActionPacket(0, frame.session(), GridResourceKind.item(),
+                    frame.epoch() + 1, serial, action, 0));
+            f.session.handle(new UnifiedGridActionPacket(0, frame.session(), GridResourceKind.item(),
+                    frame.epoch(), serial, action, 1));
+            transfer.verifyNoInteractions();
+            f.session.handle(new UnifiedGridActionPacket(0, frame.session(), GridResourceKind.item(),
+                    frame.epoch(), serial, action, 0));
+            transfer.verify(() -> RSBulkTransfer.extract(f.player, f.menu, f.storedItemId));
+        }
     }
 
     @ParameterizedTest

@@ -126,6 +126,7 @@ All keys can be changed in Minecraft Controls.
 | `Alt` + left-click | Filter JEI ingredients by mod |
 | `Alt` + middle-click | Clear the JEI ingredient search |
 | `Ctrl+T` | Send a JEI recipe to the RS crafting grid |
+| `Space` + left click | Click an RS grid item to fill matching stacks and empty slots. Click any slot in the main inventory or hotbar to deposit all accepted items in that section, regardless of type. Rebind under **RS Grid Bulk Transfer** |
 | `Ctrl` + left-drag | Take one item from each RS slot |
 | Left-drag, then `A` / `H` / `Esc` | Bookmark / hide / clear a JEI marquee selection |
 | `U` / `R` | Show uses / recipes for the hovered side-panel item |

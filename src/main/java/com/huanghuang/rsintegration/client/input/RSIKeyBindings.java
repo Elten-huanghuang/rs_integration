@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.binding.NearbyBindingRequestPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -22,6 +23,7 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.ModList;
 import org.lwjgl.glfw.GLFW;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -50,6 +52,9 @@ public final class RSIKeyBindings {
     public static KeyMapping KEY_JEI_PULL_STORAGE;
     /** Fills the active RS/BD storage terminal search field from JEI or EMI. */
     public static KeyMapping KEY_FILL_STORAGE_SEARCH;
+    public static KeyMapping KEY_RS_BULK_TRANSFER;
+
+    private static int bulkTransferScancode = -1;
 
     private static volatile boolean registered;
 
@@ -121,6 +126,11 @@ public final class RSIKeyBindings {
         KEY_FILL_STORAGE_SEARCH = new KeyMapping(
                 "key.rsi.fill_storage_search", KeyConflictContext.GUI,
                 InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, "key.categories.rsi");
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+            KEY_RS_BULK_TRANSFER = new KeyMapping(
+                    "key.rsi.rs_bulk_transfer", KeyConflictContext.GUI,
+                    InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_SPACE, "key.categories.rsi");
+        }
 
         RSIntegrationMod.MOD_BUS.addListener(
                 (RegisterKeyMappingsEvent e) -> {
@@ -135,12 +145,38 @@ public final class RSIKeyBindings {
                     e.register(KEY_JEI_DROP);
                     e.register(KEY_JEI_PULL_STORAGE);
                     e.register(KEY_FILL_STORAGE_SEARCH);
+                    if (KEY_RS_BULK_TRANSFER != null) e.register(KEY_RS_BULK_TRANSFER);
                 });
         MinecraftForge.EVENT_BUS.addListener(RSIKeyBindings::onKeyInput);
         MinecraftForge.EVENT_BUS.addListener(RSIKeyBindings::onMouseInput);
     }
 
+    public static boolean isBulkTransferHeld() {
+        KeyMapping binding = KEY_RS_BULK_TRANSFER;
+        if (binding == null || binding.isUnbound() || !binding.getKeyConflictContext().isActive()) return false;
+        KeyModifier modifier = binding.getKeyModifier();
+        if (modifier != KeyModifier.NONE && !modifier.isActive(binding.getKeyConflictContext())) return false;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isWindowActive()) {
+            bulkTransferScancode = -1;
+            return false;
+        }
+        // 界面打开时，原版不会像游戏内移动那样维护 KeyMapping.isDown()。
+        long window = minecraft.getWindow().getWindow();
+        InputConstants.Key key = binding.getKey();
+        return switch (key.getType()) {
+            case KEYSYM -> InputConstants.isKeyDown(window, key.getValue());
+            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
+            case SCANCODE -> bulkTransferScancode == key.getValue();
+        };
+    }
+
     private static void onKeyInput(InputEvent.Key event) {
+        KeyMapping bulk = KEY_RS_BULK_TRANSFER;
+        if (bulk != null && bulk.getKey().getType() == InputConstants.Type.SCANCODE
+                && event.getScanCode() == bulk.getKey().getValue()) {
+            bulkTransferScancode = event.getAction() == GLFW.GLFW_RELEASE ? -1 : event.getScanCode();
+        }
         if (KEY_BIND_NEARBY == null || event.getAction() != GLFW.GLFW_PRESS) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;

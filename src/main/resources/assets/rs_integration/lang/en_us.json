@@ -1145,6 +1145,7 @@
   "key.rsi.mod_filter": "Recipe Browser Filter by Mod",
   "key.rsi.transfer_recipe": "Recipe Browser Transfer Recipe",
   "key.rsi.swipe_extract": "RS Grid Swipe Extract",
+  "key.rsi.rs_bulk_transfer": "RS Grid Bulk Transfer",
   "key.rsi.bind_nearby": "Bind Nearby Machines",
   "key.rsi.jei_give_one": "JEI: Give One Item",
   "key.rsi.jei_give_stack": "JEI: Give One Stack",

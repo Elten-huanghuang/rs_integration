@@ -1,9 +1,13 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid.client;
 
+import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.magic.MagicGridItemTransfer;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
+import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;
+import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.feature.unifiedgrid.GridResourceKind;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridActionPacket;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket;
@@ -17,7 +21,12 @@ import com.refinedmods.refinedstorage.screen.grid.stack.IGridStack;
 import com.refinedmods.refinedstorage.screen.grid.view.GridViewImpl;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.function.Consumer;
 
 /** 只由客户端分发器及客户端 Mixin 调用。 */
 public final class UnifiedGridClient {
@@ -66,6 +75,49 @@ public final class UnifiedGridClient {
     private static void addFilterButton(GridScreen screen) {
         if (screen.getSideButtons().stream().noneMatch(UnifiedGridFilterButton.class::isInstance))
             screen.addSideButton(new UnifiedGridFilterButton(screen));
+    }
+
+    public static boolean wantsBulkExtract(GridScreen screen, double x, double y, int button) {
+        return button == GLFW.GLFW_MOUSE_BUTTON_LEFT && RSBulkTransfer.supports(screen.getGrid())
+                && screen.getGrid().isGridActive()
+                && screen.isOverSlotArea(x - screen.getGuiLeft(), y - screen.getGuiTop())
+                && RSIKeyBindings.isBulkTransferHeld();
+    }
+
+    public static boolean bulkExtract(GridScreen screen, double x, double y, int button) {
+        if (!wantsBulkExtract(screen, x, y, button)) return false;
+        IGridStack selected = selected(screen);
+        if (selected == null || !(selected.getIngredient() instanceof ItemStack)) return false;
+        if (screen.getView() instanceof UnifiedGridView view) {
+            UnifiedGridView.Row row = view.row(selected);
+            if (row == null || row.kind() != GridResourceKind.item()) return false;
+            if (!row.primary().isCraftable()) {
+                view.request(row.kind(), row.serial(), UnifiedGridActionPacket.Action.BULK_EXTRACT_ITEM, 0);
+            }
+        } else if (!selected.isCraftable()) {
+            NetworkHandler.CHANNEL.sendToServer(
+                    RSBulkTransferPacket.extract(screen.getMenu().containerId, selected.getId()));
+        }
+        // 只有合成配方的条目不发请求，也不把这个手势变成打开合成界面。
+        screen.setFocused(null);
+        return true;
+    }
+
+    public static boolean bulkDeposit(GridScreen screen, Slot slot, int button, ClickType type) {
+        return bulkDeposit(screen, slot, button, type, packet -> NetworkHandler.CHANNEL.sendToServer(packet));
+    }
+
+    static boolean bulkDeposit(GridScreen screen, Slot slot, int button, ClickType type,
+                               Consumer<RSBulkTransferPacket> sender) {
+        // 数字键交换和拖拽也走 slotClicked，但它们不是鼠标左键单点或双击。
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || slot == null
+                || (type != ClickType.PICKUP && type != ClickType.QUICK_MOVE && type != ClickType.PICKUP_ALL)
+                || !RSIKeyBindings.isBulkTransferHeld() || !RSBulkTransfer.supports(screen.getGrid())
+                || !screen.getGrid().isGridActive()) return false;
+        GridContainerMenu menu = screen.getMenu();
+        if (!RSBulkTransfer.isInventorySlot(menu.getPlayer().getInventory(), slot)) return false;
+        sender.accept(RSBulkTransferPacket.deposit(menu.containerId, slot.index));
+        return true;
     }
 
     public static boolean click(GridScreen screen, double x, double y, int button) {
@@ -139,6 +191,7 @@ public final class UnifiedGridClient {
 
     private static IGridStack selected(GridScreen screen) {
         int slot = screen.getSlotNumber();
-        return slot >= 0 && slot < screen.getView().getStacks().size() ? screen.getView().getStacks().get(slot) : null;
+        var stacks = screen.getView().getStacks();
+        return stacks != null && slot >= 0 && slot < stacks.size() ? stacks.get(slot) : null;
     }
 }

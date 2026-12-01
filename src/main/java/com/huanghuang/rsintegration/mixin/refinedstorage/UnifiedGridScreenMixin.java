@@ -20,8 +20,10 @@ public abstract class UnifiedGridScreenMixin {
     @Inject(method = "m_6375_", at = @At(value = "INVOKE",
             target = "Lcom/refinedmods/refinedstorage/api/network/grid/IGrid;isGridActive()Z"), cancellable = true)
     private void rsi$dispatchResourceClick(double x, double y, int button, CallbackInfoReturnable<Boolean> cir) {
-        if (((GridScreen) (Object) this).getGrid().getGridType() == GridType.PATTERN) return;
-        if (UnifiedGridClient.click((GridScreen) (Object) this, x, y, button)) cir.setReturnValue(true);
+        GridScreen screen = (GridScreen) (Object) this;
+        if (screen.getGrid().getGridType() == GridType.PATTERN) return;
+        if (UnifiedGridClient.bulkExtract(screen, x, y, button) || UnifiedGridClient.click(screen, x, y, button))
+            cir.setReturnValue(true);
     }
 
     @Inject(method = "m_6050_", at = @At("HEAD"), cancellable = true)

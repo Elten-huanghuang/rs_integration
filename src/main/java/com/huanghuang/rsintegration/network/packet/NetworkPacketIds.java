@@ -162,4 +162,5 @@ public final class NetworkPacketIds {
     public static final int MACHINE_RENAME = 175;
     public static final int MONITOR_MATERIALS_REQUEST = 176;
     public static final int MONITOR_MATERIALS_RESPONSE = 177;
+    public static final int RS_BULK_TRANSFER = 178;
 }

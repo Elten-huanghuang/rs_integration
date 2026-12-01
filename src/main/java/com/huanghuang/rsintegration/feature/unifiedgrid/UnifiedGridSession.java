@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.magic.MagicResourceEndpoint;
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceStack;
+import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.api.network.grid.IGrid;
@@ -177,6 +178,12 @@ public final class UnifiedGridSession {
                     || channel.resetRequested || channel.snapshot != null || packet.flags() > 7) return;
         }
         switch (packet.action()) {
+            case BULK_EXTRACT_ITEM -> {
+                if (packet.kind() != GridResourceKind.item() || packet.flags() != 0) return;
+                ServerEntry entry = items.bySerial.get(packet.serial());
+                if (entry != null && entry.storedId != null)
+                    RSBulkTransfer.extract(player, menu, entry.storedId);
+            }
             case INSERT_ITEM -> {
                 if (packet.kind() == GridResourceKind.item() && packet.serial() == 0 && permitted(Permission.INSERT))
                     network.getItemGridHandler().onInsertHeldItem(player, (packet.flags() & 1) != 0);

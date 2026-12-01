@@ -114,6 +114,7 @@ import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import com.huanghuang.rsintegration.network.packet.ResonanceNetworkHandler;
 import com.huanghuang.rsintegration.network.packet.StorageSearchTextPacket;
+import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient;
@@ -876,6 +877,7 @@ public final class RSIntegrationMod {
             CraftingStationJeiTransferPacket.register();
             AnvilNamePacket.register();
             UnifiedGridUpdatePacket.register();
+            RSBulkTransferPacket.register();
         }
         // Resonance storage is shared by RS and Beyond Dimensions. Register
         // its sync packet independently of either optional storage backend.

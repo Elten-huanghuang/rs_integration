@@ -20,7 +20,8 @@ public record UnifiedGridActionPacket(int containerId, UUID session, GridResourc
         /** 把容器里的魔法资源充入库存；serial 为 0。 */
         INSERT_MAGIC,
         /** 从库存吸取魔法资源填进容器；serial 必须命中对应资源条目。 */
-        FILL_MAGIC
+        FILL_MAGIC,
+        BULK_EXTRACT_ITEM
     }
 
     public static void encode(UnifiedGridActionPacket packet, FriendlyByteBuf buf) {

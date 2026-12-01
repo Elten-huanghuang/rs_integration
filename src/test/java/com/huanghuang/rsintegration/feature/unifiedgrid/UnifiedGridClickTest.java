@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerBucketTestFixtures;
 import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridClient;
 import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridView;
-import com.refinedmods.refinedstorage.api.network.grid.IGrid;
+import com.refinedmods.refinedstorage.api.network.grid.GridType;
+import com.refinedmods.refinedstorage.api.network.grid.INetworkAwareGrid;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.grid.stack.IGridStack;
@@ -30,6 +32,23 @@ import static org.mockito.Mockito.*;
 
 /** 从客户端实际点击入口验证请求，避免只检查服务器自己生成的标志。 */
 class UnifiedGridClickTest extends BootstrapTest {
+    @Test
+    void bulkGestureRequestsOnlyStoredItemsAndDoesNotReplaceRightClick() {
+        try (MockedStatic<RSIKeyBindings> keys = mockStatic(RSIKeyBindings.class)) {
+            keys.when(RSIKeyBindings::isBulkTransferHeld).thenReturn(true);
+            Fixture item = new Fixture(GridResourceKind.item());
+            assertFalse(UnifiedGridClient.bulkExtract(item.screen, 10, 10, 1));
+            assertTrue(UnifiedGridClient.bulkExtract(item.screen, 10, 10, 0));
+            verify(item.view).request(GridResourceKind.item(), 17, UnifiedGridActionPacket.Action.BULK_EXTRACT_ITEM, 0);
+
+            Fixture craftable = new Fixture(GridResourceKind.item());
+            when(craftable.stack.isCraftable()).thenReturn(true);
+            assertTrue(UnifiedGridClient.bulkExtract(craftable.screen, 10, 10, 0));
+            verify(craftable.view, never()).request(any(), anyInt(), any(), anyInt());
+            assertFalse(UnifiedGridClient.bulkExtract(new Fixture(GridResourceKind.fluid()).screen, 10, 10, 0));
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"0,false,0", "1,false,1", "0,true,4", "1,true,5"})
     void itemClickKeepsNativeCursorHalfAndShiftFlags(int button, boolean shift, int flags) {
@@ -129,11 +148,13 @@ class UnifiedGridClickTest extends BootstrapTest {
         private final GridScreen screen = mock(GridScreen.class);
         private final GridContainerMenu menu = mock(GridContainerMenu.class);
         private final UnifiedGridView view = mock(UnifiedGridView.class);
+        private final IGridStack stack = mock(IGridStack.class);
         private Fixture(GridResourceKind kind) {
-            IGrid grid = mock(IGrid.class);
-            IGridStack stack = mock(IGridStack.class);
+            INetworkAwareGrid grid = mock(INetworkAwareGrid.class);
             when(screen.getGrid()).thenReturn(grid);
+            when(grid.getGridType()).thenReturn(GridType.NORMAL);
             when(grid.isGridActive()).thenReturn(true);
+            if (kind == GridResourceKind.item()) when(stack.getIngredient()).thenReturn(new ItemStack(Items.DIAMOND));
             when(screen.getMenu()).thenReturn(menu);
             when(menu.getCarried()).thenReturn(ItemStack.EMPTY);
             when(screen.getView()).thenReturn(view);
