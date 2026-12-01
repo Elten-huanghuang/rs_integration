@@ -10,8 +10,6 @@ import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
-import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -26,7 +24,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
@@ -154,18 +151,20 @@ class LargeOrderPipelineTest extends BootstrapTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1025, 50_000_000})
-    void oversizedOrdersAreClampedByConstructorAndRejectedOnServerWire(int requested) {
+    @ValueSource(ints = {10_001, 50_000_000, Integer.MAX_VALUE})
+    void clientPreservesCountAndServerEnforcesItsConfiguredLimit(int requested) {
         GenericCraftPacket packet = new GenericCraftPacket(TARGET_RECIPE, true, Map.of(),
                 null, null, requested, false, null);
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             packet.encode(buffer);
-            assertEquals(1024, GenericCraftPacketCodec.read(buffer).repeatCount(),
-                    "当前生产入口会截断数量；不能把底层容量测试描述为已支持千万下单");
-            buffer.clear();
-            GenericCraftPacketCodec.write(buffer, wire(requested));
             assertThrows(IllegalArgumentException.class, () -> GenericCraftPacket.decode(buffer));
+            buffer.readerIndex(0);
+            RSIntegrationConfig.REPEAT_COUNT_MAX.set(requested);
+            GenericCraftPacket decoded = GenericCraftPacket.decode(buffer);
+            buffer.clear();
+            decoded.encode(buffer);
+            assertEquals(requested, GenericCraftPacketCodec.read(buffer).repeatCount());
         } finally { buffer.release(); }
     }
 
@@ -369,12 +368,6 @@ class LargeOrderPipelineTest extends BootstrapTest {
             assertEquals(0, fixture.starts);
             assertEquals(fixture.initialRaw - 1, fixture.store.amount(Items.IRON_INGOT));
         }
-    }
-
-    private static GenericCraftPacketCodec.WireData wire(int repeat) {
-        return new GenericCraftPacketCodec.WireData(TARGET_RECIPE, true, Map.of(), null, null,
-                repeat, false, null, null, 1L, OutputDestination.RS_NETWORK, null, false,
-                MachineSelectionMode.AUTO, Map.of(), false, PlanningPreferences.empty());
     }
 
     private static MaterialRef material(Item item) {

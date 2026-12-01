@@ -54,7 +54,7 @@ public final class ChainRepeatController {
             RSIntegrationMod.LOGGER.debug("[RSI-Repeat] All repeats completed");
             return;
         }
-        int maxRepeats = RSIntegrationConfig.REPEAT_COUNT_MAX.get();
+        int maxRepeats = RSIntegrationConfig.serverRepeatCountMax();
         if (next > maxRepeats) {
             RSIntegrationMod.LOGGER.warn("[RSI-Repeat] Clamping repeat count {} -> {}", next, maxRepeats);
             next = maxRepeats;

@@ -196,7 +196,7 @@ public final class PlanTreeModel {
             }
         }
         PlanTreeNode root = new PlanTreeNode(IngredientKey.of(target), target,
-                target.getCount() * Math.max(1, plan.repeatCount()), 0, targetStep);
+                SaturatingLongMath.multiply(target.getCount(), Math.max(1L, plan.repeatCount())), 0, targetStep);
         if (targetStep != null) {
             root.productionAmount = targetStep.totalOutputCount();
             root.limited = targetStep.alternatives().size()

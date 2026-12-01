@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -116,7 +115,8 @@ public final class GenericCraftPacket {
         this.forcedRecipes = forcedRecipes != null ? forcedRecipes : Collections.emptyMap();
         this.dim = dim;
         this.pos = pos;
-        this.repeatCount = Math.max(1, Math.min(repeatCount, RSIntegrationConfig.REPEAT_COUNT_MAX.get()));
+        // 发包时保留客户端按同步值选择的次数；接收端按服务端配置校验。
+        this.repeatCount = Math.max(1, repeatCount);
         this.inferMode = inferMode;
         this.baseItem = baseItem != null ? baseItem.copy() : null;
         this.targetOutput = targetOutput != null && !targetOutput.isEmpty() ? targetOutput.copy() : null;

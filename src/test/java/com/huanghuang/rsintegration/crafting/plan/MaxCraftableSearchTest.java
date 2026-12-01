@@ -28,6 +28,14 @@ class MaxCraftableSearchTest {
     }
 
     @Test
+    void searchesWithoutOverflowAtTheLargestIntLimit() {
+        assertEquals(Integer.MAX_VALUE,
+                runSearch(Integer.MAX_VALUE, 1, true, count -> true));
+        assertEquals(Integer.MAX_VALUE - 1,
+                runSearch(Integer.MAX_VALUE, 1, true, count -> count < Integer.MAX_VALUE));
+    }
+
+    @Test
     void searchesEntireRangeWithoutAClientStartingPoint() {
         MaxCraftableSearch search = new MaxCraftableSearch(1024);
         OptionalInt probe;

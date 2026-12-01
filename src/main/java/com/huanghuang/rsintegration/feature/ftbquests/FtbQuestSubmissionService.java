@@ -5,6 +5,7 @@ import java.util.Set;
 
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
@@ -15,6 +16,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -55,7 +57,7 @@ public final class FtbQuestSubmissionService {
                 List.of(), questPlan.materials(), questPlan.missing(),
                 QuestSubmissionTargetIds.of(questId).toString(),
                 "ftb_quest_submission", null, 0, 0, 0,
-                List.of(), Math.max(1, Math.min(repeatCount, 1024)), null, null, null, 0L,
+                List.of(), RSIntegrationConfig.clampServerRepeatCount(repeatCount), null, null, null, 0L,
                 false, false, false, null, Set.of(), Map.of(),
                 null, questPlan.graphView());
         RSIntegrationMod.LOGGER.info(
@@ -76,8 +78,7 @@ public final class FtbQuestSubmissionService {
             return;
         }
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
-        int requested = Math.max(1, Math.min(repeatCount, 1024));
-        int executions = snapshot.repeatable() ? requested : 1;
+        int executions = snapshot.repeatable() ? RSIntegrationConfig.clampServerRepeatCount(repeatCount) : 1;
         executeIteration(player, questId, endpoint, executions);
     }
 
@@ -137,10 +138,10 @@ public final class FtbQuestSubmissionService {
             // 下一轮另行调度，既避免堆积调用栈，也让 FTB 先重置任务状态。
             var server = player.getServer();
             var playerId = player.getUUID();
-            server.execute(() -> {
+            server.tell(new TickTask(server.getTickCount(), () -> {
                 ServerPlayer current = server.getPlayerList().getPlayer(playerId);
                 if (current != null) executeIteration(current, questId, endpoint, remaining - 1);
-            });
+            }));
         }
     }
 

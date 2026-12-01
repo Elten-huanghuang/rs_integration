@@ -92,6 +92,30 @@ class PurePlannerConfigTest extends BootstrapTest {
     }
 
     @Test
+    void repeatLimitDefaultsToTenThousandAndCanBeConfiguredThroughIntMax() {
+        assertEquals(10_000, RSIntegrationConfig.serverRepeatCountMax());
+
+        CommentedConfig config = CommentedConfig.inMemory();
+        RSIntegrationConfig.SERVER_SPEC.correct(config);
+        config.set("autoCrafting.repeatCountMax", 1024);
+        assertTrue(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+        assertEquals(1024, RSIntegrationConfig.REPEAT_COUNT_MAX.get());
+
+        config.set("autoCrafting.repeatCountMax", 10_001);
+        assertTrue(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+        config.set("autoCrafting.repeatCountMax", Integer.MAX_VALUE);
+        assertTrue(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+        assertEquals(Integer.MAX_VALUE, RSIntegrationConfig.serverRepeatCountMax());
+
+        config.set("autoCrafting.repeatCountMax", Integer.MAX_VALUE + 1L);
+        assertFalse(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+        config.set("autoCrafting.repeatCountMax", 0);
+        assertFalse(RSIntegrationConfig.SERVER_SPEC.isCorrect(config));
+    }
+
+    @Test
     void stepBudgetAcceptsTenThousandNodesWithinExistingProtocolLimit() {
         CommentedConfig config = CommentedConfig.inMemory();
         RSIntegrationConfig.SERVER_SPEC.correct(config);

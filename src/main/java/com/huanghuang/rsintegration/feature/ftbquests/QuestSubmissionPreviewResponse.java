@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -18,7 +19,7 @@ final class QuestSubmissionPreviewResponse {
         ItemStack target = snapshot == null ? ItemStack.EMPTY : snapshot.icon();
         return new PlanResponse(false, title, target, List.of(), Map.of(), List.of(),
                 QuestSubmissionTargetIds.of(questId).toString(), "ftb_quest_submission", null,
-                0, 0, 0, List.of(message), Math.max(1, Math.min(repeatCount, 1024)),
+                0, 0, 0, List.of(message), RSIntegrationConfig.clampServerRepeatCount(repeatCount),
                 null, null, null, 0L, false, false, false, null, Set.of(), Map.of(),
                 null, null, true, List.of());
     }

@@ -62,6 +62,10 @@ final class AsyncMaxCraftablePlanningService {
         while ((probe = search.nextProbe()).isPresent()) {
             PlanningThreadContext.throwIfCancelled();
             int count = probe.getAsInt();
+            if (target.inputs().stream().anyMatch(input -> input.count() > Long.MAX_VALUE / count)) {
+                search.accept(count, Verdict.UNKNOWN);
+                break;
+            }
             PureRecipePlanner.Result result = PureRecipePlanner.resolve(
                     planningGraph, stock, scale(target.inputs(), count), maxSteps,
                     maxSearchStates, maxMemoizedFailures, deadlineNanos);
@@ -79,8 +83,7 @@ final class AsyncMaxCraftablePlanningService {
 
     private static List<IngredientRef> scale(List<IngredientRef> roots, int multiplier) {
         return roots.stream().map(root -> root.withCount(
-                Math.toIntExact(Math.min(Integer.MAX_VALUE,
-                        (long) root.count() * multiplier)))).toList();
+                Math.multiplyExact(root.count(), multiplier))).toList();
     }
 
     record CompletedSearch(boolean determined, int maximum, PureRecipePlanner.Result plan,

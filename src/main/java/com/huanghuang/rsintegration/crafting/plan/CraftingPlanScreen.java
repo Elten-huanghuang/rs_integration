@@ -3204,10 +3204,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private static int repeatCountLimit() {
-        int limit = ClientSyncedConfig.isSynced()
-                ? ClientSyncedConfig.REPEAT_COUNT_MAX
-                : RSIntegrationConfig.REPEAT_COUNT_MAX.get();
-        return Math.max(1, Math.min(limit, RSIntegrationConfig.REPEAT_COUNT_ABSOLUTE_MAX));
+        return ClientSyncedConfig.repeatCountMax();
     }
 
     private static int clampRepeatCount(long requested) {

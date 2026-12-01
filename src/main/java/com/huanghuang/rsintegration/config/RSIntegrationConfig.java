@@ -13,8 +13,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.List;
 
 public final class RSIntegrationConfig {
-    public static final int REPEAT_COUNT_DEFAULT = 1024;
-    public static final int REPEAT_COUNT_ABSOLUTE_MAX = 1024;
+    public static final int REPEAT_COUNT_DEFAULT = 10_000;
+    // 请求次数沿用 VarInt；按次数汇总的材料和产物数量使用 long。
+    public static final int REPEAT_COUNT_ABSOLUTE_MAX = Integer.MAX_VALUE;
     public static final int SERVER_CONFIG_SCHEMA = 10;
     public static final int DEFAULT_CRAFTING_MAX_DEPTH = 1024;
     public static final List<String> DEFAULT_ANVIL_MEMORY_ADAPTERS = List.of(
@@ -1230,8 +1231,8 @@ public final class RSIntegrationConfig {
                 .defineList("multiblockRecipeAllowlist", List.of(),
                         obj -> obj instanceof String str && ResourceLocation.tryParse(str) != null);
         REPEAT_COUNT_MAX = s
-                .comment("计划重复次数上限",
-                        "提高上限允许更大的合成任务，也会增加服务端负载。")
+                .comment("普通合成与可重复 FTB 任务提交共用的次数上限",
+                        "提高上限允许更大的请求，也会增加服务端负载。")
                 .defineInRange("repeatCountMax", REPEAT_COUNT_DEFAULT,
                         1, REPEAT_COUNT_ABSOLUTE_MAX);
         CRAFTING_MAX_DEPTH = s
@@ -1897,6 +1898,14 @@ public final class RSIntegrationConfig {
     /** 世界配置尚未载入时使用配置定义的默认值，避免在纯规划测试和启动阶段访问未加载配置。 */
     public static int serverInt(ForgeConfigSpec.IntValue value) {
         return SERVER_SPEC.isLoaded() ? value.get() : value.getDefault();
+    }
+
+    public static int serverRepeatCountMax() {
+        return serverInt(REPEAT_COUNT_MAX);
+    }
+
+    public static int clampServerRepeatCount(int requested) {
+        return Math.max(1, Math.min(requested, serverRepeatCountMax()));
     }
 
     /**

@@ -25,6 +25,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanTreeProductionDisplayTest extends BootstrapTest {
     @Test
+    void graphRootDisplaysOutputAboveTheIntRange() {
+        ItemStack output = new ItemStack(Items.DIAMOND, 64);
+        ResourceLocation recipe = new ResourceLocation("test", "bulk_output");
+        PlanGraphView graph = new PlanGraphView(1, List.of(), List.of(), List.of(), List.of(), List.of());
+        PlanResponse plan = new PlanResponse(true, "", output, List.of(), Map.of(), List.of(),
+                recipe.toString(), null, null, 0, 0, 0, List.of(), 50_000_000,
+                null, null, null, 0, false, false, false, null, Set.of(), Map.of(), null, graph);
+
+        assertEquals(3_200_000_000L, PlanTreeModel.from(plan).root.amount);
+    }
+
+    @Test
     void truncationPreservesRootAllocationsAndTheFullMaterialBill() {
         int count = 50000;
         List<PlanGraphView.NodeView> nodes = new ArrayList<>();

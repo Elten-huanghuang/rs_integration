@@ -6,30 +6,29 @@ import java.util.OptionalInt;
 public final class MaxCraftableSearch {
     public enum Verdict { FEASIBLE, INFEASIBLE, UNKNOWN }
 
-    private final int limit;
     private int feasible;
-    private int infeasible;
+    // 排他的搜索上界可能比最大的合法次数多 1。
+    private long infeasible;
     private int pendingProbe = -1;
     private boolean unknown;
 
     public MaxCraftableSearch(int limit) {
-        this.limit = Math.max(1, limit);
         this.feasible = 0;
-        this.infeasible = this.limit + 1;
+        this.infeasible = Math.max(1, limit) + 1L;
     }
 
     public MaxCraftableSearch(int limit, int currentCount, boolean currentFeasible) {
-        this.limit = Math.max(1, limit);
-        int current = Math.max(1, Math.min(currentCount, this.limit));
+        int boundedLimit = Math.max(1, limit);
+        int current = Math.max(1, Math.min(currentCount, boundedLimit));
         this.feasible = currentFeasible ? current : 0;
-        this.infeasible = currentFeasible ? this.limit + 1 : current;
+        this.infeasible = currentFeasible ? boundedLimit + 1L : current;
     }
 
     public OptionalInt nextProbe() {
         if (unknown) return OptionalInt.empty();
         if (pendingProbe >= 0) return OptionalInt.of(pendingProbe);
         if (infeasible - feasible <= 1) return OptionalInt.empty();
-        pendingProbe = feasible + (infeasible - feasible) / 2;
+        pendingProbe = (int) (feasible + (infeasible - feasible) / 2);
         return OptionalInt.of(pendingProbe);
     }
 

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.network.NetworkEvent;
@@ -25,7 +26,7 @@ public final class QuestSubmissionRequestPacket {
     public QuestSubmissionRequestPacket(long questId, boolean preview, int repeatCount) {
         this.questId = questId;
         this.preview = preview;
-        this.repeatCount = Math.max(1, Math.min(repeatCount, 1024));
+        this.repeatCount = Math.max(1, repeatCount);
     }
 
     public static void encode(QuestSubmissionRequestPacket packet, FriendlyByteBuf buf) {
@@ -35,7 +36,8 @@ public final class QuestSubmissionRequestPacket {
     }
 
     public static QuestSubmissionRequestPacket decode(FriendlyByteBuf buf) {
-        return new QuestSubmissionRequestPacket(buf.readLong(), buf.readBoolean(), buf.readVarInt());
+        return new QuestSubmissionRequestPacket(buf.readLong(), buf.readBoolean(),
+                RSIntegrationConfig.clampServerRepeatCount(buf.readVarInt()));
     }
 
     public static void handle(QuestSubmissionRequestPacket packet,

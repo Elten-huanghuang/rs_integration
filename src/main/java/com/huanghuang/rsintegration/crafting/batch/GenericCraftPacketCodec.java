@@ -124,7 +124,7 @@ final class GenericCraftPacketCodec {
             }
         }
         int repeatCount = buf.readVarInt();
-        if (repeatCount < 1 || repeatCount > RSIntegrationConfig.REPEAT_COUNT_MAX.get()) {
+        if (repeatCount < 1 || repeatCount > RSIntegrationConfig.serverRepeatCountMax()) {
             throw new IllegalArgumentException("invalid repeat count");
         }
         boolean inferMode = buf.readBoolean();

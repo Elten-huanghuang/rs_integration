@@ -68,13 +68,13 @@ final class CraftMaxCraftableSearchService {
                                 || !request.forcedRecipes().isEmpty()
                                 || !request.materialLocks().isEmpty()) {
                             MaxCraftableSearch search = new MaxCraftableSearch(
-                                    RSIntegrationConfig.REPEAT_COUNT_MAX.get());
+                                    RSIntegrationConfig.serverRepeatCountMax());
                             continueSearch(player, request, previewGeneration,
                                     search, snapshot);
                             return;
                         }
                         CraftPlanningRuntime.planRequests().submitMaxCraftable(
-                                snapshot, RSIntegrationConfig.REPEAT_COUNT_MAX.get(),
+                                snapshot, RSIntegrationConfig.serverRepeatCountMax(),
                                 player.getServer()::execute,
                                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(),
                                 result -> {
@@ -86,8 +86,7 @@ final class CraftMaxCraftableSearchService {
                                     } else if (result.maximum() <= 0) {
                                         MaxCraftableSearch continuation =
                                                 new MaxCraftableSearch(
-                                                        RSIntegrationConfig
-                                                                .REPEAT_COUNT_MAX.get());
+                                                        RSIntegrationConfig.serverRepeatCountMax());
                                         continueSearch(player, request, previewGeneration,
                                                 continuation, result.snapshot());
                                     } else {

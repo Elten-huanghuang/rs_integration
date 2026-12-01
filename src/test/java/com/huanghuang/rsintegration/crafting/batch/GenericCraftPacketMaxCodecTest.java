@@ -27,6 +27,14 @@ class GenericCraftPacketMaxCodecTest {
     }
 
     @Test
+    void defaultRepeatLimitAllowsTenThousandCrafts() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        new GenericCraftPacket(id(), false, Map.of(), null, null, 10_000).encode(buffer);
+
+        assertEquals(10_000, GenericCraftPacketCodec.read(buffer).repeatCount());
+    }
+
+    @Test
     void normalAndMaximumRequestsRoundTripTheirMode() {
         GenericCraftPacket normal = new GenericCraftPacket(id(), true);
         FriendlyByteBuf normalBuffer = new FriendlyByteBuf(Unpooled.buffer());

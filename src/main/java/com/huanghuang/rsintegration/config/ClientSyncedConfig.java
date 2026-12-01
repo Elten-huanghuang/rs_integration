@@ -53,6 +53,10 @@ public final class ClientSyncedConfig {
     /** Whether the server has sent a config sync. If not, fall back to local config. */
     public static boolean isSynced() { return synced; }
 
+    public static int repeatCountMax() {
+        return isSynced() ? REPEAT_COUNT_MAX : RSIntegrationConfig.serverRepeatCountMax();
+    }
+
     /** Reset on disconnect. */
     public static void reset() {
         synced = false;

@@ -83,7 +83,7 @@ public class ConfigSyncPacket {
                 RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get(),
                 RSIntegrationConfig.ENABLE_FTB_QUEST_CHECKMARK_BUTTON.get(),
                 RSIntegrationConfig.ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON.get(),
-                RSIntegrationConfig.REPEAT_COUNT_MAX.get(),
+                RSIntegrationConfig.serverRepeatCountMax(),
                 RSStorageConfig.enabled(RSStorageConfig.UNIFIED_DISK));
     }
 
@@ -114,7 +114,6 @@ public class ConfigSyncPacket {
                 buf.readBoolean(),
                 buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
                 buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
-                // Server-authoritative crafting request limit.
                 Math.max(1, Math.min(buf.readVarInt(),
                         RSIntegrationConfig.REPEAT_COUNT_ABSOLUTE_MAX)), buf.readBoolean());
     }

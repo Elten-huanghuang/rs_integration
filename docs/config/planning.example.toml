@@ -1,6 +1,9 @@
 # 将需要调整的键合并到当前世界的 serverconfig/rs_integration/server.toml。
 # 这是配置示例，不会自动覆盖已有世界配置。以下值与程序默认值相同。
 [autoCrafting]
+# 普通合成与可重复 FTB 任务提交共用的次数上限，范围 1～2147483647，与每 tick 执行预算无关。
+repeatCountMax = 10000
+
 # 成功计划允许的配方步骤数；需要万步计划时可设为 16384。
 # 范围沿用配方图协议：256～65536，并同时受下面的图节点上限约束。
 craftingMaxSteps = 4096
