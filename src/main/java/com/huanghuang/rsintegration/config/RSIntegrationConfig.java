@@ -16,7 +16,7 @@ public final class RSIntegrationConfig {
     public static final int REPEAT_COUNT_DEFAULT = 10_000;
     // 请求次数沿用 VarInt；按次数汇总的材料和产物数量使用 long。
     public static final int REPEAT_COUNT_ABSOLUTE_MAX = Integer.MAX_VALUE;
-    public static final int SERVER_CONFIG_SCHEMA = 10;
+    public static final int SERVER_CONFIG_SCHEMA = 11;
     public static final int DEFAULT_CRAFTING_MAX_DEPTH = 1024;
     public static final List<String> DEFAULT_ANVIL_MEMORY_ADAPTERS = List.of(
             "minecraft_anvil", "goety_dark_anvil", "irons_spellbooks_arcane_anvil");
@@ -1808,6 +1808,9 @@ public final class RSIntegrationConfig {
     private RSIntegrationConfig() {}
 
     public static int migrateRepeatCountMax(int schema, int currentValue) {
+        if (schema < 11 && currentValue == 1024) {
+            return REPEAT_COUNT_DEFAULT;
+        }
         return schema < 2 && currentValue == 64
                 ? REPEAT_COUNT_DEFAULT : currentValue;
     }

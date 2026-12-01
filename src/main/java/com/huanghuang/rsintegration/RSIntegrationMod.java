@@ -470,8 +470,8 @@ public final class RSIntegrationMod {
         int migratedMax = RSIntegrationConfig.migrateRepeatCountMax(schema, currentMax);
         if (migratedMax != currentMax) {
             RSIntegrationConfig.REPEAT_COUNT_MAX.set(migratedMax);
-            LOGGER.info("[RSI-Config] Migrated repeatCountMax from 64 to {}",
-                    migratedMax);
+            LOGGER.info("[RSI-Config] 已迁移制作次数上限 repeatCountMax：{} -> {}",
+                    currentMax, migratedMax);
         }
         var currentAdapters = RSIntegrationConfig.ANVIL_MEMORY_ADAPTERS.get();
         var migratedAdapters = RSIntegrationConfig.migrateAnvilMemoryAdapters(schema, currentAdapters);

@@ -92,6 +92,17 @@ class PurePlannerConfigTest extends BootstrapTest {
     }
 
     @Test
+    void migratesTheOldRepeatDefaultOnceAndPreservesOtherLimits() {
+        assertTrue(RSIntegrationConfig.SERVER_CONFIG_SCHEMA >= 11);
+        assertEquals(10_000, RSIntegrationConfig.migrateRepeatCountMax(10, 1024));
+        assertEquals(10_000, RSIntegrationConfig.migrateRepeatCountMax(1, 64));
+        assertEquals(64, RSIntegrationConfig.migrateRepeatCountMax(10, 64));
+        assertEquals(512, RSIntegrationConfig.migrateRepeatCountMax(10, 512));
+        assertEquals(20_000, RSIntegrationConfig.migrateRepeatCountMax(10, 20_000));
+        assertEquals(1024, RSIntegrationConfig.migrateRepeatCountMax(11, 1024));
+    }
+
+    @Test
     void repeatLimitDefaultsToTenThousandAndCanBeConfiguredThroughIntMax() {
         assertEquals(10_000, RSIntegrationConfig.serverRepeatCountMax());
 
