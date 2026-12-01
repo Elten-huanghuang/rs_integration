@@ -27,8 +27,7 @@ import java.util.Map;
 /**
  * 仅处理可证明稳定的原版工作台配方。
  *
- * <p>KubeJS、事件型配方、动态余料、催化剂和任何非精确单物品输入
- * 都不会进入该路径，而是继续使用逐次执行。</p>
+ * <p>材料锁先按当前配方收窄输入；动态配方、余料和催化剂仍走逐次执行。</p>
  */
 final class StableRecipeBatch {
     enum Outcome {
@@ -150,7 +149,7 @@ final class StableRecipeBatch {
     private static BatchPlan analyze(ServerLevel level, CraftingResolver.ResolutionStep step,
                                      @Nullable ItemStack targetOutput,
                                      Map<String, ItemStack> materialLocks) {
-        if (step.modType() != ModType.GENERIC || !materialLocks.isEmpty()) return null;
+        if (step.modType() != ModType.GENERIC) return null;
         Recipe<?> recipe = level.getRecipeManager().byKey(step.recipeId()).orElse(null);
         if (recipe == null) return null;
         boolean explicitContract = recipe instanceof StableBatchRecipe;
@@ -165,6 +164,12 @@ final class StableRecipeBatch {
                 ? CraftPacketUtils.extractCraftingIngredientSpecs(craftingRecipe)
                 : CraftPacketUtils.extractIngredientSpecs(recipe);
         if (specs == null || specs.isEmpty()) return null;
+        try {
+            specs = MaterialLocks.narrowSpecs(step.recipeId(), specs, materialLocks);
+        } catch (IllegalArgumentException invalidLock) {
+            // 资格检查不能让无效锁抢到整批预算；执行入口仍会拒绝无效选材。
+            return null;
+        }
         List<ItemStack> samples = new ArrayList<>(specs.size());
         List<SlotRequirement> slots = new ArrayList<>();
         for (IngredientSpec spec : specs) {

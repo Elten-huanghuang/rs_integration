@@ -45,12 +45,17 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class StableRecipeBatchTest extends BootstrapTest {
@@ -184,7 +189,92 @@ class StableRecipeBatchTest extends BootstrapTest {
     }
 
     @Test
-    void finalTargetDoesNotDisableStableBatchingForUpstreamTiers() {
+    void batchesTenThousandPlankCraftsUsingOnlyTheLockedWood() {
+        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
+        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
+        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10_000);
+        Map<String, ItemStack> locks = Map.of(
+                MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
+        ItemStack target = new ItemStack(Items.OAK_PLANKS);
+        FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
+        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
+                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
+                recipeId, target, host, locks);
+        List<ItemStack> inventory = new ArrayList<>(List.of(
+                new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 10_000)));
+
+        VanillaCraftingTickBudget budget = new VanillaCraftingTickBudget(24);
+        assertEquals(step.executions(), AsyncCraftChain.claimGraphVanillaExecutions(
+                budget.allowance(8), step.executions(),
+                StableRecipeBatch.isEligible(fixture.level(), step, target, locks)));
+        assertEquals(1, budget.used());
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            assertTrue(FlatCraftExecutor.execute(
+                    List.of(step), fixture.player(), inventory, ledger, false, context));
+        }
+
+        verify(host).onCrafted(any(ItemStack.class), eq(40_000L));
+        assertEquals(2, inventory.size());
+        assertTrue(inventory.get(0).is(Items.OAK_LOG));
+        assertEquals(10_000, inventory.get(0).getCount());
+        assertTrue(inventory.get(1).is(Items.OAK_PLANKS));
+        assertEquals(40_000, inventory.get(1).getCount());
+    }
+
+    @Test
+    void doesNotUseAlternativeLogsWhenLockedWoodIsShort() {
+        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
+        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
+        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10_000);
+        Map<String, ItemStack> locks = Map.of(
+                MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
+        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
+                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
+                recipeId, null, mock(FlatCraftExecutor.Host.class), locks);
+        List<ItemStack> inventory = new ArrayList<>(List.of(
+                new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 7)));
+
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
+                    List.of(step), fixture.player(), inventory, ledger, false, context);
+            assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
+            assertTrue(result.detail().contains("available=7 bottleneck=minecraft:oak_wood"));
+        }
+
+        assertEquals(2, inventory.size());
+        assertTrue(inventory.get(0).is(Items.OAK_LOG));
+        assertEquals(10_000, inventory.get(0).getCount());
+        assertTrue(inventory.get(1).is(Items.OAK_WOOD));
+        assertEquals(7, inventory.get(1).getCount());
+    }
+
+    @Test
+    void invalidMaterialLockDoesNotClaimBatchBudgetOrExecute() {
+        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
+        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
+        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10);
+        Map<String, ItemStack> locks = Map.of(
+                MaterialLocks.key(recipeId, logs), new ItemStack(Items.BIRCH_LOG));
+        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
+                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
+                recipeId, null, mock(FlatCraftExecutor.Host.class), locks);
+        List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.OAK_LOG, 10)));
+
+        assertFalse(StableRecipeBatch.isEligible(fixture.level(), step, null, locks));
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            assertThrows(IllegalArgumentException.class, () -> FlatCraftExecutor.executeDetailed(
+                    List.of(step), fixture.player(), inventory, ledger, false, context));
+        }
+        assertEquals(1, inventory.size());
+        assertTrue(inventory.get(0).is(Items.OAK_LOG));
+        assertEquals(10, inventory.get(0).getCount());
+    }
+
+    @Test
+    void finalTargetAndItsMaterialLockDoNotDisableStableBatchingForUpstreamTiers() {
         ResourceLocation tier1 = new ResourceLocation("test", "target_chain_1");
         ResourceLocation tier2 = new ResourceLocation("test", "target_chain_2");
         ShapedRecipe first = compressionRecipe(tier1, Items.COBBLESTONE, Items.STONE);
@@ -197,15 +287,17 @@ class StableRecipeBatchTest extends BootstrapTest {
                 tier2, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 9);
         ItemStack target = new ItemStack(Items.DEEPSLATE);
+        Map<String, ItemStack> locks = Map.of(
+                MaterialLocks.key(tier2, second.getIngredients().get(0)), new ItemStack(Items.STONE));
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
                 fixture.level(), CraftLogContext.create(UUID.randomUUID(), tier2),
-                secondStep.recipeId(), target, host, Map.of());
+                secondStep.recipeId(), target, host, locks);
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 729)));
 
         assertTrue(StableRecipeBatch.isEligible(
-                fixture.level(), firstStep, target, Map.of()));
+                fixture.level(), firstStep, target, locks));
         try (ExtractionLedger ledger = ExtractionLedger.external()) {
             assertEquals(StableRecipeBatch.Outcome.SUCCESS,
                     StableRecipeBatch.tryExecute(fixture.level(), firstStep,
@@ -547,15 +639,24 @@ class StableRecipeBatchTest extends BootstrapTest {
     private static StableRecipeBatch.Result executeDetailed(
             Fixture fixture, ResourceLocation recipeId, int executions,
             List<ItemStack> inventory, ExtractionLedger ledger) {
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(
-                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, executions);
+        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, executions);
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
                 fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
                 step.recipeId(), null, host, Map.of());
         return StableRecipeBatch.tryExecuteDetailed(
                 fixture.level(), step, fixture.player(), inventory, ledger, context);
+    }
+
+    private static CraftingResolver.ResolutionStep vanillaStep(ResourceLocation recipeId, int executions) {
+        return new CraftingResolver.ResolutionStep(
+                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
+                List.of(), List.of(), false, executions);
+    }
+
+    private static ShapelessRecipe oakPlanksRecipe(ResourceLocation recipeId, Ingredient logs) {
+        return new ShapelessRecipe(recipeId, "", CraftingBookCategory.MISC,
+                new ItemStack(Items.OAK_PLANKS, 4), NonNullList.withSize(1, logs));
     }
 
     private static Fixture fixture(
