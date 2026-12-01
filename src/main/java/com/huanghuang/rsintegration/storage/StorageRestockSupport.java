@@ -128,6 +128,12 @@ public final class StorageRestockSupport {
         return extractOutcome(endpoint, player, template, amount).stack();
     }
 
+    /** 补入同一个槽位时，后端键相同的返回物品也必须能与模板正常堆叠。 */
+    public static ItemStack extractStackable(CraftStorageEndpoint endpoint, ServerPlayer player,
+                                             ItemStack template, int amount) {
+        return extractOutcome(endpoint, player, template, amount, true).stack();
+    }
+
     public record Extraction(ItemStack stack, boolean confirmedMissing, boolean failed) {
         public Extraction(ItemStack stack, boolean confirmedMissing) {
             this(stack, confirmedMissing, false);
@@ -136,6 +142,11 @@ public final class StorageRestockSupport {
 
     public static Extraction extractOutcome(CraftStorageEndpoint endpoint, ServerPlayer player,
                                             ItemStack template, int amount) {
+        return extractOutcome(endpoint, player, template, amount, false);
+    }
+
+    private static Extraction extractOutcome(CraftStorageEndpoint endpoint, ServerPlayer player,
+                                             ItemStack template, int amount, boolean requireStackable) {
         if (endpoint == null || template == null || template.isEmpty() || amount <= 0) {
             return new Extraction(ItemStack.EMPTY, false, true);
         }
@@ -143,7 +154,8 @@ public final class StorageRestockSupport {
         refund(endpoint, player, result.recoveryStacks(), "recovery");
         List<ItemStack> extracted = result.extractedStacks();
         ItemStack merged = mergeExactStacks(template, extracted,
-                (left, right) -> endpoint.session().itemKey(left)
+                (left, right) -> (!requireStackable || ItemStack.isSameItemSameTags(left, right))
+                        && endpoint.session().itemKey(left)
                         .equals(endpoint.session().itemKey(right)));
         if (merged.isEmpty() && !extracted.isEmpty()) {
             refund(endpoint, player, extracted, "invalid exact extraction");
