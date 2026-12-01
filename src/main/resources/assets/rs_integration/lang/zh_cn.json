@@ -263,7 +263,7 @@
   "experience.rs_integration.uncertain": "已暂停：%s mB 提交结果不明，请检查服务端日志",
   "item.rs_integration.fluid_refund": "流体退款物品",
   "item.rs_integration.fluid_refund.named": "%s退款物品",
-  "item.rs_integration.infinity_water_disk": "无限水流体盘",
+  "item.rs_integration.infinity_water_disk": "无限水盘",
   "item.rs_integration.infinity_water_disk.tooltip": "装入在线磁盘仓，为 RS 网络无限供水。",
   "item.rs_integration.infinity_water_disk.lore.expand": "按住 Shift 阅读故事",
   "item.rs_integration.infinity_water_disk.lore.title": "陆钓仙人创水记",
