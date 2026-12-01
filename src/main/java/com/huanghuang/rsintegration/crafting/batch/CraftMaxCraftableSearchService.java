@@ -31,16 +31,7 @@ final class CraftMaxCraftableSearchService {
             @Nullable ItemStack targetOutput,
             long requestId,
             @Nullable StorageReference storageReference,
-            Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        Request(ResourceLocation recipeId, Map<String, String> forcedRecipes,
-                @Nullable ResourceLocation dimension, @Nullable BlockPos position,
-                @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput,
-                long requestId, @Nullable StorageReference storageReference,
-                Map<String, ItemStack> materialLocks) {
-            this(recipeId, forcedRecipes, dimension, position, baseItem, targetOutput,
-                    requestId, storageReference, materialLocks, PlanningPreferences.empty());
-        }
-    }
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences, boolean inferMode) {}
 
     static void start(ServerPlayer player, Request request, long previewGeneration) {
         CraftPlanningApplicationService.tryBuildPlan(
@@ -107,7 +98,7 @@ final class CraftMaxCraftableSearchService {
                                 .error(outcome, diagnostic);
                     }
                 },
-                request.storageReference(), request.materialLocks(), null, request.preferences());
+                request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
     }
 
     private static void finishSearch(
@@ -121,7 +112,7 @@ final class CraftMaxCraftableSearchService {
                 request.baseItem(), request.targetOutput(), request.requestId(),
                 previewGeneration, maximum > 0 ? plan : null, snapshot, true,
                 true, networkSink(player, request, previewGeneration),
-                request.storageReference(), request.materialLocks(), null, request.preferences());
+                request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
     }
 
     private static void continueSearch(
@@ -142,7 +133,7 @@ final class CraftMaxCraftableSearchService {
                         request.baseItem(), request.targetOutput(), request.requestId(),
                         previewGeneration, null, snapshot, false,
                         true, networkSink(player, request, previewGeneration),
-                        request.storageReference(), request.materialLocks(), null, request.preferences());
+                        request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
                 return;
             }
             CraftPlanningApplicationService.tryBuildPlan(
@@ -151,7 +142,7 @@ final class CraftMaxCraftableSearchService {
                     request.baseItem(), request.targetOutput(), request.requestId(),
                     previewGeneration, null, snapshot, false,
                     true, networkSink(player, request, previewGeneration),
-                    request.storageReference(), request.materialLocks(), null, request.preferences());
+                    request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
             return;
         }
 
@@ -175,7 +166,8 @@ final class CraftMaxCraftableSearchService {
                 request.dimension(), request.position(), candidate,
                 request.baseItem(), request.targetOutput(), request.requestId(),
                 previewGeneration, null, snapshot, false,
-                true, probeSink, request.storageReference(), request.materialLocks(), null, request.preferences());
+                true, probeSink, request.storageReference(), request.materialLocks(), null,
+                request.preferences(), request.inferMode());
     }
 
     private static CraftPlanResultDispatcher.Sink networkSink(

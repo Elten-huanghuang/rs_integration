@@ -1,7 +1,5 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -12,9 +10,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.core.BlockPos;
 
 import javax.annotation.Nullable;
+import java.util.Arrays;
 import java.util.List;
 
 public record EmbersPlanInfo(
@@ -23,114 +21,56 @@ public record EmbersPlanInfo(
     // client, which is the only side that can resolve item translation keys.
     @Nullable Component[] aspectNames,
     @Nullable Component[] inputNames,
-    long seed,
     boolean canInfer,
     boolean codeFromCache
 ) {
     /** Placeholder for a pedestal slot whose ingredient could not be resolved. */
     private static final Component UNKNOWN_NAME = Component.literal("?");
 
-    /**
-     * Build plan-time Embers alchemy info: cached codes, display names, and
-     * whether the bound tablet is available for inference.
-     * Returns a dummy (all-null) info if {@code recipeModTypeId} is not
-     * {@code "embers_alchemy"}.
-     */
+    /** 仅构建界面展示；执行材料由配方适配器独立规划。 */
+    @SuppressWarnings("unchecked")
     public static EmbersPlanInfo build(@Nullable ServerPlayer player, Recipe<?> recipe,
                                        @Nullable CraftStorageEndpoint endpoint,
                                        ResourceLocation recipeId,
                                        @Nullable String recipeModTypeId,
-                                       @Nullable ResourceLocation dim,
-                                       @Nullable BlockPos pos) {
+                                       boolean tabletBound) {
         if (!ModIds.ID_EMBERS_ALCHEMY.equals(recipeModTypeId)) {
-            return new EmbersPlanInfo(null, null, null, 0, false, false);
+            return new EmbersPlanInfo(null, null, null, false, false);
         }
+        EmbersPlanInfo hidden = new EmbersPlanInfo(null, null, null, tabletBound, false);
+        if (endpoint == null || player == null) return hidden;
 
-        int[] code = null;
-        Component[] aspectNames = null;
-        Component[] inputNames = null;
-        long seed = 0;
-        boolean codeFromCache = false;
+        List<Ingredient> aspects = (List<Ingredient>) Reflect.getField(recipe, "aspects")
+                .filter(List.class::isInstance).orElse(List.of());
+        List<Ingredient> inputs = (List<Ingredient>) Reflect.getField(recipe, "inputs")
+                .filter(List.class::isInstance).orElse(List.of());
+        if (aspects.isEmpty() || inputs.isEmpty()) return hidden;
 
-        if (endpoint == null) {
-            return new EmbersPlanInfo(null, null, null, 0,
-                    dim != null && pos != null, false);
-        }
-
-        seed = player.serverLevel().getSeed();
+        long seed = player.serverLevel().getSeed();
         var savedData = KnownCodeSavedData.get(player.serverLevel());
         savedData.setWorldSeed(seed);
-        code = savedData.getCode(recipeId.toString());
-        if (code != null) {
-            codeFromCache = true;
-        } else if (RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get()) {
-            try {
-                var aspectsField = Reflect.findField(recipe.getClass(), "aspects");
-                var inputsField = Reflect.findField(recipe.getClass(), "inputs");
-                if (aspectsField.isPresent() && inputsField.isPresent()) {
-                    aspectsField.get().setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    var aspects = (List<Ingredient>) aspectsField.get().get(recipe);
-                    inputsField.get().setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    var inputs = (List<Ingredient>) inputsField.get().get(recipe);
-                    if (aspects != null && inputs != null && !aspects.isEmpty()) {
-                        code = EreAlchemyCalcDelegate.computeCode(seed, recipeId, aspects.size(), inputs.size());
-                    }
-                }
-            } catch (Exception ex) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] Cannot compute code for preview", ex);
-            }
+        int[] code = savedData.getCode(recipeId.toString());
+        boolean codeFromCache = code != null && code.length == inputs.size()
+                && Arrays.stream(code).allMatch(index -> index >= 0 && index < aspects.size());
+        if (!codeFromCache) {
+            if (!RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_REVEAL.get()) return hidden;
+            List<Ingredient> calculated = EreAlchemyCalcDelegate.computeCode(recipe, seed);
+            if (calculated.size() != inputs.size()) return hidden;
+            code = calculated.stream().mapToInt(aspects::indexOf).toArray();
+            if (Arrays.stream(code).anyMatch(index -> index < 0)) return hidden;
         }
 
-        if (code != null) {
-            try {
-                var aspectsField = Reflect.findField(recipe.getClass(), "aspects");
-                var inputsField = Reflect.findField(recipe.getClass(), "inputs");
-                if (aspectsField.isPresent() && inputsField.isPresent()) {
-                    aspectsField.get().setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    var aspects = (List<Ingredient>) aspectsField.get().get(recipe);
-                    inputsField.get().setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    var inputs = (List<Ingredient>) inputsField.get().get(recipe);
-                    if (aspects != null && inputs != null) {
-                        aspectNames = new Component[code.length];
-                        for (int i = 0; i < code.length; i++) {
-                            int idx = code[i];
-                            if (idx < aspects.size()) {
-                                Ingredient aspectIng = aspects.get(idx);
-                                ItemStack first = firstDisplayItem(aspectIng);
-                                aspectNames[i] = first.isEmpty()
-                                        ? UNKNOWN_NAME : first.getHoverName();
-                            } else {
-                                aspectNames[i] = UNKNOWN_NAME;
-                            }
-                        }
-                        inputNames = new Component[code.length];
-                        for (int i = 0; i < code.length; i++) {
-                            if (i < inputs.size()) {
-                                Ingredient inputIng = inputs.get(i);
-                                ItemStack first = firstDisplayItem(inputIng);
-                                inputNames[i] = first.isEmpty()
-                                        ? UNKNOWN_NAME : first.getHoverName();
-                            } else {
-                                inputNames[i] = UNKNOWN_NAME;
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ex) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] Cannot resolve display names", ex);
-            }
+        Component[] aspectNames = new Component[code.length];
+        Component[] inputNames = new Component[code.length];
+        for (int i = 0; i < code.length; i++) {
+            aspectNames[i] = displayName(aspects.get(code[i]));
+            inputNames[i] = displayName(inputs.get(i));
         }
-
-        boolean canInfer = dim != null && pos != null;
-        return new EmbersPlanInfo(code, aspectNames, inputNames, seed, canInfer, codeFromCache);
+        return new EmbersPlanInfo(code, aspectNames, inputNames, tabletBound, codeFromCache);
     }
 
-    private static ItemStack firstDisplayItem(Ingredient ing) {
+    private static Component displayName(Ingredient ing) {
         ItemStack[] items = ing.getItems();
-        return items.length > 0 ? items[0] : ItemStack.EMPTY;
+        return items.length == 0 || items[0].isEmpty() ? UNKNOWN_NAME : items[0].getHoverName();
     }
 }

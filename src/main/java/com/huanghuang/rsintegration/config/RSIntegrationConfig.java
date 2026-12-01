@@ -225,7 +225,8 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_CASUALNESS_DELIGHT;
     public static ForgeConfigSpec.BooleanValue ENABLE_TACZ;
     public static ForgeConfigSpec.BooleanValue ENABLE_FARMINGFORBLOCKHEADS;
-    public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_ALCHEMY_CALC;
+    public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_ALCHEMY_REVEAL;
+    public static ForgeConfigSpec.BooleanValue ENABLE_EMBERS_ALCHEMY_SEED_MODE;
     public static ForgeConfigSpec.BooleanValue ENABLE_SLASHBLADE;
     public static ForgeConfigSpec.BooleanValue ENABLE_AVARITIA;
     public static ForgeConfigSpec.BooleanValue ENABLE_UNTIL_ETERNITY;
@@ -750,10 +751,14 @@ public final class RSIntegrationConfig {
                 .comment("启用余烬机器兼容",
                         "支持熔炼炉、混合离心器、压印锤和微型锅炉的远程合成；流体材料与产物需要 RS 流体存储。")
                 .define("enableEmbersMachines", true);
-        ENABLE_EMBERS_ALCHEMY_CALC = c
-                .comment("启用余烬炼金计算模式",
-                        "显示确定的基座布局；关闭后仅可使用试错推断模式，需要同时启用余烬炼金兼容。")
+        ENABLE_EMBERS_ALCHEMY_REVEAL = c
+                .comment("余烬炼金：透视配方",
+                        "在计划中显示尚未破解的基座布局，不影响合成使用的模式。保留旧配置键。")
                 .define("enableEmbersAlchemyCalculate", false);
+        ENABLE_EMBERS_ALCHEMY_SEED_MODE = c
+                .comment("余烬炼金：启用按种子计算模式",
+                        "默认直接按世界种子计算正确的象征顺序；关闭后只使用已破解记录或试错推断。")
+                .define("enableEmbersAlchemySeedMode", true);
         ENABLE_VANILLA_MACHINES = c
                 .comment("启用原版机器兼容",
                         "支持熔炉、高炉、烟熏炉、营火、切石机及锻造台的绑定和远程合成。")

@@ -76,7 +76,7 @@ final class CraftPureExecutionPlanner {
         final CraftPlanningApplicationService.BindingAwareGraph bindingGraph;
         try {
             bindingGraph = CraftPlanningApplicationService.scopedBindingAwareGraph(
-                    player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId);
+                    player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId, inferMode);
         } catch (RuntimeException unavailable) {
             RSIntegrationMod.debug("[RSI-exec] immutable graph unavailable for {}: {}",
                     recipeId, unavailable.toString());
@@ -116,7 +116,7 @@ final class CraftPureExecutionPlanner {
         final CraftPlanningApplicationService.BindingAwareGraph bindingGraph;
         try {
             bindingGraph = CraftPlanningApplicationService.scopedBindingAwareGraph(
-                    player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId);
+                    player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId, inferMode);
         } catch (RuntimeException unavailable) {
             RSIntegrationMod.debug(
                     "[RSI-exec] immutable graph unavailable for physical recipe {}: {}",

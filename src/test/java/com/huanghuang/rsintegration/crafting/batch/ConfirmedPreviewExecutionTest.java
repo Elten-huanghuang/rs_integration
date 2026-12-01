@@ -183,7 +183,7 @@ class ConfirmedPreviewExecutionTest extends BootstrapTest {
                     fixture.player, recipe, type)).thenReturn(true);
             materials.when(() -> CraftPacketUtils.extractIngredientSpecs(recipe)).thenReturn(List.of(input));
             materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
-                    recipe, fixture.player, List.of(input))).thenReturn(List.of(input));
+                    recipe, fixture.player, List.of(input), false)).thenReturn(List.of(input));
             bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(
                     fixture.player, type, fixture.recipe)).thenReturn(List.of(altar));
             restock.when(() -> StorageRestockSupport.resolve(fixture.player)).thenReturn(Optional.empty());

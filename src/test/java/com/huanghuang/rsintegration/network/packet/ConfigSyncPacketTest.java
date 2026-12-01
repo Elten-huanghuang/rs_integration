@@ -21,8 +21,10 @@ class ConfigSyncPacketTest {
             ConfigSyncPacket decoded = ConfigSyncPacket.decode(buffer);
             assertEquals(limit, decoded.repeatCountMax);
             assertEquals(false, decoded.enableUnifiedDisk);
+            assertEquals(false, decoded.enableEmbersAlchemySeedMode);
             ClientSyncedConfig.apply(decoded);
             assertEquals(limit, ClientSyncedConfig.repeatCountMax());
+            assertEquals(false, ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE);
         } finally {
             ClientSyncedConfig.reset();
             buffer.release();

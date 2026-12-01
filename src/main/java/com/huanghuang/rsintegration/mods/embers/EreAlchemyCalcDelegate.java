@@ -1,42 +1,20 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import net.minecraft.resources.ResourceLocation;
+import com.huanghuang.rsintegration.util.Reflect;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 
-import java.util.Random;
+import java.util.List;
 
-/**
- * Core deterministic alchemy code computation.
- *
- * <p>Replicates {@code AlchemyRecipe.getCode(seed)} exactly:
- * <pre>
- *   seed = worldSeed - recipeId.toString().hashCode();  // int→long sign-extend
- *   Random rnd = new Random(seed);
- *   for (int i = 0; i &lt; inputsSize; i++)
- *       code[i] = rnd.nextInt(aspectsSize);
- * </pre>
- */
+/** 预览和执行统一使用 Embers 的原生种子规则。 */
 public final class EreAlchemyCalcDelegate {
 
     private EreAlchemyCalcDelegate() {}
 
-    /**
-     * Compute the aspect index array for one alchemy recipe.
-     *
-     * @param worldSeed   the dimension's world seed ({@code ServerLevel.getSeed()})
-     * @param recipeId    the full recipe ID, e.g. {@code "embers:alchemy/ashen_fabric"}
-     * @param aspectsSize number of aspect types in this recipe
-     * @param inputsSize  number of pedestal positions (inputs) in this recipe
-     * @return code[i] ∈ [0, aspectsSize), one per input position
-     */
-    public static int[] computeCode(long worldSeed, ResourceLocation recipeId,
-                                     int aspectsSize, int inputsSize) {
-        int hash = recipeId.toString().hashCode();
-        long seed = worldSeed - (long) hash; // int→long sign-extend (critical)
-        Random rnd = new Random(seed);
-        int[] code = new int[inputsSize];
-        for (int i = 0; i < inputsSize; i++) {
-            code[i] = rnd.nextInt(aspectsSize);
-        }
-        return code;
+    @SuppressWarnings("unchecked")
+    public static List<Ingredient> computeCode(Recipe<?> recipe, long seed) {
+        // 原生配方会就地更新缓存列表，执行任务须持有独立快照。
+        return List.copyOf((List<Ingredient>) Reflect.invoke(recipe, "getCode", seed)
+                .filter(List.class::isInstance).orElse(List.of()));
     }
 }

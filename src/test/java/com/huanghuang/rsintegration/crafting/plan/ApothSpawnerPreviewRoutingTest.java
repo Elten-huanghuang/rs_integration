@@ -58,9 +58,9 @@ class ApothSpawnerPreviewRoutingTest extends BootstrapTest {
                     .thenReturn(directory.resolve("preferences.json"));
             CraftingPlanScreen screen = new CraftingPlanScreen(plan, 0L);
             var send = CraftingPlanScreen.class.getDeclaredMethod("sendCraftPacket",
-                    ResourceLocation.class, boolean.class, Map.class, int.class, boolean.class);
+                    ResourceLocation.class, boolean.class, Map.class, int.class);
             send.setAccessible(true);
-            send.invoke(screen, ApothSpawnerPlanTarget.ID, true, Map.of(), 1, false);
+            send.invoke(screen, ApothSpawnerPlanTarget.ID, true, Map.of(), 1);
 
             packets.verify(() -> ApothSpawnerExecutePacket.refreshPreview(dimension, pos));
             assertEquals(0L, screen.activeRequestId());

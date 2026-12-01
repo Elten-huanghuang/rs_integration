@@ -41,7 +41,7 @@ public record PlanResponse(
         @Nullable Component[] embersAspectNames, // aspect item names (per code index), resolved client-side
         @Nullable Component[] embersInputNames,  // input item names (per pedestal), resolved client-side
         long embersSeed,                      // world seed used for calculation (0 = not set)
-        boolean embersCanInfer,               // true when a tablet is bound and Mode 1 is available
+        boolean embersCanInfer,               // true when an alchemy tablet is bound
         boolean embersCodeFromCache,          // true when embersCode was loaded from KnownCodeSavedData (previously inferred)
         boolean executionMachineSupportsGui,  // true when the bound execution machine supports remote GUI
         @Nullable ItemStack baseItem,         // JEI-provided base item for FA ApplyModifierRecipe prefill
@@ -198,6 +198,11 @@ public record PlanResponse(
     }
 
     /** 仅替换展示材料视图，保持路线、机器条件和原始求解结论不变。 */
+    public boolean embersInferenceSelected() {
+        return embersCanInfer && steps.stream().anyMatch(step ->
+                step.inferMode() && step.recipeId().toString().equals(recipeId));
+    }
+
     public PlanResponse withMaterialAvailability(Map<IngredientKey, Availability> updated) {
         return new PlanResponse(success, targetName, targetResult, steps, updated, missing,
                 recipeId, executionModTypeId, executionDim, executionPosX, executionPosY,

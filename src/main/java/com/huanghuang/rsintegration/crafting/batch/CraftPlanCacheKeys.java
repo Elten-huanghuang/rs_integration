@@ -41,11 +41,21 @@ final class CraftPlanCacheKeys {
                              @Nullable ModType terminalType,
                              Map<String, ItemStack> materialLocks,
                              PlanningPreferences preferences) {
+        return key(playerId, recipeId, forcedRecipes, repeatCount, clickedOutput, terminalType,
+                materialLocks, preferences, false);
+    }
+
+    static PlanCache.Key key(UUID playerId, ResourceLocation recipeId,
+                             Map<String, String> forcedRecipes, int repeatCount,
+                             @Nullable ItemStack clickedOutput,
+                             @Nullable ModType terminalType,
+                             Map<String, ItemStack> materialLocks,
+                             PlanningPreferences preferences, boolean embersInference) {
         return new PlanCache.Key(playerId, recipeId, forcedRecipes, repeatCount,
                 clickedOutputToken(clickedOutput) + "|"
                         + (terminalType == null ? "generic" : terminalType.id()),
                 MaterialLocks.cacheTokens(materialLocks), preferences,
-                CraftPlanningRevision.current());
+                CraftPlanningRevision.current(), embersInference);
     }
 
     private static String clickedOutputToken(@Nullable ItemStack clicked) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -9,9 +10,23 @@ public final class EreAlchemyDelegateMode {
 
     private EreAlchemyDelegateMode() {}
 
+    public static boolean usesSeedCalculation(boolean inferenceRequested) {
+        return !inferenceRequested && seedModeEnabled();
+    }
+
+    public static boolean seedModeEnabled() {
+        return RSIntegrationConfig.enabled(
+                RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE);
+    }
+
     public static boolean shouldUseInference(CraftNode node) {
+        return shouldUseInference(node, seedModeEnabled());
+    }
+
+    static boolean shouldUseInference(CraftNode node, boolean seedModeEnabled) {
         if (!ModIds.ID_EMBERS_ALCHEMY.equals(node.modTypeId())) return node.inferMode();
-        // 无象征的图只预留固定材料，即使开工前已有缓存，也不能改用要求图内象征的代理。
+        if (seedModeEnabled && !node.inferMode()) return false;
+        // 未知推断的图只预留固定材料；已破解布局的图已经锁定象征，无需再猜。
         return node.inputs().stream().noneMatch(input -> input.role() == DemandRole.CATALYST);
     }
 }

@@ -33,6 +33,7 @@ import com.huanghuang.rsintegration.storage.StorageRestockSupport;
 import com.huanghuang.rsintegration.util.CraftLogContext;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.mods.embers.EreAlchemyRecipeHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -988,8 +989,18 @@ public final class CraftPacketUtils {
     /** 规划时读取已绑定机器的可复用部件，例如压印锤中已安装的正确印模。 */
     public static List<IngredientSpec> applyPlanningIngredientContext(
             Recipe<?> recipe, @Nullable ServerPlayer player, @Nullable List<IngredientSpec> ingredients) {
+        return applyPlanningIngredientContext(recipe, player, ingredients, false);
+    }
+
+    @Nullable
+    public static List<IngredientSpec> applyPlanningIngredientContext(
+            Recipe<?> recipe, @Nullable ServerPlayer player, @Nullable List<IngredientSpec> ingredients,
+            boolean inferenceRequested) {
         if (ingredients == null) return null;
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        if (inferenceRequested && handler instanceof EreAlchemyRecipeHandler alchemy) {
+            return alchemy.getPlanningIngredients(recipe, player, ingredients, true);
+        }
         return handler == null ? ingredients
                 : handler.getPlanningIngredients(recipe, player, ingredients);
     }

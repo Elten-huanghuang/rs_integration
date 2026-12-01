@@ -427,7 +427,7 @@ final class CraftExecutionRequestService {
             }
         } else {
             specs = CraftPacketUtils.extractIngredientSpecs(recipe);
-            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs);
+            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs, inferMode);
         }
         if (modType != null && ModIds.ID_MD_COPPER_POT.equals(modType.id())) {
             specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
@@ -616,7 +616,7 @@ final class CraftExecutionRequestService {
         // 预览指纹来自请求位置；自动选择的执行机器不能替换预览的校验上下文。
         var cachedPreview = CraftPlanningApplicationService.findValidatedExecutionPlan(
                 player, recipeId, forcedRecipes, repeatCount, targetOutput, modType,
-                dim, pos, executionStorageReference, materialLocks, confirmedPreviewRequestId);
+                dim, pos, executionStorageReference, materialLocks, confirmedPreviewRequestId, inferMode);
         if (cachedPreview.rejected()) {
             player.sendSystemMessage(Component.translatable(cachedPreview.rejectionKey()));
             if (refreshQuote != null && RegisteredMaterialSources.QUOTE_CHANGED.equals(cachedPreview.rejectionKey())) {

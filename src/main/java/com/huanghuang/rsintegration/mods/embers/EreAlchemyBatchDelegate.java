@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.mods.embers;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -99,10 +98,7 @@ extends AbstractBatchDelegate {
             return false;
         }
         this.recipe = r;
-        long seed = lvl.getSeed();
-        @SuppressWarnings("unchecked")
-        List<Ingredient> codeList = (List<Ingredient>) (Object) Reflect.invoke((Object)this.recipe, "getCode", seed).map(o -> (List<?>)o).orElse(Collections.emptyList());
-        this.code = codeList;
+        this.code = EreAlchemyCalcDelegate.computeCode(r, lvl.getSeed());
         @SuppressWarnings("unchecked")
         List<Ingredient> inputs = (List<Ingredient>) (Object) Reflect.getField((Object)this.recipe, "inputs")
                 .map(o -> (List<?>)o).orElse(Collections.emptyList());
@@ -159,22 +155,6 @@ extends AbstractBatchDelegate {
             player.sendSystemMessage(Component.translatable("rsi.embers.error.pedestal_bottom_occupied", p.pos().below().toShortString(), bottomStack.getHoverName()));
             return false;
         }
-        @SuppressWarnings("unchecked")
-        List<?> aspectsRaw = (List<?>) Reflect.getField((Object)this.recipe, "aspects").orElse(Collections.emptyList());
-        int[] codeIndices = new int[this.code.size()];
-        for (int i = 0; i < this.code.size(); ++i) {
-            Ingredient aspectIng = this.code.get(i);
-            int idx = 0;
-            for (int j = 0; j < aspectsRaw.size(); ++j) {
-                Ingredient recipeAspect;
-                Object raw = aspectsRaw.get(j);
-                if (!(raw instanceof Ingredient) || !(recipeAspect = (Ingredient)raw).toJson().toString().equals(aspectIng.toJson().toString())) continue;
-                idx = j;
-                break;
-            }
-            codeIndices[i] = idx;
-        }
-        KnownCodeSavedData.get((ServerLevel)this.level).putCode(recipeId.toString(), codeIndices);
         RSIntegrationMod.LOGGER.debug("[RSI-Embers] validateAndInit OK: recipe={} pedestals={}", (Object)recipeId, (Object)this.pedestals.size());
         return true;
     }
@@ -516,10 +496,7 @@ extends AbstractBatchDelegate {
             } else if (!isAlchemyTabletBlockEntity(be)) {
                 warnings.add(Component.translatable("rsi.embers.warn.tablet_data_unavailable"));
             } else if (EmbersReflection.alchemyRecipeClass != null && EmbersReflection.alchemyRecipeClass.isInstance(recipe)) {
-                long seed = lvl.getSeed();
-                @SuppressWarnings("unchecked")
-                List<?> code = Reflect.invoke(recipe, "getCode", seed).map(o -> (List<?>)o).orElse(Collections.emptyList());
-                int needed = code.size();
+                int needed = EreAlchemyCalcDelegate.computeCode(recipe, lvl.getSeed()).size();
                 List<PedestalInfo> nearby = EreAlchemyBatchDelegate.scanPedestals((Level)lvl, pos);
                 if (nearby.size() < needed) {
                     warnings.add(!ChunkUtils.isAreaLoaded(lvl, pos, 3)
@@ -534,7 +511,7 @@ extends AbstractBatchDelegate {
                 }
             }
         }
-        if (!((Boolean)RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get()).booleanValue()) {
+        if (!EreAlchemyDelegateMode.seedModeEnabled()) {
             KnownCodeSavedData savedData = KnownCodeSavedData.get((ServerLevel)player.serverLevel());
             if (savedData.getCode(recipe.getId().toString()) != null) {
                 warnings.add(Component.translatable("rsi.embers.info.code_cached"));

@@ -198,10 +198,12 @@ class GenericCraftPacketTest extends BootstrapTest {
             materials.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.of(input));
             materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
-                    recipe, player, List.of(input))).thenReturn(List.of(input, catalyst));
+                    recipe, player, List.of(input), false)).thenReturn(List.of(input, catalyst));
+            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
+                    recipe, player, List.of(input), true)).thenReturn(List.of(input));
 
             ImmutableRecipeGraph scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(
-                    player, shared, recipeId).graph();
+                    player, shared, recipeId, false).graph();
 
             assertEquals(2, scoped.recipesById().get(recipeId).inputs().size());
             assertEquals(DemandRole.CATALYST,
@@ -214,11 +216,13 @@ class GenericCraftPacketTest extends BootstrapTest {
             assertEquals(1L, planned.steps().stream().filter(step -> step.recipeId().equals(goldRecipe.recipeId()))
                     .findFirst().orElseThrow().batches(), "可复用象征只需生产一份");
             assertEquals(1, shared.recipesById().get(recipeId).inputs().size());
+            assertEquals(1, CraftPlanningApplicationService.scopedBindingAwareGraph(player, shared, recipeId, true)
+                    .graph().recipesById().get(recipeId).inputs().size());
 
-            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(recipe, player, List.of(input)))
+            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(recipe, player, List.of(input), false))
                     .thenReturn(List.of(input, new IngredientSpec(Ingredient.of(Items.IRON_PICKAXE),
                             1, DemandRole.DURABILITY)));
-            assertTrue(CraftPlanningApplicationService.scopedBindingAwareGraph(player, shared, recipeId)
+            assertTrue(CraftPlanningApplicationService.scopedBindingAwareGraph(player, shared, recipeId, false)
                     .requiresTypedPlanning(), "不能用缺少无法投影输入的旧节点发布假可行计划");
         }
     }

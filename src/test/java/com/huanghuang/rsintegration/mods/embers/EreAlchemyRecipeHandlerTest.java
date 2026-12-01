@@ -46,6 +46,7 @@ import org.mockito.ArgumentCaptor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +54,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -135,11 +137,9 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
         ServerLevel level = mock(ServerLevel.class);
         when(player.serverLevel()).thenReturn(level);
         when(level.getSeed()).thenReturn(42L);
-        boolean original = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get();
-        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.set(true);
-        try (var saved = mockStatic(KnownCodeSavedData.class)) {
-            saved.when(() -> KnownCodeSavedData.get(level))
-                    .thenReturn(mock(KnownCodeSavedData.class));
+        boolean original = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.get();
+        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(true);
+        try {
             List<IngredientSpec> planned = handler.getPlanningIngredients(
                     recipe, player, handler.getIngredients(recipe));
             assertEquals(5, planned.size());
@@ -162,32 +162,78 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
             assertTrue(DirectMaterialAllocator.allocate(execution.graphEntries().stream().map(MaterialPlan.Entry::spec).toList(), stock).feasible());
             assertSame(planned, handler.getPlanningIngredients(recipe, player, planned));
         } finally {
-            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.set(original);
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(original);
         }
     }
 
     @Test
-    void inferencePlansUseOnlyDiscoveredCodes() {
+    void requestedInferenceUsesOnlyDiscoveredCodesEvenWhenSeedModeIsEnabled() {
         AlchemyRecipe recipe = adhesiveRecipe();
         EreAlchemyRecipeHandler handler = new EreAlchemyRecipeHandler();
         ServerPlayer player = mock(ServerPlayer.class);
         ServerLevel level = mock(ServerLevel.class);
         KnownCodeSavedData codes = mock(KnownCodeSavedData.class);
         when(player.serverLevel()).thenReturn(level);
-        boolean original = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get();
-        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.set(false);
+        boolean original = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.get();
+        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(true);
         try (var saved = mockStatic(KnownCodeSavedData.class)) {
             saved.when(() -> KnownCodeSavedData.get(level)).thenReturn(codes);
             List<IngredientSpec> declared = handler.getIngredients(recipe);
-            assertSame(declared, handler.getPlanningIngredients(recipe, player, declared));
+            assertSame(declared, handler.getPlanningIngredients(recipe, player, declared, true));
             when(codes.getCode(recipe.getId().toString())).thenReturn(new int[]{0, 0});
-            List<IngredientSpec> known = handler.getPlanningIngredients(recipe, player, declared);
+            List<IngredientSpec> known = handler.getPlanningIngredients(recipe, player, declared, true);
             assertEquals(5, known.size());
             assertEquals(2, known.stream().filter(s -> s.role() == DemandRole.CATALYST).count());
             when(codes.getCode(recipe.getId().toString())).thenReturn(new int[]{0, 2});
-            assertSame(declared, handler.getPlanningIngredients(recipe, player, declared));
+            assertSame(declared, handler.getPlanningIngredients(recipe, player, declared, true));
         } finally {
-            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.set(original);
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(original);
+        }
+    }
+
+    @Test
+    void oldRevealSettingDoesNotPreventDefaultSeedCalculationOrExposeTheLayout() {
+        AlchemyRecipe recipe = new AlchemyRecipe(
+                new ResourceLocation("embers", "alchemy/embers_creative_ember_source"),
+                Ingredient.of(Items.CLAY_BALL),
+                new ArrayList<>(List.of(Ingredient.of(Items.GOLD_INGOT),
+                        Ingredient.of(Items.IRON_INGOT), Ingredient.of(Items.COPPER_INGOT))),
+                new ArrayList<>(List.of(Ingredient.of(Items.BONE_MEAL), Ingredient.of(Items.APPLE),
+                        Ingredient.of(Items.COAL), Ingredient.of(Items.REDSTONE))),
+                new ItemStack(Items.SLIME_BALL), ItemStack.EMPTY);
+        EreAlchemyRecipeHandler handler = new EreAlchemyRecipeHandler();
+        ServerPlayer player = mock(ServerPlayer.class);
+        ServerLevel level = mock(ServerLevel.class);
+        var endpoint = mock(CraftStorageEndpoint.class);
+        var codes = mock(KnownCodeSavedData.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(level.getSeed()).thenReturn(42L);
+        assertTrue(RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.getDefault());
+        boolean reveal = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_REVEAL.get();
+        boolean seedMode = RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.get();
+        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_REVEAL.set(false);
+        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(true);
+        try (var saved = mockStatic(KnownCodeSavedData.class)) {
+            saved.when(() -> KnownCodeSavedData.get(level)).thenReturn(codes);
+            var original = handler.getIngredients(recipe);
+            var hidden = EmbersPlanInfo.build(player, recipe, endpoint,
+                    recipe.getId(), ModIds.ID_EMBERS_ALCHEMY, true);
+            assertNull(hidden.code());
+            assertTrue(hidden.canInfer());
+            assertEquals(recipe.getCode(42L), handler.getPlanningIngredients(recipe, player, original)
+                    .stream().filter(s -> s.role() == DemandRole.CATALYST).map(IngredientSpec::ingredient).toList());
+
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(false);
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_REVEAL.set(true);
+            var revealed = EmbersPlanInfo.build(player, recipe, endpoint,
+                    recipe.getId(), ModIds.ID_EMBERS_ALCHEMY, true);
+            assertNotNull(revealed.code());
+            assertEquals(recipe.getCode(42L), Arrays.stream(revealed.code())
+                    .mapToObj(recipe.aspects::get).toList());
+            assertSame(original, handler.getPlanningIngredients(recipe, player, original));
+        } finally {
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_REVEAL.set(reveal);
+            RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.set(seedMode);
         }
     }
 
@@ -217,10 +263,12 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
         MaterialPlan fixed = EreAlchemyMaterials.create(gem, code, input);
         MaterialPlan inference = EreAlchemyMaterials.createInference(gem, code, input);
         CraftNode firstOrder = pearlNode(inference.graphEntries(), false);
-        assertTrue(EreAlchemyDelegateMode.shouldUseInference(firstOrder));
-        assertTrue(EreAlchemyDelegateMode.shouldUseInference(pearlNode(inference.graphEntries(), true)));
-        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), false)));
-        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), true)),
+        assertTrue(EreAlchemyDelegateMode.shouldUseInference(firstOrder, false));
+        assertFalse(EreAlchemyDelegateMode.shouldUseInference(firstOrder, true),
+                "种子计算计划缺象征时不能悄悄改为试错");
+        assertTrue(EreAlchemyDelegateMode.shouldUseInference(pearlNode(inference.graphEntries(), true), true));
+        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), false), true));
+        assertFalse(EreAlchemyDelegateMode.shouldUseInference(pearlNode(fixed.graphEntries(), true), true),
                 "已确认的象征必须从执行图领取，不能另取一份");
 
         assertThrows(IllegalArgumentException.class, () -> reservePearlMaterials(fixed));

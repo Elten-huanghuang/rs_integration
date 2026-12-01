@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -95,24 +94,29 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public List<IngredientSpec> getPlanningIngredients(
             Recipe<?> recipe, @Nullable ServerPlayer player,
             @Nullable List<IngredientSpec> ingredients) {
+        return getPlanningIngredients(recipe, player, ingredients, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<IngredientSpec> getPlanningIngredients(
+            Recipe<?> recipe, @Nullable ServerPlayer player,
+            @Nullable List<IngredientSpec> ingredients, boolean inferenceRequested) {
         if (ingredients == null) return List.of();
         if (player == null || ingredients.isEmpty()
                 || ingredients.stream().anyMatch(spec -> spec.role() == DemandRole.CATALYST)) {
             return ingredients;
         }
         ServerLevel level = player.serverLevel();
-        KnownCodeSavedData savedData = KnownCodeSavedData.get(level);
-        savedData.setWorldSeed(level.getSeed());
         List<Ingredient> selected = new ArrayList<>();
-        if (RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get()) {
-            selected = (List<Ingredient>) Reflect.invoke(recipe, "getCode", level.getSeed())
-                    .filter(List.class::isInstance).orElse(List.of());
+        if (EreAlchemyDelegateMode.usesSeedCalculation(inferenceRequested)) {
+            selected = EreAlchemyCalcDelegate.computeCode(recipe, level.getSeed());
         } else {
             // 未猜出的密码不能参与规划；首轮猜测的象征由推理代理单独预留。
+            KnownCodeSavedData savedData = KnownCodeSavedData.get(level);
+            savedData.setWorldSeed(level.getSeed());
             int[] code = savedData.getCode(recipe.getId().toString());
             List<Ingredient> aspects = (List<Ingredient>) Reflect.getField(recipe, "aspects")
                     .filter(List.class::isInstance).orElse(List.of());

@@ -32,7 +32,7 @@ public class ConfigSyncPacket {
     // client's own file would otherwise win over the server's setting.
     public final boolean enableApotheosis;
     public final boolean enableDistantWorlds;
-    public final boolean enableEmbersAlchemyCalc;
+    public final boolean enableEmbersAlchemySeedMode;
     public final boolean enableFtbQuestCheckmarkButton;
     public final boolean enableFtbQuestStorageScanButton;
     public final int repeatCountMax;
@@ -44,7 +44,7 @@ public class ConfigSyncPacket {
                             boolean enableJeiCraftingShortageOverlay, boolean enableJeiMarquee,
                             boolean enableJeiBookmarkMarquee, boolean enableGridSwipeExtract,
                             boolean enableApotheosis, boolean enableDistantWorlds,
-                            boolean enableEmbersAlchemyCalc, boolean enableFtbQuestCheckmarkButton,
+                            boolean enableEmbersAlchemySeedMode, boolean enableFtbQuestCheckmarkButton,
                             boolean enableFtbQuestStorageScanButton,
                             int repeatCountMax, boolean enableUnifiedDisk) {
         this.enableMachineGuiTabs = enableMachineGuiTabs;
@@ -59,7 +59,7 @@ public class ConfigSyncPacket {
         this.enableGridSwipeExtract = enableGridSwipeExtract;
         this.enableApotheosis = enableApotheosis;
         this.enableDistantWorlds = enableDistantWorlds;
-        this.enableEmbersAlchemyCalc = enableEmbersAlchemyCalc;
+        this.enableEmbersAlchemySeedMode = enableEmbersAlchemySeedMode;
         this.enableFtbQuestCheckmarkButton = enableFtbQuestCheckmarkButton;
         this.enableFtbQuestStorageScanButton = enableFtbQuestStorageScanButton;
         this.repeatCountMax = repeatCountMax;
@@ -80,7 +80,7 @@ public class ConfigSyncPacket {
                 RSIntegrationConfig.ENABLE_RS_GRID_SWIPE_EXTRACT.get(),
                 RSIntegrationConfig.ENABLE_APOTHEOSIS.get(),
                 RSIntegrationConfig.ENABLE_DISTANT_WORLDS.get(),
-                RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get(),
+                RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE.get(),
                 RSIntegrationConfig.ENABLE_FTB_QUEST_CHECKMARK_BUTTON.get(),
                 RSIntegrationConfig.ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON.get(),
                 RSIntegrationConfig.serverRepeatCountMax(),
@@ -100,7 +100,7 @@ public class ConfigSyncPacket {
         buf.writeBoolean(packet.enableGridSwipeExtract);
         buf.writeBoolean(packet.enableApotheosis);
         buf.writeBoolean(packet.enableDistantWorlds);
-        buf.writeBoolean(packet.enableEmbersAlchemyCalc);
+        buf.writeBoolean(packet.enableEmbersAlchemySeedMode);
         buf.writeBoolean(packet.enableFtbQuestCheckmarkButton);
         buf.writeBoolean(packet.enableFtbQuestStorageScanButton);
         buf.writeVarInt(packet.repeatCountMax);

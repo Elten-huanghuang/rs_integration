@@ -196,6 +196,7 @@ public final class PlanCache {
         if (lease == null || !lease.key().recipeId().equals(expected.recipeId())
                 || lease.key().repeatCount() != expected.repeatCount()
                 || lease.key().recipeRevision() != expected.recipeRevision()
+                || lease.key().embersInference() != expected.embersInference()
                 || !lease.key().materialLocks().equals(expected.materialLocks())) return null;
         return lease.entry();
     }
@@ -334,7 +335,15 @@ public final class PlanCache {
     public record Key(UUID playerId, ResourceLocation recipeId,
                       Map<String, String> forcedRecipes, int repeatCount,
                       String clickedOutputToken, Map<String, String> materialLocks,
-                      PlanningPreferences preferences, long recipeRevision) {
+                      PlanningPreferences preferences, long recipeRevision, boolean embersInference) {
+        public Key(UUID playerId, ResourceLocation recipeId,
+                   Map<String, String> forcedRecipes, int repeatCount,
+                   String clickedOutputToken, Map<String, String> materialLocks,
+                   PlanningPreferences preferences, long recipeRevision) {
+            this(playerId, recipeId, forcedRecipes, repeatCount, clickedOutputToken,
+                    materialLocks, preferences, recipeRevision, false);
+        }
+
         public Key(UUID playerId, ResourceLocation recipeId,
                    Map<String, String> forcedRecipes, int repeatCount,
                    String clickedOutputToken) {
@@ -371,7 +380,7 @@ public final class PlanCache {
             if (preferences.isEmpty()) return this;
             return new Key(playerId, recipeId, forcedRecipes, repeatCount,
                     clickedOutputToken, materialLocks, PlanningPreferences.empty(),
-                    recipeRevision);
+                    recipeRevision, embersInference);
         }
     }
 

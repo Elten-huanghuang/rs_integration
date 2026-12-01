@@ -107,14 +107,15 @@ public final class CraftRequestCoordinator {
                             player, new CraftMaxCraftableSearchService.Request(
                                     request.recipeId, request.forcedRecipes, request.dim, request.pos,
                                     request.baseItem, request.targetOutput, request.requestId,
-                                    request.storageReference, request.materialLocks, request.planningPreferences),
+                                    request.storageReference, request.materialLocks, request.planningPreferences,
+                                    request.inferMode),
                             previewGeneration);
                 } else {
                     CraftPlanningApplicationService.tryBuildPlan(player, request.recipeId, request.forcedRecipes,
                             request.dim, request.pos, request.repeatCount, request.baseItem,
                             request.targetOutput, request.requestId, previewGeneration,
                             request.storageReference, request.materialLocks,
-                            request.planningPreferences);
+                            request.planningPreferences, request.inferMode);
                 }
             } else {
                 RSIntegrationMod.debug(
@@ -218,7 +219,8 @@ public final class CraftRequestCoordinator {
         }
         CraftPlanningApplicationService.tryBuildPlan(player, request.recipeId, request.forcedRecipes,
                 request.dim, request.pos, request.repeatCount, request.baseItem, request.targetOutput,
-                request.requestId, generation, request.storageReference, request.materialLocks, request.planningPreferences);
+                request.requestId, generation, request.storageReference, request.materialLocks,
+                request.planningPreferences, request.inferMode);
     }
 
     private static void tickExecutionRequests(MinecraftServer server) {

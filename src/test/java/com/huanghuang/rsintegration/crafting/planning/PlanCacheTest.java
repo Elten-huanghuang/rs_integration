@@ -179,6 +179,22 @@ class PlanCacheTest extends BootstrapTest {
     }
 
     @Test
+    void embersModePartitionsPreviewAndConfirmationLeases() {
+        PlanCache cache = new PlanCache(100);
+        PlanCache.Key calculated = key("alchemy");
+        PlanCache.Key inferred = new PlanCache.Key(calculated.playerId(), calculated.recipeId(),
+                Map.of(), 1, "", Map.of(), PlanningPreferences.empty(), calculated.recipeRevision(), true);
+        PlanningSnapshot snapshot = snapshot(calculated);
+        cache.put(calculated, plan(), snapshot, 1);
+        cache.retainForRequest(calculated.playerId(), 10, snapshot);
+
+        assertNotNull(cache.peekForRequest(calculated, 10));
+        assertNull(cache.peekForRequest(inferred, 10));
+        assertNull(cache.peekForExecution(inferred));
+        assertNull(cache.get(inferred, 2));
+    }
+
+    @Test
     void materialLocksPartitionPreviewCacheKeys() {
         UUID player = UUID.randomUUID();
         ResourceLocation recipe = new ResourceLocation("test", "planks");

@@ -72,6 +72,7 @@ import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.embers.EmbersPlanInfo;
+import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
 import com.huanghuang.rsintegration.mods.farmersdelight.CookingPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
@@ -102,7 +103,6 @@ import com.huanghuang.rsintegration.util.ItemStackUtils;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.util.Reflect;
 import com.google.gson.JsonElement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -172,7 +172,8 @@ final class CraftPlanningApplicationService {
     }
 
     static BindingAwareGraph scopedBindingAwareGraph(
-            ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId) {
+            ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            boolean inferMode) {
         ImmutableRecipeGraph scoped =
                 ImmutableRecipeGraphProjector.restrictToDependencies(graph, targetRecipeId);
         if (scoped.recipesById().values().stream().noneMatch(
@@ -192,7 +193,8 @@ final class CraftPlanningApplicationService {
                             if (declared == null || declared.isEmpty()) return null;
                             List<IngredientSpec> current =
                                     CraftPacketUtils.applyPlanningIngredientContext(
-                                            recipe, player, declared);
+                                            recipe, player, declared,
+                                            inferMode && node.recipeId().equals(targetRecipeId));
                             if (current == null || current.equals(declared)) return null;
                             List<ImmutableRecipeGraph.IngredientRef> inputs = new ArrayList<>();
                             for (IngredientSpec spec : current) {
@@ -267,9 +269,22 @@ final class CraftPlanningApplicationService {
             @Nullable StorageReference storageReference,
             Map<String, ItemStack> materialLocks,
             long confirmedPreviewRequestId) {
+        return findValidatedExecutionPlan(player, recipeId, forcedRecipes, repeatCount, targetOutput,
+                modType, dimension, position, storageReference, materialLocks, confirmedPreviewRequestId, false);
+    }
+
+    static ExecutionPlanLookup findValidatedExecutionPlan(
+            ServerPlayer player, ResourceLocation recipeId,
+            Map<String, String> forcedRecipes, int repeatCount,
+            @Nullable ItemStack targetOutput, @Nullable ModType modType,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+            @Nullable StorageReference storageReference, Map<String, ItemStack> materialLocks,
+            long confirmedPreviewRequestId, boolean inferMode) {
+        boolean alchemy = modType != null && ModIds.ID_EMBERS_ALCHEMY.equals(modType.id());
         PlanCache.Key exactKey = CraftPlanCacheKeys.key(
                 player.getUUID(), recipeId, forcedRecipes, repeatCount,
-                targetOutput, modType, materialLocks);
+                targetOutput, modType, materialLocks, PlanningPreferences.empty(),
+                alchemy && !EreAlchemyDelegateMode.usesSeedCalculation(inferMode));
         PlanCache cache = CraftPlanningRuntime.planCache();
         boolean explicitPreview = confirmedPreviewRequestId > 0L;
         PlanCache.Entry entry = explicitPreview
@@ -289,7 +304,8 @@ final class CraftPlanningApplicationService {
             return ExecutionPlanLookup.invalid();
         }
         boolean semanticLease = false;
-        if (!explicitPreview && entry == null && materialLocks.isEmpty()) {
+        // 炼金模式会改变材料表，不能使用未核对模式的最近一次预览。
+        if (!alchemy && !explicitPreview && entry == null && materialLocks.isEmpty()) {
             PlanCache.Entry latest = cache.peekLatestForExecution(player.getUUID());
             if (latest != null && matchesExecutionLease(
                     latest, player, recipeId, forcedRecipes, repeatCount,
@@ -852,11 +868,11 @@ final class CraftPlanningApplicationService {
                                       long previewGeneration,
                                       @Nullable StorageReference storageReference,
                                       Map<String, ItemStack> materialLocks,
-                                      PlanningPreferences preferences) {
+                                      PlanningPreferences preferences, boolean inferMode) {
         tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
                 clickedOutput, requestId, previewGeneration, null, null, false,
                 false, CraftPlanResultDispatcher.networkSink(player, requestId, previewGeneration), storageReference,
-                materialLocks, null, preferences);
+                materialLocks, null, preferences, inferMode);
     }
 
     private static void tryBuildPlan(ServerPlayer player, ResourceLocation recipeId,
@@ -874,11 +890,11 @@ final class CraftPlanningApplicationService {
                                       CraftPlanResultDispatcher.Sink sink,
                                       @Nullable StorageReference storageReference,
                                       Map<String, ItemStack> materialLocks,
-                                      PlanningPreferences preferences) {
+                                      PlanningPreferences preferences, boolean inferMode) {
         tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
                 clickedOutput, requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
                 asyncAttempted, reuseValidatedSnapshot, sink,
-                storageReference, materialLocks, null, preferences);
+                storageReference, materialLocks, null, preferences, inferMode);
     }
 
     static void tryBuildPlan(ServerPlayer player, ResourceLocation recipeId,
@@ -895,12 +911,32 @@ final class CraftPlanningApplicationService {
                              Map<String, ItemStack> materialLocks,
                              @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
                              PlanningPreferences preferences) {
+        tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem, clickedOutput,
+                requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
+                asyncAttempted, reuseValidatedSnapshot, sink, storageReference, materialLocks,
+                routedPlan, preferences, false);
+    }
+
+    static void tryBuildPlan(ServerPlayer player, ResourceLocation recipeId,
+                             Map<String, String> forcedRecipes,
+                             @Nullable ResourceLocation dim,
+                             @Nullable BlockPos pos, int repeatCount,
+                             @Nullable ItemStack baseItem, @Nullable ItemStack clickedOutput,
+                             long requestId, long previewGeneration,
+                             @Nullable PureRecipePlanner.Result precomputedPlan,
+                             @Nullable PlanningSnapshot precomputedSnapshot,
+                             boolean asyncAttempted,
+                             boolean reuseValidatedSnapshot, CraftPlanResultDispatcher.Sink sink,
+                             @Nullable StorageReference storageReference,
+                             Map<String, ItemStack> materialLocks,
+                             @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
+                             PlanningPreferences preferences, boolean inferMode) {
         PlanningPreferences selected = preferences == null ? PlanningPreferences.empty() : preferences;
         try (MaterialSourceSelection.Scope ignored = selected.materialSources().enter()) {
             tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
                     clickedOutput, requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
                     asyncAttempted, reuseValidatedSnapshot, sink, storageReference, materialLocks,
-                    routedPlan, selected, null);
+                    routedPlan, selected, null, inferMode);
         }
     }
 
@@ -916,7 +952,7 @@ final class CraftPlanningApplicationService {
                              Map<String, ItemStack> materialLocks,
                              @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
                              PlanningPreferences preferences,
-                             @Nullable CompletedTypedPreview completedTyped) {
+                              @Nullable CompletedTypedPreview completedTyped, boolean inferMode) {
         long planStartNanos = System.nanoTime();
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
@@ -949,11 +985,11 @@ final class CraftPlanningApplicationService {
                             repeatCount, baseItem, clickedOutput, requestId, previewGeneration,
                             null, null, false, false, nextSink,
                             previousPlan.storageReference() == null ? storageReference : previousPlan.storageReference(),
-                            materialLocks, null, safePreferences));
+                            materialLocks, null, safePreferences, inferMode));
             tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
                     clickedOutput, requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
                     asyncAttempted, reuseValidatedSnapshot, refreshing, storageReference, materialLocks,
-                    routedPlan, safePreferences);
+                    routedPlan, safePreferences, inferMode);
             return;
         }
         Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), recipeId);
@@ -1160,7 +1196,7 @@ final class CraftPlanningApplicationService {
                     recipe, extractedSpecs, targetOutput, repeatCount);
         } else {
             List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
-            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs);
+            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs, inferMode);
             if (recipeModType != null && ModIds.ID_MD_COPPER_POT.equals(recipeModType.id())) {
                 specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                         specs, recipe, player.serverLevel().registryAccess());
@@ -1286,7 +1322,9 @@ final class CraftPlanningApplicationService {
         }
         final PlanCache.Key cacheKey = CraftPlanCacheKeys.key(player.getUUID(), recipeId,
                 forcedRecipes, repeatCount, clickedOutput, recipeModType, materialLocks,
-                safePreferences);
+                safePreferences, recipeModType != null
+                        && ModIds.ID_EMBERS_ALCHEMY.equals(recipeModType.id())
+                        && !EreAlchemyDelegateMode.usesSeedCalculation(inferMode));
         ResourceKey<Level> planDimKey = dim != null
                 ? ResourceKey.create(
                         Registries.DIMENSION, dim)
@@ -1365,11 +1403,11 @@ final class CraftPlanningApplicationService {
                             current -> tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount,
                                     baseItem, clickedOutput, requestId, previewGeneration, null, current,
                                     false, reuseValidatedSnapshot, sink, planStorageReference, materialLocks,
-                                    null, safePreferences), sink);
+                                    null, safePreferences, inferMode), sink);
                     return;
                 }
                 BindingAwareGraph bindingGraph = contextual
-                        ? scopedBindingAwareGraph(player, graph, recipeId)
+                        ? scopedBindingAwareGraph(player, graph, recipeId, inferMode)
                         : bindingAwareGraph(player, scoped, recipeId);
                 planningSnapshot = PlanningSnapshotFactory.capture(
                         player.getUUID(), previewGeneration, recipeId, available,
@@ -1514,7 +1552,7 @@ final class CraftPlanningApplicationService {
                                     baseItem, clickedOutput, requestId, previewGeneration,
                                     completed.plan(), completed.snapshot(), true,
                                     reuseValidatedSnapshot, sink, planStorageReference, materialLocks,
-                                    completed, safePreferences),
+                                    completed, safePreferences, inferMode),
                     failure -> {
                         if (failure instanceof RejectedExecutionException) {
                             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1556,7 +1594,7 @@ final class CraftPlanningApplicationService {
                 tryBuildPlan(player, recipeId, forcedRecipes, dim, pos, repeatCount,
                         baseItem, clickedOutput, requestId, previewGeneration,
                         null, null, false, false, sink, planStorageReference, materialLocks,
-                        safePreferences);
+                        safePreferences, inferMode);
                 return;
             }
             long demandTreeStarted = System.nanoTime();
@@ -1646,7 +1684,7 @@ final class CraftPlanningApplicationService {
                                     repeatCount, baseItem, clickedOutput, requestId,
                                     previewGeneration, precomputedPlan, queuedSnapshot, true,
                                     true, sink, planStorageReference,
-                                    materialLocks, routedPlan, safePreferences),
+                                    materialLocks, routedPlan, safePreferences, inferMode),
                             () -> {
                                 PerformanceMonitor.recordTypedPreviewRejected(queue.size());
                                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1778,7 +1816,7 @@ final class CraftPlanningApplicationService {
                         preview -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
                                 baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, typedSnapshot,
                                 true, true, sink, planStorageReference, materialLocks, routedPlan, safePreferences,
-                                preview),
+                                preview, inferMode),
                         diagnostic -> sink.incomplete(PlanResponse.incomplete(recipeId, activeRoot.output(),
                                 repeatCount, dim, pos, baseItem, clickedOutput, planStorageReference,
                                 job.draftView(), available, diagnostic)),
@@ -1839,7 +1877,7 @@ final class CraftPlanningApplicationService {
                                 baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, currentSnapshot,
                                 true, reuseValidatedSnapshot, sink, planStorageReference, materialLocks, routedPlan,
                                 safePreferences, new CompletedTypedPreview(graph, List.of(), planTargetOutput,
-                                        roots, work.result(), null, false)), sink);
+                                        roots, work.result(), null, false), inferMode), sink);
                 return;
             }
             resolutionSteps = ExecutionEquivalence.projectFlatSteps(planGraph);
@@ -2198,7 +2236,7 @@ final class CraftPlanningApplicationService {
                 // Mod recipe: linear layout — re-read specs for per-ingredient counts
                 // (displayIngredients is no longer unrolled per-unit).
                 List<IngredientSpec> targetSpecs = CraftPacketUtils.extractIngredientSpecs(recipe);
-                targetSpecs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, targetSpecs);
+                targetSpecs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, targetSpecs, inferMode);
                 targetSpecs = MaterialLocks.narrowSpecs(recipeId, targetSpecs, materialLocks);
                 if (targetSpecs != null
                         && recipe instanceof SmithingTransformRecipe smithingRecipe
@@ -2301,7 +2339,8 @@ final class CraftPlanningApplicationService {
             if (!terminalEmbedded) {
                 steps.add(new PlanStep(recipeId, planTargetOutput, repeatCount, targetInputs,
                         targetAlts, recipeModType, targetDepth, !targetAlts.isEmpty(),
-                        targetW, targetH, targetAltModTypes, targetInputRoles));
+                        targetW, targetH, targetAltModTypes, targetInputRoles,
+                        cacheKey.embersInference(), null));
             }
 
             // Emit only the still-required levels. If a matching level-S book is
@@ -2559,44 +2598,7 @@ final class CraftPlanningApplicationService {
         EmbersPlanInfo embersInfo = EmbersPlanInfo.build(
                 player, recipe, planningEndpoint, recipeId,
                 recipeModType != null ? recipeModType.id() : null,
-                dim, pos);
-
-        // Inject aspectus catalysts into the material map at count 1 (not
-        // multiplied by repeatCount). Catalysts are placed once per craft and
-        // recycled; they are not consumed. Without this, the plan would show
-        // zero aspectus requirement, making feasibility checks inaccurate.
-        if (embersInfo.code() != null
-                && ModIds.ID_EMBERS_ALCHEMY.equals(recipeModType != null ? recipeModType.id() : null)) {
-            try {
-                var af = Reflect.findField(recipe.getClass(), "aspects");
-                if (af.isPresent()) {
-                    af.get().setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    var aspects = (List<Ingredient>) af.get().get(recipe);
-                    if (aspects != null) {
-                        for (int ci : embersInfo.code()) {
-                            if (ci < 0 || ci >= aspects.size()) continue;
-                            Ingredient aspectIng = aspects.get(ci);
-                            for (ItemStack opt : aspectIng.getItems()) {
-                                if (opt.isEmpty()) continue;
-                                IngredientKey key = IngredientKey.of(opt);
-                                materials.merge(key,
-                                        new PlanResponse.Availability(1,
-                                                itemAvailable.getOrDefault(key.item(), 0L)),
-                                        (old, neu) -> new PlanResponse.Availability(
-                                                old.needed(), Math.max(old.available(), neu.available()),
-                                                Math.max(old.missingCount(), neu.missingCount())));
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers] Catalyst injection into plan materials failed", e);
-            }
-            // Reassess feasibility after injecting catalyst items — the player
-            // may be missing aspectus items that are required for execution.
-            feasible = feasible && materials.values().stream().allMatch(a -> a.missingCount() == 0);
-        }
+                !missingExecutionBinding);
 
         boolean executionMachineSupportsGui =
                 machineAvailability.executionMachineSupportsGui();
@@ -2716,7 +2718,7 @@ final class CraftPlanningApplicationService {
                 embersInfo.code(),
                 embersInfo.aspectNames(),
                 embersInfo.inputNames(),
-                embersInfo.code() != null ? 0 : embersInfo.seed(),
+                0L,
                 embersInfo.canInfer(),
                 embersInfo.codeFromCache(),
                 executionMachineSupportsGui,
@@ -2769,6 +2771,7 @@ final class CraftPlanningApplicationService {
 
     private static boolean requiresContextualPreview(@Nullable ModType terminalType, @Nullable PlanResponse plan) {
         if (terminalType != null && (ModIds.ID_EMBERS_STAMPER.equals(terminalType.id())
+                || ModIds.ID_EMBERS_ALCHEMY.equals(terminalType.id())
                 || "crockpot".equals(terminalType.id())
                 || ModIds.ID_SUMMONING_RITUALS.equals(terminalType.id()))) return true;
         return plan != null && plan.steps().stream().anyMatch(step ->

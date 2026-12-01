@@ -23,6 +23,7 @@ import net.minecraftforge.fml.ModList;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
+import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
 import com.huanghuang.rsintegration.client.gui.CraftingGlassBackground;
@@ -243,6 +244,7 @@ public final class CraftingPlanScreen extends Screen {
                 : Component.translatable("rsi.plan.title", plan.targetResult().getHoverName().getString()));
         this.plan = plan;
         this.executionPreview = plan;
+        this.embersInferMode = plan.embersInferenceSelected();
         this.externalRequest = externalRequest;
         this.returnToParent = returnToParent;
         this.responseRequests = new PlanResponseRequestState(requestId, plan.recipeId());
@@ -371,6 +373,7 @@ public final class CraftingPlanScreen extends Screen {
         planExtensions.newPlan();
         publishPlanExtensions = true;
         MachineCandidateView previous = selectedMachineCandidate();
+        this.embersInferMode = newPlan.embersInferenceSelected();
         this.plan = newPlan;
         this.executionPreview = newPlan;
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
@@ -516,7 +519,6 @@ public final class CraftingPlanScreen extends Screen {
         }
         int embersModeH = (showEmbersModeToggle = canInfer && embersCalcEnabled()) ? 28 : 0;
         embersPedestalH = embersCardsH + embersModeH;
-        embersInferMode = !hasEmbers;
 
         createRepeatCountInput(font);
 
@@ -796,8 +798,7 @@ public final class CraftingPlanScreen extends Screen {
         if (recipeId != null && !recipeId.isEmpty()) {
             Map<String, String> forced = exportForcedSelections();
             sendCraftPacket(ResourceLocation.tryParse(recipeId), false, forced,
-                    clampRepeatCount(currentRepeat),
-                    plan.embersCode() != null && embersInferMode);
+                    clampRepeatCount(currentRepeat));
         }
         onClose();
     }
@@ -820,8 +821,9 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void sendCraftPacket(ResourceLocation rid, boolean preview,
-                                 Map<String, String> forced, int repeatCount, boolean inferMode) {
+                                 Map<String, String> forced, int repeatCount) {
         if (rid == null) return;
+        boolean inferMode = rid.toString().equals(plan.recipeId()) && showEmbersModeToggle && embersInferMode;
         long requestId = preview && (QuestSubmissionTargetIds.isQuestSubmission(rid)
                 || ApothSpawnerPlanTarget.ID.equals(rid))
                 ? 0L : PlanningRequestIds.next();
@@ -1042,7 +1044,7 @@ public final class CraftingPlanScreen extends Screen {
         String recipeId = pendingCandidateSwitch == null
                 ? plan.recipeId() : responseRequests.expectedRecipeId();
         ResourceLocation id = ResourceLocation.tryParse(recipeId);
-        sendCraftPacket(id, true, exportForcedSelections(), currentRepeat, false);
+        sendCraftPacket(id, true, exportForcedSelections(), currentRepeat);
     }
 
     @Override
@@ -2236,9 +2238,11 @@ public final class CraftingPlanScreen extends Screen {
 
         if (showEmbersModeToggle) {
             String modeLabel = Component.translatable("rsi.embers.mode_label").getString();
+            String calcLabel = Component.translatable("rsi.embers.mode_calc").getString();
+            String inferLabel = Component.translatable("rsi.embers.mode_infer").getString();
             int labelW = font.width(modeLabel);
             int rowCenterX = left + contentW / 2;
-            int btnW = 52;
+            int btnW = Math.max(52, Math.max(font.width(calcLabel), font.width(inferLabel)) + 12);
             int btnH = 16;
             int gap = 6;
             int totalW = labelW + 6 + btnW * 2 + gap;
@@ -2253,11 +2257,10 @@ public final class CraftingPlanScreen extends Screen {
             boolean hoverCalc = mouseX >= calcX && mouseX <= calcX + btnW
                     && mouseY >= btnTop && mouseY <= btnTop + btnH;
             boolean isCalc = !embersInferMode;
-            int calcBg = isCalc ? Color.HOVER.value() : (hoverCalc ? Color.SURFACE.value() : Color.SURFACE.value());
-            int calcFg = isCalc ? Color.TEXT.value() : (hoverCalc ? Color.READY.value() : Color.READY.value());
+            int calcBg = isCalc || hoverCalc ? Color.HOVER.value() : Color.SURFACE.value();
+            int calcFg = isCalc ? Color.TEXT.value() : Color.READY.value();
             PlanUiDraw.rounded(gfx, calcX, btnTop, btnW, btnH, 4f, calcBg);
             PlanUiDraw.rounded(gfx, calcX + 1, btnTop + 1, btnW - 2, btnH - 2, 3f, Color.SURFACE.value());
-            String calcLabel = Component.translatable("rsi.embers.mode_calc").getString();
             gfx.drawString(font, calcLabel,
                     calcX + btnW / 2 - font.width(calcLabel) / 2,
                     btnTop + (btnH - font.lineHeight) / 2, calcFg);
@@ -2273,11 +2276,10 @@ public final class CraftingPlanScreen extends Screen {
             boolean hoverInfer = mouseX >= inferX && mouseX <= inferX + btnW
                     && mouseY >= btnTop && mouseY <= btnTop + btnH;
             boolean isInfer = embersInferMode;
-            int inferBg = isInfer ? Color.HOVER.value() : (hoverInfer ? Color.SURFACE.value() : Color.SURFACE.value());
-            int inferFg = isInfer ? Color.TEXT.value() : (hoverInfer ? Color.READY.value() : Color.READY.value());
+            int inferBg = isInfer || hoverInfer ? Color.HOVER.value() : Color.SURFACE.value();
+            int inferFg = isInfer ? Color.TEXT.value() : Color.READY.value();
             PlanUiDraw.rounded(gfx, inferX, btnTop, btnW, btnH, 4f, inferBg);
             PlanUiDraw.rounded(gfx, inferX + 1, btnTop + 1, btnW - 2, btnH - 2, 3f, Color.SURFACE.value());
-            String inferLabel = Component.translatable("rsi.embers.mode_infer").getString();
             gfx.drawString(font, inferLabel,
                     inferX + btnW / 2 - font.width(inferLabel) / 2,
                     btnTop + (btnH - font.lineHeight) / 2, inferFg);
@@ -2755,7 +2757,7 @@ public final class CraftingPlanScreen extends Screen {
             forced.remove(preferenceKey.toString());
         }
 
-        sendCraftPacket(rootRid, true, forced, currentRepeat, false);
+        sendCraftPacket(rootRid, true, forced, currentRepeat);
     }
 
     private void cancelStockOnly(PlanTreeNode node, ResourceLocation fallbackRecipe) {
@@ -2779,11 +2781,12 @@ public final class CraftingPlanScreen extends Screen {
             forced.remove(preferenceKey.toString());
         }
         sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced,
-                currentRepeat, false);
+                currentRepeat);
     }
 
     /** 配方切换响应重建树后，重新打开原节点的候选卡片，便于继续切换。 */
     private void reopenPendingCandidates(List<Component> failure) {
+        embersInferMode = plan.embersInferenceSelected();
         previewFeedback = failure.stream().filter(message -> !message.getString().isBlank()).findFirst()
                 .orElse(workspaceText("recalculate_failed"));
         previewFeedbackColor = Color.ERROR;
@@ -2826,14 +2829,13 @@ public final class CraftingPlanScreen extends Screen {
         Map<String, String> forced = exportForcedSelections();
         if (preferenceKey != null) forced.remove(preferenceKey.toString());
         sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced,
-                currentRepeat, false);
+                currentRepeat);
     }
 
-    /** Embers Calculate mode is a COMMON config; the server's value governs. */
     private static boolean embersCalcEnabled() {
         return ClientSyncedConfig.isSynced()
-                ? ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_CALC
-                : RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_CALC.get();
+                ? ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE
+                : EreAlchemyDelegateMode.seedModeEnabled();
     }
 
     private void openRecipeCandidates(PlanTreeNode node) {
@@ -2886,7 +2888,7 @@ public final class CraftingPlanScreen extends Screen {
         if (rootRecipe == null) return;
         pendingMaterialChoice = new PendingMaterialChoice(materialLocks, node.materialLockKey, option);
         detailsPanel.expectMaterial(option);
-        sendCraftPacket(rootRecipe, true, exportForcedSelections(), currentRepeat, false);
+        sendCraftPacket(rootRecipe, true, exportForcedSelections(), currentRepeat);
     }
 
     private void loadStoredMaterialChoices() {
@@ -3118,19 +3120,26 @@ public final class CraftingPlanScreen extends Screen {
             }
         }
 
-        if (button == 0 && embersDetailsOpen && showEmbersModeToggle) {
+        if (button == 0 && embersDetailsOpen && showEmbersModeToggle
+                && workspace.content().contains(mx, my)) {
             if (mx >= embersModeCalcX && mx <= embersModeCalcX + embersModeCalcW
                     && my >= embersModeCalcY && my <= embersModeCalcY + embersModeCalcH) {
-                embersInferMode = false;
+                selectEmbersMode(false);
                 return true;
             }
             if (mx >= embersModeInferX && mx <= embersModeInferX + embersModeInferW
                     && my >= embersModeInferY && my <= embersModeInferY + embersModeInferH) {
-                embersInferMode = true;
+                selectEmbersMode(true);
                 return true;
             }
         }
         return super.mouseClicked(mx, my, button);
+    }
+
+    private void selectEmbersMode(boolean inferMode) {
+        if (embersInferMode == inferMode) return;
+        embersInferMode = inferMode;
+        schedulePlanRefresh();
     }
 
     @Override
