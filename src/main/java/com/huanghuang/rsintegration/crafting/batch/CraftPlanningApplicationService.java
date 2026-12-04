@@ -111,7 +111,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.TickTask;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -964,21 +963,8 @@ final class CraftPlanningApplicationService {
             return;
         }
         if (!(sink instanceof CraftPreviewInventoryRefresh)) {
-            ResourceKey<Level> refreshDimension = dim == null ? player.serverLevel().dimension()
-                    : ResourceKey.create(Registries.DIMENSION, dim);
-            BlockPos refreshPosition = pos == null ? player.blockPosition() : pos;
-            CraftPlanResultDispatcher.Sink refreshing = new CraftPreviewInventoryRefresh(sink,
-                    RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PREVIEW_INVENTORY_REFRESHES),
-                    () -> !player.hasDisconnected() && !player.isRemoved()
-                            && CraftPlanningRuntime.planRequests().isCurrent(player.getUUID(), previewGeneration),
-                    (snapshot, plan) -> PlanningStateValidator.previewInventoryChanged(player, snapshot, plan,
-                            refreshDimension, refreshPosition,
-                            plan.storageReference() == null ? storageReference : plan.storageReference()),
-                    snapshot -> {
-                        CraftPlanningRuntime.planCache().invalidateSnapshot(snapshot);
-                        MaterialSources.invalidateFor(player);
-                    },
-                    task -> player.getServer().tell(new TickTask(player.getServer().getTickCount(), task)),
+            var refreshing = CraftPreviewInventoryRefresh.forRequest(
+                    player, dim, pos, previewGeneration, storageReference, sink, false,
                     (previousPlan, nextSink) -> tryBuildPlan(player, recipeId, forcedRecipes, dim, pos,
                             repeatCount, baseItem, clickedOutput, requestId, previewGeneration,
                             null, null, false, false, nextSink,
@@ -1601,9 +1587,7 @@ final class CraftPlanningApplicationService {
                     PureDemandTreeInspector.Status.COMPLETE, 0, null, false);
             demandTreeElapsed = 0L;
         } else if (extensionPlanning || planningSnapshot.mainThreadOnly()) {
-            // Dynamic machine recipes cannot be safely inspected through the pure graph.
-            // Do not walk the global graph on the server thread before the typed adapter
-            // gets a chance to inspect the live machine.
+            // 外部报价和动态机器配方交给实际配料求解器，避免先遍历一遍投影图。
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED, 0,
                     null, false);
@@ -1744,7 +1728,6 @@ final class CraftPlanningApplicationService {
                     iteratorStartLevel, levelBooks.length);
         }
 
-        // Build plan via CraftingResolver
         List<String> missing = new ArrayList<>();
 
         DirectMaterialAllocator.Result directRecursiveAllocation = !cuttingBoard && effectiveOverrides.isEmpty()

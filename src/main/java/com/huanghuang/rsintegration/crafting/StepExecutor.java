@@ -352,18 +352,12 @@ final class StepExecutor {
             ResolutionContext ctx, int depth,
             CraftingResolver.EdgeTracker edges, int batches,
             PlanningStack stack, Consumer<List<InputDemand>> done) {
-        // Machine specs describe physical slots. Keep equal predicates as separate
-        // ports: two wool slots may legally choose different colours, while each
-        // individual slot must still be backed by one concrete stack variant.
+        // 相同的配料条件也要保留独立槽位；每槽只接受一种变体，但跨槽可以不同。
         List<IngredientSpec> physicalSpecs = machineSpecsForGraph(specs);
         // 解析顺序可以打乱，但 inputs 列表必须按端口索引（槽位）排列：
         // 机器委托按槽位逐个校验和摆放材料，列表顺序错位会让工具与原料互换。
         InputDemand[] slotInputs = new InputDemand[physicalSpecs.size()];
-        // Resolve consumed inputs before reusable catalysts. A CraftTweaker
-        // recipe can use the same catalyst in both a terminal recipe and an
-        // intermediate recipe; resolving the catalyst first temporarily
-        // removes it from the planning pool and makes the intermediate look
-        // unavailable even though its recipe returns the catalyst.
+        // 默认最后分配催化剂，让会返还它的中间配方可以先用。
         List<Integer> resolutionOrder = new ArrayList<>(physicalSpecs.size());
         for (int i = 0; i < physicalSpecs.size(); i++) resolutionOrder.add(i);
         resolutionOrder.sort(Comparator
@@ -372,6 +366,7 @@ final class StepExecutor {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         boolean bladeCrafting = SlashBladeRecipeHandler.isShapedBladeRecipe(recipe);
         List<ScaledIngredientSpec> pendingInputs = new ArrayList<>();
+        ScaledIngredientSpec[] scaledInputs = new ScaledIngredientSpec[physicalSpecs.size()];
         for (int originalIndex : resolutionOrder) {
             IngredientSpec spec = physicalSpecs.get(originalIndex);
             long quantityLong = spec.consumption().kind()
@@ -381,38 +376,49 @@ final class StepExecutor {
                     ? handler.requiredIngredientCount(recipe, spec, originalIndex, batches)
                     : CraftPacketUtils.requiredCount(spec, batches);
             int quantity = SaturatingLongMath.clampToInt(quantityLong);
-            pendingInputs.add(ScaledIngredientSpec.of(spec, quantity));
+            scaledInputs[originalIndex] = ScaledIngredientSpec.of(spec, quantity);
         }
         ctx.pendingInputs.push(pendingInputs);
         stack.enter(ctx.pendingInputs::pop);
+        int quoteAtEntry = ctx.extensionStockMark();
+        boolean canReallocate = quoteAtEntry >= 0 && resolutionOrder.size() > 1;
+        int missingAtEntry = ctx.missingCount();
         class Slots implements Runnable {
+            private final boolean[] promoted = canReallocate ? new boolean[slotInputs.length] : null;
             private int next;
+
+            void begin() {
+                for (int index : resolutionOrder) pendingInputs.add(scaledInputs[index]);
+                if (canReallocate) {
+                    ctx.beginUndo();
+                    edges.beginUndo();
+                }
+                stack.resume(this);
+            }
 
             @Override
             public void run() {
                 if (next == resolutionOrder.size()) {
-                    stack.leave();
-                    stack.complete(done, List.of(slotInputs));
+                    finish(List.of(slotInputs));
                     return;
                 }
                 int originalIndex = resolutionOrder.get(next++);
                 IngredientSpec spec = physicalSpecs.get(originalIndex);
                 long pendingCount = pendingInputs.remove(0).count();
                 InputPortId port = new InputPortId(nodeId, originalIndex);
+                boolean earlierSlotsSpentQuote = canReallocate && ctx.extensionStockMark() > quoteAtEntry;
+                int unresolvedBefore = ctx.graphUnresolved.size();
                 if (spec.role() == DemandRole.DURABILITY
                         && FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe)) {
                     resolveDurabilityTools(spec.ingredient(), batches, spec.consumption(), ctx, depth + 1,
                             edges, port, stack, result -> {
-                                if (result == null) {
-                                    if (ctx.materialProfile != null) ctx.materialProfile.failedSlot(originalIndex, spec.ingredient());
-                                    stack.leave();
-                                    stack.complete(done, null);
-                                    return;
+                                if (result != null) {
+                                    for (var slice : result.slices()) ctx.addAllocation(port, slice);
                                 }
-                                for (var slice : result.slices()) ctx.addAllocation(port, slice);
-                                slotInputs[originalIndex] = new InputDemand(port, spec.ingredient(),
-                                        result.quantity(), spec.consumption(), firstDisplay(spec.ingredient()));
-                                stack.resume(this);
+                                advance(originalIndex, spec, result == null ? null
+                                                : new InputDemand(port, spec.ingredient(), result.quantity(),
+                                                        spec.consumption(), firstDisplay(spec.ingredient())),
+                                        earlierSlotsSpentQuote, unresolvedBefore);
                             });
                     return;
                 }
@@ -420,17 +426,10 @@ final class StepExecutor {
                         == InputConsumption.Kind.DURABILITY
                         ? ctx.requiredDurabilityItems(spec, batches) : pendingCount);
                 // 刀的展示栈只代表条件下限，不能把工作台原料锁成整份 NBT 相等。
-                Consumer<Ingredient> resolvedSlot = plannedIngredient -> {
-                    if (plannedIngredient == null) {
-                        if (ctx.materialProfile != null) ctx.materialProfile.failedSlot(originalIndex, spec.ingredient());
-                        stack.leave();
-                        stack.complete(done, null);
-                        return;
-                    }
-                    slotInputs[originalIndex] = new InputDemand(port, plannedIngredient, quantity,
-                            effectiveConsumption(spec), firstDisplay(plannedIngredient));
-                    stack.resume(this);
-                };
+                Consumer<Ingredient> resolvedSlot = plannedIngredient -> advance(originalIndex, spec,
+                        plannedIngredient == null ? null : new InputDemand(port, plannedIngredient, quantity,
+                                effectiveConsumption(spec), firstDisplay(plannedIngredient)),
+                        earlierSlotsSpentQuote, unresolvedBefore);
                 if (bladeCrafting) {
                     CraftingResolver.ensureIngredient(spec.ingredient(), quantity, ctx,
                             depth + 1, edges, port, null, stack,
@@ -440,8 +439,43 @@ final class StepExecutor {
                             edges, port, null, stack, resolvedSlot);
                 }
             }
+
+            private void advance(int index, IngredientSpec spec, @Nullable InputDemand input,
+                                 boolean earlierSlotsSpentQuote, int unresolvedBefore) {
+                boolean shortfall = input == null || ctx.graphUnresolved.size() > unresolvedBefore;
+                if (shortfall && earlierSlotsSpentQuote && !promoted[index]
+                        && CraftingResolver.canRetryExtensionAllocation(ctx)) {
+                    // 只回退当前配方的槽位，保留外层分配、端口索引和已用搜索预算。
+                    promoted[index] = true;
+                    ctx.rollback();
+                    edges.rollback();
+                    ctx.truncateMissing(missingAtEntry);
+                    Arrays.fill(slotInputs, null);
+                    pendingInputs.clear();
+                    resolutionOrder.add(0, resolutionOrder.remove(next - 1));
+                    next = 0;
+                    begin();
+                    return;
+                }
+                if (input == null) {
+                    if (ctx.materialProfile != null) ctx.materialProfile.failedSlot(index, spec.ingredient());
+                    finish(null);
+                    return;
+                }
+                slotInputs[index] = input;
+                stack.resume(this);
+            }
+
+            private void finish(@Nullable List<InputDemand> inputs) {
+                if (canReallocate) {
+                    ctx.commitUndo();
+                    edges.commitUndo();
+                }
+                stack.leave();
+                stack.complete(done, inputs);
+            }
         }
-        stack.resume(new Slots());
+        new Slots().begin();
     }
 
     record DurabilityAllocation(List<ResolutionContext.SupplySlice> slices, long quantity) {}

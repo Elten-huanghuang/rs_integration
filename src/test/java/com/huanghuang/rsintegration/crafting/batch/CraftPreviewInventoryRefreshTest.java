@@ -157,6 +157,26 @@ class CraftPreviewInventoryRefreshTest extends BootstrapTest {
         assertContinuousChurnBudget(3);
     }
 
+    @Test
+    void maximumWithContinuousChurnStopsWithoutPublishingAStaleCount() {
+        var destination = mock(CraftPlanResultDispatcher.Sink.class);
+        Queue<Runnable> queue = new ArrayDeque<>();
+        var snapshot = snapshot();
+        var candidate = plan(true);
+        var refresh = new CraftPreviewInventoryRefresh(destination, 1, () -> true,
+                (ignoredSnapshot, ignoredPlan) -> true, ignored -> {}, queue::add,
+                (previous, sink) -> sink.success(candidate, snapshot), true);
+
+        refresh.success(candidate, snapshot);
+        verifyNoInteractions(destination);
+        queue.remove().run();
+
+        assertTrue(queue.isEmpty());
+        verify(destination).error(PlanOutcome.BUDGET_EXHAUSTED,
+                IntegrationDiagnostic.error(IntegrationDiagnosticCode.MAX_CRAFTABLE_UNKNOWN));
+        verifyNoMoreInteractions(destination);
+    }
+
     private static void assertContinuousChurnBudget(int budget) {
         CraftPlanResultDispatcher.Sink destination = mock(CraftPlanResultDispatcher.Sink.class);
         Queue<Runnable> queue = new ArrayDeque<>();

@@ -110,6 +110,7 @@ import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
@@ -1142,6 +1143,11 @@ class GenericCraftPacketTest extends BootstrapTest {
             return null;
         }).when(server).execute(any(Runnable.class));
 
+        doAnswer(call -> {
+            serverTasks.add(call.getArgument(0));
+            return null;
+        }).when(server).tell(any());
+        var quoteLossGeneration = new AtomicLong(-1);
         boolean previous = RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.get();
         long generation = CraftPlanningRuntime.planRequests().begin(playerId);
         var sink = mock(CraftPlanResultDispatcher.Sink.class);
@@ -1161,7 +1167,15 @@ class GenericCraftPacketTest extends BootstrapTest {
             sources.when(() -> RegisteredMaterialSources.hasEnabled(selection)).thenReturn(true);
             sources.when(() -> RegisteredMaterialSources.capture(eq(player), isNull(), eq(selection),
                     anySet(), any(RSICraftingMaterialSources.Phase.class), any(RSICraftingMaterialSources.Plan.class),
-                    isNull())).thenAnswer(call -> stock.get());
+                    isNull())).thenAnswer(call -> {
+                        Set<?> itemTypes = call.getArgument(3);
+                        RSICraftingMaterialSources.Plan plan = call.getArgument(5);
+                        if (!itemTypes.isEmpty() && plan.equals(new RSICraftingMaterialSources.Plan(
+                                aeternalis.getId(), quoteLossGeneration.get()))) {
+                            stock.set(RegisteredMaterialSources.StockSnapshot.EMPTY);
+                        }
+                        return stock.get();
+                    });
             favorites.when(() -> MachineFavoritesSavedData.get(player.server))
                     .thenReturn(mock(MachineFavoritesSavedData.class));
             for (var recipe : recipes) {
@@ -1263,6 +1277,9 @@ class GenericCraftPacketTest extends BootstrapTest {
                 sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
                         RSICraftingMaterialSources.Phase.PLAN,
                         new RSICraftingMaterialSources.Plan(aeternalis.getId(), maximumGeneration), null));
+                var lossGeneration = CraftPlanningRuntime.planRequests().begin(playerId);
+                quoteLossGeneration.set(lossGeneration);
+                checkMaximumAfterQuoteLoss(player, aeternalis.getId(), serverTasks, lossGeneration);
             }
         } finally {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);
@@ -1272,6 +1289,26 @@ class GenericCraftPacketTest extends BootstrapTest {
                 RecipeIndex.invalidate();
             }
         }
+    }
+
+    private static void checkMaximumAfterQuoteLoss(
+            ServerPlayer player, ResourceLocation recipeId, LinkedBlockingQueue<Runnable> serverTasks,
+            long generation) throws InterruptedException {
+        var selection = PlanningPreferences.empty().materialSources();
+        var maximum = new AtomicReference<PlanResponse>();
+        try (var publisher = mockStatic(PlanResponsePublisher.class)) {
+            publisher.when(() -> PlanResponsePublisher.send(eq(player), any(PlanResponse.class),
+                    eq(7L), eq(generation), eq(selection))).thenAnswer(call -> {
+                        maximum.set(call.getArgument(1));
+                        return null;
+                    });
+            CraftMaxCraftableSearchService.start(player, new CraftMaxCraftableSearchService.Request(recipeId, Map.of(),
+                    null, null, null, null, 7L, null, Map.of(), PlanningPreferences.empty(), false), generation);
+            runPlanningUntil(player, serverTasks, () -> maximum.get() != null);
+        }
+        assertEquals(2, maximum.get().repeatCount(),
+                "the old maximum is no longer feasible; published plan outcome: " + maximum.get().outcome());
+        assertTrue(maximum.get().canConfirmExecution());
     }
 
     private static void checkPreviewWithNewQuotes(

@@ -357,6 +357,13 @@ public final class DeepPlanningFixture implements AutoCloseable {
                 missing, null, true, timeoutMs, null, Map.of(), PlanningPreferences.empty());
     }
 
+    CraftingResolver.TypedPreview hybridWithStock(
+            List<String> missing, RegisteredMaterialSources.StockSnapshot stockSnapshot) {
+        return CraftingResolver.startHybridPreview(demands, available(true), level, mock(ServerPlayer.class), null,
+                missing, null, true, 10_000, null, Map.of(), PlanningPreferences.empty(),
+                (branch, completed) -> completed.accept(null), (keys, correct) -> true, stockSnapshot);
+    }
+
     public CraftingResolver.TypedPreview hybrid(List<String> missing, FrozenRecipeBranch.Dispatcher dispatcher) {
         return hybrid(missing, dispatcher, (keys, correct) -> true, demands);
     }

@@ -124,8 +124,11 @@ public final class CraftingResolver {
         }
     }
 
-    /** Cache for {@link #extractHiddenOutput(Recipe)} — avoids repeated
-     *  reflection field-scanning in DFS candidate loops. */
+    static boolean canRetryExtensionAllocation(ResolutionContext ctx) {
+        return !ctx.timedOut() && ctx.ensureCalls < maxEnsureCalls();
+    }
+
+    /** 缓存隐藏产物，避免遍历候选时反复扫描配方字段。 */
     private static final ConcurrentHashMap<ResourceLocation, ItemStack>
             HIDDEN_OUTPUT_CACHE = new ConcurrentHashMap<>();
 
@@ -802,7 +805,7 @@ public final class CraftingResolver {
                         return;
                     }
                     Ingredient ingredient = root.ingredient();
-                    boolean earlierQuote = ctx.hasSpentExtensionStock();
+                    boolean earlierQuote = ctx.extensionStockMark() > 0;
                     int unresolvedBefore = ctx.graphUnresolved.size();
                     if (activeRoot != null && activeRoot.durabilityOperations() > 0
                             && root.role() == DemandRole.DURABILITY) {
@@ -838,7 +841,7 @@ public final class CraftingResolver {
                                          boolean earlierQuote, int unresolvedBefore) {
                     boolean shortfall = !resolved || demand != null && demand.unresolvedQuantity() > 0
                             || ctx.graphUnresolved.size() > unresolvedBefore;
-                    if (shortfall && earlierQuote && !ctx.timedOut() && ctx.ensureCalls < maxEnsureCalls()
+                    if (shortfall && earlierQuote && canRetryExtensionAllocation(ctx)
                             && promoted.add(root.order())) {
                         // 先满足缺料的槽位，再用剩余库存和额度重选其他根。每个根最多提前一次，
                         // 并沿用同一个求解器的时间和候选预算。

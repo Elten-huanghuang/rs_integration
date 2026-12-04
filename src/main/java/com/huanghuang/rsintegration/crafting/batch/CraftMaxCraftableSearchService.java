@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.MaxCraftableSearch;
@@ -11,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -34,6 +36,15 @@ final class CraftMaxCraftableSearchService {
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences, boolean inferMode) {}
 
     static void start(ServerPlayer player, Request request, long previewGeneration) {
+        var result = CraftPreviewInventoryRefresh.forRequest(
+                player, request.dimension(), request.position(), previewGeneration, request.storageReference(),
+                CraftPlanResultDispatcher.networkSink(player, request.requestId(), previewGeneration), true,
+                (previous, sink) -> start(player, request, previewGeneration, sink));
+        start(player, request, previewGeneration, result);
+    }
+
+    private static void start(ServerPlayer player, Request request, long previewGeneration,
+                              CraftPlanResultDispatcher.Sink resultSink) {
         CraftPlanningApplicationService.tryBuildPlan(
                 player, request.recipeId(), request.forcedRecipes(),
                 request.dimension(), request.position(), 1,
@@ -43,8 +54,7 @@ final class CraftMaxCraftableSearchService {
                     @Override
                     public void success(PlanResponse prepared, PlanningSnapshot snapshot) {
                         if (!prepared.success()) {
-                            networkSink(player, request, previewGeneration)
-                                    .success(prepared, snapshot);
+                            resultSink.success(prepared, snapshot);
                             return;
                         }
                         boolean fullyProjected = snapshot.recipeGraph().recipesById()
@@ -55,13 +65,18 @@ final class CraftMaxCraftableSearchService {
                                 && (prepared.graph() == null || prepared.graph().nodes().stream()
                                 .allMatch(node -> snapshot.recipeGraph().recipesById()
                                         .containsKey(node.recipeId())));
+                        // 直接预览可能尚未经过催化剂分流；按实物路线探测才能计入返还。
+                        var reusableCatalysts = RecipeIndex.reusableCatalystRecipeIds(player.serverLevel());
+                        boolean usesReusableCatalyst = snapshot.recipeGraph().recipesById().keySet().stream()
+                                .anyMatch(reusableCatalysts::contains);
                         if (snapshot.extensionPlanning() || snapshot.mainThreadOnly() || !fullyProjected
+                                || usesReusableCatalyst
                                 || !request.forcedRecipes().isEmpty()
                                 || !request.materialLocks().isEmpty()) {
                             MaxCraftableSearch search = new MaxCraftableSearch(
                                     RSIntegrationConfig.serverRepeatCountMax());
                             continueSearch(player, request, previewGeneration,
-                                    search, snapshot);
+                                    search, snapshot, resultSink);
                             return;
                         }
                         CraftPlanningRuntime.planRequests().submitMaxCraftable(
@@ -70,7 +85,7 @@ final class CraftMaxCraftableSearchService {
                                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(),
                                 result -> {
                                     if (!result.determined()) {
-                                        networkSink(player, request, previewGeneration).error(
+                                        resultSink.error(
                                                 PlanOutcome.BUDGET_EXHAUSTED,
                                                 IntegrationDiagnostic.error(
                                                         IntegrationDiagnosticCode.MAX_CRAFTABLE_UNKNOWN));
@@ -79,14 +94,14 @@ final class CraftMaxCraftableSearchService {
                                                 new MaxCraftableSearch(
                                                         RSIntegrationConfig.serverRepeatCountMax());
                                         continueSearch(player, request, previewGeneration,
-                                                continuation, result.snapshot());
+                                                continuation, result.snapshot(), resultSink);
                                     } else {
                                         finishSearch(player, request, previewGeneration,
                                                 result.maximum(), result.plan(),
-                                                result.snapshot());
+                                                result.snapshot(), true, resultSink);
                                     }
                                 },
-                                failure -> networkSink(player, request, previewGeneration).error(
+                                failure -> resultSink.error(
                                         PlanOutcome.RUNTIME_UNAVAILABLE,
                                         IntegrationDiagnostic.error(
                                                 IntegrationDiagnosticCode.INTERNAL_ERROR)));
@@ -94,8 +109,12 @@ final class CraftMaxCraftableSearchService {
 
                     @Override
                     public void error(PlanOutcome outcome, IntegrationDiagnostic diagnostic) {
-                        networkSink(player, request, previewGeneration)
-                                .error(outcome, diagnostic);
+                        resultSink.error(outcome, diagnostic);
+                    }
+
+                    @Override
+                    public void cancelled(Component message) {
+                        resultSink.cancelled(message);
                     }
                 },
                 request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
@@ -104,45 +123,26 @@ final class CraftMaxCraftableSearchService {
     private static void finishSearch(
             ServerPlayer player, Request request, long previewGeneration,
             int maximum, @Nullable PureRecipePlanner.Result plan,
-            PlanningSnapshot snapshot) {
+            PlanningSnapshot snapshot, boolean asyncAttempted, CraftPlanResultDispatcher.Sink resultSink) {
         int displayCount = Math.max(1, maximum);
         CraftPlanningApplicationService.tryBuildPlan(
                 player, request.recipeId(), request.forcedRecipes(),
                 request.dimension(), request.position(), displayCount,
                 request.baseItem(), request.targetOutput(), request.requestId(),
-                previewGeneration, maximum > 0 ? plan : null, snapshot, true,
-                true, networkSink(player, request, previewGeneration),
+                previewGeneration, plan, snapshot, asyncAttempted,
+                true, resultSink,
                 request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
     }
 
     private static void continueSearch(
             ServerPlayer player, Request request, long previewGeneration,
-            MaxCraftableSearch search, @Nullable PlanningSnapshot snapshot) {
-        if (snapshot != null
-                && !CraftPlanningApplicationService.isSnapshotActive(
-                        player, snapshot, previewGeneration)) {
+            MaxCraftableSearch search, PlanningSnapshot snapshot, CraftPlanResultDispatcher.Sink resultSink) {
+        if (!CraftPlanningApplicationService.isSnapshotActive(player, snapshot, previewGeneration)) {
             return;
         }
         var probe = search.nextProbe();
         if (probe.isEmpty()) {
-            int maximum = search.result();
-            if (maximum <= 0) {
-                CraftPlanningApplicationService.tryBuildPlan(
-                        player, request.recipeId(), request.forcedRecipes(),
-                        request.dimension(), request.position(), 1,
-                        request.baseItem(), request.targetOutput(), request.requestId(),
-                        previewGeneration, null, snapshot, false,
-                        true, networkSink(player, request, previewGeneration),
-                        request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
-                return;
-            }
-            CraftPlanningApplicationService.tryBuildPlan(
-                    player, request.recipeId(), request.forcedRecipes(),
-                    request.dimension(), request.position(), maximum,
-                    request.baseItem(), request.targetOutput(), request.requestId(),
-                    previewGeneration, null, snapshot, false,
-                    true, networkSink(player, request, previewGeneration),
-                    request.storageReference(), request.materialLocks(), null, request.preferences(), request.inferMode());
+            finishSearch(player, request, previewGeneration, search.result(), null, snapshot, false, resultSink);
             return;
         }
 
@@ -152,13 +152,17 @@ final class CraftMaxCraftableSearchService {
             public void success(PlanResponse plan, PlanningSnapshot usedSnapshot) {
                 search.accept(candidate, plan.success());
                 continueSearch(player, request, previewGeneration, search,
-                        snapshot == null ? usedSnapshot : snapshot);
+                        snapshot, resultSink);
             }
 
             @Override
             public void error(PlanOutcome outcome, IntegrationDiagnostic diagnostic) {
-                networkSink(player, request, previewGeneration)
-                        .error(outcome, diagnostic);
+                resultSink.error(outcome, diagnostic);
+            }
+
+            @Override
+            public void cancelled(Component message) {
+                resultSink.cancelled(message);
             }
         };
         CraftPlanningApplicationService.tryBuildPlan(
@@ -168,11 +172,5 @@ final class CraftMaxCraftableSearchService {
                 previewGeneration, null, snapshot, false,
                 true, probeSink, request.storageReference(), request.materialLocks(), null,
                 request.preferences(), request.inferMode());
-    }
-
-    private static CraftPlanResultDispatcher.Sink networkSink(
-            ServerPlayer player, Request request, long previewGeneration) {
-        return CraftPlanResultDispatcher.networkSink(
-                player, request.requestId(), previewGeneration);
     }
 }

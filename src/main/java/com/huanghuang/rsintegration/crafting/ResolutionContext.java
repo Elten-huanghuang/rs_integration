@@ -884,8 +884,8 @@ final class ResolutionContext {
         return total;
     }
 
-    boolean hasSpentExtensionStock() {
-        return extensionBudget != null && extensionBudget.mark() > 0;
+    int extensionStockMark() {
+        return extensionBudget == null ? -1 : extensionBudget.mark();
     }
 
     void setExtensionStock(RegisteredMaterialSources.StockSnapshot stock) {

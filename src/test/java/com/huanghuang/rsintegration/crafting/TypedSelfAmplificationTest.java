@@ -177,6 +177,45 @@ class TypedSelfAmplificationTest extends BootstrapTest {
     }
 
     @Test
+    void reassignsSharedQuoteInsideAnIntermediateRecipe() {
+        var makeIron = craftingRecipe("make_iron", Items.IRON_INGOT, 1, Items.RAW_IRON);
+        var makeCompass = craftingRecipe("make_compass", Items.COMPASS, 1, Items.IRON_INGOT, Items.GOLD_INGOT);
+        Level level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        ServerPlayer player = mock(ServerPlayer.class);
+        var iron = new StackKey(Items.IRON_INGOT, null);
+        var gold = new StackKey(Items.GOLD_INGOT, null);
+        var source = ResourceLocation.parse("test:shared_credits");
+        var pool = new RegisteredMaterialSources.Pool(source, source);
+        var balance = Map.of(pool, BigInteger.ONE);
+        var ironOffer = List.of(new RegisteredMaterialSources.Stock(source, iron, pool, BigInteger.ONE, 1));
+        var goldOffer = List.of(new RegisteredMaterialSources.Stock(source, gold, pool, BigInteger.ONE, 1));
+        var roots = List.of(ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.COMPASS), 1), 1));
+        var physical = Map.of(new StackKey(Items.RAW_IRON, null), 1L);
+        var target = new CraftingResolver.ActiveRootRecipe(ResourceLocation.parse("test:terminal"),
+                new ItemStack(Items.CLOCK));
+        try (var index = mockStatic(RecipeIndex.class)) {
+            index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(
+                    Items.IRON_INGOT, List.of(craftingEntry(makeIron)),
+                    Items.COMPASS, List.of(craftingEntry(makeCompass))));
+            var missing = new ArrayList<String>();
+            var control = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
+                    null, missing, null, false, false, 10_000, target, Map.of(), PlanningPreferences.empty(),
+                    new RegisteredMaterialSources.StockSnapshot(balance, Map.of(gold, goldOffer)));
+            assertTrue(missing.isEmpty(), "control: " + missing);
+            assertTrue(control.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
+            var withExtraOffer = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
+                    null, missing, null, false, false, 10_000, target, Map.of(), PlanningPreferences.empty(),
+                    new RegisteredMaterialSources.StockSnapshot(balance, Map.of(iron, ironOffer, gold, goldOffer)));
+            assertTrue(missing.isEmpty(), "adding the iron offer must not make the plan infeasible: " + missing);
+            assertTrue(withExtraOffer.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
+            assertEquals(Map.of(new MaterialKey(Items.GOLD_INGOT, null), Map.of(source, 1L)),
+                    InitialMaterialPlan.from(withExtraOffer).sourceShares());
+            assertTrue(withExtraOffer.nodes().stream().anyMatch(node -> node.recipeId().equals(makeIron.getId())));
+        }
+    }
+
+    @Test
     void siblingRootsMayUnpackAndRepackWithAdditionalStock() {
         CraftingRecipe unpack = craftingRecipe("a_unpack", Items.IRON_INGOT, 9, Items.IRON_BLOCK);
         CraftingRecipe smelt = craftingRecipe("z_smelt", Items.IRON_INGOT, 1, Items.RAW_IRON);
