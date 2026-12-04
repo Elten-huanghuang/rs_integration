@@ -78,7 +78,7 @@ class CraftPreviewInventoryRefreshTest extends BootstrapTest {
     }
 
     @Test
-    void shortageCapturesExtensionStockOnceAndNeverWithAnUnreadableNetwork() {
+    void capturesExtensionStockOnceForPlanningAndSkipsAnUnreadableNetwork() {
         var player = mock(ServerPlayer.class);
         var snapshot = snapshot();
         var unreadable = snapshot.withNetworkStockReadable(false);

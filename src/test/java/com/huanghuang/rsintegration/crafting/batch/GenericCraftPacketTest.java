@@ -14,6 +14,9 @@ import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -88,6 +91,8 @@ import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import net.minecraftforge.fml.ModList;
@@ -105,6 +110,8 @@ import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -114,6 +121,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
@@ -121,6 +129,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -1093,8 +1102,9 @@ class GenericCraftPacketTest extends BootstrapTest {
         }
     }
 
-    @Test
-    void previewsRecursiveCraftingWithOneReusableCatalystAndNoNetwork() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void previewsCraftingWithOneReusableCatalystAndNoNetwork(boolean externalSupply) throws Exception {
         var alchemical = fuelRecipe("alchemical_coal", Items.COAL, Items.CHARCOAL);
         var mobius = fuelRecipe("mobius_fuel", Items.CHARCOAL, Items.BLAZE_POWDER);
         var aeternalis = fuelRecipe("aeternalis_fuel", Items.BLAZE_POWDER, Items.BLAZE_ROD);
@@ -1108,6 +1118,7 @@ class GenericCraftPacketTest extends BootstrapTest {
         Inventory inventory = new Inventory(player);
         inventory.setItem(0, new ItemStack(Items.COAL, 64));
         inventory.setItem(1, new ItemStack(Items.NETHER_STAR));
+        if (externalSupply) inventory.setItem(2, new ItemStack(Items.BLAZE_POWDER));
         ServerLevel level = mock(ServerLevel.class);
         MinecraftServer server = mock(MinecraftServer.class);
         var serverField = ServerPlayer.class.getField("server");
@@ -1134,6 +1145,10 @@ class GenericCraftPacketTest extends BootstrapTest {
         boolean previous = RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.get();
         long generation = CraftPlanningRuntime.planRequests().begin(playerId);
         var sink = mock(CraftPlanResultDispatcher.Sink.class);
+        var sourceId = ResourceLocation.parse("test:emc");
+        var stock = new AtomicReference<>(externalSupply ? DeepPlanningFixture.paidOffer(sourceId, Items.BLAZE_POWDER, 3)
+                : RegisteredMaterialSources.StockSnapshot.EMPTY);
+        var selection = PlanningPreferences.empty().materialSources();
         try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
              var mods = mockStatic(ModList.class);
              var bindings = mockStatic(AltarBindingRegistry.class);
@@ -1143,8 +1158,10 @@ class GenericCraftPacketTest extends BootstrapTest {
              var ingredientSpecs = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             mods.when(ModList::get).thenReturn(mock(ModList.class));
-            sources.when(() -> RegisteredMaterialSources.hasEnabled(PlanningPreferences.empty().materialSources()))
-                    .thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(selection)).thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.capture(eq(player), isNull(), eq(selection),
+                    anySet(), any(RSICraftingMaterialSources.Phase.class), any(RSICraftingMaterialSources.Plan.class),
+                    isNull())).thenAnswer(call -> stock.get());
             favorites.when(() -> MachineFavoritesSavedData.get(player.server))
                     .thenReturn(mock(MachineFavoritesSavedData.class));
             for (var recipe : recipes) {
@@ -1165,7 +1182,7 @@ class GenericCraftPacketTest extends BootstrapTest {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
 
             CraftPlanningApplicationService.tryBuildPlan(player, aeternalis.getId(), Map.of(),
-                    null, null, 1, null, null, 1, generation, null, null, true, false,
+                    null, null, 1, null, null, 1, generation, null, null, !externalSupply, false,
                     sink, null, Map.of(), null, PlanningPreferences.empty());
             var queue = CraftPlanningRuntime.typedPreviewRequests();
             for (int tick = 0; tick < 10 && queue.size() > 0; tick++) {
@@ -1186,15 +1203,18 @@ class GenericCraftPacketTest extends BootstrapTest {
             assertEquals(1L, plan.materials().entrySet().stream()
                     .filter(entry -> entry.getKey().item() == Items.NETHER_STAR)
                     .mapToLong(entry -> entry.getValue().needed()).sum());
+            CraftPlanningRuntime.planCache().retainForRequest(playerId, 1, snapshot.getValue());
             var repeated = mock(CraftPlanResultDispatcher.Sink.class);
             CraftPlanningApplicationService.tryBuildPlan(player, aeternalis.getId(), Map.of(),
                     null, null, 1, null, null, 2, CraftPlanningRuntime.planRequests().begin(playerId),
                     null, null, true, false, repeated, null, Map.of(), null, PlanningPreferences.empty());
             verify(repeated).success(same(plan), any(PlanningSnapshot.class));
-            materials.verify(() -> MaterialSources.readAllAvailable(player, null, false));
-            sources.verify(() -> RegisteredMaterialSources.capture(any(), any(), any(), anySet(),
-                    any(), any(), any()), never());
-            CraftPlanningRuntime.planCache().retainForRequest(playerId, 1, snapshot.getValue());
+            materials.verify(() -> MaterialSources.readAllAvailable(player, null, false),
+                    times(externalSupply ? 1 : 2));
+            sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
+                    RSICraftingMaterialSources.Phase.PLAN,
+                    new RSICraftingMaterialSources.Plan(aeternalis.getId(), generation), null));
+            assertEquals(externalSupply, snapshot.getValue().extensionPlanning());
             var confirmation = CraftPlanningApplicationService.findValidatedExecutionPlan(player,
                     aeternalis.getId(), Map.of(), 1, plan.targetResult(), ModType.GENERIC,
                     null, null, null, Map.of(), 1);
@@ -1216,11 +1236,34 @@ class GenericCraftPacketTest extends BootstrapTest {
                             .mapToLong(OutputDeclaration::quantity).sum());
                 }
             }
-            assertEquals(Map.of(alchemical.getId(), 16, mobius.getId(), 4, aeternalis.getId(), 1), executions);
+            if (externalSupply) {
+                assertEquals(Map.of(aeternalis.getId(), 1), executions);
+                var allocated = new HashMap<ResourceLocation, Long>();
+                plan.graph().visitExtensionAllocations((source, stack, count) -> {
+                    assertEquals(Items.BLAZE_POWDER, stack.getItem());
+                    allocated.merge(source, count, Long::sum);
+                });
+                assertEquals(Map.of(sourceId, 3L), allocated);
+                assertEquals(1, inventory.getItem(2).getCount());
+            } else {
+                assertEquals(Map.of(alchemical.getId(), 16, mobius.getId(), 4, aeternalis.getId(), 1), executions);
+            }
             assertEquals(1, executionGraph.allocations().stream()
                     .filter(allocation -> allocation.material().item() == Items.NETHER_STAR
                             && allocation.source() instanceof MaterialSource.InitialPool)
                     .mapToLong(allocation -> allocation.quantity()).sum());
+            if (!externalSupply) {
+                checkPreviewWithNewQuotes(player, aeternalis.getId(), plan, sourceId, stock, serverTasks);
+                inventory.setItem(0, ItemStack.EMPTY);
+                inventory.setItem(2, new ItemStack(Items.BLAZE_POWDER, 8));
+                MaterialSources.invalidateFor(player);
+                stock.set(DeepPlanningFixture.paidOffer(sourceId, Items.BLAZE_POWDER, 32));
+                long maximumGeneration = CraftPlanningRuntime.planRequests().begin(playerId);
+                checkMaximumWithQuotes(player, aeternalis.getId(), sourceId, serverTasks, maximumGeneration);
+                sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
+                        RSICraftingMaterialSources.Phase.PLAN,
+                        new RSICraftingMaterialSources.Plan(aeternalis.getId(), maximumGeneration), null));
+            }
         } finally {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);
             CraftPlanningRuntime.removePlayer(playerId);
@@ -1229,6 +1272,81 @@ class GenericCraftPacketTest extends BootstrapTest {
                 RecipeIndex.invalidate();
             }
         }
+    }
+
+    private static void checkPreviewWithNewQuotes(
+            ServerPlayer player, ResourceLocation recipeId, PlanResponse previous, ResourceLocation sourceId,
+            AtomicReference<RegisteredMaterialSources.StockSnapshot> stock,
+            LinkedBlockingQueue<Runnable> serverTasks) throws InterruptedException {
+        var unrelated = mock(CraftPlanResultDispatcher.Sink.class);
+        stock.set(DeepPlanningFixture.paidOffer(sourceId, Items.GOLD_INGOT, 4));
+        CraftPlanningApplicationService.tryBuildPlan(player, recipeId, Map.of(), null, null, 1, null, null, 3,
+                CraftPlanningRuntime.planRequests().begin(player.getUUID()), null, null, false, false,
+                unrelated, null, Map.of(), null, PlanningPreferences.empty());
+        verify(unrelated).success(same(previous), any(PlanningSnapshot.class));
+
+        stock.set(DeepPlanningFixture.paidOffer(sourceId, Items.BLAZE_POWDER, 4));
+        var updated = new AtomicReference<PlanResponse>();
+        var newPlan = mock(CraftPlanResultDispatcher.Sink.class);
+        doAnswer(call -> { updated.set(call.getArgument(0)); return null; })
+                .when(newPlan).success(any(PlanResponse.class), any(PlanningSnapshot.class));
+        CraftPlanningApplicationService.tryBuildPlan(player, recipeId, Map.of(), null, null, 1, null, null, 4,
+                CraftPlanningRuntime.planRequests().begin(player.getUUID()), null, null, false, false,
+                newPlan, null, Map.of(), null, PlanningPreferences.empty());
+        runPlanningUntil(player, serverTasks, () -> updated.get() != null);
+        assertTrue(updated.get().canConfirmExecution());
+        assertEquals(List.of(recipeId), updated.get().steps().stream().map(step -> step.recipeId()).toList());
+        assertEquals(Map.of(sourceId, 4L), quotedQuantities(updated.get()));
+    }
+
+    private static void checkMaximumWithQuotes(
+            ServerPlayer player, ResourceLocation recipeId, ResourceLocation sourceId,
+            LinkedBlockingQueue<Runnable> serverTasks, long generation) throws InterruptedException {
+        var selection = PlanningPreferences.empty().materialSources();
+        var maximum = new AtomicReference<PlanResponse>();
+        try (var publisher = mockStatic(PlanResponsePublisher.class)) {
+            publisher.when(() -> PlanResponsePublisher.send(eq(player), any(PlanResponse.class),
+                    eq(5L), eq(generation), eq(selection))).thenAnswer(call -> {
+                        maximum.set(call.getArgument(1));
+                        return null;
+                    });
+            CraftMaxCraftableSearchService.start(player, new CraftMaxCraftableSearchService.Request(recipeId, Map.of(),
+                    null, null, null, null, 5L, null, Map.of(), PlanningPreferences.empty(), false), generation);
+            runPlanningUntil(player, serverTasks, () -> maximum.get() != null);
+        }
+        assertTrue(maximum.get().canConfirmExecution());
+        assertEquals(10, maximum.get().repeatCount());
+        assertEquals(Map.of(sourceId, 32L), quotedQuantities(maximum.get()));
+
+        var manual = new AtomicReference<PlanResponse>();
+        var sink = mock(CraftPlanResultDispatcher.Sink.class);
+        doAnswer(call -> { manual.set(call.getArgument(0)); return null; })
+                .when(sink).success(any(PlanResponse.class), any(PlanningSnapshot.class));
+        CraftPlanningApplicationService.tryBuildPlan(player, recipeId, Map.of(), null, null, 10, null, null, 6,
+                CraftPlanningRuntime.planRequests().begin(player.getUUID()), null, null, false, false,
+                sink, null, Map.of(), null, PlanningPreferences.empty());
+        runPlanningUntil(player, serverTasks, () -> manual.get() != null);
+        assertTrue(manual.get().canConfirmExecution());
+        assertEquals(10, manual.get().repeatCount());
+        assertEquals(quotedQuantities(maximum.get()), quotedQuantities(manual.get()));
+    }
+
+    private static Map<ResourceLocation, Long> quotedQuantities(PlanResponse plan) {
+        Map<ResourceLocation, Long> allocated = new HashMap<>();
+        plan.graph().visitExtensionAllocations((source, stack, count) -> allocated.merge(source, count, Long::sum));
+        return allocated;
+    }
+
+    private static void runPlanningUntil(ServerPlayer player, LinkedBlockingQueue<Runnable> serverTasks,
+                                         BooleanSupplier completed) throws InterruptedException {
+        var queue = CraftPlanningRuntime.typedPreviewRequests();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (!completed.getAsBoolean() && System.nanoTime() < deadline) {
+            queue.run(1, System.nanoTime(), -1, request -> request.playerId().equals(player.getUUID()));
+            var callback = serverTasks.poll(queue.size() > 0 ? 0 : 10, TimeUnit.MILLISECONDS);
+            if (callback != null) callback.run();
+        }
+        assertTrue(completed.getAsBoolean(), "planning should publish a completed response");
     }
 
     private static ShapelessRecipe fuelRecipe(String id, Item input, Item output) {

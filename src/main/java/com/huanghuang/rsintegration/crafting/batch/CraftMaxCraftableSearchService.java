@@ -39,7 +39,7 @@ final class CraftMaxCraftableSearchService {
                 request.dimension(), request.position(), 1,
                 request.baseItem(), request.targetOutput(), request.requestId(),
                 previewGeneration, null, null, false, false,
-                new CraftPlanResultDispatcher.Sink() {
+                new CraftPlanResultDispatcher.MaxCraftableProbe() {
                     @Override
                     public void success(PlanResponse prepared, PlanningSnapshot snapshot) {
                         if (!prepared.success()) {
@@ -55,7 +55,7 @@ final class CraftMaxCraftableSearchService {
                                 && (prepared.graph() == null || prepared.graph().nodes().stream()
                                 .allMatch(node -> snapshot.recipeGraph().recipesById()
                                         .containsKey(node.recipeId())));
-                        if (snapshot.mainThreadOnly() || !fullyProjected
+                        if (snapshot.extensionPlanning() || snapshot.mainThreadOnly() || !fullyProjected
                                 || !request.forcedRecipes().isEmpty()
                                 || !request.materialLocks().isEmpty()) {
                             MaxCraftableSearch search = new MaxCraftableSearch(
@@ -147,7 +147,7 @@ final class CraftMaxCraftableSearchService {
         }
 
         int candidate = probe.getAsInt();
-        CraftPlanResultDispatcher.Sink probeSink = new CraftPlanResultDispatcher.Sink() {
+        CraftPlanResultDispatcher.Sink probeSink = new CraftPlanResultDispatcher.MaxCraftableProbe() {
             @Override
             public void success(PlanResponse plan, PlanningSnapshot usedSnapshot) {
                 search.accept(candidate, plan.success());

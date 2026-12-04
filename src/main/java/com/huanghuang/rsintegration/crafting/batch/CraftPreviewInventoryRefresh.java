@@ -45,6 +45,10 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
         this.restart = restart;
     }
 
+    boolean maxCraftableProbe() {
+        return destination instanceof CraftPlanResultDispatcher.MaxCraftableProbe;
+    }
+
     @Override
     public void success(PlanResponse plan, PlanningSnapshot snapshot) {
         if (finished || refreshPending) return;
@@ -52,9 +56,9 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
             cancelled(Component.translatable("rsi.plan.failure.planning_cancelled"));
             return;
         }
-        if (plan.graph() != null && PreviewInventorySyncManager.enabled()
+        if (maxCraftableProbe() || plan.graph() != null && PreviewInventorySyncManager.enabled()
                 && snapshot.capturedExtensionStock() == null) {
-            // 图中的初始供料在打开窗口后持续投影。数量变化不再重新启动整次搜索。
+            // 最大数量的探测共享同一份库存和报价，最终预览仍按普通请求复验。
             finished = true;
             destination.success(plan, snapshot);
             return;

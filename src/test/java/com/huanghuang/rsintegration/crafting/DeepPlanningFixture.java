@@ -43,6 +43,7 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.mockito.MockedStatic;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -69,6 +70,13 @@ public final class DeepPlanningFixture implements AutoCloseable {
     private final MockedStatic<RecipeIndex> recipes;
     private final long stock;
     private NativeRoutes nativeRoutes;
+
+    public static RegisteredMaterialSources.StockSnapshot paidOffer(ResourceLocation source, Item item, long count) {
+        var key = new StackKey(item, null);
+        var pool = new RegisteredMaterialSources.Pool(source, source);
+        return new RegisteredMaterialSources.StockSnapshot(Map.of(pool, BigInteger.valueOf(count)),
+                Map.of(key, List.of(new RegisteredMaterialSources.Stock(source, key, pool, BigInteger.ONE, count))));
+    }
 
     public static void initializeMod() {
         var context = mock(FMLJavaModLoadingContext.class);

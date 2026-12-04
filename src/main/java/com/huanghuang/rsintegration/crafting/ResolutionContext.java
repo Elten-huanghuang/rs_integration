@@ -93,7 +93,6 @@ final class ResolutionContext {
     private final Deque<Integer> extensionCheckpoints = new ArrayDeque<>();
     private RegisteredMaterialSources.StockSnapshot extensionStock = RegisteredMaterialSources.StockSnapshot.EMPTY;
     private RegisteredMaterialSources.Budget extensionBudget;
-    private final Map<Item, List<CraftingResolver.StackKey>> extensionVariants = new HashMap<>();
     final Deque<SupplyUndoEntry> supplyUndoStack = new ArrayDeque<>();
     final Deque<Integer> supplyUndoCheckpoints = new ArrayDeque<>();
     final Deque<Integer> stepCheckpoints = new ArrayDeque<>();
@@ -123,7 +122,6 @@ final class ResolutionContext {
     boolean genericCandidatesOnly = !RSIntegrationConfig.enabled(
             RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING);
     // 严格搜索会回滚失败路线上的供料边，保留实际的材料匹配条件供重试使用。
-    @Nullable Set<Ingredient> failedIngredients;
     boolean strictCandidatePass;
     boolean bestEffortFallbackPass;
     @Nullable final List<String> missingOut;
@@ -886,19 +884,20 @@ final class ResolutionContext {
         return total;
     }
 
+    boolean hasSpentExtensionStock() {
+        return extensionBudget != null && extensionBudget.mark() > 0;
+    }
+
     void setExtensionStock(RegisteredMaterialSources.StockSnapshot stock) {
         if (stock.isEmpty()) return;
         extensionStock = stock;
         extensionBudget = stock.budget();
-        for (var key : stock.variants()) {
-            extensionVariants.computeIfAbsent(key.item(), ignored -> new ArrayList<>()).add(key);
-        }
     }
 
     private Iterable<CraftingResolver.StackKey> extensionKeys(Ingredient ingredient) {
         var types = IngredientMatcher.itemTypesForMatching(ingredient);
         if (types == null) return extensionStock.variants();
-        return () -> types.stream().flatMap(item -> extensionVariants.getOrDefault(item, List.of()).stream())
+        return () -> types.stream().flatMap(item -> extensionStock.variants(item).stream())
                 .iterator();
     }
 

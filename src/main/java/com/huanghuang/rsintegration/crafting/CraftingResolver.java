@@ -395,11 +395,9 @@ public final class CraftingResolver {
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
             boolean bestEffort, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        List<RootSpec> roots = rootSpecs(needed);
-        return resolveGraphForRootSpecs(roots, availableKeyed, level, player,
-                storageEndpoint, missingOut, forcedOverrides, bestEffort, false,
-                timeoutMs, activeRoot, materialLocks,
-                preferences.excludedRecipes(), preferences);
+        return resolveGraphForScaledSpecsWithTypes(needed, availableKeyed, level, player,
+                storageEndpoint, missingOut, forcedOverrides, bestEffort, false, timeoutMs,
+                activeRoot, materialLocks, preferences, null);
     }
 
     public static CraftPlanGraph resolveGraphForScaledSpecsWithTypes(
@@ -423,11 +421,22 @@ public final class CraftingResolver {
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
             boolean bestEffort, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        List<RootSpec> roots = rootSpecs(needed);
-        return resolveGraphForRootSpecs(roots, availableKeyed, level, player,
-                storageEndpoint, missingOut, forcedOverrides, bestEffort, true,
-                timeoutMs, activeRoot, materialLocks,
-                preferences.excludedRecipes(), preferences);
+        return resolveGraphForScaledSpecsWithTypes(needed, availableKeyed, level, player,
+                storageEndpoint, missingOut, forcedOverrides, bestEffort, true, timeoutMs,
+                activeRoot, materialLocks, preferences, null);
+    }
+
+    public static CraftPlanGraph resolveGraphForScaledSpecsWithTypes(
+            List<ScaledIngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed,
+            Level level, @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint storageEndpoint,
+            @Nullable List<String> missingOut,
+            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
+            boolean bestEffort, boolean singleVariantRoots, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences,
+            @Nullable StockSnapshot capturedStock) {
+        return resolveGraphForRootSpecs(rootSpecs(needed), availableKeyed, level, player,
+                storageEndpoint, missingOut, forcedOverrides, bestEffort, singleVariantRoots,
+                timeoutMs, activeRoot, materialLocks, preferences.excludedRecipes(), preferences, capturedStock);
     }
 
     public static CraftPlanGraph resolveMachineGraphForScaledSpecsWithTypes(
@@ -645,7 +654,7 @@ public final class CraftingResolver {
         return resolveGraphForRootSpecs(roots, availableKeyed, level, player,
                 storageEndpoint, missingOut, forcedOverrides, bestEffort,
                 singleVariantRoots, timeoutMs, activeRoot, materialLocks,
-                excludedRecipes, preferences);
+                excludedRecipes, preferences, null);
     }
 
     private static List<RootSpec> rootSpecs(List<ScaledIngredientSpec> needed) {
@@ -677,36 +686,27 @@ public final class CraftingResolver {
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides, boolean bestEffort,
             boolean singleVariantRoots, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
             Map<String, ItemStack> materialLocks, Set<ResourceLocation> excludedRecipes,
-            PlanningPreferences preferences) {
+            PlanningPreferences preferences, @Nullable StockSnapshot capturedStock) {
+        var extensionStock = capturedStock;
+        if (extensionStock == null) {
+            extensionStock = player == null || needed.isEmpty() ? StockSnapshot.EMPTY
+                    : captureRevalidationStock(player, storageEndpoint, preferences,
+                            activeRoot == null ? null : activeRoot.recipeId());
+        }
+        return startRootResolution(needed, availableKeyed, level, player, storageEndpoint, missingOut,
+                forcedOverrides, bestEffort, singleVariantRoots, timeoutMs, activeRoot,
+                materialLocks, excludedRecipes, preferences, false, extensionStock, null).finishSynchronously();
+    }
+
+    public static StockSnapshot captureRevalidationStock(
+            ServerPlayer player, @Nullable CraftStorageEndpoint endpoint, PlanningPreferences preferences,
+            @Nullable ResourceLocation recipeId) {
         var selected = MaterialSourceSelection.fromMask(
                 MaterialSourceSelection.current().mask() & preferences.materialSources().mask());
-        boolean checkSources = player != null && RegisteredMaterialSources.hasEnabled(selected);
-        List<String> physicalMissing = checkSources && missingOut == null ? new ArrayList<>() : missingOut;
-        int previousMissing = physicalMissing == null ? 0 : physicalMissing.size();
-        var nativeSearch = startRootResolution(needed, availableKeyed, level, player, storageEndpoint, physicalMissing,
-                forcedOverrides, bestEffort, singleVariantRoots, timeoutMs, activeRoot,
-                materialLocks, excludedRecipes, preferences, false, StockSnapshot.EMPTY, null);
-        if (checkSources) nativeSearch.context.failedIngredients = new LinkedHashSet<>();
-        var nativePlan = nativeSearch.finishSynchronously();
-        if (!checkSources
-                || nativeSearch.context.timeoutReached()
-                || (nativePlan.unresolvedDemands().isEmpty()
-                    && nativeSearch.context.missingCount() == previousMissing
-                    && nativePlan.rootDemands().stream().noneMatch(root -> root.unresolvedQuantity() > 0))) {
-            return nativePlan;
-        }
-        var plan = activeRoot == null ? null : new RSICraftingMaterialSources.Plan(activeRoot.recipeId(), 0L);
-        var extensionStock = RegisteredMaterialSources.capture(player, storageEndpoint,
-                selected, Set.of(), RSICraftingMaterialSources.Phase.REVALIDATE, plan, null);
-        if (!extensionStock.canSupplement(nativePlan)
-                && nativeSearch.context.failedIngredients.stream().noneMatch(extensionStock::matches)) return nativePlan;
-        var retry = startRootResolution(needed, availableKeyed, level, player, storageEndpoint, missingOut,
-                forcedOverrides, bestEffort, singleVariantRoots, timeoutMs, activeRoot,
-                materialLocks, excludedRecipes, preferences, false, extensionStock, null);
-        retry.context.deadlineNanos = nativeSearch.context.deadlineNanos;
-        retry.context.ensureCalls = nativeSearch.context.ensureCalls;
-        if (missingOut != null) missingOut.subList(previousMissing, missingOut.size()).clear();
-        return retry.finishSynchronously();
+        if (!RegisteredMaterialSources.hasEnabled(selected)) return StockSnapshot.EMPTY;
+        var plan = recipeId == null ? null : new RSICraftingMaterialSources.Plan(recipeId, 0L);
+        return RegisteredMaterialSources.capture(player, endpoint, selected, Set.of(),
+                RSICraftingMaterialSources.Phase.REVALIDATE, plan, null);
     }
 
     private static TypedPreview startRootResolution(
@@ -735,7 +735,8 @@ public final class CraftingResolver {
             extensionStock = RegisteredMaterialSources.capture(player, storageEndpoint,
                     MaterialSourceSelection.current(), Set.of(), phase, plan, taskId);
         }
-        if (extensionStock != null) ctx.setExtensionStock(extensionStock);
+        boolean canReallocateSources = extensionStock != null && !extensionStock.isEmpty();
+        if (canReallocateSources) ctx.setExtensionStock(extensionStock);
         // 补料还要排除任务中未结束的配方，不能被空的持久偏好覆盖。
         ctx.excludedRecipes = Set.copyOf(excludedRecipes);
         EdgeTracker edges = new EdgeTracker();
@@ -760,18 +761,32 @@ public final class CraftingResolver {
                 // the terminal root reserves it.
                 rootsToResolve.sort(rootSpecComparator());
             }
-            List<ScaledIngredientSpec> pendingRoots = new ArrayList<>();
-            for (RootSpec root : rootsToResolve) {
+            for (int i = 0; i < rootsToResolve.size(); i++) {
+                RootSpec root = rootsToResolve.get(i);
                 Ingredient input = activeRoot == null ? root.ingredient()
                         : ctx.lockedIngredient(activeRoot.recipeId(), root.ingredient());
-                pendingRoots.add(new ScaledIngredientSpec(input, root.count(), root.consumption()));
-                if (checkpoint != null) checkpoint.known.put(root.order(),
-                        new RootSpec(input, root.count(), root.consumption(), root.order()));
+                var locked = new RootSpec(input, root.count(), root.consumption(), root.order());
+                rootsToResolve.set(i, locked);
+                if (checkpoint != null) checkpoint.known.put(root.order(), locked);
             }
+            List<ScaledIngredientSpec> pendingRoots = new ArrayList<>();
             ctx.pendingInputs.push(pendingRoots);
             stack.enter(ctx.pendingInputs::pop);
+            int initialMissing = ctx.missingCount();
             class Roots implements Runnable {
+                private final Set<Integer> promoted = new HashSet<>();
                 private int index;
+
+                void begin() {
+                    for (RootSpec root : rootsToResolve) {
+                        pendingRoots.add(new ScaledIngredientSpec(root.ingredient(), root.count(), root.consumption()));
+                    }
+                    if (canReallocateSources) {
+                        ctx.beginUndo();
+                        edges.beginUndo();
+                    }
+                    stack.resume(this);
+                }
 
                 @Override
                 public void run() {
@@ -781,75 +796,94 @@ public final class CraftingResolver {
                     }
                     RootSpec root = rootsToResolve.get(index++);
                     ctx.previewRootSlot = root.order();
-                    Ingredient ingredient = pendingRoots.remove(0).ingredient();
+                    pendingRoots.remove(0);
                     if (root.isEmpty()) {
                         stack.resume(this);
                         return;
                     }
+                    Ingredient ingredient = root.ingredient();
+                    boolean earlierQuote = ctx.hasSpentExtensionStock();
+                    int unresolvedBefore = ctx.graphUnresolved.size();
                     if (activeRoot != null && activeRoot.durabilityOperations() > 0
                             && root.role() == DemandRole.DURABILITY) {
                         StepExecutor.resolveDurabilityTools(ingredient, activeRoot.durabilityOperations(),
                                 root.consumption(), ctx, 0, edges, null, stack, result -> {
-                                    if (result != null) {
-                                        var allocations = result.slices().stream()
-                                                .map(slice -> new RootAllocation(slice.source(),
-                                                        slice.material(), slice.quantity()))
-                                                .toList();
-                                        long supplied = allocations.stream().mapToLong(RootAllocation::quantity).sum();
-                                        RootDemand demand = new RootDemand(ingredient, result.quantity(),
-                                                result.quantity() - supplied, firstDisplayStack(ingredient),
-                                                allocations, root.role());
-                                        rootsByOrder.put(root.order(), demand);
-                                        if (checkpoint != null) checkpoint.completedRoot(ctx, root.order(), demand);
-                                    }
-                                    if (result == null && !bestEffort) finish();
-                                    else stack.resume(this);
+                                    var demand = result == null ? null
+                                            : rootDemand(root, ingredient, result.quantity(), result.slices());
+                                    advanceRoot(root, demand, result != null, earlierQuote, unresolvedBefore);
                                 });
                         return;
                     }
-                    RootSpec spec = new RootSpec(ingredient, root.count(), root.consumption(), root.order());
                     List<ResolutionContext.SupplySlice> consumed = new ArrayList<>();
                     int rootMissingCheckpoint = ctx.missingCount();
                     Consumer<Ingredient> resolvedRoot = selected -> {
-                    boolean resolved = selected != null;
-                    Ingredient resolvedIngredient = resolved ? selected : ingredient;
-                    List<RootAllocation> allocations = new ArrayList<>(consumed.size());
-                    for (ResolutionContext.SupplySlice slice : consumed) {
-                        allocations.add(new RootAllocation(slice.source(), slice.material(), slice.quantity()));
-                    }
-                    long supplied = consumed.stream()
-                            .mapToLong(ResolutionContext.SupplySlice::quantity)
-                            .reduce(0L, SaturatingLongMath::add);
-                    long missing = Math.max(0L, spec.count() - supplied);
-                    if (!resolved && ctx.missingCount() == rootMissingCheckpoint) {
-                        recordFailureMissing(ctx, resolvedIngredient, rootMissingCheckpoint);
-                    }
-                    RootDemand demand = new RootDemand(
-                            resolvedIngredient, spec.count(), missing,
-                            firstDisplayStack(resolvedIngredient), allocations, spec.role());
-                    rootsByOrder.put(spec.order(), demand);
-                    if (checkpoint != null) checkpoint.completedRoot(ctx, spec.order(), demand);
-                    if (!resolved && !bestEffort) finish();
-                    else stack.resume(this);
+                        boolean resolved = selected != null;
+                        Ingredient chosen = resolved ? selected : ingredient;
+                        if (!resolved && ctx.missingCount() == rootMissingCheckpoint) {
+                            recordFailureMissing(ctx, chosen, rootMissingCheckpoint);
+                        }
+                        advanceRoot(root, rootDemand(root, chosen, root.count(), consumed),
+                                resolved, earlierQuote, unresolvedBefore);
                     };
                     if (singleVariantRoots) {
-                        StepExecutor.ensureSingleVariantMachineInput(ingredient, spec.count(), ctx, 0,
+                        StepExecutor.ensureSingleVariantMachineInput(ingredient, root.count(), ctx, 0,
                                 edges, null, consumed, stack, resolvedRoot);
                     } else {
-                        ensureIngredient(ingredient, spec.count(), ctx, 0, edges, null, consumed,
+                        ensureIngredient(ingredient, root.count(), ctx, 0, edges, null, consumed,
                                 stack, resolved -> resolvedRoot.accept(resolved ? ingredient : null));
                     }
                 }
 
+                private void advanceRoot(RootSpec root, @Nullable RootDemand demand, boolean resolved,
+                                         boolean earlierQuote, int unresolvedBefore) {
+                    boolean shortfall = !resolved || demand != null && demand.unresolvedQuantity() > 0
+                            || ctx.graphUnresolved.size() > unresolvedBefore;
+                    if (shortfall && earlierQuote && !ctx.timedOut() && ctx.ensureCalls < maxEnsureCalls()
+                            && promoted.add(root.order())) {
+                        // 先满足缺料的槽位，再用剩余库存和额度重选其他根。每个根最多提前一次，
+                        // 并沿用同一个求解器的时间和候选预算。
+                        ctx.rollback();
+                        edges.rollback();
+                        ctx.truncateMissing(initialMissing);
+                        rootsByOrder.clear();
+                        if (checkpoint != null) checkpoint.resetCompletedRoots();
+                        rootsToResolve.add(0, rootsToResolve.remove(index - 1));
+                        index = 0;
+                        pendingRoots.clear();
+                        begin();
+                        return;
+                    }
+                    if (demand != null) {
+                        rootsByOrder.put(root.order(), demand);
+                        if (checkpoint != null) checkpoint.completedRoot(ctx, root.order(), demand);
+                    }
+                    if (!resolved && !bestEffort) finish();
+                    else stack.resume(this);
+                }
+
                 private void finish() {
+                    if (canReallocateSources) {
+                        ctx.commitUndo();
+                        edges.commitUndo();
+                    }
                     stack.leave();
                     if (rootActive) stack.leave();
                     stack.complete(done, new ArrayList<>(rootsByOrder.values()));
                 }
             }
-            stack.resume(new Roots());
+            new Roots().begin();
         });
         return new TypedPreview(ctx, job, checkpoint);
+    }
+
+    private static RootDemand rootDemand(RootSpec root, Ingredient ingredient, long count,
+                                         List<ResolutionContext.SupplySlice> consumed) {
+        var allocations = consumed.stream()
+                .map(slice -> new RootAllocation(slice.source(), slice.material(), slice.quantity())).toList();
+        long supplied = allocations.stream().mapToLong(RootAllocation::quantity)
+                .reduce(0L, SaturatingLongMath::add);
+        return new RootDemand(ingredient, count, Math.max(0L, count - supplied), firstDisplayStack(ingredient),
+                allocations, root.role());
     }
 
     /** 只保留已结算根对应的前缀。当前根可能还在试探配方，不能发布它的材料边。 */
@@ -881,6 +915,16 @@ public final class CraftingResolver {
             }
             return new PlanGraphView(settled.version(), settled.nodes(), settled.edges(), List.copyOf(ordered.values()),
                     settled.unresolved(), settled.topologicalOrder(), settled.magicCosts());
+        }
+
+        void resetCompletedRoots() {
+            roots.clear();
+            nodes = 0;
+            edges = 0;
+            unresolved = 0;
+            nodeDetails = 0L;
+            rootDetails = 0L;
+            frozen = false;
         }
 
         void completedRoot(ResolutionContext context, int order, RootDemand root) {
@@ -2096,7 +2140,6 @@ public final class CraftingResolver {
      */
     static void recordFailureMissing(ResolutionContext ctx, Ingredient ingredient,
                                      int missingCheckpoint) {
-        if (ctx.failedIngredients != null) ctx.failedIngredients.add(ingredient);
         if (ctx.missingOut == null || ctx.missingCount() > missingCheckpoint) return;
         ctx.addMissing(describeFirstItem(ingredient));
     }
