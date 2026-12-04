@@ -32,6 +32,10 @@ public final class CraftLogContext {
         return new CraftLogContext(UUID.randomUUID(), playerId, recipeId, null);
     }
 
+    public static CraftLogContext forTask(UUID craftId, UUID playerId, ResourceLocation recipeId) {
+        return new CraftLogContext(craftId, playerId, recipeId, null);
+    }
+
     public CraftLogContext withStep(String newStep) {
         return new CraftLogContext(opId, playerId, recipeId, newStep);
     }

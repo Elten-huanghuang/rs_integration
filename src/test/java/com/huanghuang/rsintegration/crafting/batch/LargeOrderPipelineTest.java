@@ -26,6 +26,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
@@ -44,6 +45,8 @@ import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.Connection;
@@ -58,8 +61,10 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -67,6 +72,7 @@ import net.minecraftforge.eventbus.api.EventListenerHelper;
 import net.minecraftforge.eventbus.ListenerList;
 import net.minecraftforge.eventbus.LockHelper;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.items.ItemStackHandler;
@@ -195,6 +201,69 @@ class LargeOrderPipelineTest extends BootstrapTest {
             System.out.printf("LARGE_ORDER repeats=%d intermediateOperations=%d raw=%d extracts=%d starts=%d ticks=%d elapsedMs=%d%n",
                     repeats, operations, operations * RAW_PER_OPERATION, fixture.store.extractCalls,
                     fixture.starts, fixture.tick.get(), (System.nanoTime() - before) / 1_000_000L);
+        }
+    }
+
+    @Test
+    void compresses258NinthTierBlocksThroughTheVanillaExecutionGraph() throws Exception {
+        int repeats = 258;
+        long requiredCopper = 99_954_486_162L;
+        long surplus = 17L;
+        List<Item> tiers = List.of(Items.COPPER_BLOCK, Items.RAW_COPPER_BLOCK,
+                Items.STONE, Items.DEEPSLATE, Items.BRICKS, Items.NETHER_BRICKS,
+                Items.PRISMARINE, Items.PURPUR_BLOCK, Items.QUARTZ_BLOCK, Items.IRON_BLOCK);
+        ResourceLocation crafting = new ResourceLocation("minecraft", "crafting");
+
+        try (Fixture fixture = new Fixture(repeats);
+             var mods = mockStatic(ModList.class)) {
+            mods.when(ModList::get).thenReturn(mock(ModList.class));
+            fixture.store.stock.clear();
+            fixture.store.stock.put(tiers.get(0), requiredCopper + surplus);
+            when(fixture.level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            RecipeManager manager = fixture.level.getRecipeManager();
+            Map<MaterialRef, List<RecipeNode>> recipes = new HashMap<>();
+            ResourceLocation target = new ResourceLocation("test", "compress_9");
+            for (int tier = 1; tier < tiers.size(); tier++) {
+                Item input = tiers.get(tier - 1);
+                Item output = tiers.get(tier);
+                ResourceLocation id = new ResourceLocation("test", "compress_" + tier);
+                doReturn(Optional.of(new ShapedRecipe(id, "", CraftingBookCategory.MISC,
+                        3, 3, NonNullList.withSize(9, Ingredient.of(input)), new ItemStack(output))))
+                        .when(manager).byKey(id);
+                if (!id.equals(target)) {
+                    recipes.put(material(output), List.of(new RecipeNode(id, material(output), 1,
+                            List.of(new IngredientRef(List.of(material(input)), 9)),
+                            ModType.GENERIC.id(), crafting)));
+                }
+            }
+            long terminalDemand = 9L * repeats;
+            var plan = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recipes),
+                    Map.of(material(tiers.get(0)), requiredCopper + surplus),
+                    List.of(new IngredientRef(List.of(material(tiers.get(8))), terminalDemand)), 64);
+            assertTrue(plan.feasible(), plan.toString());
+            var inputGraph = PurePlanGraphAdapter.toInputGraph(plan,
+                    Map.of(new StackKey(tiers.get(0), null), requiredCopper + surplus),
+                    List.of(new ScaledIngredientSpec(Ingredient.of(tiers.get(8)),
+                            terminalDemand, InputConsumption.consumed())));
+            ItemStack targetStack = new ItemStack(tiers.get(9));
+            fixture.graph = TerminalGraphComposer.compose(inputGraph,
+                    new ResolutionStep(target, ModType.GENERIC, crafting,
+                            List.of(), List.of(), false, repeats),
+                    List.of(TerminalGraphComposer.TerminalOutput.item(
+                            MaterialKey.of(targetStack), 1, OutputKind.PRIMARY)));
+            CraftPlanValidator.validate(fixture.graph);
+            assertTrue(fixture.graph.nodes().stream().anyMatch(node -> node.executions() == Integer.MAX_VALUE));
+            fixture.chain = new AsyncCraftChain(fixture.owner, fixture.server, () -> fixture.store, fixture.graph);
+            fixture.chain.setTargetOutput(targetStack);
+            AsyncCraftManager.getInstance().submit(fixture.chain);
+
+            fixture.finish();
+
+            assertEquals(AsyncCraftChain.State.COMPLETED, fixture.chain.state(), fixture.chain.abortReason());
+            assertEquals((long) repeats, fixture.chain.outputProgress().completed());
+            assertEquals((long) repeats, fixture.store.amount(tiers.get(9)));
+            assertEquals(surplus, fixture.store.amount(tiers.get(0)));
+            assertEquals(requiredCopper, fixture.store.extracted);
         }
     }
 

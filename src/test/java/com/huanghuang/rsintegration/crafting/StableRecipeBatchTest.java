@@ -7,6 +7,8 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
@@ -39,10 +41,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
@@ -130,6 +135,66 @@ class StableRecipeBatchTest extends BootstrapTest {
         try (ExtractionLedger ledger = ExtractionLedger.external()) {
             assertEquals(StableRecipeBatch.Outcome.SUCCESS,
                     execute(fixture, recipeId, executions, inventory, ledger));
+        }
+
+        assertEquals(1, inventory.size());
+        assertTrue(inventory.get(0).is(Items.STONE));
+        assertEquals(executions, inventory.get(0).getCount());
+    }
+
+    @Test
+    void compressesNetworkStockBeyondTheItemStackLimitWithoutLosingMaterials() {
+        ResourceLocation recipeId = new ResourceLocation("test", "large_copper_compression");
+        Fixture fixture = fixture(Map.of(recipeId,
+                compressionRecipe(recipeId, Items.COPPER_BLOCK, Items.RAW_COPPER_BLOCK)));
+        int executions = Integer.MAX_VALUE;
+        long surplus = 17L;
+        AtomicLong stock = new AtomicLong(9L * executions + surplus);
+        StorageBackendId backend = new StorageBackendId("large-copper");
+        StorageItemKey copper = StorageItemKey.fromItemStack(backend, new ItemStack(Items.COPPER_BLOCK));
+        StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
+        when(session.reference()).thenReturn(new StorageReference(backend, "compression"));
+        when(session.snapshotItems(fixture.player())).thenAnswer(call -> StorageSnapshotResult.success(
+                new StorageSnapshot(backend, List.of(new StoredItem(copper, stock.get())))));
+        when(session.extractExact(eq(fixture.player()), eq(copper), anyLong(), eq(false)))
+                .thenAnswer(call -> {
+                    long requested = call.getArgument(2);
+                    assertTrue(requested <= Integer.MAX_VALUE);
+                    assertTrue(stock.addAndGet(-requested) >= 0);
+                    return StorageOperationResult.extracted(StorageOperationMode.PERFORM, requested,
+                            List.of(copper.displayStack().copyWithCount(Math.toIntExact(requested))));
+                });
+        CraftStorageEndpoint endpoint = () -> session;
+        List<ItemStack> inventory = new ArrayList<>();
+
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            ledger.setStorageEndpoint(endpoint);
+            StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory, ledger);
+            assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
+            assertTrue(ledger.commitToEndpoint(endpoint, fixture.player()));
+            ledger.settleAllCommitted();
+        }
+
+        assertEquals(surplus, stock.get());
+        assertEquals(1, inventory.size());
+        assertTrue(inventory.get(0).is(Items.RAW_COPPER_BLOCK));
+        assertEquals(executions, inventory.get(0).getCount());
+    }
+
+    @Test
+    void compressesIntermediateMaterialsSplitAcrossVirtualStacks() {
+        ResourceLocation recipeId = new ResourceLocation("test", "large_intermediate_compression");
+        Fixture fixture = fixture(Map.of(recipeId,
+                compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE)));
+        int executions = Integer.MAX_VALUE / 9 + 1;
+        int overflow = (int) (9L * executions - Integer.MAX_VALUE);
+        List<ItemStack> inventory = new ArrayList<>(List.of(
+                new ItemStack(Items.COBBLESTONE, Integer.MAX_VALUE),
+                new ItemStack(Items.COBBLESTONE, overflow)));
+
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory, ledger);
+            assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
         }
 
         assertEquals(1, inventory.size());
@@ -240,7 +305,8 @@ class StableRecipeBatchTest extends BootstrapTest {
             FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
                     List.of(step), fixture.player(), inventory, ledger, false, context);
             assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
-            assertTrue(result.detail().contains("available=7 bottleneck=minecraft:oak_wood"));
+            assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
+            assertTrue(result.detail().contains("available=7 candidate=minecraft:oak_wood"));
         }
 
         assertEquals(2, inventory.size());
@@ -688,7 +754,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
         when(session.reference()).thenReturn(new StorageReference(backend, id));
         when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(
-                new StorageSnapshot(backend, java.util.Arrays.stream(items)
+                new StorageSnapshot(backend, Arrays.stream(items)
                         .map(stack -> new StoredItem(
                                 StorageItemKey.fromItemStack(backend, stack), stack.getCount()))
                         .toList())));

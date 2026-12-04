@@ -190,6 +190,8 @@ public final class CraftExecutionService {
         chain.setSupplementalPlanningPreferences(forcedRecipes, materialLocks);
         chain.setMachineSelection(recipeId, machineSelectionMode, dimension, position);
         completionWiring.accept(chain);
+        RSIntegrationMod.LOGGER.info("[RSI-Diagnostic] craft={} stage=submit recipe={} previewRequest={}",
+                chain.getCraftId(), recipeId, confirmedPreviewRequestId);
         boolean completed = AsyncCraftManager.getInstance().submitAndAdvance(
                 chain, player.getServer());
         if (!completed) {

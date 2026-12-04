@@ -37,21 +37,21 @@ final class FlatCraftExecutor {
         FAILURE
     }
 
-    record ExecutionResult(Status status, String detail) {
+    record ExecutionResult(Status status, CraftFailureCode failureCode, String detail) {
         ExecutionResult {
             detail = detail == null ? "" : detail;
         }
 
         static ExecutionResult success() {
-            return new ExecutionResult(Status.SUCCESS, "");
+            return new ExecutionResult(Status.SUCCESS, CraftFailureCode.NONE, "");
         }
 
-        static ExecutionResult deferred(String detail) {
-            return new ExecutionResult(Status.DEFERRED, detail);
+        static ExecutionResult deferred(CraftFailureCode code, String detail) {
+            return new ExecutionResult(Status.DEFERRED, code, detail);
         }
 
         static ExecutionResult failure(String detail) {
-            return new ExecutionResult(Status.FAILURE, detail);
+            return new ExecutionResult(Status.FAILURE, CraftFailureCode.MATERIAL_EXTRACTION_FAILED, detail);
         }
     }
 
@@ -127,12 +127,14 @@ final class FlatCraftExecutor {
             if (HistoryStagesCompat.isRecipeLocked(recipe, online)) {
                 online.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_stage_missing"));
                 RSIntegrationMod.LOGGER.debug(log.format("  step {} blocked by History Stages"), stepId);
-                return ExecutionResult.failure("history stage blocked " + stepId);
+                return new ExecutionResult(Status.FAILURE, CraftFailureCode.START_REJECTED,
+                        "history stage blocked " + stepId);
             }
             RSIntegrationMod.LOGGER.debug(log.format("  processing step: {} x{}"), stepId, executions);
             if (recipe instanceof FluidContainerRecipe conversion
                     && !FluidContainerCatalog.isValid(conversion)) {
-                return ExecutionResult.failure("invalid fluid container recipe " + stepId);
+                return new ExecutionResult(Status.FAILURE, CraftFailureCode.CONTRACT_INCOMPATIBLE,
+                        "invalid fluid container recipe " + stepId);
             }
 
             if (recipe instanceof CraftingRecipe craftingRecipe) {
@@ -149,7 +151,7 @@ final class FlatCraftExecutor {
                         level, step, online, workingInventory, executionLedger, context);
                 if (stableBatch.outcome() == StableRecipeBatch.Outcome.SUCCESS) continue;
                 if (stableBatch.outcome() == StableRecipeBatch.Outcome.DEFERRED) {
-                    return ExecutionResult.deferred(
+                    return ExecutionResult.deferred(stableBatch.failureCode(),
                             stepId + ": " + stableBatch.detail());
                 }
                 if (stableBatch.outcome() == StableRecipeBatch.Outcome.FAILURE) {

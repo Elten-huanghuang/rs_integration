@@ -553,7 +553,7 @@ public final class AsyncCraftChain {
         this.initialMaterialPlan = InitialMaterialPlan.from(graph);
         ResourceLocation primaryRecipe = graph.nodes().isEmpty() ? new ResourceLocation("rsintegration", "empty_chain")
                 : graph.nodes().get(0).recipeId();
-        this.ctx = CraftLogContext.create(playerId, primaryRecipe);
+        this.ctx = CraftLogContext.forTask(craftId, playerId, primaryRecipe);
         this.terminalListeners = new TerminalListeners(
                 error -> RSIntegrationMod.LOGGER.error(ctx.format("onDone callback threw"), error),
                 AsyncCraftManager.getInstance()::enqueueCompletion);
@@ -874,7 +874,7 @@ public final class AsyncCraftChain {
                             Component.translatable("rsi.async.abort.graph_stalled"),
                             CraftFailureCode.INTERNAL_ERROR);
                 } else {
-                    abort("Graph node " + failedNode.value() + " failed: " + detail,
+                    abort("Graph step " + (failedNode.value() + 1) + " failed: " + detail,
                             Component.translatable("rsi.async.abort.graph_node_failed", detail),
                             graphFailureCodes.getOrDefault(
                                     failedNode, CraftFailureCode.UNKNOWN));
@@ -1080,10 +1080,22 @@ public final class AsyncCraftChain {
     private boolean executeGraphVanillaSlice(
             GraphVanillaJob job, int executions, ServerPlayer online) {
         CraftingResolver.ResolutionStep slice = job.step.withExecutions(executions);
-        OperationExecutionKernel.StartAction run = () -> executeVanillaStepsInlineDetailed(
-                List.of(slice), online, job.inventory, job.executionLedger, false,
-                job.catalystState, isGraphTerminalNode(job.nodeId) ? slice.recipeId() : null).status() == FlatCraftExecutor.Status.SUCCESS
-                && commitLedger(job.executionLedger, online);
+        OperationExecutionKernel.StartAction run = () -> {
+            var result = executeVanillaStepsInlineDetailed(
+                    List.of(slice), online, job.inventory, job.executionLedger, false,
+                    job.catalystState, isGraphTerminalNode(job.nodeId) ? slice.recipeId() : null);
+            if (result.status() != FlatCraftExecutor.Status.SUCCESS) {
+                graphFailureDetails.put(job.nodeId, result.detail());
+                graphFailureCodes.put(job.nodeId, result.failureCode());
+                return false;
+            }
+            if (commitLedger(job.executionLedger, online)) return true;
+            String detail = job.executionLedger.commitFailureDetail();
+            graphFailureDetails.put(job.nodeId, detail.isBlank()
+                    ? "vanilla material commit failed for " + slice.recipeId() : detail);
+            graphFailureCodes.put(job.nodeId, CraftFailureCode.MATERIAL_EXTRACTION_FAILED);
+            return false;
+        };
         return job.operation.startAttempted() ? run.start() : job.operation.tryStart(run);
     }
 

@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureClientCommands;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
-import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
-import com.huanghuang.rsintegration.crafting.progress.CraftFailureClientCommands;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,20 +16,29 @@ final class CraftProgressClientPacketHandler {
     private CraftProgressClientPacketHandler() {}
 
     static void onStarted(CraftStartedPacket packet) {
+        if (packet.previewRequestId() > 0) {
+            RSIntegrationMod.LOGGER.info("[RSI-Diagnostic] craft={} stage=client-start previewRequest={}",
+                    packet.craftId(), packet.previewRequestId());
+        }
         CraftProgressTracker.onStarted(packet);
         PlanBackgroundClient.accepted(packet.previewRequestId(), packet.craftId());
     }
 
     static void onProgress(CraftProgressSnapshot snapshot) {
         if (CraftProgressTracker.onProgress(snapshot)) {
-            CraftFailureClientCommands.notifyFailure(snapshot.craftId());
+            notifyFailure(snapshot.craftId(), snapshot.reason());
         }
     }
 
     static void onDelta(CraftProgressDeltaPacket packet) {
         if (CraftProgressTracker.onDelta(packet)) {
-            CraftFailureClientCommands.notifyFailure(packet.craftId());
+            notifyFailure(packet.craftId(), packet.reason());
         }
+    }
+
+    private static void notifyFailure(UUID craftId, CraftProgressSnapshot.Reason reason) {
+        RSIntegrationMod.LOGGER.info("[RSI-Diagnostic] craft={} stage=client-failure reason={}", craftId, reason);
+        CraftFailureClientCommands.notifyFailure(craftId);
     }
 
     static void onStatusSync(boolean full, List<UUID> craftIds) {

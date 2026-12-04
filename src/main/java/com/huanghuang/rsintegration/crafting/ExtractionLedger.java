@@ -328,17 +328,18 @@ public final class ExtractionLedger implements AutoCloseable {
      * <p>普通物品配方不能只用无 NBT 的模板做精确计数；库存中带运行时 NBT 的
      * 同类物品仍然可能被原生 Ingredient 接受。</p>
      */
-    public BatchMatch inspectBatchMatching(@Nonnull Ingredient ingredient,
-                                           @Nonnull ServerPlayer player) {
+    BatchMatch inspectBatchMatching(@Nonnull Ingredient ingredient,
+                                    @Nonnull ServerPlayer player) {
         requireState(State.IDLE, State.RESERVING);
         if (ingredient.isEmpty()) return new BatchMatch(true, List.of(), "empty ingredient");
 
         if (materialAccount != null) {
             if (!canUseAccount(player, null)) return new BatchMatch(false, List.of(), "任务材料来源不符或不可用");
-            List<ItemStack> available = new ArrayList<>();
+            List<BatchStock> available = new ArrayList<>();
             materialAccount.available(player).forEach((key, amount) -> {
-                if (IngredientMatcher.test(ingredient, key.toStack())) {
-                    available.add(key.toStack().copyWithCount((int) Math.min(Integer.MAX_VALUE, amount)));
+                ItemStack template = key.toStack();
+                if (amount > 0L && IngredientMatcher.test(ingredient, template)) {
+                    available.add(new BatchStock(template, amount));
                 }
             });
             return new BatchMatch(materialAccount.usable(), List.copyOf(available), "task account");
@@ -369,12 +370,11 @@ public final class ExtractionLedger implements AutoCloseable {
             }
         }
 
-        List<ItemStack> available = new ArrayList<>();
+        List<BatchStock> available = new ArrayList<>();
         counts.forEach((key, count) -> {
             long remaining = Math.max(0L, count - pendingInv.getOrDefault(key, 0L));
             if (remaining <= 0L) return;
-            available.add(matches.get(key).copyWithCount(
-                    (int) Math.min(Integer.MAX_VALUE, remaining)));
+            available.add(new BatchStock(matches.get(key), remaining));
         });
         return new BatchMatch(true, List.copyOf(available), "success");
     }
@@ -1571,16 +1571,19 @@ public final class ExtractionLedger implements AutoCloseable {
         }
     }
 
-    public record BatchMatch(boolean snapshotReadable, List<ItemStack> stacks, String detail) {
-        public BatchMatch {
-            stacks = List.copyOf(stacks);
+    // ItemStack 只表示物品变体，库存总量可能超过单栈的整数上限。
+    record BatchStock(ItemStack template, long count) {}
+
+    record BatchMatch(boolean snapshotReadable, List<BatchStock> stocks, String detail) {
+        BatchMatch {
+            stocks = List.copyOf(stocks);
             detail = detail == null ? "" : detail;
         }
 
-        public long available() {
+        long available() {
             long total = 0L;
-            for (ItemStack stack : stacks) {
-                total = saturatedAdd(total, stack.getCount());
+            for (BatchStock stock : stocks) {
+                total = saturatedAdd(total, stock.count());
             }
             return total;
         }

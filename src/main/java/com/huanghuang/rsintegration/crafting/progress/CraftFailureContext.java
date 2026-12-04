@@ -39,9 +39,16 @@ public record CraftFailureContext(ZonedDateTime receivedAt, String mode, Map<Str
                     ? adapter.getNamespace() : adapter.getPath());
         }
         ModList mods = ModList.get();
-        relevant.stream().limit(32).filter(id -> !id.equals("minecraft")).forEach(id ->
-                versions.put(id, mods == null ? "unknown" : mods.getModContainerById(id)
-                        .map(mod -> mod.getModInfo().getVersion().toString()).orElse("unknown")));
+        for (String id : relevant.stream().limit(32).toList()) {
+            if (id.equals("minecraft")) continue;
+            var mod = mods == null ? null : mods.getModContainerById(id).orElse(null);
+            if (mod != null) {
+                versions.put(id, mod.getModInfo().getVersion().toString());
+            } else if (id.equals("forge") || id.equals("rs_integration")) {
+                // 适配器名和命名空间不一定是已安装模组，只有核心模组明确标记未记录。
+                versions.put(id, "unknown");
+            }
+        }
         return new CraftFailureContext(received, graphMode == null ? "unknown" : graphMode ? "graph" : "flat", versions);
     }
 

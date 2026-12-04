@@ -445,7 +445,9 @@ public final class CraftingPlanScreen extends Screen {
         treeLayout.markDirty();
 
         if (RSIntegrationConfig.DIAGNOSTIC_VERBOSE_LOGGING.get()) {
-            StringBuilder sb = new StringBuilder("\n[PlanTree] rebuild firstBuild=").append(firstBuild)
+            StringBuilder sb = new StringBuilder("[PlanTree] recipe=").append(plan.recipeId())
+                    .append(" previewRequest=").append(responseRequests.activeRequestId())
+                    .append(" rebuild firstBuild=").append(firstBuild)
                     .append(" pendingBranches=").append(selectedPath.pendingBranches());
             dumpTree(treeModel.root, sb);
             RSIntegrationMod.debug(sb.toString());

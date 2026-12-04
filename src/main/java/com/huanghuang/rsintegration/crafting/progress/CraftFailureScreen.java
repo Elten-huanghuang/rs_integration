@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureReportExporter.BundleLabels;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -22,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
 /** 只读失败诊断报告页：沿用统一工业终端外框与主题，导出文件始终由玩家手动触发。 */
@@ -44,6 +47,7 @@ public final class CraftFailureScreen extends Screen {
     private int bodyX, bodyY, bodyWidth, bodyHeight;
     private Path exportDirectory;
     private Component exportStatus;
+    private boolean exporting;
     private FlatButton detailToggleButton;
 
     public CraftFailureScreen(Screen parent, CraftFailureHistory.Entry entry) {
@@ -97,13 +101,14 @@ public final class CraftFailureScreen extends Screen {
                 }));
         updateDetailToggle();
 
-        addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap), footerY, btnW, 20,
+        var exportButton = addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap), footerY, btnW, 20,
                 Component.translatable("rsi.diagnostic.export"), b -> exportReport())
                 .style(FlatButton.Style.SELECTED)
                 .tip(PlanTooltips.action(
                         "rsi.diagnostic.export",
                         "rsi.diagnostic.export.tooltip_body",
                         "rsi.diagnostic.export.tooltip_hint")));
+        exportButton.active = !exporting;
 
         boolean dirReady = Files.isDirectory(exportDirectory);
         FlatButton openDirectory = addRenderableWidget(new FlatButton(panelX + 10 + (btnW + gap) * 2, footerY, btnW, 20,
@@ -166,18 +171,47 @@ public final class CraftFailureScreen extends Screen {
     }
 
     private void exportReport() {
-        try {
-            Path file = CraftFailureReportExporter.export(minecraft.gameDirectory.toPath(), snapshot.craftId(), report);
-            exportStatus = Component.translatable("rsi.diagnostic.export_success", file.toString())
-                    .withStyle(ChatFormatting.GREEN);
-        } catch (IOException | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Could not export craft failure report to {}", exportDirectory, failure);
-            exportStatus = Component.translatable("rsi.diagnostic.export_failure",
-                    CraftFailureReport.safeText(failure.getMessage() == null
-                            ? failure.getClass().getSimpleName() : failure.getMessage())).withStyle(ChatFormatting.RED);
-        }
+        if (exporting) return;
+        exporting = true;
+        exportStatus = Component.translatable("rsi.diagnostic.export_collecting").withStyle(ChatFormatting.GRAY);
         scroll = 0;
         rebuildWidgets();
+        var client = minecraft;
+        boolean remote = !client.hasSingleplayerServer();
+        Path gameDir = client.gameDirectory.toPath();
+        String plainReport = CraftFailureReport.plainText(report);
+        String recipe = snapshot.nodes().stream().filter(node -> !target.isEmpty()
+                        && node.displayOutput().is(target.getItem()))
+                .reduce((first, last) -> last).map(CraftProgressSnapshot.NodeProgress::recipeId).orElse("");
+        var labels = new BundleLabels(bundleText("title"), bundleText("missing"), bundleText("remote"),
+                bundleText("task"), bundleText("preview"), bundleText("nearby"),
+                bundleText("limited"), bundleText("unreadable"));
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return CraftFailureReportExporter.exportBundle(gameDir, snapshot.craftId(), plainReport,
+                        context.receivedAt(), recipe, snapshot.technicalDetail(), labels, remote);
+            } catch (IOException failure) {
+                throw new CompletionException(failure);
+            }
+        }, Util.ioPool()).whenCompleteAsync((bundle, failure) -> {
+            exporting = false;
+            if (failure == null) {
+                exportStatus = Component.translatable(bundle.hasLogs() ? "rsi.diagnostic.export_success"
+                        : "rsi.diagnostic.export_no_logs", bundle.file().toString()).withStyle(ChatFormatting.GREEN);
+            } else {
+                Throwable cause = failure instanceof CompletionException && failure.getCause() != null
+                        ? failure.getCause() : failure;
+                RSIntegrationMod.LOGGER.warn("[RSI] Could not export craft failure report to {}", exportDirectory, cause);
+                exportStatus = Component.translatable("rsi.diagnostic.export_failure",
+                        CraftFailureReport.safeText(cause.getMessage() == null
+                                ? cause.getClass().getSimpleName() : cause.getMessage())).withStyle(ChatFormatting.RED);
+            }
+            if (client.screen == this) rebuildWidgets();
+        }, client);
+    }
+
+    private static String bundleText(String name) {
+        return Component.translatable("rsi.diagnostic.bundle." + name).getString();
     }
 
     @Override

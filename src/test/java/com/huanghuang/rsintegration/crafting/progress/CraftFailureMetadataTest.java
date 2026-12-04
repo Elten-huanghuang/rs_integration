@@ -68,7 +68,7 @@ class CraftFailureMetadataTest extends BootstrapTest {
     }
 
     @Test
-    void reportsStatsIdsSnapshotSequenceAndUnknownServerEvidence() {
+    void reportsLocalizedStepStatesIdsAndUnknownServerEvidence() {
         var failed = node(0, NodeState.FAILED, Reason.OUTPUT_MISSING, new ItemStack(Items.DIAMOND, 3), 2, true);
         var blocked = node(1, NodeState.BLOCKED, Reason.WAITING_MATERIALS, ItemStack.EMPTY, 0, false);
         var snapshot = failure(List.of(failed, blocked));
@@ -76,19 +76,20 @@ class CraftFailureMetadataTest extends BootstrapTest {
         String text = text(lines);
         assertTrue(text.contains("minecraft:stone_sword"));
         assertTrue(text.contains("minecraft:diamond"));
-        assertTrue(text.contains("FAILED=1"));
-        assertTrue(text.contains("BLOCKED=1"));
-        assertTrue(text.contains("OUTPUT_MISSING=1"));
-        assertTrue(text.contains("WAITING_MATERIALS=1"));
-        assertEquals(Integer.toString(TERMINAL_SEQUENCE), args(lines, "sequence")[0]);
-        assertArrayEquals(new Object[]{2, 2, 2L, 1}, args(lines, "activity"));
+        String stateSummary = Component.Serializer.toJson((Component) args(lines, "states")[0]);
+        assertTrue(stateSummary.contains("rsi.diagnostic.step_state.failed"));
+        assertTrue(stateSummary.contains("rsi.diagnostic.step_state.blocked"));
+        assertTrue(text.contains("OUTPUT_MISSING"));
+        assertTrue(text.contains("WAITING_MATERIALS"));
+        assertFalse(text.contains("rsi.diagnostic.sequence"));
+        assertArrayEquals(new Object[]{"2", "2", "2", "1"}, args(lines, "activity"));
         assertNotNull(args(lines, "times_unknown"));
         assertNotNull(args(lines, "inputs_unknown"));
         assertNotNull(args(lines, "environment_scope"));
         assertEquals(Component.translatable("rsi.diagnostic.unknown").getString(), args(lines, "received")[0]);
         var absent = CraftFailureReport.lines(failure(List.of()), ItemStack.EMPTY, "1.4.2");
-        Component nbtPresence = (Component) args(absent, "target_item")[2];
-        assertEquals("rsi.diagnostic.unknown", ((TranslatableContents) nbtPresence.getContents()).getKey());
+        assertNotNull(args(absent, "output_unknown"));
+        assertFalse(text(absent).contains("rsi.diagnostic.target_item"));
         CraftProgressTracker.onProgress(snapshot);
         assertEquals("unknown", CraftProgressTracker.failure(snapshot.craftId()).context().mode());
     }
@@ -173,7 +174,11 @@ class CraftFailureMetadataTest extends BootstrapTest {
             var json = JsonParser.parseString(Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/" + language + ".json"))).getAsJsonObject();
             for (String name : List.of("chat_failure", "chat_link", "chat_hover", "link_expired", "unknown",
                     "client_observations", "received", "environment", "environment_scope", "server_snapshot", "sequence", "mode",
-                    "times_unknown", "target_item", "output_item", "nbt_present", "nbt_absent", "states", "reasons", "activity",
+                    "times_unknown", "timing", "target_item", "output_item", "output_progress", "output_unknown",
+                    "waiting_input", "input_external", "input_step", "waiting_inputs_truncated", "material_availability",
+                    "material_preparation", "batch_material_check", "batch_material_candidate",
+                    "failure_location", "section.feedback", "step_progress", "completed_steps", "state_count",
+                    "nbt_present", "nbt_absent", "states", "activity", "mode_graph", "mode_flat", "reason_code",
                     "node_activity", "inputs_unknown", "detailed", "nbt_scope", "nbt_entry", "nbt_omitted", "nbt_none")) {
                 assertTrue(json.has("rsi.diagnostic." + name), language + ": " + name);
                 assertFalse(json.get("rsi.diagnostic." + name).getAsString().isBlank());
