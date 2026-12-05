@@ -147,6 +147,42 @@ class HybridBranchPlanningTest extends BootstrapTest {
         verifyCheckedBranch(true);
     }
 
+    @Test
+    void fixedSingleStepUsesCurrentStockWithoutWaitingForWorker() {
+        var level = mock(Level.class);
+        var player = mock(ServerPlayer.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var recipe = fixedRecipe("fixed_single_step", Items.IRON_BLOCK, Items.IRON_INGOT, Items.IRON_INGOT);
+        var roots = List.of(new ScaledIngredientSpec(Ingredient.of(Items.IRON_BLOCK), 2, InputConsumption.consumed()));
+        var key = new CraftingResolver.StackKey(Items.IRON_INGOT, null);
+        try (var recipes = mockStatic(RecipeIndex.class)) {
+            recipes.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(Items.IRON_BLOCK, List.of(gridEntry(recipe))));
+            recipes.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
+            for (long stock : new long[]{3, 4}) {
+                int[] liveChecks = {0};
+                var preview = CraftingResolver.startHybridPreview(roots, Map.of(key, stock), level, player, null,
+                        new ArrayList<>(), Map.of(), true, 4_000, null, Map.of(), PlanningPreferences.empty(),
+                        (branch, done) -> fail("固定单步不应提交后台"),
+                        (keys, adjust) -> {
+                            assertTrue(keys.contains(key));
+                            liveChecks[0]++;
+                            return true;
+                        });
+                var graph = finish(preview);
+                assertEquals(0, preview.sliceStats().branchPauseSlices());
+                assertEquals(stock == 4 ? 1 : 0, preview.admittedBranches());
+                assertEquals(stock == 4 ? 1 : 0, liveChecks[0]);
+                assertEquals(stock == 4, graph.unresolvedDemands().isEmpty());
+                if (stock == 4) {
+                    assertEquals(1, graph.nodes().size());
+                    assertEquals(4L, graph.allocations().stream()
+                            .filter(edge -> edge.source() instanceof MaterialSource.InitialPool)
+                            .mapToLong(edge -> edge.quantity()).sum());
+                }
+            }
+        }
+    }
+
     private static void verifyCheckedBranch(boolean specialConsumesStock) throws InterruptedException {
         var level = mock(Level.class);
         var player = mock(ServerPlayer.class);
@@ -196,7 +232,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
                     (branch, done) -> done.accept(branch.solve()), (keys, adjust) -> true, StockSnapshot.EMPTY, checked);
             var graph = finish(preview);
             assertEquals(specialConsumesStock ? 0 : 1, preview.reusedCheckedBranches(), preview::timeoutSummary);
-            assertEquals(specialConsumesStock ? 1 : 0, preview.submittedBranches(), preview::timeoutSummary);
+            assertEquals(0, preview.submittedBranches(), preview::timeoutSummary);
             var baseline = finish(CraftingResolver.startHybridPreview(roots, snapshot.availableItems(), level, player,
                     null, new ArrayList<>(), Map.of(), true, 4000, null, Map.of(), PlanningPreferences.empty(),
                     (branch, done) -> done.accept(branch.solve()), (keys, adjust) -> true));
@@ -339,6 +375,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
             var missing = new ArrayList<String>();
             int[] trials = {0};
             var preview = fixture.hybrid(missing, (branch, callback) -> {
+                assertTrue(branch.maxSteps() > 1);
                 var candidate = branch.solve();
                 assertNotNull(candidate);
                 trials[0]++;
@@ -346,7 +383,9 @@ class HybridBranchPlanningTest extends BootstrapTest {
             });
             var graph = finish(preview);
             assertTrue(trials[0] > 0, preview::timeoutSummary);
-            assertEquals(0, preview.admittedBranches());
+            // 多步候选被拒绝后，按原路线逐步处理，后面两条固定单步仍可就地合并。
+            assertEquals(2, preview.admittedBranches());
+            assertEquals(finish(fixture.sliced(true, 4_000, new ArrayList<>())).allocations(), graph.allocations());
             assertTrue(missing.isEmpty());
             assertEquals(2L, graph.allocations().stream().filter(a -> a.source() instanceof MaterialSource.InitialPool)
                     .mapToLong(a -> a.quantity()).sum());
