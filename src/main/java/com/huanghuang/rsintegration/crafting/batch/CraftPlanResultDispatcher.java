@@ -34,6 +34,8 @@ final class CraftPlanResultDispatcher {
         default void notice(Component message) {}
     }
 
+    interface MaxCraftableProbe extends Sink {}
+
     static Sink networkSink(ServerPlayer player, long requestId, long previewGeneration) {
         long now = System.nanoTime();
         RESULT_GATES.entrySet().removeIf(entry ->

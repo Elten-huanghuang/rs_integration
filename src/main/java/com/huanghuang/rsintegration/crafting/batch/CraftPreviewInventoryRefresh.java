@@ -1,15 +1,27 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
+import com.huanghuang.rsintegration.storage.StorageReference;
 import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.TickTask;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 
+import javax.annotation.Nullable;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
@@ -26,6 +38,7 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
     private final Consumer<PlanningSnapshot> invalidate;
     private final Executor refreshExecutor;
     private final BiConsumer<PlanResponse, CraftPlanResultDispatcher.Sink> restart;
+    private final boolean maximumResult;
     private int refreshes;
     private boolean finished;
     private boolean refreshPending;
@@ -36,6 +49,16 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
                                  Consumer<PlanningSnapshot> invalidate,
                                  Executor refreshExecutor,
                                  BiConsumer<PlanResponse, CraftPlanResultDispatcher.Sink> restart) {
+        this(destination, maximumRefreshes, currentRequest, inventoryChanged, invalidate, refreshExecutor, restart, false);
+    }
+
+    CraftPreviewInventoryRefresh(CraftPlanResultDispatcher.Sink destination, int maximumRefreshes,
+                                 BooleanSupplier currentRequest,
+                                 BiPredicate<PlanningSnapshot, PlanResponse> inventoryChanged,
+                                 Consumer<PlanningSnapshot> invalidate,
+                                 Executor refreshExecutor,
+                                 BiConsumer<PlanResponse, CraftPlanResultDispatcher.Sink> restart,
+                                 boolean maximumResult) {
         this.destination = destination;
         this.maximumRefreshes = Math.max(0, maximumRefreshes);
         this.currentRequest = currentRequest;
@@ -43,6 +66,33 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
         this.invalidate = invalidate;
         this.refreshExecutor = refreshExecutor;
         this.restart = restart;
+        this.maximumResult = maximumResult;
+    }
+
+    static CraftPreviewInventoryRefresh forRequest(ServerPlayer player, @Nullable ResourceLocation dimension,
+            @Nullable BlockPos position, long previewGeneration, @Nullable StorageReference storageReference,
+            CraftPlanResultDispatcher.Sink destination, boolean maximumResult,
+            BiConsumer<PlanResponse, CraftPlanResultDispatcher.Sink> restart) {
+        ResourceKey<Level> refreshDimension = dimension == null ? player.serverLevel().dimension()
+                : ResourceKey.create(Registries.DIMENSION, dimension);
+        BlockPos refreshPosition = position == null ? player.blockPosition() : position;
+        return new CraftPreviewInventoryRefresh(destination,
+                RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PREVIEW_INVENTORY_REFRESHES),
+                () -> !player.hasDisconnected() && !player.isRemoved()
+                        && CraftPlanningRuntime.planRequests().isCurrent(player.getUUID(), previewGeneration),
+                (snapshot, plan) -> PlanningStateValidator.previewInventoryChanged(player, snapshot, plan,
+                        refreshDimension, refreshPosition,
+                        plan.storageReference() == null ? storageReference : plan.storageReference()),
+                snapshot -> {
+                    CraftPlanningRuntime.planCache().invalidateSnapshot(snapshot);
+                    MaterialSources.invalidateFor(player);
+                },
+                task -> player.getServer().tell(new TickTask(player.getServer().getTickCount(), task)),
+                restart, maximumResult);
+    }
+
+    boolean maxCraftableProbe() {
+        return destination instanceof CraftPlanResultDispatcher.MaxCraftableProbe;
     }
 
     @Override
@@ -52,9 +102,9 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
             cancelled(Component.translatable("rsi.plan.failure.planning_cancelled"));
             return;
         }
-        if (plan.graph() != null && PreviewInventorySyncManager.enabled()
+        if (maxCraftableProbe() || !maximumResult && plan.graph() != null && PreviewInventorySyncManager.enabled()
                 && snapshot.capturedExtensionStock() == null) {
-            // 图中的初始供料在打开窗口后持续投影。数量变化不再重新启动整次搜索。
+            // 探测共享同一份库存和报价；最终最大值必须在发布前复验。
             finished = true;
             destination.success(plan, snapshot);
             return;
@@ -81,6 +131,10 @@ final class CraftPreviewInventoryRefresh implements CraftPlanResultDispatcher.Si
                             IntegrationDiagnostic.error(IntegrationDiagnosticCode.INTERNAL_ERROR));
                 }
             });
+            return;
+        }
+        if (changed && maximumResult) {
+            error(PlanOutcome.BUDGET_EXHAUSTED, IntegrationDiagnostic.error(IntegrationDiagnosticCode.MAX_CRAFTABLE_UNKNOWN));
             return;
         }
         finished = true;

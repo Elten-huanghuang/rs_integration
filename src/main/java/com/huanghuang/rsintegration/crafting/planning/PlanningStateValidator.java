@@ -183,7 +183,7 @@ public final class PlanningStateValidator {
         var extension = captureExtensionStock(player, snapshot, endpoint, types,
                 RSICraftingMaterialSources.Phase.REVALIDATE);
         if (extension.matchesAllocation(required, currentAvailable, shares)) return ExecutionState.CURRENT;
-        if (extension.covers(required, currentAvailable)) {
+        if (!shares.isEmpty() || extension.covers(required, currentAvailable)) {
             LOGGER.debug("[RSI-PlanValidation] Material allocation changed for {} ({})", snapshot.recipeId(), snapshot.playerId());
             return ExecutionState.QUOTE_CHANGED;
         }

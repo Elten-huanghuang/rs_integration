@@ -5,22 +5,15 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources.*;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.graph.InputPortId;
-import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
-import com.huanghuang.rsintegration.crafting.graph.MaterialSource.ProducerOutput;
-import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.crafting.Ingredient;
 
 import javax.annotation.Nullable;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -132,54 +125,56 @@ public final class RegisteredMaterialSources {
     }
 
     /** 仅包含 ID、物品身份和数值额度，可传给后台规划线程。 */
-    public record StockSnapshot(Map<Pool, BigInteger> balances, Map<StackKey, List<Stock>> offers) {
+    public static final class StockSnapshot {
         public static final StockSnapshot EMPTY = new StockSnapshot(Map.of(), Map.of());
 
-        public StockSnapshot {
-            balances = Map.copyOf(balances);
+        private final Map<Pool, BigInteger> balances;
+        private final Map<StackKey, List<Stock>> offers;
+        private final Map<Item, List<StackKey>> variantsByItem;
+
+        public StockSnapshot(Map<Pool, BigInteger> balances, Map<StackKey, List<Stock>> offers) {
+            this.balances = Map.copyOf(balances);
             Map<StackKey, List<Stock>> copy = new LinkedHashMap<>();
             offers.forEach((key, values) -> copy.put(key, List.copyOf(values)));
-            offers = java.util.Collections.unmodifiableMap(copy);
+            this.offers = java.util.Collections.unmodifiableMap(copy);
+            Map<Item, List<StackKey>> indexed = new HashMap<>();
+            copy.keySet().forEach(key -> indexed.computeIfAbsent(key.item(), ignored -> new ArrayList<>()).add(key));
+            indexed.replaceAll((item, keys) -> List.copyOf(keys));
+            this.variantsByItem = Map.copyOf(indexed);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return this == other || other instanceof StockSnapshot stock
+                    && balances.equals(stock.balances) && offers.equals(stock.offers);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(balances, offers);
         }
 
         public boolean isEmpty() { return offers.isEmpty(); }
         public Set<StackKey> variants() { return offers.keySet(); }
+        public List<StackKey> variants(Item item) { return variantsByItem.getOrDefault(item, List.of()); }
         public Budget budget() { return new Budget(this); }
 
-        public boolean canSupplement(CraftPlanGraph plan) {
-            if (isEmpty()) return false;
-            if (plan.unresolvedDemands().stream().anyMatch(demand -> matches(demand.ingredient()))
-                    || plan.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() > 0 && matches(root.ingredient()))) {
-                return true;
-            }
-            if (plan.unresolvedDemands().isEmpty()) return false;
-
-            // 最佳努力计划会把缺料挂在最深的工序，扩展来源也可能直接供给上游所需的中间产物。
-            Set<NodeId> blocked = new HashSet<>();
-            plan.unresolvedDemands().forEach(demand -> blocked.add(demand.consumer().nodeId()));
-            Map<InputPortId, Ingredient> inputs = new HashMap<>();
-            plan.nodes().forEach(node -> node.inputs().forEach(input -> inputs.put(input.id(), input.ingredient())));
-            Map<NodeId, List<MaterialAllocation>> outputs = new HashMap<>();
-            for (MaterialAllocation allocation : plan.allocations()) {
-                if (allocation.source() instanceof ProducerOutput producer) {
-                    outputs.computeIfAbsent(producer.outputPort().nodeId(), ignored -> new ArrayList<>()).add(allocation);
+        /** 只保留比上一次可用性更高的报价，供预览缓存检查。 */
+        public StockSnapshot improvedOffersComparedTo(StockSnapshot previous) {
+            if (isEmpty() || equals(previous)) return EMPTY;
+            Map<StackKey, List<Stock>> improved = new LinkedHashMap<>();
+            offers.forEach((key, current) -> {
+                List<Stock> earlier = previous.offers.getOrDefault(key, List.of());
+                for (Stock offer : current) {
+                    if (earlier.stream().anyMatch(old -> old.source().equals(offer.source())
+                            && old.pool().equals(offer.pool()) && old.limit() >= offer.limit()
+                            && old.cost().compareTo(offer.cost()) <= 0
+                            && (old.cost().signum() == 0 || offer.cost().signum() > 0 && previous.balances.get(old.pool())
+                                    .compareTo(balances.get(offer.pool())) >= 0))) continue;
+                    improved.computeIfAbsent(key, ignored -> new ArrayList<>()).add(offer);
                 }
-            }
-            for (NodeId node : plan.topologicalOrder()) {
-                if (!blocked.contains(node)) continue;
-                for (MaterialAllocation output : outputs.getOrDefault(node, List.of())) {
-                    Ingredient input = inputs.get(output.consumer());
-                    if (input != null && matches(input)) return true;
-                    blocked.add(output.consumer().nodeId());
-                }
-            }
-            return plan.rootDemands().stream().anyMatch(root -> root.allocations().stream().anyMatch(allocation ->
-                    allocation.source() instanceof ProducerOutput producer && blocked.contains(producer.outputPort().nodeId()))
-                    && matches(root.ingredient()));
-        }
-
-        boolean matches(Ingredient ingredient) {
-            return variants().stream().anyMatch(key -> IngredientMatcher.test(ingredient, key));
+            });
+            return improved.isEmpty() ? EMPTY : new StockSnapshot(balances, improved);
         }
 
         /** 用同一份额度核验全部外部材料需求。 */
@@ -220,7 +215,7 @@ public final class RegisteredMaterialSources {
 
         private Budget(StockSnapshot snapshot) {
             this.snapshot = snapshot;
-            this.balances = new HashMap<>(snapshot.balances());
+            this.balances = new HashMap<>(snapshot.balances);
         }
 
         public int mark() { return debits.size(); }
@@ -235,7 +230,7 @@ public final class RegisteredMaterialSources {
 
         public List<Share> take(StackKey key, long needed) {
             List<Share> shares = new ArrayList<>();
-            for (Stock stock : snapshot.offers().getOrDefault(key, List.of())) {
+            for (Stock stock : snapshot.offers.getOrDefault(key, List.of())) {
                 long take = Math.min(needed, available(stock));
                 if (take <= 0) continue;
                 debit(stock, take);
@@ -247,7 +242,7 @@ public final class RegisteredMaterialSources {
         }
 
         public boolean retain(Share share) {
-            for (Stock stock : snapshot.offers().getOrDefault(share.key(), List.of())) {
+            for (Stock stock : snapshot.offers.getOrDefault(share.key(), List.of())) {
                 if (!stock.source().equals(share.source()) || available(stock) < share.count()) continue;
                 debit(stock, share.count());
                 return true;

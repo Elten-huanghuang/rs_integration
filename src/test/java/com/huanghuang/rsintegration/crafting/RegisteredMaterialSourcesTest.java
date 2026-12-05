@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,22 +67,27 @@ class RegisteredMaterialSourcesTest extends BootstrapTest {
     }
 
     @Test
-    void quotesPreserveNativePlanningAndOnlyPromptFallbackForMatchingShortages() {
-        var recipe = ResourceLocation.parse("test:recipe");
-        var source = ResourceLocation.parse("test:materials");
-        var item = StackKey.of(new ItemStack(Items.IRON_INGOT), true);
-        var pool = new RegisteredMaterialSources.Pool(source, ResourceLocation.parse("test:balance"));
-        var stock = new RegisteredMaterialSources.StockSnapshot(Map.of(pool, BigInteger.TEN),
-                Map.of(item, List.of(new RegisteredMaterialSources.Stock(source, item, pool, BigInteger.ONE, 10))));
-        var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1, 1, recipe, Map.of(), Map.of(),
-                new ImmutableRecipeGraph(Map.of()), "", "", false).withExtensionStock(stock);
-        var iron = new ImmutableRecipeGraph.IngredientRef(List.of(
-                new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "")), 2);
-        var gold = new ImmutableRecipeGraph.IngredientRef(List.of(
-                new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "")), 2);
-        assertFalse(snapshot.mainThreadOnly());
-        assertFalse(snapshot.canSupplement(new PureRecipePlanner.Result(true, List.of(), List.of(), Map.of())));
-        assertTrue(snapshot.canSupplement(new PureRecipePlanner.Result(false, List.of(), List.of(iron), Map.of())));
-        assertFalse(snapshot.canSupplement(new PureRecipePlanner.Result(false, List.of(), List.of(gold), Map.of())));
+    void firstRouteChecksRootInputsAndDependenciesForRelevantOffers() {
+        var targetId = ResourceLocation.parse("test:target");
+        var sourceId = ResourceLocation.parse("test:materials");
+        var compass = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:compass"), "");
+        var iron = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
+        var quartz = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:quartz"), "");
+        var target = new ImmutableRecipeGraph.RecipeNode(targetId, compass, 1,
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(iron), 2)));
+        var smelting = new ImmutableRecipeGraph.RecipeNode(ResourceLocation.parse("test:smelt"), iron, 1,
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(quartz), 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(compass, List.of(target), iron, List.of(smelting)));
+        var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1, 1, targetId, Map.of(), Map.of(),
+                graph, "", "", false);
+        var roots = List.of(ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 2), 2));
+
+        assertFalse(snapshot.mayUseExtensionStock(roots, Set.of()));
+        assertFalse(snapshot.withExtensionStock(DeepPlanningFixture.paidOffer(sourceId, Items.GOLD_INGOT, 10))
+                .mayUseExtensionStock(roots, Set.of()));
+        assertTrue(snapshot.withExtensionStock(DeepPlanningFixture.paidOffer(sourceId, Items.IRON_INGOT, 10))
+                .mayUseExtensionStock(roots, Set.of()));
+        assertTrue(snapshot.withExtensionStock(DeepPlanningFixture.paidOffer(sourceId, Items.QUARTZ, 10))
+                .mayUseExtensionStock(roots, Set.of()));
     }
 }

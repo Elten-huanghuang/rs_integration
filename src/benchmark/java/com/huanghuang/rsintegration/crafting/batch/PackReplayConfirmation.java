@@ -69,7 +69,7 @@ public final class PackReplayConfirmation {
         var branches = CraftPlanningApplicationService.checkedBranchesForRoute(route.reason(), evidence.inspection());
         return CraftPlanningApplicationService.startCompatiblePreview(snapshot, requests, server, tick,
                 types -> snapshot.availableItems(), roots, level, player, null, missing, true, timeout, root, Map.of(),
-                false, branches.mapOutputs(outputAlias));
+                branches.mapOutputs(outputAlias));
     }
 
     public static void verify(RecipeManager recipes, PlanResponse plan, PlanResponse displayed, long requestId,

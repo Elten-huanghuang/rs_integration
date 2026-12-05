@@ -326,9 +326,19 @@ final class CraftExecutionRequestService {
                                    MachineSelectionMode machineSelectionMode,
                                    @Nullable StorageReference storageReference,
                                    Map<String, ItemStack> materialLocks) {
+        tryResolveTypedGraphOnly(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
+                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks, null);
+    }
+
+    static void tryResolveTypedGraphOnly(
+            ServerPlayer player, ResourceLocation recipeId, Map<String, String> forcedRecipes,
+            @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount, boolean inferMode,
+            @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput, OutputDestination outputDestination,
+            MachineSelectionMode machineSelectionMode, @Nullable StorageReference storageReference,
+            Map<String, ItemStack> materialLocks, @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
         tryResolve(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
                 baseItem, targetOutput, outputDestination, machineSelectionMode,
-                storageReference, materialLocks, true, false, PlanningPreferences.empty(), 0L, null);
+                storageReference, materialLocks, true, false, PlanningPreferences.empty(), 0L, null, capturedStock);
     }
 
     static void tryResolve(ServerPlayer player, ResourceLocation recipeId,
@@ -346,11 +356,24 @@ final class CraftExecutionRequestService {
                                    boolean partialPreparation,
                                    PlanningPreferences preferences, long confirmedPreviewRequestId,
                                    @Nullable Runnable refreshQuote) {
+        tryResolve(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
+                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference,
+                materialLocks, typedGraphOnly, partialPreparation, preferences, confirmedPreviewRequestId, refreshQuote, null);
+    }
+
+    private static void tryResolve(
+            ServerPlayer player, ResourceLocation recipeId, Map<String, String> forcedRecipes,
+            @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount, boolean inferMode,
+            @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput, OutputDestination outputDestination,
+            MachineSelectionMode machineSelectionMode, @Nullable StorageReference storageReference,
+            Map<String, ItemStack> materialLocks, boolean typedGraphOnly, boolean partialPreparation,
+            PlanningPreferences preferences, long confirmedPreviewRequestId, @Nullable Runnable refreshQuote,
+            @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
         PlanningPreferences selected = preferences == null ? PlanningPreferences.empty() : preferences;
         try (MaterialSourceSelection.Scope ignored = selected.materialSources().enter()) {
             tryResolveWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
                     baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference,
-                    materialLocks, typedGraphOnly, partialPreparation, selected, confirmedPreviewRequestId, refreshQuote);
+                    materialLocks, typedGraphOnly, partialPreparation, selected, confirmedPreviewRequestId, refreshQuote, capturedStock);
         }
     }
 
@@ -364,7 +387,8 @@ final class CraftExecutionRequestService {
                                    @Nullable StorageReference storageReference,
                                    Map<String, ItemStack> materialLocks, boolean typedGraphOnly,
                                    boolean partialPreparation, PlanningPreferences preferences,
-                                   long confirmedPreviewRequestId, @Nullable Runnable refreshQuote) {
+                                   long confirmedPreviewRequestId, @Nullable Runnable refreshQuote,
+                                   @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
         CraftForcedRecipeOverrides.Resolution forcedResolution =
@@ -693,21 +717,16 @@ final class CraftExecutionRequestService {
                 CraftPlanGraph inputGraph;
                 try {
                     inputGraph = null;
+                    if (capturedStock == null) {
+                        capturedStock = CraftingResolver.captureRevalidationStock(
+                                player, storageEndpoint, safePreferences, recipeId);
+                    }
                     for (int attempt = 0; attempt < 2; attempt++) {
                         missing.clear();
-                        inputGraph = CraftExecutionPolicy.usesPhysicalMachineInputSlots(recipe)
-                                ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
-                                        graphSpecs, avail, player.serverLevel(), player,
-                                        storageEndpoint, missing, forcedOverrides, false,
-                                        typedResolverBudgetMs(),
-                                        activeRoot,
-                                        materialLocks, safePreferences)
-                                : CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                                        graphSpecs, avail, player.serverLevel(), player,
-                                        storageEndpoint, missing, forcedOverrides, false,
-                                        typedResolverBudgetMs(),
-                                        activeRoot,
-                                        materialLocks, safePreferences);
+                        inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
+                                graphSpecs, avail, player.serverLevel(), player, storageEndpoint, missing,
+                                forcedOverrides, false, CraftExecutionPolicy.usesPhysicalMachineInputSlots(recipe),
+                                typedResolverBudgetMs(), activeRoot, materialLocks, safePreferences, capturedStock);
                         if (missing.isEmpty()) break;
                         Map<StackKey, Long> refreshed = refreshMissingAvailability(
                                 player, storageEndpoint, missing, avail);
@@ -794,11 +813,15 @@ final class CraftExecutionRequestService {
             List<String> graphMissing = new ArrayList<>();
             CraftPlanGraph inputGraph;
             try {
+                if (capturedStock == null) {
+                    capturedStock = CraftingResolver.captureRevalidationStock(
+                            player, storageEndpoint, safePreferences, recipeId);
+                }
                 inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
                         graphSpecs, available, player.serverLevel(), player, storageEndpoint,
-                        graphMissing, null, false, typedResolverBudgetMs(),
+                        graphMissing, null, false, false, typedResolverBudgetMs(),
                         new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput),
-                        materialLocks, safePreferences);
+                        materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
                 if (!typedGraphOnly && safePreferences.isEmpty()
                         && CraftPureExecutionPlanner.queue(
@@ -861,12 +884,16 @@ final class CraftExecutionRequestService {
                     recipe, CraftPacketUtils.extractIngredientSpecs(cr2), recipeOutput, repeatCount);
             CraftPlanGraph inputGraph;
             try {
+                if (capturedStock == null) {
+                    capturedStock = CraftingResolver.captureRevalidationStock(
+                            player, storageEndpoint, safePreferences, recipeId);
+                }
                 inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
                         scaledSpecs, avail, player.serverLevel(),
-                        player, storageEndpoint, missingCheck, forcedOverrides, false,
+                        player, storageEndpoint, missingCheck, forcedOverrides, false, false,
                         typedResolverBudgetMs(),
                         new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput),
-                        materialLocks, safePreferences);
+                        materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
                 if (!typedGraphOnly && materialLocks.isEmpty()
                         && safePreferences.isEmpty() && CraftPureExecutionPlanner.queue(
@@ -976,10 +1003,14 @@ final class CraftExecutionRequestService {
                 List<String> missing = new ArrayList<>();
                 CraftPlanGraph smithingInputGraph;
                 try {
+                    if (capturedStock == null) {
+                        capturedStock = CraftingResolver.captureRevalidationStock(
+                                player, storageEndpoint, safePreferences, recipeId);
+                    }
                     smithingInputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                    smithingSpecs, avail, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, false, typedResolverBudgetMs(), null,
-                            materialLocks, safePreferences);
+                            smithingSpecs, avail, player.serverLevel(), player, storageEndpoint, missing,
+                            forcedOverrides, false, false, typedResolverBudgetMs(), null,
+                            materialLocks, safePreferences, capturedStock);
                 } catch (CraftingPlanningTimeoutException timeout) {
                     if (storageEndpoint != null && !typedGraphOnly && safePreferences.isEmpty()
                             && CraftPureExecutionPlanner.queuePhysical(
