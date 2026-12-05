@@ -342,16 +342,23 @@ public final class FoodOrderService {
         ConsumerResult<ConsumerOrderReceipt> submitted = api.submit(player, order);
         if (!submitted.successful() && submitted.diagnostics().stream()
                 .anyMatch(diagnostic -> diagnostic.code() == ConsumerDiagnosticCode.ORDER_LIMIT_REACHED)) {
-            // 并发满了不算失败，也不丢弃余下食物。释放旧计划，等有名额后用新库存重新预检。
-            var iterator = job.plans.descendingIterator();
-            while (iterator.hasNext()) {
-                PlannedOrder remaining = iterator.next();
-                job.pending.addFirst(remaining.recipe());
-                api.discardPlan(player, CONSUMER_ID, remaining.planId());
-            }
-            job.plans.clear();
+            // 并发满了，等有名额后用新库存重新预检。
+            requeuePlans(job, player, api);
             job.capacityWait = true;
             job.retryAt = player.serverLevel().getGameTime() + 20L;
+            waitForOrders(job, player);
+            return;
+        }
+        if (!submitted.successful() && submitted.diagnostics().stream()
+                .anyMatch(diagnostic -> diagnostic.retryable()
+                        && diagnostic.code() == ConsumerDiagnosticCode.PLAN_STALE)
+                && job.lastReplanAtAccepted.getOrDefault(planned.recipe(), -1) != job.success) {
+            // 前单可能还持有材料或工具。结算后重新选料；没有新订单获接时只重排一次。
+            job.lastReplanAtAccepted.put(planned.recipe(), job.success);
+            requeuePlans(job, player, api);
+            job.capacityWait = false;
+            job.lastProgressAt = player.serverLevel().getGameTime();
+            job.retryAt = job.lastProgressAt;
             waitForOrders(job, player);
             return;
         }
@@ -373,6 +380,14 @@ public final class FoodOrderService {
         }
 
         nextBatchOrFinish(job, player, api);
+    }
+
+    private static void requeuePlans(Job job, ServerPlayer player, RSICraftConsumerApi api) {
+        while (!job.plans.isEmpty()) {
+            PlannedOrder remaining = job.plans.removeLast();
+            job.pending.addFirst(remaining.recipe());
+            api.discardPlan(player, CONSUMER_ID, remaining.planId());
+        }
     }
 
     private static void nextBatchOrFinish(Job job, ServerPlayer player, RSICraftConsumerApi api) {
@@ -533,6 +548,7 @@ public final class FoodOrderService {
         private Stage stage = Stage.START;
         private final Deque<PlannedOrder> plans = new ArrayDeque<>();
         private final Deque<ConsumerOrderId> activeOrders = new ArrayDeque<>();
+        private final Map<ConsumerRecipeKey, Integer> lastReplanAtAccepted = new HashMap<>();
         private int submitted;
         private int success;
         private int skipped;

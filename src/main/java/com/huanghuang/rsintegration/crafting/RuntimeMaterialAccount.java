@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger.PlannedMaterialShortage;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.ResourceType;
@@ -48,8 +49,10 @@ final class RuntimeMaterialAccount {
     private boolean closed;
     private boolean acquiring;
     @Nullable private Component admissionFailure;
+    @Nullable private PlannedMaterialShortage admissionShortage;
 
     @Nullable Component admissionFailure() { return admissionFailure; }
+    @Nullable PlannedMaterialShortage admissionShortage() { return admissionShortage; }
 
     RuntimeMaterialAccount(UUID craftId, UUID playerId, MinecraftServer server,
                            @Nullable CraftStorageEndpoint endpoint) {
@@ -172,6 +175,7 @@ final class RuntimeMaterialAccount {
     boolean ensure(Map<MaterialKey, Long> required, List<Ingredient> reusable,
                    Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares, ServerPlayer player) {
         admissionFailure = null;
+        admissionShortage = null;
         if (!usable() || !belongsTo(player)) return false;
         Map<MaterialKey, Long> missing = new LinkedHashMap<>();
         required.forEach((key, amount) -> {
@@ -194,7 +198,8 @@ final class RuntimeMaterialAccount {
                 if (!acquisition.reservePlannedMaterial(entry.getKey().toStack(1), entry.getValue(),
                         sourceShares.getOrDefault(entry.getKey(), Map.of()), player)) {
                     admissionFailure = acquisition.reservationFailure();
-                    acquisition.close();
+                    admissionShortage = acquisition.plannedMaterialShortage();
+                    acquisition.cancelUncommittedReservations();
                     return false;
                 }
             }

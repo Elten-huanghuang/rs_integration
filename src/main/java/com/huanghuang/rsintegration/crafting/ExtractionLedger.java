@@ -69,8 +69,18 @@ public final class ExtractionLedger implements AutoCloseable {
     @Nullable private RegisteredMaterialSources.Budget extensionBudget;
     static final Component QUOTE_CHANGED = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
     @Nullable private Component reservationFailure;
+    @Nullable private PlannedMaterialShortage plannedMaterialShortage;
 
     @Nullable Component reservationFailure() { return reservationFailure; }
+    @Nullable PlannedMaterialShortage plannedMaterialShortage() { return plannedMaterialShortage; }
+
+    record PlannedMaterialShortage(MaterialKey material, long required, long network, long inventory) {
+        String describe() {
+            return BuiltInRegistries.ITEM.getKey(material.item()) + "，需求=" + required
+                    + "，网络可用=" + network + "，随身可用=" + inventory
+                    + (material.tag() == null ? "" : "，NBT=" + material.tag());
+        }
+    }
 
     private List<ItemStack> selectedMainInventory(ServerPlayer player) {
         return materialSources.inventory() ? player.getInventory().items : List.of();
@@ -615,11 +625,7 @@ public final class ExtractionLedger implements AutoCloseable {
         return (int) total;
     }
 
-    /**
-     * Reserve one exact item/NBT identity across the RS network and the player's
-     * inventory. A graph requirement represents one logical stack, but its
-     * physical items may be split between both sources.
-     */
+    /** 按物品和 NBT 精确预留，同一份需求可以由所选存储后端和随身库存共同满足。 */
     @Nonnull
     public ItemStack reserveExactAcrossNetworkAndInventory(
             @Nonnull ItemStack template, int count,
@@ -664,6 +670,15 @@ public final class ExtractionLedger implements AutoCloseable {
         return true;
     }
 
+    /** 只读核对精确库存，读取失败时不能判为缺料。 */
+    @Nullable PlannedMaterialShortage readPlannedShortage(ItemStack template, long total, ServerPlayer player) {
+        var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
+        if (!network.snapshotReadable()) return null;
+        long inventory = countExactAvailableInInventory(player, template);
+        return saturatedAdd(network.available(), inventory) >= total ? null
+                : new PlannedMaterialShortage(MaterialKey.of(template), total, network.available(), inventory);
+    }
+
     /** 按已确认计划中的材料源和份额补足实物缺口。 */
     boolean reservePlannedMaterial(ItemStack template, long total, Map<ResourceLocation, Long> sources,
                                    ServerPlayer player) {
@@ -682,6 +697,8 @@ public final class ExtractionLedger implements AutoCloseable {
                     .take(CraftingResolver.StackKey.of(template, true), total - nativeCount).isEmpty()) {
                 return quoteChanged();
             }
+            plannedMaterialShortage = new PlannedMaterialShortage(MaterialKey.of(template), total,
+                    network.available(), inventory);
             return false;
         }
         while (nativeCount > 0) {
@@ -1011,7 +1028,7 @@ public final class ExtractionLedger implements AutoCloseable {
         return remaining;
     }
 
-    // Three-phase atomic commit: pre-check, batch extract, confirm.
+    // 提交分为预检、批量提取和确认三个阶段。
     /** 兼容旧调用签名的端点入口，实际提交仍走统一的端点实现。 */
     public boolean commit(@Nullable CraftStorageEndpoint endpoint,
                           @Nonnull ServerPlayer player) {
@@ -1024,7 +1041,7 @@ public final class ExtractionLedger implements AutoCloseable {
         refundOwner = player.getUUID();
         refundServer = player.server;
         refundActor = player;
-        // Allow IDLE only for no-op commit (no entries)
+        // 空账本允许直接提交，不提取任何物品。
         if (state == State.IDLE && entries.isEmpty()) {
             transition(State.COMMITTED);
             return true;
@@ -1055,7 +1072,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return false;
         }
 
-        // ── Phase 2: Batch extract ──────────────────────────────
+        // 第二阶段：批量提取。
         List<ExtractRecord> extracted = new ArrayList<>(entries.size());
         boolean extractionFailed = false;
         Entry extractingEntry = null;
@@ -1111,7 +1128,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return false;
         }
 
-        // Sync player inventory to client after modifying items directly
+        // 直接修改玩家背包后，同步给客户端。
         boolean extractedFromInv = entries.stream().anyMatch(e -> e.source == Source.PLAYER_INVENTORY);
         if (extractedFromInv) {
             player.getInventory().setChanged();
@@ -1139,11 +1156,7 @@ public final class ExtractionLedger implements AutoCloseable {
         return true;
     }
 
-    /**
-     * Pre-check every reserved entry before committing to extraction.
-     * Verifies that the total reserved count does not exceed physical
-     * availability (correcting for any race with other systems).
-     */
+    /** 实际提取前再核对预留总量，避免其他系统改动库存后还按旧数量扣料。 */
     private boolean preCheck(@Nullable CraftStorageEndpoint endpoint, ServerPlayer player) {
         if (materialAccount != null) return canUseAccount(player, endpoint);
         for (Entry entry : entries) {
@@ -1353,7 +1366,7 @@ public final class ExtractionLedger implements AutoCloseable {
                                   @Nullable BlockPos altarPos,
                                   @Nullable CraftStorageEndpoint sourceEndpoint) {}
 
-    /** Explicitly roll back all reservations without committing. */
+    /** 未提交时释放预留；已提交时退回账本仍持有的实物。 */
     public void rollback(@Nullable ServerPlayer player) {
         if (state == State.IDLE || state == State.ROLLED_BACK) return;
         if (state == State.COMMITTED) {
@@ -1368,8 +1381,7 @@ public final class ExtractionLedger implements AutoCloseable {
     private void releaseReservations(@Nullable ServerPlayer player) {
         releaseUncommittedAccountReservations();
         releaseRegisteredReservations();
-        // Pending reservations were never physically extracted — just clear the
-        // tracking maps so future reservations see accurate counts.
+        // 这里仅释放预留占位，已提取的实物由提交失败或退款路径处理。
         pendingNet.clear();
         pendingInv.clear();
         pendingResonance.clear();
@@ -1377,10 +1389,7 @@ public final class ExtractionLedger implements AutoCloseable {
         clearReservationSnapshot();
     }
 
-    /**
-     * Forget cached network contents while preserving this ledger's pending
-     * reservations. Inline auto-crafting may add a new stack between reserves.
-     */
+    /** 刷新网络快照时保留已有预留，例如两次预留之间有合成产物入库。 */
     public void invalidateNetworkSnapshot() {
         endpointEntryCache.clear();
         clearReservationSnapshot();
@@ -1516,6 +1525,7 @@ public final class ExtractionLedger implements AutoCloseable {
         releaseRegisteredReservations();
         extensionBudget = null;
         reservationFailure = null;
+        plannedMaterialShortage = null;
         entries.clear();
         entriesById.clear();
         pendingNet.clear();
@@ -1532,22 +1542,23 @@ public final class ExtractionLedger implements AutoCloseable {
         state = State.IDLE;
     }
 
-    /**
-     * Auto-rollback guard for try-with-resources.
-     * No-op if already committed or rolled back; otherwise releases
-     * all in-memory reservations (no physical items were moved, so
-     * no refunds are needed).
-     */
+    /** 正常缺料时取消尚未提交的预留，只释放占位，不退款。 */
+    void cancelUncommittedReservations() {
+        requireState(State.IDLE, State.RESERVING, State.RESERVED);
+        releaseReservationsOnClose();
+    }
+
+    /** 关闭时兜底释放意外遗留的预留，并保留警告便于追查。 */
     @Override
     public void close() {
         if (state == State.COMMITTED || state == State.ROLLED_BACK) return;
-        // An IDLE ledger with no live reservations has nothing to abandon — this
-        // is the normal resting state for delegates that reset() between phases
-        // (e.g. the WR Arcane Iterator per-level scheduler). Only warn when
-        // reservations are actually being discarded.
         if (state != State.IDLE || !entries.isEmpty()) {
             LOGGER.warn(fmt("Ledger auto-rollback via close() — {} entries abandoned"), entries.size());
         }
+        releaseReservationsOnClose();
+    }
+
+    private void releaseReservationsOnClose() {
         releaseUncommittedAccountReservations();
         releaseRegisteredReservations();
         entries.clear();

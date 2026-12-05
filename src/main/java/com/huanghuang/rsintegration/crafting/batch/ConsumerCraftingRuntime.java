@@ -617,16 +617,18 @@ public final class ConsumerCraftingRuntime {
             journal.putSubmission(key, record);
             return rejectedStorage;
         }
-        if (!PlanningStateValidator.revalidateForExecution(
+        var validation = PlanningStateValidator.executionGraphState(
                 player,
                 plan.snapshot,
+                plan.executionGraph,
                 dimension,
                 plan.position,
                 plan.storageReference
-        )) {
+        );
+        if (validation != PlanningStateValidator.ExecutionState.CURRENT) {
             ConsumerResult<ConsumerOrderReceipt> stale = reject(
                     ConsumerDiagnosticCode.PLAN_STALE,
-                    "inventory, machine binding or network changed",
+                    "execution plan must be refreshed: " + validation.name(),
                     true
             );
             SubmissionRecord record =
@@ -648,7 +650,7 @@ public final class ConsumerCraftingRuntime {
         );
         orders.put(orderId, order);
         journal.putOrder(order);
-        try {
+        try (var sources = plan.snapshot.preferences().materialSources().enter()) {
             AsyncCraftChain chain = CraftExecutionService.launchGraph(
                     player,
                     endpoint,

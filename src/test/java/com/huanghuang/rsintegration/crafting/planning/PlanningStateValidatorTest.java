@@ -2,11 +2,17 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
+import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -22,8 +28,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 
@@ -230,6 +238,46 @@ class PlanningStateValidatorTest extends BootstrapTest {
             assertFalse(PlanningStateValidator.revalidatePreview(player, original, draft,
                     Level.OVERWORLD, BlockPos.ZERO, requests, reference));
         }
+    }
+
+    @Test
+    void executionGraphRejectsAnOutdatedToolIdentityAndAcceptsTheReplannedTool() {
+        var player = mock(ServerPlayer.class);
+        var inventory = new Inventory(player);
+        when(player.getInventory()).thenReturn(inventory);
+        var tool = new ItemStack(Items.IRON_AXE);
+        tool.setDamageValue(1);
+        var toolAfterUse = tool.copy();
+        toolAfterUse.setDamageValue(2);
+        var original = new PlanningSnapshot(UUID.randomUUID(), 1, CraftPlanningRevision.current(),
+                ResourceLocation.parse("test:target"), Map.of(StackKey.of(tool, true), 1L), Map.of(),
+                new ImmutableRecipeGraph(Map.of()), PlanningStateValidator.networkFingerprint(null, Map.of()),
+                "binding", false);
+        inventory.items.set(0, toolAfterUse);
+        inventory.items.set(1, new ItemStack(Items.DIAMOND, 5));
+
+        try (var endpoints = mockStatic(CraftPacketUtils.class);
+             var validator = mockStatic(PlanningStateValidator.class, CALLS_REAL_METHODS)) {
+            endpoints.when(() -> CraftPacketUtils.resolveEndpointForCraft(player, Level.OVERWORLD, BlockPos.ZERO))
+                    .thenReturn(Optional.empty());
+            validator.when(() -> PlanningStateValidator.bindingFingerprint(player, Level.OVERWORLD, BlockPos.ZERO))
+                    .thenReturn("binding");
+
+            assertEquals(PlanningStateValidator.ExecutionState.STALE,
+                    PlanningStateValidator.executionGraphState(player, original, executionGraphRequiring(tool),
+                            Level.OVERWORLD, BlockPos.ZERO, null));
+            assertEquals(PlanningStateValidator.ExecutionState.CURRENT,
+                    PlanningStateValidator.executionGraphState(player, original, executionGraphRequiring(toolAfterUse),
+                            Level.OVERWORLD, BlockPos.ZERO, null));
+        }
+    }
+
+    private static CraftPlanGraph executionGraphRequiring(ItemStack stack) {
+        var material = MaterialKey.of(stack);
+        var root = new RootDemand(Ingredient.of(stack), 1, 0, stack,
+                List.of(new RootAllocation(new MaterialSource.InitialPool(material), material, 1)));
+        return new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(), List.of(), List.of(root),
+                List.of(), List.of());
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -36,11 +37,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
-/** Server-thread validation for cached and background planning results. */
+/** 在服务端线程校验缓存和后台规划的结果。 */
 public final class PlanningStateValidator {
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -84,34 +87,7 @@ public final class PlanningStateValidator {
                 && snapshot.bindingFingerprint().equals(currentBinding(player, snapshot, dimension, lookupPos));
     }
 
-    /** Revalidates a preview snapshot for execution without tying it to a preview request generation. */
-    public static boolean revalidateForExecution(ServerPlayer player, PlanningSnapshot snapshot,
-                                                 ResourceKey<Level> dimension, BlockPos lookupPos) {
-        return revalidateForExecution(player, snapshot, dimension, lookupPos, null);
-    }
-
-    /**
-     * Revalidates an execution snapshot against the same explicitly selected
-     * storage backend used during planning.  A null reference retains the
-     * legacy current-RS lookup for packets that predate backend selection.
-     */
-    public static boolean revalidateForExecution(ServerPlayer player, PlanningSnapshot snapshot,
-                                                 ResourceKey<Level> dimension, BlockPos lookupPos,
-                                                 @Nullable StorageReference selectedReference) {
-        return revalidateForExecution(player, snapshot, null, dimension, lookupPos,
-                selectedReference);
-    }
-
-    /**
-     * Revalidates an execution cache while allowing unrelated inventory churn.
-     *
-     * <p>A preview is a reservation candidate, not a lock on every item in the
-     * network.  Comparing the complete inventory fingerprint made two players
-     * invalidate each other's plans even when they used different materials.
-     * The plan graph is therefore used to verify only the supplies that this
-     * execution actually consumes; network identity, recipe revision and
-     * machine binding remain authoritative.</p>
-     */
+    /** 执行前复核网络、配方、绑定及本计划要用的库存，无关物品变动不影响执行。 */
     public static boolean revalidateForExecution(ServerPlayer player, PlanningSnapshot snapshot,
                                                  @Nullable PlanResponse plan,
                                                  ResourceKey<Level> dimension, BlockPos lookupPos,
@@ -131,6 +107,32 @@ public final class PlanningStateValidator {
     public static ExecutionState executionState(ServerPlayer player, PlanningSnapshot snapshot,
             @Nullable PlanGraphView graph, ResourceKey<Level> dimension, BlockPos lookupPos,
             @Nullable StorageReference selectedReference) {
+        return validateExecution(player, snapshot, dimension, lookupPos, selectedReference,
+                endpoint -> graph == null ? ExecutionState.CURRENT
+                        : revalidateInitialSupply(player, snapshot, endpoint, graph));
+    }
+
+    /** 提交时只拒绝可以确认已失效的计划；正式取料仍由任务账本处理。 */
+    public static ExecutionState executionGraphState(ServerPlayer player, PlanningSnapshot snapshot,
+            CraftPlanGraph graph, ResourceKey<Level> dimension, BlockPos lookupPos,
+            @Nullable StorageReference selectedReference) {
+        return validateExecution(player, snapshot, dimension, lookupPos, selectedReference, endpoint -> {
+            if (!graph.unresolvedDemands().isEmpty()
+                    || graph.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() > 0)) {
+                return rejectState(snapshot, true, "unresolved-plan", "resolved", "unresolved");
+            }
+            var shortage = MaterialSources.describeKnownInitialShortage(
+                    player, endpoint, graph, snapshot.preferences().materialSources());
+            if (shortage.isEmpty()) return ExecutionState.CURRENT;
+            LOGGER.debug("[RSI-PlanValidation] 初始库存不足 recipe={} player={} {}",
+                    snapshot.recipeId(), snapshot.playerId(), shortage.get());
+            return ExecutionState.STALE;
+        });
+    }
+
+    private static ExecutionState validateExecution(ServerPlayer player, PlanningSnapshot snapshot,
+            ResourceKey<Level> dimension, BlockPos lookupPos, @Nullable StorageReference selectedReference,
+            Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
         if (player.hasDisconnected() || player.isRemoved()) {
             return rejectState(snapshot, true, "player-unavailable", "connected", "unavailable");
         }
@@ -138,14 +140,14 @@ public final class PlanningStateValidator {
             return rejectState(snapshot, true, "recipe-revision-changed",
                     snapshot.recipeRevision(), CraftPlanningRevision.current());
         }
-        return revalidateRelevantGraph(player, snapshot, graph, dimension, lookupPos, selectedReference, true);
+        return revalidateContext(player, snapshot, dimension, lookupPos, selectedReference, true, checkSupply);
     }
 
-    private static ExecutionState revalidateRelevantGraph(ServerPlayer player, PlanningSnapshot snapshot,
-                                                   @Nullable PlanGraphView graph,
+    private static ExecutionState revalidateContext(ServerPlayer player, PlanningSnapshot snapshot,
                                                    ResourceKey<Level> dimension, BlockPos lookupPos,
                                                    @Nullable StorageReference selectedReference,
-                                                   boolean execution) {
+                                                   boolean execution,
+                                                   Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
         CraftStorageEndpoint endpoint = selectedReference == null
                 ? CraftPacketUtils.resolveEndpointForCraft(player, dimension, lookupPos)
                 .orElse(null)
@@ -168,11 +170,15 @@ public final class PlanningStateValidator {
         if (!snapshot.bindingFingerprint().equals(currentBinding)) {
             return rejectState(snapshot, execution, "binding-changed", snapshot.bindingFingerprint(), currentBinding);
         }
-        if (graph == null) return ExecutionState.CURRENT;
+        return checkSupply.apply(endpoint);
+    }
+
+    private static ExecutionState revalidateInitialSupply(ServerPlayer player, PlanningSnapshot snapshot,
+            @Nullable CraftStorageEndpoint endpoint, PlanGraphView graph) {
         if (!graph.unresolved().isEmpty()) {
-            return rejectState(snapshot, execution, "unresolved-plan", 0, graph.unresolved().size());
+            return rejectState(snapshot, true, "unresolved-plan", 0, graph.unresolved().size());
         }
-        Map<StackKey, Long> required = requiredInitialSupply(graph);
+        var required = requiredInitialSupply(graph);
         Set<Item> types = itemTypes(required);
         var physical = MaterialSources.readAvailableForTypes(
                 player, endpoint, types, snapshot.preferences().materialSources());
@@ -191,9 +197,10 @@ public final class PlanningStateValidator {
             long available = currentAvailable.getOrDefault(entry.getKey(), 0L);
             if (available < entry.getValue()) {
                 StackKey material = entry.getKey();
-                return rejectState(snapshot, execution, "required-supply-missing",
-                        BuiltInRegistries.ITEM.getKey(material.item()) + " nbt=" + material.tag()
-                                + " count=" + entry.getValue(), available);
+                LOGGER.debug("[RSI-PlanValidation] 初始库存不足 recipe={} player={} material={} nbt={} required={} available={}",
+                        snapshot.recipeId(), snapshot.playerId(), BuiltInRegistries.ITEM.getKey(material.item()),
+                        material.tag(), entry.getValue(), available);
+                return ExecutionState.STALE;
             }
         }
         return ExecutionState.CURRENT;
@@ -223,8 +230,8 @@ public final class PlanningStateValidator {
                 || !requests.isCurrent(player.getUUID(), snapshot.requestGeneration())) {
             return false;
         }
-        return revalidateRelevantGraph(player, snapshot, null, dimension, lookupPos,
-                selectedReference, false) == ExecutionState.CURRENT;
+        return revalidateContext(player, snapshot, dimension, lookupPos, selectedReference,
+                false, endpoint -> ExecutionState.CURRENT) == ExecutionState.CURRENT;
     }
 
     /** 只读本次计划相关物品的新鲜库存，不复用同 tick 的完整库存缓存。 */
@@ -299,11 +306,7 @@ public final class PlanningStateValidator {
                 && left.bindingFingerprint().equals(right.bindingFingerprint());
     }
 
-    /**
-     * Preview reuse may ignore unrelated inventory churn, but only when the cached DAG declares
-     * every initial item it consumes and those exact supplies are still present.
-     * Execution revalidates those supplies again before atomically reserving them.
-     */
+    /** 缓存预览只有在原计划的初始材料仍能满足时才可复用；执行前会再核验。 */
     public static boolean sameRelevantState(PlanningSnapshot cached, PlanningSnapshot current,
                                             PlanResponse plan) {
         if (cached.recipeRevision() != current.recipeRevision()
@@ -344,7 +347,7 @@ public final class PlanningStateValidator {
 
     public static Map<StackKey, Long> requiredInitialSupply(PlanGraphView graph) {
         if (graph == null) return Map.of();
-        Map<StackKey, Long> required = new java.util.LinkedHashMap<>();
+        Map<StackKey, Long> required = new LinkedHashMap<>();
         graph.visitInitialAllocations((stack, count) -> mergeRequirement(required, stack, count));
         return java.util.Collections.unmodifiableMap(required);
     }
@@ -413,7 +416,7 @@ public final class PlanningStateValidator {
         return separator < 0 ? String.valueOf(fingerprint) : fingerprint.substring(0, separator);
     }
 
-    /** Stable fingerprint for a backend-neutral selected network. */
+    /** 生成所选存储网络的指纹，与后端实现无关。 */
     public static String networkFingerprint(@Nullable StorageReference reference,
                                              Map<StackKey, Long> available) {
         int inventoryHash = 1;

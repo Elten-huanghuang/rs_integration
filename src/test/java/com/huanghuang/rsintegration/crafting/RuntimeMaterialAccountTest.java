@@ -4,8 +4,18 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.graph.AllocationId;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
+import com.huanghuang.rsintegration.crafting.graph.InputPortId;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
@@ -405,6 +415,64 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
         assertEquals(1L, stock.get(IRON));
         assertEquals(0L, account.count(IRON));
         assertEquals(0, extractions.get());
+        assertEquals(new ExtractionLedger.PlannedMaterialShortage(GOLD, 1L, 0L, 0L),
+                account.admissionShortage());
+
+        stock.put(GOLD, 1L);
+        assertTrue(account.ensure(required, List.of(), player));
+        assertNull(account.admissionShortage());
+    }
+
+    @Test
+    void readOnlyInitialCheckCountsReusableToolsInResonanceButMatchesTheirExactIdentity() {
+        var tool = new ItemStack(Items.IRON_AXE);
+        tool.setDamageValue(3);
+        var worn = tool.copy();
+        worn.setDamageValue(4);
+        var graph = initialPlan(tool, InputConsumption.durability(1), null);
+        var view = mock(ResonanceStorageView.class);
+        when(view.backendId()).thenReturn(BACKEND.value());
+        when(view.storedStacks()).thenReturn(List.of(new ResonanceStorageView.StoredStack(0, tool)),
+                List.of(new ResonanceStorageView.StoredStack(0, worn)));
+
+        try (var resonance = mockStatic(ResonanceCraftingSource.class)) {
+            resonance.when(() -> ResonanceCraftingSource.viewsFor(endpoint, player)).thenReturn(List.of(view));
+            assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, graph,
+                    MaterialSourceSelection.ALL).isEmpty());
+            assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, graph,
+                    MaterialSourceSelection.ALL).isPresent());
+        }
+        verify(view, never()).extractExactView(anyInt(), any(), anyInt(), anyBoolean());
+        assertEquals(0, extractions.get());
+    }
+
+    @Test
+    void readOnlyInitialCheckLeavesUnreadableStockAndExternalQuotesToAdmission() {
+        var material = GOLD.toStack(1);
+        var nativePlan = initialPlan(material, InputConsumption.consumed(), null);
+        var quotedPlan = initialPlan(material, InputConsumption.consumed(), ResourceLocation.parse("test:quote"));
+        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, nativePlan,
+                MaterialSourceSelection.ALL).isPresent());
+        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, quotedPlan,
+                MaterialSourceSelection.ALL).isEmpty());
+
+        doReturn(StorageSnapshotResult.failure(StorageSnapshotStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION))
+                .when(session).snapshotItems(eq(player), eq(Set.of(material.getItem())));
+        assertTrue(MaterialSources.describeKnownInitialShortage(player, endpoint, nativePlan,
+                MaterialSourceSelection.ALL).isEmpty());
+    }
+
+    private static CraftPlanGraph initialPlan(ItemStack stack, InputConsumption consumption, ResourceLocation source) {
+        var node = new NodeId(0);
+        var port = new InputPortId(node, 0);
+        var input = new InputDemand(port, Ingredient.of(stack), 1, consumption, stack);
+        var terminal = new CraftNode(node, ResourceLocation.parse("test:prepare"), "generic", null, 1,
+                List.of(), List.of(), false, null, null, List.of(input), List.of());
+        var material = MaterialKey.of(stack);
+        var allocation = new MaterialAllocation(new AllocationId(0), port,
+                new MaterialSource.InitialPool(material, source), material, 1);
+        return new CraftPlanGraph(CraftPlanGraph.CURRENT_VERSION, List.of(terminal), List.of(allocation),
+                List.of(), List.of(), List.of(node));
     }
 
     @Test

@@ -43,6 +43,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
@@ -54,6 +56,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,6 +81,7 @@ class FoodOrderServiceTest extends BootstrapTest {
     private final Set<ResourceLocation> submittedRecipes = new HashSet<>();
     private final Set<ResourceLocation> unavailable = new HashSet<>();
     private final Set<ResourceLocation> rejected = new HashSet<>();
+    private final Set<ResourceLocation> sharedToolRecipes = new HashSet<>();
     private final Set<UUID> requestIds = new HashSet<>();
     private MockedStatic<FoodOrderService> service;
     private MockedStatic<FoodOrderListService> lists;
@@ -192,7 +196,10 @@ class FoodOrderServiceTest extends BootstrapTest {
             assertNotNull(key, "不能重复提交已消费或已释放的计划");
             assertTrue(time.get() - plannedAt.get(request.planId()) <= limits.planTtlTicks(),
                     "不能在等待机器结束后继续提交过期计划");
-            if (rejected.contains(key.recipeId())) {
+            long planTime = plannedAt.get(request.planId());
+            // 前单仍持有刀，或者它已经用过刀、本计划还保存着旧耐久，两种情况都要重新预检。
+            if (rejected.contains(key.recipeId()) || sharedToolRecipes.contains(key.recipeId())
+                    && orders.values().stream().anyMatch(until -> until > planTime)) {
                 return failure(ConsumerDiagnosticCode.PLAN_STALE);
             }
             int active = (int) orders.values().stream().filter(until -> until > time.get()).count();
@@ -294,6 +301,28 @@ class FoodOrderServiceTest extends BootstrapTest {
         assertEquals(FoodOrderResultPacket.SUCCESS, lastMessage().code());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    void tenOrdersSharingOneToolReplanAfterEachAcceptedOrderSettles(int duration) {
+        var dishes = IntStream.range(0, 10).mapToObj(FoodOrderServiceTest::recipe).toList();
+        RSIntegrationConfig.FOOD_ORDER_MAX_ORDERS_PER_BATCH.set(dishes.size());
+        orderDuration = duration;
+        sharedToolRecipes.addAll(dishes);
+        submitAll(dishes.size());
+        runUntilFinished(2000);
+
+        assertEquals(dishes.size(), inspections.size());
+        for (int index = 0; index < dishes.size(); index++) {
+            assertEquals(dishes.subList(index, dishes.size()), inspections.get(index).recipes().stream()
+                    .map(ConsumerRecipeKey::recipeId).toList());
+        }
+        assertEquals(19, submitCalls);
+        assertEquals(1, peakActive);
+        assertEquals(10, lastMessage().accepted());
+        assertEquals(0, lastMessage().skipped());
+        assertEquals(FoodOrderResultPacket.SUCCESS, lastMessage().code());
+    }
+
     @Test
     void failedFirstBatchDoesNotPreventLaterFoodsFromBeingSubmitted() {
         for (int index = 0; index < 32; index++) unavailable.add(recipe(index));
@@ -315,6 +344,7 @@ class FoodOrderServiceTest extends BootstrapTest {
 
         assertEquals(38, submittedRecipes.size());
         assertEquals(2, lastMessage().skipped());
+        assertEquals(42, submitCalls, "没有新订单获接时，每道失效配方只重新预检一次");
         assertEquals(FoodOrderResultPacket.PARTIAL, lastMessage().code());
     }
 

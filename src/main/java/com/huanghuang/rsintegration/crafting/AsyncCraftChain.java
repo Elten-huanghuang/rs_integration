@@ -536,7 +536,9 @@ public final class AsyncCraftChain {
                 initialQuoteChanged = null;
             }
         } else if ((long) tick - materialAdmissionStartedTick >= GRAPH_RETRY_ABORT_TICKS) {
-            abort("初始材料等待超时", Component.translatable("rsi.async.abort.initial_material_timeout"));
+            var shortage = materialAccount.admissionShortage();
+            String detail = shortage == null ? "" : "：" + shortage.describe();
+            abort("初始材料等待超时" + detail, Component.translatable("rsi.async.abort.initial_material_timeout"));
         } else maybeSendProgress(player, false);
         return false;
     }

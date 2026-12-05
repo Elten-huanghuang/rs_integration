@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import net.minecraft.server.MinecraftServer;
@@ -202,6 +204,27 @@ public final class MaterialSources {
     public record AvailabilityLoad(Map<StackKey, Long> counts, boolean snapshotSuccessful) {
         public AvailabilityLoad {
             counts = Map.copyOf(counts);
+        }
+    }
+
+    /** 用正式取料的口径只读确认缺口。外部报价及读取失败交给正式取料处理。 */
+    public static Optional<String> describeKnownInitialShortage(ServerPlayer player,
+            @Nullable CraftStorageEndpoint endpoint, CraftPlanGraph graph, MaterialSourceSelection sources) {
+        var plan = InitialMaterialPlan.from(graph);
+        var required = new LinkedHashMap<>(plan.materials());
+        required.keySet().removeAll(plan.sourceShares().keySet());
+        if (required.isEmpty()) return Optional.empty();
+
+        var types = new HashSet<Item>();
+        for (MaterialKey key : required.keySet()) types.add(key.item());
+        try (var scope = sources.enter(); var probe = ExtractionLedger.forAcquisition(types)) {
+            probe.setStorageEndpoint(endpoint);
+            plan.reusable().forEach(probe::preferResonanceFor);
+            for (var entry : required.entrySet()) {
+                var shortage = probe.readPlannedShortage(entry.getKey().toStack(1), entry.getValue(), player);
+                if (shortage != null) return Optional.of(shortage.describe());
+            }
+            return Optional.empty();
         }
     }
 
