@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -25,7 +26,13 @@ public interface OperationOutputSource {
         };
     }
 
-    record Handoff(List<ItemStack> stacks, List<OutputAccounting.CollectedOutput> ports) {
+    /** 已归还的错产物只留诊断，不能再次移交给任务。 */
+    record Handoff(List<ItemStack> stacks, List<OutputAccounting.CollectedOutput> ports,
+                   @Nullable String returnedMismatch) {
+        public Handoff(List<ItemStack> stacks, List<OutputAccounting.CollectedOutput> ports) {
+            this(stacks, ports, null);
+        }
+
         public Handoff {
             stacks = List.copyOf(stacks);
             ports = List.copyOf(ports);

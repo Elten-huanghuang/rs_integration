@@ -19,6 +19,7 @@ public final class OperationLifecycle {
     private boolean cleaned;
     private final List<ItemStack> pendingHandoff = new ArrayList<>();
     private OperationOutputSource source;
+    @Nullable private String returnedOutputMismatch;
 
     private OperationOutputSource source() {
         if (source == null) source = prepared.outputSource();
@@ -75,9 +76,12 @@ public final class OperationLifecycle {
         var held = reception.drainStacks();
         pendingHandoff.addAll(held);
         var result = OperationCollection.assess(handoff, contract, operations, captured, held, cumulative);
+        returnedOutputMismatch = result.returnedMismatch();
         pendingHandoff.clear();
         return result;
     }
+
+    @Nullable public String returnedOutputMismatch() { return returnedOutputMismatch; }
 
     public List<ItemStack> drainHeld() { return reception.drainStacks(); }
 
@@ -95,6 +99,7 @@ public final class OperationLifecycle {
     }
 
     private boolean completeOutput(OperationCollection result) {
+        if (result.returnedMismatch() != null) return false;
         if (result.settlement() != null) return result.settlement().complete();
         var expected = prepared.getExpectedProduction();
         if (expected != null) {

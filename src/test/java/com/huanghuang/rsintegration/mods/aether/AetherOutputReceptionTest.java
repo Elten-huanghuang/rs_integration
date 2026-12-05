@@ -45,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -57,6 +58,7 @@ class AetherOutputReceptionTest extends BootstrapTest {
     private TestFreezer furnace;
     private ServerLevel level;
     private ServerPlayer player;
+    private CraftStorageEndpoint endpoint;
     private MockedStatic<ForcedChunkTicketManager> tickets;
 
     @BeforeAll
@@ -90,7 +92,7 @@ class AetherOutputReceptionTest extends BootstrapTest {
         set("myLevel", level);
         set("myPos", POS);
         set("recipe", recipe());
-        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        endpoint = mock(CraftStorageEndpoint.class);
         when(endpoint.extractExact(eq(player), any(ItemStack.class), anyLong(), eq(false)))
                 .thenAnswer(call -> StorageOperationResult.extracted(
                         StorageOperationMode.PERFORM, call.getArgument(2, Long.class), List.of()));
@@ -129,6 +131,25 @@ class AetherOutputReceptionTest extends BootstrapTest {
     }
 
     @Test
+    void oldSlotContentsAreReturnedWithoutCountingAsNewFurnaceOutput() {
+        try (var session = TaskOutputReception.open()) {
+            operation = new OperationLifecycle(delegate, session);
+            furnace.setItem(2, new ItemStack(Items.IRON_INGOT, 2));
+            when(endpoint.insert(eq(player), any(ItemStack.class), eq(false)))
+                    .thenAnswer(call -> StorageOperationResult.inserted(
+                            StorageOperationMode.PERFORM, call.getArgument(1), ItemStack.EMPTY));
+
+            assertTrue(start(2));
+
+            assertTrue(furnace.getItem(2).isEmpty());
+            assertEquals(2, session.current().remaining("aether:furnace:output"));
+            assertTrue(session.drainStacks().isEmpty());
+            verify(endpoint).insert(eq(player), argThat(stack ->
+                    ItemStack.matches(stack, new ItemStack(Items.IRON_INGOT, 2))), eq(false));
+        }
+    }
+
+    @Test
     void partialCollectionAndIncrementalPublicationCannotReturnTheSameResourceTwice() {
         try (var session = TaskOutputReception.open()) {
             operation = new OperationLifecycle(delegate, session);
@@ -159,6 +180,24 @@ class AetherOutputReceptionTest extends BootstrapTest {
             furnace.setItem(2, new ItemStack(Items.IRON_INGOT, 2));
             assertEquals(CraftPhase.DONE, observe(3));
             assertEquals(2, session.drainStacks().get(0).getCount());
+        }
+    }
+
+    @Test
+    void idleFurnaceHandsOffPartialOutputBeforeQuantityIsJudged() {
+        try (var session = TaskOutputReception.open()) {
+            operation = new OperationLifecycle(delegate, session);
+            assertTrue(start(2));
+            furnace.setItem(0, ItemStack.EMPTY);
+            furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+            assertEquals(CraftPhase.WORKING, observe(1));
+            assertEquals(CraftPhase.DONE, observe(2));
+
+            var published = new ArrayList<ItemStack>();
+            assertFalse(operation.finish(player, 2, List::of, published::addAll, null, () -> {}));
+            assertTrue(furnace.getItem(2).isEmpty());
+            assertEquals(1, published.size());
+            assertTrue(ItemStack.matches(new ItemStack(Items.IRON_INGOT), published.get(0)));
         }
     }
 
@@ -291,18 +330,48 @@ class AetherOutputReceptionTest extends BootstrapTest {
     }
 
     @Test
-    void replacedMachineAndWrongNbtDoNotContributeToReception() {
+    void wrongNbtIsReturnedBeforeSettlementAndDoesNotCountEvenIfExpectedOutputAlsoArrives() {
         try (var session = TaskOutputReception.open()) {
             operation = new OperationLifecycle(delegate, session);
             assertTrue(start(1));
+            when(endpoint.insert(eq(player), any(ItemStack.class), eq(false)))
+                    .thenAnswer(call -> StorageOperationResult.inserted(
+                            StorageOperationMode.PERFORM, call.getArgument(1), ItemStack.EMPTY));
             ItemStack tagged = new ItemStack(Items.IRON_INGOT);
             tagged.getOrCreateTag().putString("owner", "other");
-            furnace.setItem(2, tagged);
-            assertEquals(CraftPhase.FAILED, observe(1));
-            assertEquals(1, furnace.getItem(2).getCount());
+            furnace.setItem(2, tagged.copy());
+
+            assertEquals(CraftPhase.WORKING, observe(1));
+            assertTrue(furnace.getItem(2).isEmpty());
             assertTrue(session.drainStacks().isEmpty());
-            assertEquals(CraftPhase.FAILED,
-                    delegate.observeMachineCraft(level, new TestFreezer()).phase());
+            verify(endpoint).insert(eq(player), argThat(stack -> ItemStack.matches(stack, tagged)), eq(false));
+
+            furnace.setItem(0, ItemStack.EMPTY);
+            furnace.setItem(2, new ItemStack(Items.IRON_INGOT));
+            assertEquals(CraftPhase.WORKING, observe(2));
+            assertEquals(CraftPhase.DONE, observe(3));
+            var published = new ArrayList<ItemStack>();
+            assertFalse(operation.finish(player, 1, List::of, published::addAll, null, () -> {}));
+            assertNotNull(operation.returnedOutputMismatch());
+            assertEquals(1, published.size());
+            assertTrue(ItemStack.matches(new ItemStack(Items.IRON_INGOT), published.get(0)));
+        }
+    }
+
+    @Test
+    void replacedFurnaceIsNotCapturedEvenWhenItsOutputMatchesTheRecipe() {
+        try (var session = TaskOutputReception.open()) {
+            operation = new OperationLifecycle(delegate, session);
+            assertTrue(start(1));
+            var replacement = new TestFreezer();
+            replacement.setItem(2, new ItemStack(Items.IRON_INGOT));
+            when(level.getBlockEntity(POS)).thenReturn(replacement);
+
+            assertEquals(CraftPhase.FAILED, operation.poll(level).phase());
+            operation.recover(player, "replaced furnace");
+
+            assertTrue(session.drainStacks().isEmpty());
+            assertEquals(1, replacement.getItem(2).getCount());
         }
     }
 

@@ -5,7 +5,9 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.MachineSlotExtraction;
 import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
+import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -15,7 +17,7 @@ import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.reflection.probes.CrockPotReflection;
+import com.sihenzhang.crockpot.block.entity.CrockPotBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -31,10 +33,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.common.ForgeHooks;
-import net.minecraftforge.items.ItemHandlerHelper;
 import org.jetbrains.annotations.NotNull;
 import javax.annotation.Nullable;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -42,13 +42,12 @@ import java.util.Arrays;
 import static com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory.getBlockPotLevel;
 import static com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory.getItemHandler;
 
-/** Batch delegate for Crock Pot cooking recipes (all pot levels). */
+/** 执行各等级烹饪锅的批量合成。 */
 public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public BatchConcurrencyCapabilities concurrencyCapabilities() {
-        // Each pot owns its input/output slots; the chain reserves one recipe
-        // operation per worker before any physical insertion occurs.
+        // 每口锅独占自己的输入和产物槽，合成链先为每口锅预留一次合成用料。
         return BatchConcurrencyCapabilities.machineSlot();
     }
 
@@ -57,17 +56,18 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     private ResourceKey<Level> myDim;
     private BlockPos myPos;
     private Recipe<?> recipe;
-    private boolean craftDone;
-    private int potLevel;        // block's actual pot level (input slot count)
-    private int recipeMinLevel;  // recipe's minimum required pot level
+    private int inputSlots;
+    private int recipeMinTier;
     private ItemStack suppliedFuelType = ItemStack.EMPTY;
     private int suppliedFuelCount;
     private ItemStack baselineFuel = ItemStack.EMPTY;
     private ItemStack[] suppliedInputTypes = new ItemStack[0];
     private int[] suppliedInputCounts = new int[0];
-    private boolean inventoryLease;
+    @Nullable
+    private CrockPotBlockEntity leasedPot;
+    private final SlotOutputReception slotOutput = new SlotOutputReception();
 
-    // Food-value category constraint state
+    // 食材属性的上下限
     private boolean hasCatConstraints;
     private final float[] catMins = new float[CrockPotRecipeHandler.CAT_COUNT];
     private final float[] catMaxs = new float[CrockPotRecipeHandler.CAT_COUNT];
@@ -82,6 +82,8 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         }
         this.myLevel = level;
         this.myDim = level.dimension();
+        this.machineDim = myDim.location();
+        this.machineServer = level.getServer();
         this.myPos = pos;
         this.player = player;
         if (storageEndpoint() == null) {
@@ -94,31 +96,23 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
         this.recipe = found;
-        this.craftDone = false;
-        this.suppliedFuelType = ItemStack.EMPTY;
-        this.suppliedFuelCount = 0;
-        this.recipeMinLevel = CrockPotRecipeHandler.getPotLevel(found);
-        this.potLevel = getBlockPotLevel(level, pos);
-        if (potLevel <= 0) this.potLevel = recipeMinLevel;
+        this.recipeMinTier = CrockPotRecipeHandler.getMinimumPotTier(found);
         resetInventoryOwnership();
 
-        if (potLevel < recipeMinLevel) {
+        if (!(level.getBlockEntity(pos) instanceof CrockPotBlockEntity pot) || pot.isCooking()) return false;
+        if (pot.getPotLevel() < recipeMinTier) {
             player.sendSystemMessage(Component.translatable(
-                    "rsi.crockpot.error.pot_level_too_low", recipeMinLevel, potLevel));
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Block potLevel={} < recipeMinLevel={} for {}",
-                    potLevel, recipeMinLevel, recipeId);
+                    "rsi.crockpot.error.pot_level_too_low", recipeMinTier, pot.getPotLevel()));
             return false;
         }
 
-        BlockEntity be = level.getBlockEntity(pos);
-        IItemHandler inventory = be != null && CrockPotReflection.crockPotBEClass.isInstance(be)
-                ? getItemHandler(be) : null;
-        if (inventory == null || inventory.getSlots() < potLevel + 2) return false;
-        for (int slot = 0; slot < potLevel; slot++) {
+        IItemHandler inventory = getItemHandler(pot);
+        if (inventory == null || inventory.getSlots() < 3) return false;
+        this.inputSlots = inventory.getSlots() - 2;
+        for (int slot = 0; slot < inputSlots; slot++) {
             if (!inventory.getStackInSlot(slot).isEmpty()) return false;
         }
 
-        // Parse category constraints
         this.hasCatConstraints = CrockPotRecipeHandler.hasCategoryConstraints(found);
         if (hasCatConstraints) {
             float[][] constraints = CrockPotRecipeHandler.parseCategoryConstraints(found);
@@ -126,8 +120,8 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             System.arraycopy(constraints[1], 0, catMaxs, 0, CrockPotRecipeHandler.CAT_COUNT);
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CrockPot] validateAndInit OK: recipe={} blockPotLevel={} recipeMinLevel={} hasCatConstraints={}",
-                recipeId, potLevel, recipeMinLevel, hasCatConstraints);
+        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CrockPot] validateAndInit OK: recipe={} potTier={} inputSlots={} hasCatConstraints={}",
+                recipeId, pot.getPotLevel(), inputSlots, hasCatConstraints);
         return true;
     }
 
@@ -136,7 +130,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     private CrockPotCategoryPlanning.Context categoryContext() {
-        return CrockPotCategoryPlanning.capture(materialAccess(), recipe, null, storageEndpoint(), player, myLevel, potLevel);
+        return CrockPotCategoryPlanning.capture(materialAccess(), recipe, null, storageEndpoint(), player, myLevel, inputSlots);
     }
 
     @Override
@@ -167,6 +161,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             ledger.setStorageEndpoint(storageEndpoint());
             List<ItemStack> materials = new ArrayList<>();
 
+            // 提交前退出时，账本会在关闭时撤销预留。
             if (hasCatConstraints) {
                 // 固定原料允许补产；补位按规划选定的库存身份预留。
                 var plan = CrockPotCategoryPlanning.solve(categoryContext());
@@ -176,13 +171,13 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                     if (!blocked.isEmpty()) {
                         player.sendSystemMessage(Component.literal(blocked));
                     }
-                    return false; // ledger auto-rollback via close()
+                    return false;
                 }
                 for (IngredientSpec spec : plan.fixed()) {
                     if (spec.isEmpty()) continue;
                     ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
                             player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
-                    if (reserved.isEmpty()) return false; // ledger auto-rollback via close()
+                    if (reserved.isEmpty()) return false;
                     materials.add(reserved.copy());
                 }
                 for (ItemStack want : plan.filler()) {
@@ -190,24 +185,24 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                     ItemStack reserved = endpoint == null ? ItemStack.EMPTY
                             : ledger.reserveFromEndpoint(
                                     CrockPotCategoryPlanning.ingredient(want), 1, endpoint, player);
-                    if (reserved.isEmpty()) return false; // network changed, auto-rollback
+                    if (reserved.isEmpty()) return false;
                     materials.add(reserved.copy());
                 }
             } else {
-                // Non-category recipes: fixed ingredients (padded with config filler).
+                // 没有属性限制的配方使用固定原料，空槽用配置的材料补齐。
                 List<IngredientSpec> specs = getIngredients();
                 if (specs != null) {
                     for (IngredientSpec spec : specs) {
                         if (spec.isEmpty()) continue;
                         ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
                                 player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
-                        if (reserved.isEmpty()) return false; // ledger auto-rollback via close()
+                        if (reserved.isEmpty()) return false;
                         materials.add(reserved.copy());
                     }
                 }
             }
 
-            // All reservations done — commit (performs actual extraction)
+            // 各项预留完成后提交账本，实际取出材料。
             if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
 
             this.usingSharedLedger = false;
@@ -234,13 +229,12 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = shared;
-        this.craftDone = false;
 
         long requestedSlots = materials.stream()
                 .filter(stack -> !stack.isEmpty())
                 .mapToLong(ItemStack::getCount)
                 .sum();
-        if (requestedSlots != potLevel) return false;
+        if (requestedSlots != inputSlots) return false;
 
         if (!myLevel.hasChunkAt(myPos)) return false;
 
@@ -249,19 +243,19 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] BlockEntity missing at {}", myPos);
             return false;
         }
-        if (!CrockPotReflection.crockPotBEClass.isInstance(be)) {
+        if (!(be instanceof CrockPotBlockEntity pot)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Wrong BE type: {}", be.getClass().getName());
             return false;
         }
 
         IItemHandler itemHandler = getItemHandler(be);
-        int expectedSlots = potLevel + 2; // input + fuel + output
-        if (itemHandler == null || itemHandler.getSlots() < expectedSlots) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Item handler too small: {} < {}",
+        int expectedSlots = inputSlots + 2;
+        if (itemHandler == null || itemHandler.getSlots() != expectedSlots) {
+            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Unexpected item handler size: {}, expected {}",
                     itemHandler != null ? itemHandler.getSlots() : 0, expectedSlots);
             return false;
         }
-        if (!hasStorageAccess() || !acquireInventory(itemHandler, be)) return false;
+        if (!hasStorageAccess() || pot.getPotLevel() < recipeMinTier || !acquireInventory(itemHandler, pot)) return false;
 
         int simulatedSlot = 0;
         for (ItemStack material : materials) {
@@ -276,14 +270,14 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
         forceChunkLoad(true);
 
-        // Place materials into input slots — each item occupies one slot
+        // 每份食材单独占一个输入槽。
         int slot = 0;
         for (ItemStack mat : materials) {
             if (mat.isEmpty()) continue;
             int count = mat.getCount();
             for (int i = 0; i < count; i++) {
-                if (slot >= potLevel) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Too many items for potLevel={}", potLevel);
+                if (slot >= inputSlots) {
+                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Too many items for inputSlots={}", inputSlots);
                     break;
                 }
                 ItemStack single = mat.copyWithCount(1);
@@ -291,7 +285,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                 if (!remainder.isEmpty()) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Failed to insert into slot {}: {}", slot,
                             remainder);
-                    return rollbackRejectedStart(itemHandler, be);
+                    return rollbackRejectedStart(pot);
                 }
                 suppliedInputTypes[slot] = single.copyWithCount(1);
                 suppliedInputCounts[slot]++;
@@ -300,12 +294,11 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         }
         be.setChanged();
 
-        // Fuel is outside the material ledger. Fill the slot so short-burning
-        // fallback fuels cannot strand an otherwise valid asynchronous craft.
+        // 燃料单独结算。提前补足所需数量，避免短效燃料烧完后停煮。
         boolean fuelReady = topUpFuel(itemHandler);
-        if (!fuelReady && !isBurning(be)) {
+        if (!fuelReady && !pot.isBurning()) {
             player.sendSystemMessage(Component.translatable("rsi.crockpot.no_fuel"));
-            return rollbackRejectedStart(itemHandler, be);
+            return rollbackRejectedStart(pot);
         }
         be.setChanged();
         markCraftStarted();
@@ -314,41 +307,19 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         return true;
     }
 
-    @Override
-    protected boolean isMachineCraftFinished(ServerLevel level, BlockEntity be) {
-        if (!CrockPotReflection.crockPotBEClass.isInstance(be))
-            return false;
-
-        IItemHandler itemHandler = getItemHandler(be);
-        if (itemHandler == null) return false;
-
-        int outputSlot = potLevel + 1;
-        ItemStack output = itemHandler.getStackInSlot(outputSlot);
-        if (output.isEmpty()) return false;
-
-        ExpectedProduction expected = getExpectedProduction();
-        return expected != null
-                && ItemStack.isSameItem(output, expected.item())
-                && output.getCount() >= expected.count();
-    }
-
     @NotNull
     @Override
     protected CraftObservation observeMachineCraft(@NotNull ServerLevel level, @NotNull BlockEntity be) {
-        IItemHandler observedHandler = getItemHandler(be);
-        if (observedHandler != null) {
-            ItemStack visibleOutput = observedHandler.getStackInSlot(potLevel + 1);
-            if (!visibleOutput.isEmpty() && !isExpectedOutput(visibleOutput)) {
-                return failObservation("Crock Pot output slot contains another item");
-            }
-        }
-        if (isMachineCraftFinished(level, be)) return doneObservation();
+        CrockPotBlockEntity pot = leasedPot;
+        if (pot == null || be != pot) return failObservation("Crock Pot changed during cooking");
 
-        IItemHandler itemHandler = getItemHandler(be);
-        if (itemHandler == null || itemHandler.getSlots() < potLevel + 2) {
+        IItemHandler itemHandler = getItemHandler(pot);
+        if (itemHandler == null || itemHandler.getSlots() != inputSlots + 2) {
             return failObservation("Crock Pot item handler unavailable");
         }
-        if (!isBurning(be)) {
+        // 锅一次出完一整份，产物出现后就可以交接，品类和数量留给结算。
+        if (!itemHandler.getStackInSlot(inputSlots + 1).isEmpty()) return doneObservation();
+        if (!pot.isBurning()) {
             if (topUpFuel(itemHandler)) {
                 be.setChanged();
             } else {
@@ -359,41 +330,44 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.single(this::takeResult, outputContract());
+        return this::collectFinishedOutput;
     }
 
-    private ItemStack takeResult(ServerPlayer player) {
+    private OperationOutputSource.Handoff collectFinishedOutput(ServerPlayer player) {
+        List<ItemStack> accepted = new ArrayList<>();
+        ExpectedProduction expected = getExpectedProduction();
+        slotOutput.receive(extractOutput(), expected, IBatchDelegate::matchesProducedItem,
+                accepted::add, stack -> returnPhysicalItem(player, stack));
+        return slotOutput.finish(accepted, outputContract());
+    }
+
+    private List<ItemStack> extractOutput() {
+        if (myLevel == null || !myLevel.hasChunkAt(myPos)) return List.of();
         BlockEntity be = myLevel.getBlockEntity(myPos);
-        if (be == null) return ItemStack.EMPTY;
+        if (be == null || be != leasedPot || be.isRemoved()) return List.of();
 
         IItemHandler itemHandler = getItemHandler(be);
-        if (itemHandler == null) return ItemStack.EMPTY;
+        if (itemHandler == null || itemHandler.getSlots() != inputSlots + 2) return List.of();
 
-        ItemStack visible = itemHandler.getStackInSlot(potLevel + 1);
-        if (!isExpectedOutput(visible)) return ItemStack.EMPTY;
-        ExpectedProduction expected = getExpectedProduction();
-        int amount = expected == null ? visible.getCount()
-                : Math.min(visible.getCount(), expected.count());
-        ItemStack result = itemHandler.extractItem(potLevel + 1, amount, false);
-        be.setChanged();
-        craftDone = true;
+        List<ItemStack> result = MachineSlotExtraction.extractVisibleContents(itemHandler, inputSlots + 1);
+        if (!result.isEmpty()) be.setChanged();
         return result;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        recordFailureRecoveredInputs(clearMachineSlotsAndRefund(true));
+        recordFailureRecoveredInputs(clearMachineSlotsAndRefund(be));
         forceChunkLoad(false);
-        craftDone = false;
         resetInventoryOwnership();
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
         if (!markTerminalCleanup()) return;
+        if (myLevel != null && myLevel.hasChunkAt(myPos)) {
+            clearMachineSlotsAndRefund(myLevel.getBlockEntity(myPos));
+        }
         forceChunkLoad(false);
-        clearMachineSlotsAndRefund(false);
-        craftDone = false;
         resetInventoryOwnership();
         resetState();
     }
@@ -405,11 +379,11 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     @Override
     public ExpectedProduction getExpectedProduction() {
         ItemStack result = recipe == null || myLevel == null ? ItemStack.EMPTY
-                : ModRecipeHandlers.tryGetResultItem(recipe, myLevel.registryAccess());
+                : CrockPotRecipeHandler.declaredOutput(recipe, myLevel.registryAccess());
         return result.isEmpty() ? null : new ExpectedProduction(result, result.getCount());
     }
 
-    /** Build a message listing categories whose max=0 block all available items. */
+    /** 列出上限为零、不允许加入的食材属性。 */
     private String buildBlockedCategoriesMessage() {
         String[] names = {"MEAT", "MONSTER", "FISH", "EGG", "FRUIT",
                 "VEGGIE", "DAIRY", "SWEETENER", "FROZEN", "INEDIBLE"};
@@ -424,21 +398,15 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         return "§7Blocked (max=0): " + sb;
     }
 
-    // ── ingredient extraction (no filler for category recipes) ───
-
     private List<IngredientSpec> getIngredients() {
-        // For category-constraint recipes, only extract the actual required
-        // ingredients — remaining slots are filled by food-value selection.
-        // For non-category recipes, include filler items as usual, padding to
-        // the block's REAL input-slot count (this.potLevel, set from the block
-        // in validateAndInit) — the pot won't cook until every input slot is
-        // filled. Falls back to the fixed slot count if potLevel is unset.
+        // 有属性限制时，空槽另按食材属性补齐。其他配方在这里补到实际槽数，
+        // 因为烹饪锅必须填满输入槽才会开煮。未取得实际槽数时使用默认值。
         boolean pad = !hasCatConstraints;
-        int targetSlots = potLevel > 0 ? potLevel : CrockPotRecipeHandler.INPUT_SLOT_COUNT;
+        int targetSlots = inputSlots > 0 ? inputSlots : CrockPotRecipeHandler.INPUT_SLOT_COUNT;
         return CrockPotRecipeHandler.getSpecificIngredients(recipe, pad, targetSlots);
     }
 
-    // ── plan warnings ────────────────────────────────────────────
+    // ── 合成预览提示 ────────────────────────────────────────────
 
     public static void addFuelIfNeeded(@Nullable String recipeModTypeId,
                                        Map<Item, Long> itemAvailable,
@@ -447,7 +415,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                                        long requiredBurnUnits) {
         if (!"crockpot".equals(recipeModTypeId)) return;
 
-        // Match recursive-plan fuel selection to runtime auto-refueling.
+        // 预览的燃料优先顺序与执行时一致。
         Item preferred = null;
         for (String id : RSIntegrationConfig.CROCKPOT_FUEL_PRIORITY.get()) {
             ResourceLocation rl = ResourceLocation.tryParse(id);
@@ -479,8 +447,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         List<Component> warnings = new ArrayList<>();
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         int blockPotLevel = getBlockPotLevel(level, pos);
-        // Fall back to the fixed input-slot count (not the recipe's potLevel,
-        // which is only the pot-tier gate) when no specific machine is selected.
+        // 未指定锅时使用默认输入槽数；配方的锅等级只表示最低等级要求。
         if (blockPotLevel <= 0) blockPotLevel = CrockPotRecipeHandler.INPUT_SLOT_COUNT;
         int slotReqs = CrockPotRecipeHandler.countSlotRequirements(recipe);
         int remaining = blockPotLevel - slotReqs;
@@ -521,20 +488,10 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     private static String getCategoryName(int ordinal) {
-        // Names match FoodCategory enum: MEAT, MONSTER, FISH, EGG, FRUIT,
-        // VEGGIE, DAIRY, SWEETENER, FROZEN, INEDIBLE
+        // 名称与模组 FoodCategory 枚举的顺序一致。
         String[] names = {"MEAT", "MONSTER", "FISH", "EGG", "FRUIT",
                 "VEGGIE", "DAIRY", "SWEETENER", "FROZEN", "INEDIBLE"};
         return ordinal >= 0 && ordinal < names.length ? names[ordinal] : "?";
-    }
-
-    private static boolean isBurning(BlockEntity be) {
-        try {
-            Method m = be.getClass().getMethod("isBurning");
-            return (boolean) m.invoke(be);
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private static boolean isFuel(ItemStack stack) {
@@ -543,7 +500,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     private boolean topUpFuel(IItemHandler handler) {
-        int fuelSlot = potLevel;
+        int fuelSlot = inputSlots;
         ItemStack current = handler.getStackInSlot(fuelSlot);
         if (!current.isEmpty() && !isFuel(current)) return false;
 
@@ -609,102 +566,83 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         return selected != null ? selected : ItemStack.EMPTY;
     }
 
-    private List<ItemStack> clearMachineSlotsAndRefund(boolean failureCleanup) {
+    private List<ItemStack> clearMachineSlotsAndRefund(@Nullable BlockEntity be) {
         List<ItemStack> recoveredInputs = new ArrayList<>();
-        if (!myLevel.hasChunkAt(myPos)) return recoveredInputs;
-        BlockEntity be = myLevel.getBlockEntity(myPos);
-        if (be == null) return recoveredInputs;
-        if (!CrockPotReflection.crockPotBEClass.isInstance(be))
-            return recoveredInputs;
+        CrockPotBlockEntity pot = leasedPot;
+        if (pot == null || be != pot || pot.isRemoved()) return recoveredInputs;
 
-        IItemHandler handler = getItemHandler(be);
-        if (handler == null || handler.getSlots() < potLevel + 2) return recoveredInputs;
+        IItemHandler handler = getItemHandler(pot);
+        if (handler == null || handler.getSlots() != inputSlots + 2) return recoveredInputs;
 
-        if (!inventoryLease) return recoveredInputs;
-        for (int slot = 0; slot < potLevel; slot++) {
+        for (int slot = 0; slot < inputSlots; slot++) {
             ItemStack current = handler.getStackInSlot(slot);
             int removable = MachineSlotOwnershipPolicy.removableAddedCount(
                     ItemStack.EMPTY, suppliedInputTypes[slot], suppliedInputCounts[slot], current);
             if (removable <= 0) continue;
             ItemStack s = handler.extractItem(slot, removable, false);
             if (!s.isEmpty()) recoveredInputs.add(s.copy());
-            if (!s.isEmpty() && !usingSharedLedger) refundToRSNetwork(s);
+            if (!s.isEmpty() && !usingSharedLedger) returnPhysicalItem(player, s);
         }
-        ItemStack visibleOut = handler.getStackInSlot(potLevel + 1);
-        if (!failureCleanup && !visibleOut.isEmpty() && isExpectedOutput(visibleOut)) {
-            ItemStack out = handler.extractItem(potLevel + 1, visibleOut.getCount(), false);
-            if (!out.isEmpty() && !usingSharedLedger) refundToRSNetwork(out);
+        // 产物槽在开始时已腾空。无论烹饪锅实际选中哪道菜，都要回收实物，
+        // 但不能把它交给订单当作目标产物，也不能按它补退已消耗的原料。
+        for (ItemStack output : MachineSlotExtraction.extractVisibleContents(handler, inputSlots + 1)) {
+            returnPhysicalItem(player, output);
         }
-        refundSuppliedFuel(handler);
-        be.setChanged();
+        // 中途取消时保留仍在使用的燃料，让锅中的菜煮完。
+        if (!pot.isCooking()) refundSuppliedFuel(handler);
+        pot.setChanged();
         return recoveredInputs;
     }
 
-    private boolean rollbackRejectedStart(IItemHandler handler, BlockEntity be) {
-        clearMachineSlotsAndRefund(false);
-        be.setChanged();
+    private boolean rollbackRejectedStart(CrockPotBlockEntity pot) {
+        clearMachineSlotsAndRefund(pot);
         forceChunkLoad(false);
         resetInventoryOwnership();
         return false;
     }
 
     private void refundSuppliedFuel(IItemHandler handler) {
-        ItemStack current = handler.getStackInSlot(potLevel);
+        ItemStack current = handler.getStackInSlot(inputSlots);
         int refundable = MachineSlotOwnershipPolicy.removableAddedCount(
                 baselineFuel, suppliedFuelType, suppliedFuelCount, current);
         if (refundable > 0) {
-            ItemStack refund = handler.extractItem(potLevel, refundable, false);
+            ItemStack refund = handler.extractItem(inputSlots, refundable, false);
             if (!refund.isEmpty()) {
                 ItemStack remainder = refundMaterial(player, refund);
-                if (!remainder.isEmpty()) refundToRSNetwork(remainder);
+                if (!remainder.isEmpty()) returnPhysicalItem(player, remainder);
             }
         }
         suppliedFuelType = ItemStack.EMPTY;
         suppliedFuelCount = 0;
     }
 
-    private boolean acquireInventory(IItemHandler handler, BlockEntity be) {
-        if (inventoryLease) return false;
-        for (int slot = 0; slot < potLevel; slot++) {
+    private boolean acquireInventory(IItemHandler handler, CrockPotBlockEntity pot) {
+        // 锅开煮时已消耗输入，输入与产物槽都空也不代表空闲。
+        if (leasedPot != null || pot.isCooking()) return false;
+        for (int slot = 0; slot < inputSlots; slot++) {
             if (!handler.getStackInSlot(slot).isEmpty()) return false;
         }
-        ItemStack output = handler.getStackInSlot(potLevel + 1);
-        if (!output.isEmpty()) {
-            ItemStack removed = handler.extractItem(potLevel + 1, output.getCount(), false);
-            if (removed.isEmpty()) return false;
-            refundToRSNetwork(removed);
-            be.setChanged();
-        }
-        if (!handler.getStackInSlot(potLevel + 1).isEmpty()) return false;
-        baselineFuel = handler.getStackInSlot(potLevel).copy();
-        suppliedInputTypes = new ItemStack[potLevel];
-        suppliedInputCounts = new int[potLevel];
+        List<ItemStack> priorOutput = MachineSlotExtraction.extractVisibleContents(handler, inputSlots + 1);
+        if (!priorOutput.isEmpty()) pot.setChanged();
+        for (ItemStack output : priorOutput) returnPhysicalItem(player, output);
+        if (!handler.getStackInSlot(inputSlots + 1).isEmpty()) return false;
+        baselineFuel = handler.getStackInSlot(inputSlots).copy();
+        suppliedInputTypes = new ItemStack[inputSlots];
+        suppliedInputCounts = new int[inputSlots];
         Arrays.fill(suppliedInputTypes, ItemStack.EMPTY);
         suppliedFuelType = ItemStack.EMPTY;
         suppliedFuelCount = 0;
-        inventoryLease = true;
+        leasedPot = pot;
         return true;
     }
 
-    private boolean isExpectedOutput(ItemStack stack) {
-        ExpectedProduction expected = getExpectedProduction();
-        return expected != null && IBatchDelegate.matchesProducedItem(stack, expected.item());
-    }
-
     private void resetInventoryOwnership() {
-        inventoryLease = false;
+        leasedPot = null;
         baselineFuel = ItemStack.EMPTY;
         suppliedFuelType = ItemStack.EMPTY;
         suppliedFuelCount = 0;
         suppliedInputTypes = new ItemStack[0];
         suppliedInputCounts = new int[0];
-    }
-
-    private void refundToRSNetwork(ItemStack stack) {
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        }
     }
 
     private void forceChunkLoad(boolean load) {

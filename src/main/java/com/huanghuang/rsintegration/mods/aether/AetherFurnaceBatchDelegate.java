@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.mods.aether;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import java.util.Arrays;
+import java.util.function.Consumer;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import net.minecraftforge.items.ItemHandlerHelper;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
@@ -15,9 +15,11 @@ import com.huanghuang.rsintegration.crafting.batch.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
+import com.huanghuang.rsintegration.crafting.batch.MachineSlotExtraction;
 import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
+import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -135,7 +137,8 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     private BlockPos myPos;
     private Recipe<?> recipe;
     private boolean isIncubator;
-    private boolean inventoryLease;
+    @Nullable private BlockEntity leasedInventory;
+    private final SlotOutputReception slotOutput = new SlotOutputReception();
     private ItemStack baselineFuel = ItemStack.EMPTY;
     private ItemStack suppliedInput = ItemStack.EMPTY;
     private int suppliedInputCount;
@@ -145,8 +148,6 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     private int activeOperations = 1;
     private int receptionIdleTicks;
     private long lastReceptionIdleTick = Long.MIN_VALUE;
-    @Nullable
-    private AbstractFurnaceBlockEntity receptionFurnace;
 
     @Override
     public boolean acceptsFixedOutput() {
@@ -197,11 +198,10 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         return false;
     }
 
-    private void prepareFurnaceOutputBatch(BlockEntity be, int operations) {
+    private void prepareFurnaceOutputBatch(int operations) {
         if (!acceptsFixedOutput()) return;
         receptionIdleTicks = 0;
         lastReceptionIdleTick = Long.MIN_VALUE;
-        receptionFurnace = (AbstractFurnaceBlockEntity) be;
         ItemStack result = resultItem();
         long amount = (long) result.getCount() * operations;
         prepareOutputBatch(List.of(new TaskOutputReception.Demand("aether:furnace:output",
@@ -209,14 +209,16 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     }
 
     private boolean receivedAndPhysicallyIdle(AbstractFurnaceBlockEntity furnace) {
-        boolean idle = furnace == receptionFurnace && furnace.getItem(0).isEmpty()
+        boolean idle = furnace == leasedInventory && furnace.getItem(0).isEmpty()
                 && furnace instanceof AbstractFurnaceAccessor timer
                 && timer.rsi$getCookingProgress() <= 0;
         long tick = myLevel.getGameTime();
         if (!idle) receptionIdleTicks = 0;
         else if (tick != lastReceptionIdleTick) receptionIdleTicks = Math.min(2, receptionIdleTicks + 1);
         lastReceptionIdleTick = tick;
-        return outputBatch() != null && outputBatch().complete() && receptionIdleTicks >= 2;
+        // 确认炉子已经停工且实际交过货，整批数量由结算层核对。
+        var batch = outputBatch();
+        return receptionIdleTicks >= 2 && (slotOutput.hasCapturedOutput() || batch != null && batch.complete());
     }
 
     @Override
@@ -489,7 +491,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
             forceChunkLoad(false);
             return false;
         }
-        prepareFurnaceOutputBatch(be, batchInput.operations());
+        prepareFurnaceOutputBatch(batchInput.operations());
         ItemStack remainder = handler.insertItem(0, toInsert, false);
         suppliedInput = toInsert.copyWithCount(1);
         suppliedInputCount = toInsert.getCount() - remainder.getCount();
@@ -560,17 +562,11 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     @NotNull
     protected CraftObservation observeMachineCraft(@NotNull ServerLevel level,
                                                     @NotNull BlockEntity be) {
-        if (outputBatch() != null && be != receptionFurnace) {
+        if (be != leasedInventory) {
             return failObservation("Aether furnace block entity replaced");
         }
-        if (be instanceof AbstractFurnaceBlockEntity furnace) {
-            ItemStack output = furnace.getItem(2);
-            if (!output.isEmpty() && !matchesExpectedOutput(output)) {
-                return failObservation("Aether furnace output slot contains another item");
-            }
-            if (outputBatch() != null) {
-                return receivedAndPhysicallyIdle(furnace) ? doneObservation() : workingObservation();
-            }
+        if (outputBatch() != null && be instanceof AbstractFurnaceBlockEntity furnace) {
+            return receivedAndPhysicallyIdle(furnace) ? doneObservation() : workingObservation();
         }
         return super.observeMachineCraft(level, be);
     }
@@ -581,11 +577,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
             return observeMachineCraft(level, be).phase() == CraftPhase.DONE;
         }
         if (be instanceof AbstractFurnaceBlockEntity furnace) {
-            // Output may already have been extracted after the input was consumed.
-            ExpectedProduction expected = getExpectedProduction();
-            ItemStack output = furnace.getItem(2);
-            if (expected != null && matchesExpectedOutput(output)
-                    && output.getCount() >= expected.count()) return true;
+            // 逐份加工，输入尚未耗尽时，即使产物槽已有物品也继续等待。
             return furnace.getItem(0).isEmpty();
         }
 
@@ -605,66 +597,57 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     private void transferAvailable(ServerLevel playerLevel) {
         if (outputBatch() == null || outputBatch().closed() || myLevel == null || !myLevel.hasChunkAt(myPos)) return;
         if (myLevel.getBlockEntity(myPos) instanceof AbstractFurnaceBlockEntity furnace
-                && furnace == receptionFurnace && !furnace.isRemoved()) collectFurnaceOutput(furnace);
+                && furnace == leasedInventory) collectFurnaceOutput(furnace, production::hold);
     }
 
     @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.incremental(this::transferAvailable,
-                OperationOutputSource.port(this::takeResult, "aether:furnace:output", OutputContract.Source.SLOT));
+        return OperationOutputSource.incremental(this::transferAvailable, this::collectFinishedOutput);
     }
 
-    private ItemStack takeResult(ServerPlayer player) {
-        if (!myLevel.hasChunkAt(myPos)) return ItemStack.EMPTY;
-        BlockEntity be = myLevel.getBlockEntity(myPos);
-        if (be == null) return ItemStack.EMPTY;
-
-        if (be instanceof AbstractFurnaceBlockEntity furnace) {
-            if (outputBatch() != null && furnace != receptionFurnace) return ItemStack.EMPTY;
-            ItemStack result = collectFurnaceOutput(furnace);
-            if (production != null) production.finishBatch();
-            return result;
+    private OperationOutputSource.Handoff collectFinishedOutput(ServerPlayer player) {
+        List<ItemStack> accepted = new ArrayList<>();
+        if (myLevel.hasChunkAt(myPos) && myLevel.getBlockEntity(myPos) instanceof AbstractFurnaceBlockEntity furnace) {
+            collectFurnaceOutput(furnace, stack -> receiveDirectOutput(stack, accepted));
         }
-
-        // Incubator: no item output
-        return ItemStack.EMPTY;
+        if (production != null) production.finishBatch();
+        return slotOutput.finish(accepted, outputContract());
     }
 
-    private ItemStack collectFurnaceOutput(AbstractFurnaceBlockEntity furnace) {
-        ItemStack visible = furnace.getItem(2);
-        if (!matchesExpectedOutput(visible)) return ItemStack.EMPTY;
+    private void collectFurnaceOutput(AbstractFurnaceBlockEntity furnace, Consumer<ItemStack> accept) {
         ExpectedProduction expected = getExpectedProduction();
-        int amount = outputBatch() != null || expected == null ? visible.getCount()
-                : Math.min(visible.getCount(), expected.count());
-        ItemStack result = visible.copyWithCount(amount);
-        ItemStack retained = visible.copy();
-        retained.shrink(amount);
-        furnace.setItem(2, retained.isEmpty() ? ItemStack.EMPTY : retained);
-        furnace.setChanged();
-        List<ItemStack> legacyResults = new ArrayList<>(1);
-        receiveDirectOutput(result, legacyResults);
-        return legacyResults.isEmpty() ? ItemStack.EMPTY : legacyResults.get(0);
+        slotOutput.receive(extractOutput(furnace), expected, this::matchesOutputIdentity, accept,
+                stack -> returnPhysicalItem(player, stack));
+    }
+
+    private List<ItemStack> extractOutput(AbstractFurnaceBlockEntity furnace) {
+        if (isIncubator || furnace != leasedInventory || furnace.isRemoved()) return List.of();
+        IItemHandler inventory = getInventory(furnace);
+        if (inventory == null) return List.of();
+        List<ItemStack> result = MachineSlotExtraction.extractVisibleContents(inventory, 2);
+        if (!result.isEmpty()) furnace.setChanged();
+        return result;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        // Clear machine slots to prevent item duplication.
-        // In the shared-ledger (chain) path the chain already refunded materials
-        // via refundCommitted(), so we just void the machine slots.
-        // In the private-ledger (direct) path we need to refund back to RS.
+        // 收货会话已关闭。只回收原炉的实物，剩余原料按本次投料记录结算。
         List<ItemStack> recoveredInputs = new ArrayList<>();
-        if (be instanceof AbstractFurnaceBlockEntity furnace) {
-            ItemStack recovered = removeOwnedInput(furnace, !usingSharedLedger);
-            if (!recovered.isEmpty()) recoveredInputs.add(recovered);
-            furnace.setChanged();
-        } else {
-            IItemHandler handler = getInventory(be);
-            if (handler != null) {
-                ItemStack recovered = removeOwnedInput(handler, !usingSharedLedger);
+        if (be == leasedInventory && !be.isRemoved()) {
+            if (be instanceof AbstractFurnaceBlockEntity furnace) {
+                for (ItemStack stack : extractOutput(furnace)) returnPhysicalItem(this.player, stack);
+                ItemStack recovered = removeOwnedInput(furnace, !usingSharedLedger);
                 if (!recovered.isEmpty()) recoveredInputs.add(recovered);
+                furnace.setChanged();
+            } else {
+                IItemHandler handler = getInventory(be);
+                if (handler != null) {
+                    ItemStack recovered = removeOwnedInput(handler, !usingSharedLedger);
+                    if (!recovered.isEmpty()) recoveredInputs.add(recovered);
+                }
             }
+            refundLeftoverFuel(be);
         }
         recordFailureRecoveredInputs(recoveredInputs);
-        refundLeftoverFuel(be);
         resetInventoryOwnership();
         forceChunkLoad(false);
     }
@@ -696,13 +679,6 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         refundLeftoverFuel(be);
         resetInventoryOwnership();
         forceChunkLoad(false);
-    }
-
-    private void refundToRSNetwork(ItemStack stack) {
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        }
     }
 
     @Override
@@ -1000,15 +976,11 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     }
 
     private boolean acquireInventory(BlockEntity be, IItemHandler handler) {
-        if (inventoryLease || !handler.getStackInSlot(0).isEmpty()) return false;
+        if (leasedInventory != null || !handler.getStackInSlot(0).isEmpty()) return false;
         if (!isIncubator) {
-            ItemStack priorOutput = handler.getStackInSlot(2);
-            if (!priorOutput.isEmpty()) {
-                ItemStack removed = handler.extractItem(2, priorOutput.getCount(), false);
-                if (removed.isEmpty()) return false;
-                refundToRSNetwork(removed);
-                be.setChanged();
-            }
+            List<ItemStack> priorOutput = MachineSlotExtraction.extractVisibleContents(handler, 2);
+            if (!priorOutput.isEmpty()) be.setChanged();
+            for (ItemStack output : priorOutput) returnPhysicalItem(player, output);
             if (!handler.getStackInSlot(2).isEmpty()) return false;
         }
         baselineFuel = handler.getStackInSlot(1).copy();
@@ -1016,12 +988,12 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         suppliedInputCount = 0;
         suppliedFuel = ItemStack.EMPTY;
         suppliedFuelCount = 0;
-        inventoryLease = true;
+        leasedInventory = be;
         return true;
     }
 
     private ItemStack removeOwnedInput(AbstractFurnaceBlockEntity furnace, boolean refund) {
-        if (!inventoryLease) return ItemStack.EMPTY;
+        if (furnace != leasedInventory) return ItemStack.EMPTY;
         ItemStack current = furnace.getItem(0);
         int removable = MachineSlotOwnershipPolicy.removableAddedCount(
                 ItemStack.EMPTY, suppliedInput, suppliedInputCount, current);
@@ -1030,26 +1002,24 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         ItemStack retained = current.copy();
         retained.shrink(removable);
         furnace.setItem(0, retained.isEmpty() ? ItemStack.EMPTY : retained);
-        if (refund) refundToRSNetwork(removed);
+        if (refund) returnPhysicalItem(player, removed);
         return removed;
     }
 
     private ItemStack removeOwnedInput(IItemHandler handler, boolean refund) {
-        if (!inventoryLease) return ItemStack.EMPTY;
+        if (leasedInventory == null) return ItemStack.EMPTY;
         ItemStack current = handler.getStackInSlot(0);
         int removable = MachineSlotOwnershipPolicy.removableAddedCount(
                 ItemStack.EMPTY, suppliedInput, suppliedInputCount, current);
         if (removable <= 0) return ItemStack.EMPTY;
         ItemStack removed = handler.extractItem(0, removable, false);
-        if (!removed.isEmpty() && refund) refundToRSNetwork(removed);
+        if (!removed.isEmpty() && refund) returnPhysicalItem(player, removed);
         return removed;
     }
 
-    private boolean matchesExpectedOutput(ItemStack output) {
-        ExpectedProduction expected = getExpectedProduction();
-        return expected != null && (outputBatch() == null
-                ? IBatchDelegate.matchesProducedItem(output, expected.item())
-                : !output.isEmpty() && ItemStack.isSameItemSameTags(output, expected.item()));
+    private boolean matchesOutputIdentity(ItemStack actual, ItemStack expected) {
+        return outputBatch() == null ? IBatchDelegate.matchesProducedItem(actual, expected)
+                : !actual.isEmpty() && ItemStack.isSameItemSameTags(actual, expected);
     }
 
     private ItemStack resultItem() {
@@ -1090,7 +1060,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     }
 
     private void resetInventoryOwnership() {
-        inventoryLease = false;
+        leasedInventory = null;
         baselineFuel = ItemStack.EMPTY;
         suppliedInput = ItemStack.EMPTY;
         suppliedInputCount = 0;
@@ -1102,7 +1072,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
     /** Refund any unconsumed fuel left in slot 1 back to RS (or the player). */
     private void refundLeftoverFuel(BlockEntity be) {
-        if (be == null || !inventoryLease) return;
+        if (be == null || be != leasedInventory) return;
         IItemHandler handler = getInventory(be);
         if (handler == null) return;
         ItemStack fuel = handler.getStackInSlot(1);
@@ -1111,7 +1081,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
                 baselineFuel, suppliedFuel, suppliedFuelCount, fuel);
         if (refundable <= 0) return;
         ItemStack extracted = handler.extractItem(1, refundable, false);
-        if (!extracted.isEmpty()) refundToRSNetwork(extracted);
+        if (!extracted.isEmpty()) returnPhysicalItem(player, extracted);
     }
 
     private void forceChunkLoad(boolean load) {

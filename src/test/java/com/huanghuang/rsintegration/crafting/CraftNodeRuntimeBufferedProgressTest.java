@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
+import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
@@ -93,6 +94,43 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
 
 class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
+    @Test
+    void graphSettlesConsumedMaterialsAfterReturnedSlotMismatch() {
+        ItemStack expected = new ItemStack(Items.DIAMOND, 8);
+        ItemStack wrong = new ItemStack(Items.EMERALD);
+        var returned = new ArrayList<ItemStack>();
+        var slotOutput = new SlotOutputReception();
+        IBatchDelegate delegate = new BufferedDelegate() {
+            @Override public ItemStack getExpectedOutput() { return null; }
+            @Override public AABB getOutputCaptureRegion() { return null; }
+            @Override public CraftObservation observe(ServerLevel current) { return new CraftObservation(CraftPhase.DONE); }
+            @Override public OperationOutputSource outputSource() {
+                return player -> {
+                    var accepted = new ArrayList<ItemStack>();
+                    slotOutput.receive(List.of(wrong, expected), getExpectedProduction(),
+                            IBatchDelegate::matchesProducedItem, accepted::add, returned::add);
+                    return slotOutput.finish(accepted, outputContract());
+                };
+            }
+        };
+        var nodeId = new NodeId(0);
+        var runtime = new CraftNodeRuntime(nodeId, "test:returned_slot_mismatch", delegate, null, null);
+        runtime.setChainContext(new ArrayList<>(), player);
+        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
+                new OutputPortId(nodeId, 0), MaterialKey.of(expected), 8, OutputKind.PRIMARY))));
+
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
+        assertEquals(List.of(wrong), returned);
+        var published = runtime.drainIncrementalOutputs();
+        assertEquals(1, published.size());
+        assertTrue(ItemStack.matches(expected, published.get(0).stack()));
+        var settlements = new AtomicInteger();
+        assertEquals(OperationExecutionKernel.CompletionResult.OUTPUT_SHORTAGE,
+                runtime.completeOperation(runtime::operationOutputsComplete, settlements::incrementAndGet));
+        assertEquals(1, settlements.get());
+        assertTrue(runtime.outputShortageDetail().contains("got minecraft:emerald x1"));
+    }
+
     @Test
     void mixedReceptionDispatchesNextBatchOnlyAfterSafeFinishAndCleanup() {
         INetwork network = mock(INetwork.class, RETURNS_DEEP_STUBS);
@@ -664,6 +702,62 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         assertEquals(OperationExecutionKernel.TerminalClass.IN_FLIGHT, group.failureTerminalClass());
         group.machineOperation().recover(player, "repeated rejection");
         assertEquals(OperationExecutionKernel.TerminalClass.IN_FLIGHT, group.failureTerminalClass());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void safeRejectionReturnsInputsByOriginButThrownStartDoesNot(boolean throwsOnStart) {
+        ItemStack bow = new ItemStack(Items.BOW);
+        bow.getOrCreateTag().putString("source", "previous_step");
+        ItemStack shard = new ItemStack(Items.AMETHYST_SHARD);
+        ModType type = ModType.register("test_rejected_unchanged_" + throwsOnStart,
+                new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
+                    @Override public MaterialPlan materialPlan() {
+                        return MaterialPlan.graphSlots(List.of(
+                                new IngredientSpec(Ingredient.of(Items.BOW), 1),
+                                new IngredientSpec(Ingredient.of(Items.AMETHYST_SHARD), 1)));
+                    }
+                    @Override public ItemStack getExpectedOutput() { return null; }
+                    @Override public AABB getOutputCaptureRegion() { return null; }
+                    @Override public boolean rejectedStartLeavesInputsUntouched() { return true; }
+                    @Override public boolean start(OperationStartContext context) {
+                        if (throwsOnStart) throw new IllegalStateException("test start exception");
+                        return false;
+                    }
+                });
+        var machine = new BoundMachine(Level.OVERWORLD.location(), BlockPos.ZERO, type, "test");
+        var group = new ParallelCraftGroup(List.of(machine), type,
+                ResourceLocation.parse("test:rejected_unchanged"), player, 1);
+        var ledger = mock(ExtractionLedger.class);
+        var builder = new CountedOperationMaterials.Builder(1, 1);
+        var entries = group.materialPlan().entries();
+        builder.add(entries.get(0), new Pool().add(Origin.PRODUCER, List.of(bow)));
+        builder.add(entries.get(1), new Pool().add(Origin.INITIAL, List.of(shard)));
+        group.setCountedOperationMaterials(builder.build());
+        assertTrue(group.machineOperation().start(OperationStartContext.chainReserved(
+                player, ledger, MaterialPlan.none(), List.of(), InputBufferPlan.none())));
+        assertTrue(group.isDraining());
+        assertEquals(0, group.getCompletedOperations());
+
+        group.refundQueuedBulkMaterials(player);
+        group.refundQueuedBulkMaterials(player);
+        var producerRefund = group.drainQueuedProducerMaterialsForRecovery();
+        assertTrue(group.drainQueuedProducerMaterialsForRecovery().isEmpty());
+        if (throwsOnStart) {
+            verify(ledger, times(0)).refundCommittedMaterials(any(), any(), any());
+            assertTrue(producerRefund.isEmpty());
+        } else {
+            var initialRefund = stackLists();
+            verify(ledger).refundCommittedMaterials(initialRefund.capture(), isNull(), eq(player));
+            assertEquals(1, initialRefund.getValue().size());
+            assertTrue(ItemStack.matches(shard, initialRefund.getValue().get(0)));
+            assertEquals(1, producerRefund.size());
+            assertTrue(ItemStack.matches(bow, producerRefund.get(0)));
+        }
+        group.machineOperation().recover(player, "test rejection");
+        if (throwsOnStart) {
+            assertEquals(OperationExecutionKernel.TerminalClass.IN_FLIGHT, group.failureTerminalClass());
+        }
     }
 
     private void startBulkGroup(ParallelCraftGroup group, ExtractionLedger ledger, boolean producer) {

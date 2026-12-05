@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraftforge.items.ItemHandlerHelper;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.HashSet;
@@ -555,6 +556,12 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         CraftStorageEndpoint endpoint = storageEndpoint();
         if (endpoint == null || player == null) return stack.copy();
         return CraftStorageEndpoint.insertInternal(endpoint, player, stack, simulate).remainder().orElse(ItemStack.EMPTY);
+    }
+
+    /** 归还已取出的实物；存储放不下的部分交给玩家，不进入任务收货或材料结算。 */
+    protected final void returnPhysicalItem(@Nullable ServerPlayer player, @Nonnull ItemStack stack) {
+        ItemStack leftover = insertIntoStorage(player, stack, false);
+        if (!leftover.isEmpty() && player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
     }
 
     /** Extract an exact item count through the selected storage backend. */

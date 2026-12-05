@@ -8,8 +8,11 @@ import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.StackCopies;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.MaterialOwnership;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -33,6 +36,8 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
     private EndCraftingRecipe recipe;
     private List<IngredientSpec> specs;
     private CraftedOutputs pending;
+    private List<ItemStack> pendingInputs = List.of();
+    @Nullable private String startFailure;
     private boolean craftDone;
     private boolean collected;
     private int graphExecutions = 1;
@@ -56,6 +61,8 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
         this.recipe = endRecipe;
         this.specs = required;
         this.pending = null;
+        this.pendingInputs = List.of();
+        this.startFailure = null;
         this.craftDone = false;
         this.collected = false;
         this.graphExecutions = 1;
@@ -115,20 +122,47 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
+    protected boolean startOperationImpl(@NotNull OperationStartContext context) {
+        if (context.materialOwnership() != MaterialOwnership.CHAIN_RESERVED || context.materials().isEmpty()) {
+            return super.startOperationImpl(context);
+        }
+        if (specs == null) return rejectStart("终末工作台配方尚未准备");
+        List<ItemStack> slots;
+        try {
+            slots = context.inputSlots(specs.size());
+        } catch (IllegalArgumentException invalidLayout) {
+            return rejectStart("终末工作台的材料槽号与配方不匹配：" + recipe.getId());
+        }
+        return startPreparedOperation(context.player(), slots, context.ledger());
+    }
+
+    @Override
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
                                          ExtractionLedger sharedLedger) {
-        if (!validateExecutionContext(player)) return false;
+        if (!validateExecutionContext(player)) return rejectStart("终末工作台已变化或未加载");
         CraftedOutputs outputs = craft(recipe, materials,
-                player.serverLevel().registryAccess(), graphExecutions);
-        if (outputs == null || !validateExecutionContext(player)) return false;
+                level.registryAccess(), graphExecutions);
+        if (outputs == null) return rejectStart("终末工作台的实际投料不符合 5×5 配方：" + recipe.getId());
+        if (!validateExecutionContext(player)) return rejectStart("终末工作台已变化或未加载");
+        useSharedLedger(sharedLedger);
+        pendingInputs = StackCopies.excludingEmpty(materials);
         publish(outputs);
         return true;
+    }
+
+    @Override public boolean rejectedStartLeavesInputsUntouched() { return true; }
+    @Nullable @Override public String lastStartFailureDetail() { return startFailure; }
+
+    private boolean rejectStart(String detail) {
+        startFailure = detail;
+        return false;
     }
 
     private void publish(CraftedOutputs outputs) {
         pending = outputs;
         collected = false;
         craftDone = true;
+        markCraftStarted();
         forceMachineChunk(level, pos, true);
     }
 
@@ -196,19 +230,25 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
         return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
     }
 
+    @Nullable
+    @Override public ExpectedProduction getExpectedProduction() {
+        if (recipe == null) return null;
+        ItemStack result = recipe.result();
+        long count = (long) result.getCount() * graphExecutions;
+        return count <= 0 || count > Integer.MAX_VALUE ? null : new ExpectedProduction(result, (int) count);
+    }
+
     private List<ItemStack> takeResults(ServerPlayer player) {
         if (!craftDone || pending == null) return List.of();
         List<ItemStack> results = new ArrayList<>(pending.secondary().size() + 1);
         results.add(pending.result().copy());
         for (ItemStack stack : pending.secondary()) results.add(stack.copy());
         pending = null;
+        pendingInputs = List.of();
         craftDone = false;
         collected = true;
         return List.copyOf(results);
     }
-
-
-
     @Override public BlockPos getMachinePos() { return pos; }
 
     @Override protected void clearMachineState(BlockEntity be, ServerPlayer player) {
@@ -219,18 +259,29 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
         clearPending(player);
     }
 
+    @Override protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
+        clearPending(player);
+    }
+
     private void clearPending(@Nullable ServerPlayer player) {
         forceMachineChunk(level, pos, false);
-        if (!collected && !usingSharedLedger && ledger != null && ledger.isCommitted()) {
-            ledger.rollback(player);
+        if (!collected) {
+            if (usingSharedLedger) {
+                // 配方只在临时格中执行，交接产物前仍可撤销，并按实际预留栈退款。
+                recordFailureRecoveredInputs(pendingInputs);
+            } else if (ledger != null && ledger.isCommitted()) {
+                ledger.rollback(player);
+            }
         }
         pending = null;
+        pendingInputs = List.of();
         craftDone = false;
     }
 
     @Override public void cleanup(@NotNull ServerPlayer player) {
         forceMachineChunk(level, pos, false);
         pending = null;
+        pendingInputs = List.of();
         craftDone = false;
         ledger = null;
     }

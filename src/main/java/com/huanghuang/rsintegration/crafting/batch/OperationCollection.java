@@ -7,7 +7,8 @@ import java.util.List;
 
 /** 一次终结的实物交接。先取机器，成功后再接管捕获区和账本，取货异常时仍可恢复。 */
 public record OperationCollection(List<ItemStack> physical, List<ItemStack> held,
-                                  @Nullable OutputAccounting.Settlement settlement) {
+                                  @Nullable OutputAccounting.Settlement settlement,
+                                  @Nullable String returnedMismatch) {
     public List<ItemStack> stacks() {
         List<ItemStack> all = new ArrayList<>(physical);
         all.addAll(held);
@@ -25,6 +26,6 @@ public record OperationCollection(List<ItemStack> physical, List<ItemStack> held
             records.addAll(OutputAccounting.attributeReceived(contract, operations, cumulative));
             settlement = OutputAccounting.assess(contract, operations, records);
         }
-        return new OperationCollection(List.copyOf(physical), held, settlement);
+        return new OperationCollection(List.copyOf(physical), held, settlement, handoff.returnedMismatch());
     }
 }

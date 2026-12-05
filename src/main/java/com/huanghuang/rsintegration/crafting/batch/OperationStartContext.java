@@ -90,12 +90,20 @@ public record OperationStartContext(
      * 仅在机器投料边界生成物理槽位视图；材料身份不由此视图反推。
      */
     public List<ItemStack> inputSlots() {
+        int slotCount = 1 + materialPlan.entries().stream().mapToInt(MaterialPlan.Entry::inputSlot).max().orElse(-1);
+        return inputSlots(slotCount);
+    }
+
+    /** 生成固定长度的槽位视图，保留开头、中间和末尾的空槽。 */
+    public List<ItemStack> inputSlots(int slotCount) {
+        if (slotCount < 0 || materialPlan.entries().stream().anyMatch(entry -> entry.inputSlot() >= slotCount)) {
+            throw new IllegalArgumentException("材料槽号超出布局范围");
+        }
         Map<String, ItemStack> byId = new LinkedHashMap<>();
         for (ReservedMaterial material : materials) {
             byId.put(material.entryId(), material.stack());
         }
 
-        int slotCount = 1 + materialPlan.entries().stream().mapToInt(MaterialPlan.Entry::inputSlot).max().orElse(-1);
         List<ItemStack> ordered = new ArrayList<>(
                 Collections.nCopies(slotCount, ItemStack.EMPTY));
         for (MaterialPlan.Entry entry : materialPlan.entries()) {

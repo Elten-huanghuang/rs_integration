@@ -838,7 +838,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         worker.needsFailureCleanup = false;
         try {
             if (worker.operationSession != null && !worker.operationSession.commit(() -> true)) {
-                handleFailedStart(worker, "worker commit boundary failed at " + worker.machine.pos());
+                handleFailedStart(worker, "worker commit boundary failed at " + worker.machine.pos(), false);
                 return false;
             }
             boolean accepted;
@@ -883,11 +883,14 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             }
             if (!accepted) {
                 String failureDetail = delegate.lastStartFailureDetail();
+                boolean safeToReturn = sharedMaterialMode && worker.reusableDispatched
+                        && operationPlan.reusableEntries().isEmpty()
+                        && delegate.machineOperation().rejectedStartLeavesInputsUntouched();
                 handleFailedStart(worker,
                         "worker start failed at " + worker.machine.pos()
                                 + (failureDetail == null
                                 || failureDetail.isBlank()
-                                ? "" : ": " + failureDetail));
+                                ? "" : ": " + failureDetail), safeToReturn);
                 return false;
             }
             // Deferred-output machines only learn the concrete item while
@@ -899,7 +902,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker start threw at {}",
                     worker.machine.pos(), e);
-            handleFailedStart(worker, "worker start threw at " + worker.machine.pos());
+            handleFailedStart(worker, "worker start threw at " + worker.machine.pos(), false);
             return false;
         }
     }
@@ -1205,7 +1208,10 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                     }, worker.operationSession, () -> settleReservations(operationIds));
             drainWorkerResources(worker);
             if (!complete) {
-                abandonCompletedWorker(worker, "worker output was externally extracted at ");
+                String mismatch = worker.operation.returnedOutputMismatch();
+                abandonCompletedWorker(worker, mismatch == null
+                        ? "worker output did not satisfy its declaration at "
+                        : "worker output mismatch: " + mismatch + " at ");
                 return false;
             }
         } catch (RuntimeException failure) {
@@ -1959,18 +1965,23 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         for (int operationId : operationIds) settleReservation(operationId);
     }
 
-    private void handleFailedStart(WorkerSlot worker, String detail) {
+    private void handleFailedStart(WorkerSlot worker, String detail, boolean rejectedWithoutInputChanges) {
         List<ItemStack> captured = drainCapture(worker);
         preserveCapturedProgress(worker, captured);
         // 已捕获的产出先结算；其余在途材料等待清理结果证明，不能凭 false 推断机器未接收。
         int completed = completedExecutionsFromCapture(
                 worker.delegate, worker.operationIds.size(), captured);
         int first = worker.operationIds.get(0);
-        // false/异常都可能发生在机器接收材料之后；只有接口尚未被调用时可以直接回滚。
-        if (!worker.startAttempted) {
+        // 只有未调用启动入口，或正常拒绝且能保证没有消耗时，才按原来源退回。
+        boolean rejectedSafely = rejectedWithoutInputChanges && captured.isEmpty();
+        if (!worker.startAttempted || rejectedSafely) {
             safelyRecoverableVirtual.add(first + completed, first + worker.operationIds.size());
         }
         abandonUnstarted(worker);
+        if (rejectedSafely) {
+            worker.startAttempted = false;
+            worker.needsFailureCleanup = false;
+        }
         beginDraining(detail);
     }
 

@@ -9,6 +9,8 @@ import javax.annotation.Nullable;
 public interface MachineOperation {
     default void bindProduction(TaskOutputReception.Writer writer) {}
     boolean start(OperationStartContext context);
+    /** 仅在正常返回 false 时生效：已分配的材料未被接收或消耗，并且不需要清理机器。 */
+    default boolean rejectedStartLeavesInputsUntouched() { return false; }
     default void advance(ServerLevel level) {}
     CraftObservation observe(ServerLevel level);
     void recover(@Nullable ServerPlayer player, String reason);

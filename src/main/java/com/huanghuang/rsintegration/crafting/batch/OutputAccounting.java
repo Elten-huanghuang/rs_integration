@@ -1,16 +1,31 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.ExpectedProduction;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
+
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Pure per-port production accounting for slot, world, and virtual outputs. */
+/** 校验槽位、世界掉落和虚拟端口的实际产物。 */
 public final class OutputAccounting {
     private OutputAccounting() {}
+
+    static String describeMismatch(@Nullable ExpectedProduction expected, ItemStack actual) {
+        String target = expected == null ? "<unknown>" : describe(expected.item(), expected.count());
+        String tagDifference = expected != null && ItemStack.isSameItem(actual, expected.item())
+                && !ItemStack.isSameItemSameTags(actual, expected.item()) ? " (item tags differ)" : "";
+        return "expected " + target + ", got " + describe(actual, actual.getCount()) + tagDifference;
+    }
+
+    private static String describe(ItemStack stack, int count) {
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()) + " x" + count;
+    }
 
     public static boolean permitsEmptyResult(OutputContract contract) {
         return contract != null && contract.permitsEmptyResult();

@@ -216,6 +216,7 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
 
     /** 概率未命中不属于操作失败，数量目标由订单层继续补做。 */
     boolean operationOutputsComplete() {
+        if (operation != null && operation.returnedOutputMismatch() != null) return false;
         if (outputs == null) return true;
         if (production == null) return outputs.isComplete();
         return roundMinimums.entrySet().stream().allMatch(e -> outputs.publishedQuantity(e.getKey()) >= e.getValue());
@@ -269,6 +270,8 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
     }
 
     String outputShortageDetail() {
+        String mismatch = operation == null ? null : operation.returnedOutputMismatch();
+        if (mismatch != null) return "output mismatch: " + mismatch;
         if (outputs == null) return "declared graph outputs were not fully collected";
         String detail = outputs.describeShortages();
         return detail.isEmpty() ? "declared graph outputs were not fully collected"
