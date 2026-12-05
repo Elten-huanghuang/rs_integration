@@ -1,21 +1,23 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
-import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
-import java.util.stream.Stream;
 
 /** Immutable, value-only input captured on the server thread for background planning. */
 public record PlanningSnapshot(
@@ -33,7 +35,10 @@ public record PlanningSnapshot(
         PlanningPreferences preferences,
         @Nullable BindingAnchor bindingAnchor,
         @Nullable StockSnapshot capturedExtensionStock,
-        boolean networkStockReadable) {
+        boolean networkStockReadable,
+        boolean extensionPlanning) {
+
+    private static final int MAX_EXTENSION_PROBE_WORK = 4096;
 
     public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
                             ResourceLocation recipeId, Map<StackKey, Long> availableItems,
@@ -43,7 +48,7 @@ public record PlanningSnapshot(
                             boolean mainThreadOnly, PlanningPreferences preferences, @Nullable BindingAnchor bindingAnchor) {
         this(playerId, requestGeneration, recipeRevision, recipeId, availableItems, forcedRecipes, recipeGraph,
                 networkFingerprint, bindingFingerprint, bindingBlockedOutputIds, mainThreadOnly, preferences,
-                bindingAnchor, null, true);
+                bindingAnchor, null, true, false);
     }
 
     public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
@@ -95,7 +100,8 @@ public record PlanningSnapshot(
     public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs) {
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId,
                 availableItems, forcedRecipes, graph, networkFingerprint, bindingFingerprint,
-                blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable);
+                blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
+                extensionPlanning);
     }
 
     public PlanningSnapshot withBindingAnchor(ResourceKey<Level> dimension, @Nullable BlockPos position) {
@@ -103,21 +109,25 @@ public record PlanningSnapshot(
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences,
                 new BindingAnchor(dimension, position == null ? null : position.immutable()),
-                capturedExtensionStock, networkStockReadable);
+                capturedExtensionStock, networkStockReadable, extensionPlanning);
     }
 
     public PlanningSnapshot withNetworkStockReadable(boolean readable) {
         if (networkStockReadable == readable) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable);
+                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable, extensionPlanning);
     }
 
     public PlanningSnapshot withExtensionStock(@Nullable StockSnapshot stock) {
-        if (capturedExtensionStock == stock) return this;
+        return withExtensionStock(stock, false);
+    }
+
+    public PlanningSnapshot withExtensionStock(@Nullable StockSnapshot stock, boolean useInPlanning) {
+        if (capturedExtensionStock == stock && extensionPlanning == useInPlanning) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable);
+                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable, useInPlanning);
     }
 
     public StockSnapshot extensionStock() {
@@ -129,22 +139,66 @@ public record PlanningSnapshot(
                 && result.failureReason() == PureRecipePlanner.FailureReason.MISSING_INPUTS;
     }
 
-    public boolean canSupplement(@Nullable PureRecipePlanner.Result result) {
-        if (!hasPureShortage(result) || extensionStock().isEmpty()) return false;
-        var offered = extensionStock().variants().stream()
-                .map(key -> new ImmutableRecipeGraph.MaterialRef(BuiltInRegistries.ITEM.getKey(key.item()), key.tag()))
-                .toList();
-        Predicate<ImmutableRecipeGraph.IngredientRef> offeredFor = demand -> offered.stream()
-                .anyMatch(material -> ImmutableRecipeGraphProjector.matchesIngredient(material, demand));
-        if (result.missing().stream().anyMatch(offeredFor)) return true;
+    /** 只有在根配料和已裁剪的依赖都能排除报价时，才可以跳过外部来源。 */
+    public boolean mayUseExtensionStock(List<ScaledIngredientSpec> roots,
+                                        Set<ResourceLocation> unprojectedOutputs) {
+        var stock = extensionStock();
+        if (stock.isEmpty() || roots.isEmpty()) return false;
+        int work = MAX_EXTENSION_PROBE_WORK;
+        Set<ResourceLocation> rootItems = new HashSet<>();
+        for (ScaledIngredientSpec root : roots) {
+            if (--work < 0) return true;
+            if (root == null || root.isEmpty()) continue;
+            var ingredient = root.ingredient();
+            if (!IngredientMatcher.hasCompleteItemList(ingredient)) return true;
+            var alternatives = ingredient.getItems();
+            work -= alternatives.length;
+            if (work < 0) return true;
+            Set<Item> checked = new HashSet<>();
+            for (var alternative : alternatives) {
+                if (alternative.isEmpty() || !checked.add(alternative.getItem())) continue;
+                var item = alternative.getItem();
+                rootItems.add(BuiltInRegistries.ITEM.getKey(item));
+                for (StackKey key : stock.variants(item)) {
+                    work -= alternatives.length;
+                    if (work < 0 || IngredientMatcher.test(ingredient, key)) return true;
+                }
+            }
+        }
+        if (rootItems.isEmpty()) return false;
 
-        // 若扩展能直接供应缺少的输入，就可以绕过未能规划成功的生产路线。
-        return Stream.concat(Stream.of(recipeId), result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId))
-                .distinct().map(recipeGraph.recipesById()::get).filter(Objects::nonNull)
-                .flatMap(recipe -> recipe.inputs().stream()).filter(offeredFor)
-                .anyMatch(demand -> result.remaining().entrySet().stream()
-                        .filter(entry -> ImmutableRecipeGraphProjector.matchesIngredient(entry.getKey(), demand))
-                        .mapToLong(Map.Entry::getValue).reduce(0L, SaturatingLongMath::add) < demand.count());
+        var target = recipeGraph.recipesById().get(recipeId);
+        if (mainThreadOnly || target == null || rootItems.stream().anyMatch(unprojectedOutputs::contains)) {
+            return true;
+        }
+        // 运行时根配料可能与投影不同。裁剪图只覆盖投影根配料的生产链。
+        for (var input : target.inputs()) {
+            if (--work < 0) return true;
+            for (var alternative : input.alternatives()) {
+                if (--work < 0) return true;
+                if (alternative.isItem()) rootItems.remove(alternative.itemId());
+            }
+        }
+        if (!rootItems.isEmpty()) return true;
+
+        for (var candidates : recipeGraph.recipesByOutput().values()) {
+            if (--work < 0) return true;
+            for (var candidate : candidates) {
+                if (--work < 0) return true;
+                if (candidate.recipeId().equals(recipeId) || preferences.excludes(candidate.recipeId())) continue;
+                for (var input : candidate.inputs()) {
+                    if (--work < 0) return true;
+                    for (var alternative : input.alternatives()) {
+                        if (--work < 0) return true;
+                        // NBT、锁定和强制配方仍由兼容求解器按实际需求验证。
+                        if (alternative.isItem() && (!stock.variants(
+                                BuiltInRegistries.ITEM.get(alternative.itemId())).isEmpty()
+                                || unprojectedOutputs.contains(alternative.itemId()))) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** 自动模式没有指定机器，不把玩家脚下方块当成某台机器。 */

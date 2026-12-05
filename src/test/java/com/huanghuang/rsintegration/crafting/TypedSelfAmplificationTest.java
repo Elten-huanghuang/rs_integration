@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.math.BigInteger;
@@ -51,6 +52,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class TypedSelfAmplificationTest extends BootstrapTest {
@@ -85,16 +87,17 @@ class TypedSelfAmplificationTest extends BootstrapTest {
     }
 
     @Test
-    void strictGridSearchCanBuyTheRolledBackIngredientWithoutAMachineOrNetwork() {
+    void strictGridSearchBuysMissingInputBeforeTryingItsRecipe() {
         CraftingRecipe gear = craftingRecipe("gear", Items.COMPASS, 1, Items.IRON_INGOT);
         Level level = mock(Level.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         ServerPlayer player = mock(ServerPlayer.class);
         var iron = new StackKey(Items.IRON_INGOT, null);
+        var compass = new StackKey(Items.COMPASS, null);
         var id = ResourceLocation.parse("test:iron");
         var pool = new RegisteredMaterialSources.Pool(id, id);
-        var stock = new RegisteredMaterialSources.StockSnapshot(Map.of(), Map.of(iron, List.of(
-                new RegisteredMaterialSources.Stock(id, iron, pool, BigInteger.ZERO, 1))));
+        var stock = new RegisteredMaterialSources.StockSnapshot(Map.of(), Map.of(compass, List.of(
+                new RegisteredMaterialSources.Stock(id, compass, pool, BigInteger.ZERO, 1))));
         var selection = new MaterialSourceSelection(false, false, true);
         try (var scope = selection.enter(); var index = mockStatic(RecipeIndex.class);
              var sources = mockStatic(RegisteredMaterialSources.class);
@@ -107,13 +110,14 @@ class TypedSelfAmplificationTest extends BootstrapTest {
                     RSICraftingMaterialSources.Phase.REVALIDATE, null, null)).thenReturn(stock);
             var missing = new ArrayList<String>();
             var inputs = List.of(new IngredientSpec(Ingredient.of(Items.COMPASS), 1));
-            var graph = CraftingResolver.resolveGraphForSpecsWithTypes(inputs, Map.of(), level, player, null,
+            var graph = CraftingResolver.resolveGraphForSpecsWithTypes(inputs, Map.of(iron, 1L), level, player, null,
                     missing, null, false, 10_000, null, Map.of(), PlanningPreferences.empty());
             assertTrue(missing.isEmpty(), missing.toString());
-            assertEquals(List.of(gear.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
-            assertEquals(Map.of(MaterialKey.of(iron.toStack()), Map.of(id, 1L)), InitialMaterialPlan.from(graph).sourceShares());
+            assertTrue(graph.nodes().isEmpty());
+            assertEquals(Map.of(MaterialKey.of(compass.toStack()), Map.of(id, 1L)),
+                    InitialMaterialPlan.from(graph).sourceShares());
 
-            var physical = CraftingResolver.resolveGraphForSpecsWithTypes(inputs, Map.of(iron, 1L), level,
+            var physical = CraftingResolver.resolveGraphForSpecsWithTypes(inputs, Map.of(compass, 1L), level,
                     player, null, missing, null, false, 10_000, null, Map.of(), PlanningPreferences.empty());
             assertTrue(missing.isEmpty());
             assertTrue(InitialMaterialPlan.from(physical).sourceShares().isEmpty());
@@ -123,7 +127,91 @@ class TypedSelfAmplificationTest extends BootstrapTest {
                     missing, null, false, 10_000, null, Map.of(), disabled);
             assertFalse(missing.isEmpty());
             sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
-                    RSICraftingMaterialSources.Phase.REVALIDATE, null, null));
+                    RSICraftingMaterialSources.Phase.REVALIDATE, null, null), times(2));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rootsCanReassignOneSharedQuoteAndReuseTheCapturedStock(boolean goldFirst) {
+        var smelt = craftingRecipe("make_iron", Items.IRON_INGOT, 1, Items.RAW_IRON);
+        Level level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        ServerPlayer player = mock(ServerPlayer.class);
+        var iron = new StackKey(Items.IRON_INGOT, null);
+        var gold = new StackKey(Items.GOLD_INGOT, null);
+        var source = ResourceLocation.parse("test:credits");
+        var pool = new RegisteredMaterialSources.Pool(source, source);
+        var quotes = new RegisteredMaterialSources.StockSnapshot(Map.of(pool, BigInteger.ONE), Map.of(
+                iron, List.of(new RegisteredMaterialSources.Stock(source, iron, pool, BigInteger.ONE, 1)),
+                gold, List.of(new RegisteredMaterialSources.Stock(source, gold, pool, BigInteger.ONE, 1))));
+        var selection = new MaterialSourceSelection(false, false, true);
+        var preferences = PlanningPreferences.empty();
+        var target = new CraftingResolver.ActiveRootRecipe(ResourceLocation.parse("test:target"),
+                new ItemStack(Items.COMPASS));
+        var ironDemand = ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1), 1);
+        var goldDemand = ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.GOLD_INGOT), 1), 1);
+        var roots = goldFirst ? List.of(goldDemand, ironDemand) : List.of(ironDemand, goldDemand);
+        var physical = Map.of(new StackKey(Items.RAW_IRON, null), 1L);
+        try (var scope = selection.enter(); var index = mockStatic(RecipeIndex.class);
+             var sources = mockStatic(RegisteredMaterialSources.class)) {
+            index.when(() -> RecipeIndex.get(level))
+                    .thenReturn(Map.of(Items.IRON_INGOT, List.of(craftingEntry(smelt))));
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(selection)).thenReturn(true);
+            var context = new RSICraftingMaterialSources.Plan(target.recipeId(), 0L);
+            sources.when(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
+                    RSICraftingMaterialSources.Phase.REVALIDATE, context, null)).thenReturn(quotes);
+            var captured = CraftingResolver.captureRevalidationStock(player, null, preferences, target.recipeId());
+            var missing = new ArrayList<String>();
+            var graph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
+                    null, missing, null, false, false, 10_000, target, Map.of(), preferences, captured);
+            assertTrue(missing.isEmpty(), missing.toString());
+            assertTrue(graph.unresolvedDemands().isEmpty());
+            assertTrue(graph.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
+            assertEquals(List.of(smelt.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+            assertEquals(Map.of(MaterialKey.of(gold.toStack()), Map.of(source, 1L)),
+                    InitialMaterialPlan.from(graph).sourceShares());
+            sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
+                    RSICraftingMaterialSources.Phase.REVALIDATE, context, null));
+        }
+    }
+
+    @Test
+    void reassignsSharedQuoteInsideAnIntermediateRecipe() {
+        var makeIron = craftingRecipe("make_iron", Items.IRON_INGOT, 1, Items.RAW_IRON);
+        var makeCompass = craftingRecipe("make_compass", Items.COMPASS, 1, Items.IRON_INGOT, Items.GOLD_INGOT);
+        Level level = mock(Level.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        ServerPlayer player = mock(ServerPlayer.class);
+        var iron = new StackKey(Items.IRON_INGOT, null);
+        var gold = new StackKey(Items.GOLD_INGOT, null);
+        var source = ResourceLocation.parse("test:shared_credits");
+        var pool = new RegisteredMaterialSources.Pool(source, source);
+        var balance = Map.of(pool, BigInteger.ONE);
+        var ironOffer = List.of(new RegisteredMaterialSources.Stock(source, iron, pool, BigInteger.ONE, 1));
+        var goldOffer = List.of(new RegisteredMaterialSources.Stock(source, gold, pool, BigInteger.ONE, 1));
+        var roots = List.of(ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.COMPASS), 1), 1));
+        var physical = Map.of(new StackKey(Items.RAW_IRON, null), 1L);
+        var target = new CraftingResolver.ActiveRootRecipe(ResourceLocation.parse("test:terminal"),
+                new ItemStack(Items.CLOCK));
+        try (var index = mockStatic(RecipeIndex.class)) {
+            index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(
+                    Items.IRON_INGOT, List.of(craftingEntry(makeIron)),
+                    Items.COMPASS, List.of(craftingEntry(makeCompass))));
+            var missing = new ArrayList<String>();
+            var control = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
+                    null, missing, null, false, false, 10_000, target, Map.of(), PlanningPreferences.empty(),
+                    new RegisteredMaterialSources.StockSnapshot(balance, Map.of(gold, goldOffer)));
+            assertTrue(missing.isEmpty(), "control: " + missing);
+            assertTrue(control.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
+            var withExtraOffer = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
+                    null, missing, null, false, false, 10_000, target, Map.of(), PlanningPreferences.empty(),
+                    new RegisteredMaterialSources.StockSnapshot(balance, Map.of(iron, ironOffer, gold, goldOffer)));
+            assertTrue(missing.isEmpty(), "adding the iron offer must not make the plan infeasible: " + missing);
+            assertTrue(withExtraOffer.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
+            assertEquals(Map.of(new MaterialKey(Items.GOLD_INGOT, null), Map.of(source, 1L)),
+                    InitialMaterialPlan.from(withExtraOffer).sourceShares());
+            assertTrue(withExtraOffer.nodes().stream().anyMatch(node -> node.recipeId().equals(makeIron.getId())));
         }
     }
 

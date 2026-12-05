@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
+import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
@@ -215,6 +216,30 @@ class DeepPlanningTest extends BootstrapTest {
             assertFalse(legacy.unresolvedDemands().isEmpty());
             assertThrows(CraftingPlanningLimitException.class,
                     () -> fixture.typed(true, 10_000, new ArrayList<>()));
+        }
+    }
+
+    @Test
+    void earlyQuoteAvoidsExpandingARecipeChainBeyondTheDepthLimit() {
+        RSIntegrationConfig.CRAFTING_MAX_DEPTH.set(16);
+        try (var fixture = new DeepPlanningFixture(64, 1, false)) {
+            var without = fixture.hybridWithStock(new ArrayList<>(), RegisteredMaterialSources.StockSnapshot.EMPTY);
+            assertThrows(CraftingPlanningLimitException.class, () -> {
+                while (!without.advance(Long.MAX_VALUE)) {}
+                without.graph();
+            });
+
+            var source = ResourceLocation.parse("test:learned_material");
+            var stock = DeepPlanningFixture.paidOffer(source, fixture.target().getItem(), 1);
+            var missing = new ArrayList<String>();
+            var with = fixture.hybridWithStock(missing, stock);
+            while (!with.advance(Long.MAX_VALUE)) {}
+            var graph = with.graph();
+            assertTrue(missing.isEmpty(), missing.toString());
+            assertTrue(graph.nodes().isEmpty());
+            assertEquals(0, graph.rootDemands().get(0).unresolvedQuantity());
+            assertEquals(Map.of(MaterialKey.of(fixture.target()), Map.of(source, 1L)),
+                    InitialMaterialPlan.from(graph).sourceShares());
         }
     }
 

@@ -1,12 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
-import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
-import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
+import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -23,6 +21,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
@@ -229,7 +228,8 @@ final class CraftPureExecutionPlanner {
         // 机器合成根已包含整批输入，后台搜索不能再次乘以执行次数。
         int plannedExecutions = terminalInputs == null ? Math.max(1, repeatCount) : 1;
         MaterialSources.invalidateFor(player, storageEndpoint);
-        Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, storageEndpoint);
+        var physical = MaterialSources.readAllAvailable(player, storageEndpoint, false);
+        Map<StackKey, Long> available = physical.counts();
         var routeInputs = AsyncPurePlanningService.RouteInputs.fromItems(
                 available,
                 RSIntegrationConfig.CRAFTING_PURE_DEMAND_MAX_NODES.get(),
@@ -241,6 +241,9 @@ final class CraftPureExecutionPlanner {
                 ? dimension : player.serverLevel().dimension().location();
         BlockPos effectivePosition = position != null ? position : player.blockPosition();
         StorageReference selectedReference = storageEndpoint.session().reference();
+        var capturedStock = physical.snapshotSuccessful()
+                ? CraftingResolver.captureRevalidationStock(player, storageEndpoint, PlanningPreferences.empty(), recipeId)
+                : null;
         PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(
                 player.getUUID(), 0L, recipeId, available,
                 forcedRecipeOverrides(player, forcedRecipes), planningGraph,
@@ -248,10 +251,16 @@ final class CraftPureExecutionPlanner {
                 PlanningStateValidator.bindingFingerprint(player,
                         ResourceKey.create(Registries.DIMENSION, effectiveDimension),
                         effectivePosition),
-                blockedOutputIds, false).withExtensionStock(RegisteredMaterialSources.capture(
-                        player, storageEndpoint, MaterialSourceSelection.current(), Set.of(),
-                        RSICraftingMaterialSources.Phase.REVALIDATE,
-                        new RSICraftingMaterialSources.Plan(recipeId, 0L), null));
+                blockedOutputIds, false).withNetworkStockReadable(physical.snapshotSuccessful())
+                .withExtensionStock(capturedStock);
+
+        if (hasRelevantExtensionStock(player, snapshot, repeatCount, terminalInputs,
+                routeInputs.incompatibleOutputs())) {
+            CraftExecutionRequestService.tryResolveTypedGraphOnly(player, recipeId, forcedRecipes, dimension,
+                    position, repeatCount, inferMode, baseItem, targetOutput, outputDestination,
+                    machineSelectionMode, selectedReference, materialLocks, capturedStock);
+            return;
+        }
 
         CraftPlanningRuntime.planRequests().submitRouted(
                 snapshot, routeInputs, plannedExecutions,
@@ -261,8 +270,7 @@ final class CraftPureExecutionPlanner {
                             !materialLocks.isEmpty(), completed.forcedRecipesProjected(), completed.inspection(),
                             completed.plan(), completed.coverage(), completed.routing().catalystOutputs(),
                             completed.routing().catalystRecipes().contains(recipeId));
-                    if (decision.action() == PlannerAction.RUN_TYPED
-                            || snapshot.canSupplement(completed.plan())) {
+                    if (decision.action() == PlannerAction.RUN_TYPED) {
                         RSIntegrationMod.LOGGER.info(
                                 "[RSI-exec] typed {} route recipe={} reason={} coverage={}",
                                 planKind, recipeId, decision.reason(), completed.coverage().status());
@@ -270,7 +278,7 @@ final class CraftPureExecutionPlanner {
                                 player, recipeId, forcedRecipes, dimension, position,
                                 repeatCount, inferMode, baseItem, targetOutput,
                                 outputDestination, machineSelectionMode,
-                                storageReference, materialLocks);
+                                selectedReference, materialLocks, capturedStock);
                         return;
                     }
                     PureRecipePlanner.Result result = completed.plan();
@@ -344,6 +352,23 @@ final class CraftPureExecutionPlanner {
                 });
         RSIntegrationMod.debug("[RSI-exec] queued async {} planning recipe={} repeat={}",
                 planKind, recipeId, repeatCount);
+    }
+
+    private static boolean hasRelevantExtensionStock(
+            ServerPlayer player, PlanningSnapshot snapshot, int repeatCount,
+            @Nullable List<ScaledIngredientSpec> terminalInputs, Set<ResourceLocation> incompatibleOutputs) {
+        if (snapshot.extensionStock().isEmpty()) return false;
+        List<ScaledIngredientSpec> roots = terminalInputs;
+        if (roots == null) {
+            Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), snapshot.recipeId());
+            if (!(recipe instanceof CraftingRecipe crafting)) return true;
+            ItemStack output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
+            roots = CraftIngredientPlanMath.scaleTerminalIngredientSpecs(recipe,
+                    CraftIngredientPlanMath.extractPlanIngredientSpecs(crafting), output, repeatCount);
+            ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
+            if (handler != null) roots = handler.getRecursiveScaledIngredients(recipe, roots);
+        }
+        return snapshot.mayUseExtensionStock(roots, incompatibleOutputs);
     }
 
     private static CraftPlanGraph executionGraph(

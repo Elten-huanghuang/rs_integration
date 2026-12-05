@@ -19,6 +19,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.PlannedStep;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
@@ -49,6 +50,8 @@ import java.util.function.Consumer;
 
 /** 兼容求解器已选定一条路线后，在原候选的事务内尝试冻结其确定性分支。 */
 final class HybridBranchPlanning {
+    private static final int MAX_LOCAL_SLOTS = 9;
+
     private final FrozenRecipeBranch.Dispatcher dispatcher;
     private final CraftingResolver.BranchStockValidator checkStock;
     private final CheckedRecipeBranches checkedBranches;
@@ -174,10 +177,11 @@ final class HybridBranchPlanning {
                 initial.forEach((key, amount) -> {
                     if (!key.equals(target) && amount > 0) stock.put(name(key), amount);
                 });
-                long quantity = (long) batches * operations.get(root.recipe().getId()).yield();
+                Operation terminal = operations.get(root.recipe().getId());
+                long quantity = (long) batches * terminal.yield();
                 if (operations.size() == 1) {
                     Map<MaterialRef, Long> required = new HashMap<>();
-                    for (Slot slot : operations.get(root.recipe().getId()).slots()) {
+                    for (Slot slot : terminal.slots()) {
                         required.merge(name(slot.key()), (long) batches * slot.count(), Math::addExact);
                     }
                     stock.replaceAll((key, amount) -> Math.min(amount, required.getOrDefault(key, 0L)));
@@ -189,8 +193,15 @@ final class HybridBranchPlanning {
                     candidate = replayCheckedSteps(checkedBranches.stepsFor(root.recipe().getId(), batches), quantity);
                     replayed = candidate != null;
                 }
+                if (candidate != null) {
+                    stack.resume(this::validate);
+                    return;
+                }
+                if (operations.size() == 1 && terminal.slots().size() <= MAX_LOCAL_SLOTS) {
+                    stack.resume(() -> solveLocalStep(terminal, stock));
+                    return;
+                }
                 stack.resume(this::validate);
-                if (candidate != null) return;
                 pending = this;
                 submitted++;
                 long submittedAt = System.nanoTime();
@@ -209,6 +220,24 @@ final class HybridBranchPlanning {
             } finally {
                 PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.HYBRID_CAPTURE, System.nanoTime() - start);
             }
+        }
+
+        private void solveLocalStep(Operation terminal, Map<MaterialRef, Long> remaining) {
+            // 单个固定配方没有其他生产者；最多对账九个槽，缺料仍交回兼容求解。
+            for (Slot slot : terminal.slots()) {
+                MaterialRef material = name(slot.key());
+                long left = remaining.getOrDefault(material, 0L) - (long) batches * slot.count();
+                if (left < 0L) {
+                    stack.resume(fallback);
+                    return;
+                }
+                if (left == 0L) remaining.remove(material);
+                else remaining.put(material, left);
+            }
+            candidate = new FrozenRecipeBranch.Candidate(
+                    List.of(new PlannedStep(terminal.entry().recipe().getId(), batches)), remaining);
+            if (singleSteps.size() < StepExecutor.maxSteps()) singleSteps.put(frozen, candidate);
+            stack.resume(this::validate);
         }
 
         private FrozenRecipeBranch.Candidate replayCheckedSteps(List<CheckedRecipeBranches.Step> steps, long quantity) {

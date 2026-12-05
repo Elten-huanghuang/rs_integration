@@ -261,7 +261,8 @@ class PlanningStateValidatorTest extends BootstrapTest {
                     .thenReturn(new MaterialSources.AvailabilityLoad(Map.of(), false),
                             new MaterialSources.AvailabilityLoad(carried, false),
                             new MaterialSources.AvailabilityLoad(carried, false),
-                            new MaterialSources.AvailabilityLoad(carried, true));
+                            new MaterialSources.AvailabilityLoad(carried, true),
+                            new MaterialSources.AvailabilityLoad(Map.of(), true));
 
             assertEquals(PlanningStateValidator.ExecutionState.STOCK_UNAVAILABLE,
                     PlanningStateValidator.executionState(player, original, nativePlan.graph(),
@@ -277,6 +278,9 @@ class PlanningStateValidatorTest extends BootstrapTest {
                     RSICraftingMaterialSources.Phase.REVALIDATE,
                     new RSICraftingMaterialSources.Plan(original.recipeId(), original.requestGeneration()), null))
                     .thenReturn(RegisteredMaterialSources.StockSnapshot.EMPTY);
+            assertEquals(PlanningStateValidator.ExecutionState.QUOTE_CHANGED,
+                    PlanningStateValidator.executionState(player, original, quotedPlan.graph(),
+                            Level.OVERWORLD, BlockPos.ZERO, reference));
             assertEquals(PlanningStateValidator.ExecutionState.QUOTE_CHANGED,
                     PlanningStateValidator.executionState(player, original, quotedPlan.graph(),
                             Level.OVERWORLD, BlockPos.ZERO, reference));
