@@ -121,8 +121,8 @@ final class SummoningRitualInventoryOps {
             }
             tag.putInt(AMOUNT_TAG, amount);
             stack.setCount(1);
-            stack.setHoverName(Component.literal("§e[共 " + amount + " 个] §f")
-                    .append(Component.translatable(stack.getItem().getDescriptionId())));
+            stack.setHoverName(Component.translatable("rsi.summoning_rituals.bundle_name",
+                    amount, Component.translatable(stack.getItem().getDescriptionId())));
         }
         ((IItemHandlerModifiable) handler).setStackInSlot(slot, stack);
     }

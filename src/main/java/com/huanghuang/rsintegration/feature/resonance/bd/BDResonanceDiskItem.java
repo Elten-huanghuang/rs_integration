@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.resonance.bd;
 
 import com.huanghuang.rsintegration.util.DiskNameStyle;
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -48,18 +49,18 @@ public final class BDResonanceDiskItem extends Item {
         if (networkId < 0) {
             networkId = BDResonanceDiskAccess.resolvePrimaryNetworkId(serverPlayer);
             if (networkId < 0) {
-                serverPlayer.sendSystemMessage(Component.translatable(
-                        "rsi.resonance.bd.no_network"));
+                RsiChatNotifier.sendError(serverPlayer, RsiChatNotifier.Channel.STORAGE,
+                        "rsi.resonance.bd.no_network");
                 return InteractionResultHolder.fail(stack);
             }
             if (!BDResonanceDiskAccess.bindToNetwork(
                     serverPlayer, stack, diskId, networkId)) {
-                serverPlayer.sendSystemMessage(Component.translatable(
-                        "rsi.resonance.bd.bind_failed"));
+                RsiChatNotifier.sendError(serverPlayer, RsiChatNotifier.Channel.STORAGE,
+                        "rsi.resonance.bd.bind_failed");
                 return InteractionResultHolder.fail(stack);
             }
-            serverPlayer.sendSystemMessage(Component.translatable(
-                    "rsi.resonance.bd.bound", networkId));
+            RsiChatNotifier.sendSuccess(serverPlayer, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.resonance.bd.bound", networkId);
             return InteractionResultHolder.success(stack);
         }
 
@@ -73,16 +74,16 @@ public final class BDResonanceDiskItem extends Item {
 
         if (!BeyondDimensionsReflection
                 .isAuthorizedNetwork(serverPlayer, networkId)) {
-            serverPlayer.sendSystemMessage(Component.translatable(
-                    "rsi.resonance.bd.access_denied"));
+            RsiChatNotifier.sendError(serverPlayer, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.resonance.bd.access_denied");
             return InteractionResultHolder.fail(stack);
         }
 
         // The data/view layer is ready for the generic backpack menu. Keep the
         // item interaction fail-closed until that menu is registered, so a
         // bound disk can never silently fall back to BD UnifiedStorage.
-        serverPlayer.sendSystemMessage(Component.translatable(
-                "rsi.resonance.bd.bound_status", networkId));
+        RsiChatNotifier.sendInfo(serverPlayer, RsiChatNotifier.Channel.STORAGE,
+                "rsi.resonance.bd.bound_status", networkId);
         return InteractionResultHolder.success(stack);
     }
 

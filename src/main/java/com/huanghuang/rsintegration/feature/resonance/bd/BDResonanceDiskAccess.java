@@ -7,8 +7,8 @@ import com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.util.CuriosAccess;
-import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -44,10 +44,7 @@ public final class BDResonanceDiskAccess {
     }
 
     public static ItemStack findDiskStack(ServerPlayer player) {
-        for (ItemStack stack : player.getInventory().items) if (isDisk(stack)) return stack;
-        for (ItemStack stack : player.getInventory().offhand) if (isDisk(stack)) return stack;
-        for (ItemStack stack : player.getInventory().armor) if (isDisk(stack)) return stack;
-        for (ItemStack stack : CuriosAccess.stacks(player)) {
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
             if (isDisk(stack)) return stack;
         }
         return ItemStack.EMPTY;
@@ -153,8 +150,7 @@ public final class BDResonanceDiskAccess {
             bind(stack, existing, networkId);
             return true;
         }
-        player.sendSystemMessage(Component.translatable(
-                "rsi.resonance.bd.merge_full"));
+        RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.resonance.bd.merge_full");
         return false;
     }
 }

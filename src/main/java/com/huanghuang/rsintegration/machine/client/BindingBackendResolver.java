@@ -5,7 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.ModList;
-import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -20,16 +20,7 @@ public final class BindingBackendResolver {
         if (!ModList.get().isLoaded("beyonddimensions")) return false;
         var player = Minecraft.getInstance().player;
         if (player == null || dim == null || pos == null) return false;
-        List<ItemStack> stacks = new ArrayList<>();
-        stacks.addAll(player.getInventory().items);
-        stacks.addAll(player.getInventory().offhand);
-        stacks.addAll(player.getInventory().armor);
-        try {
-            stacks.addAll(CuriosAccess.stacks(player));
-        } catch (RuntimeException ignored) {
-            // Curios is optional; inventory and offhand bindings remain valid.
-        }
-        for (ItemStack stack : stacks) {
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
             if (stack.isEmpty()) continue;
             ResourceLocation itemId = ForgeRegistries.ITEMS
                     .getKey(stack.getItem());

@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.util.FakePlayer;
 
@@ -42,6 +43,21 @@ public final class PlayerUtils {
 
     public static boolean isPlayerOnline(ServerPlayer player) {
         return player != null && !player.hasDisconnected();
+    }
+
+    /** 统一收集玩家随身全部槽位物品（主背包、副手、护甲及可选 Curios 饰品栏）。 */
+    public static List<ItemStack> allCarriedStacks(@Nullable Player player) {
+        if (player == null || player.getInventory() == null) return List.of();
+        List<ItemStack> stacks = new ArrayList<>();
+        stacks.addAll(player.getInventory().items);
+        stacks.addAll(player.getInventory().offhand);
+        stacks.addAll(player.getInventory().armor);
+        try {
+            stacks.addAll(CuriosAccess.stacks(player));
+        } catch (RuntimeException ignored) {
+            // Curios 为可选依赖，异常时保留背包/副手/护甲结果。
+        }
+        return stacks;
     }
 
     /**

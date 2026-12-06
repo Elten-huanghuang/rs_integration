@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
 
-import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -101,12 +101,7 @@ public final class MachineBindingService {
         MachineBindingSavedData data = MachineBindingSavedData.peek(server);
         if (data == null) return List.of();
         Map<UUID, ResourceLocation> books = new LinkedHashMap<>();
-        collectBooks(player.getInventory().items, books);
-        collectBooks(player.getInventory().offhand, books);
-        collectBooks(player.getInventory().armor, books);
-        for (ItemStack curio : CuriosAccess.stacks(player)) {
-            collectBook(curio, books);
-        }
+        collectBooks(PlayerUtils.allCarriedStacks(player), books);
 
         if (books.isEmpty()) return List.of();
         List<PlayerEndpoint> result = new ArrayList<>();

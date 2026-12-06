@@ -149,21 +149,8 @@ public final class AltarCraftButtons {
             if (button.handler() == null) return;
             // Dedup only an accidental double click, while keeping retries
             // available when the first request is slow or rejected.
-            if (button.recipeId() != null) {
-                ResourceLocation rid = button.recipeId();
-                long now = Util.getMillis();
-                Long last = LAST_REQUEST_MS.get(rid);
-                if (last != null && now - last < CLICK_DEDUP_MS) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-AltarBtn] Dedup: skipped {} ({}ms since last request)",
-                            rid, now - last);
-                    Minecraft mc = Minecraft.getInstance();
-                    if (mc.player != null) {
-                        mc.player.displayClientMessage(
-                                Component.translatable("rsi.plan.failure.request_pending"), true);
-                    }
-                    return;
-                }
-                LAST_REQUEST_MS.put(rid, now);
+            if (isDuplicateRequest(button.recipeId(), "[RSI-AltarBtn]")) {
+                return;
             }
             try {
                 button.handler().run();
@@ -172,6 +159,25 @@ public final class AltarCraftButtons {
                         "[RSI-AltarBtn] Handler for index {} threw:", index, ex);
             }
         }
+    }
+
+    /** 客户端合成按钮统一双击防抖（JEI / EMI 共用）；未超窗时在动作栏提示请勿重复点击。 */
+    public static boolean isDuplicateRequest(@Nullable ResourceLocation recipeId, String logTag) {
+        if (recipeId == null) return false;
+        long now = Util.getMillis();
+        Long last = LAST_REQUEST_MS.get(recipeId);
+        if (last != null && now - last < CLICK_DEDUP_MS) {
+            RSIntegrationMod.LOGGER.debug("{} Dedup: skipped {} ({}ms since last request)",
+                    logTag, recipeId, now - last);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(
+                        Component.translatable("rsi.plan.failure.request_pending"), true);
+            }
+            return true;
+        }
+        LAST_REQUEST_MS.put(recipeId, now);
+        return false;
     }
 
     @Nullable

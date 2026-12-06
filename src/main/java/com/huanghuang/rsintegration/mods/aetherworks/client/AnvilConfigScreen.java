@@ -8,8 +8,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Config screen for Aetherium Anvil temperature and refill settings.
- * Opened by Shift+Right-clicking an anvil with a Tinker Hammer.
+ * 天华砧温控与自动补货配置界面（手持工匠锤潜行右键天华砧打开）。
  */
 public final class AnvilConfigScreen extends Screen {
 
@@ -22,7 +21,7 @@ public final class AnvilConfigScreen extends Screen {
     private boolean autoRefill;
 
     public AnvilConfigScreen() {
-        super(Component.literal("天华砧 设置"));
+        super(Component.translatable("rsi.aetherworks.config.title"));
         this.leverControl = LeverBinder.isLeverControlEnabled();
         this.autoRefill = LeverBinder.isAutoRefillEnabled();
     }
@@ -33,37 +32,44 @@ public final class AnvilConfigScreen extends Screen {
         int cx = (this.width - WIDTH) / 2;
         int cy = (this.height - HEIGHT) / 2;
 
-        tempMinField = new EditBox(font, cx + 80, cy + 20, 90, 20, Component.literal("最低温度"));
+        tempMinField = new EditBox(font, cx + 80, cy + 20, 90, 20,
+                Component.translatable("rsi.aetherworks.config.min_temp"));
         tempMinField.setValue(String.valueOf(LeverBinder.getTempMin()));
         addRenderableWidget(tempMinField);
 
-        tempMaxField = new EditBox(font, cx + 80, cy + 46, 90, 20, Component.literal("最高温度"));
+        tempMaxField = new EditBox(font, cx + 80, cy + 46, 90, 20,
+                Component.translatable("rsi.aetherworks.config.max_temp"));
         tempMaxField.setValue(String.valueOf(LeverBinder.getTempMax()));
         addRenderableWidget(tempMaxField);
 
         addRenderableWidget(Button.builder(
-                Component.literal(autoRefill ? "自动补货: 开" : "自动补货: 关"),
+                toggleLabel("rsi.aetherworks.config.auto_refill", autoRefill),
                 b -> {
                     autoRefill = !autoRefill;
-                    b.setMessage(Component.literal(autoRefill ? "自动补货: 开" : "自动补货: 关"));
+                    b.setMessage(toggleLabel("rsi.aetherworks.config.auto_refill", autoRefill));
                 })
                 .pos(cx + 112, cy + 74).size(90, 20).build());
 
         addRenderableWidget(Button.builder(
-                Component.literal(leverControl ? "控温开关: 开" : "控温开关: 关"),
+                toggleLabel("rsi.aetherworks.config.lever_control", leverControl),
                 b -> {
                     leverControl = !leverControl;
-                    b.setMessage(Component.literal(leverControl ? "控温开关: 开" : "控温开关: 关"));
+                    b.setMessage(toggleLabel("rsi.aetherworks.config.lever_control", leverControl));
                 })
                 .pos(cx + 10, cy + 98).size(95, 20).build());
 
         addRenderableWidget(Button.builder(
-                Component.literal("完成"),
+                Component.translatable("gui.done"),
                 b -> {
                     saveSettings();
                     Minecraft.getInstance().setScreen(null);
                 })
                 .pos(cx + 112, cy + 98).size(90, 20).build());
+    }
+
+    private static Component toggleLabel(String key, boolean enabled) {
+        return Component.translatable(key,
+                Component.translatable(enabled ? "options.on" : "options.off"));
     }
 
     @Override
@@ -73,8 +79,10 @@ public final class AnvilConfigScreen extends Screen {
         int cx = (this.width - WIDTH) / 2;
         int cy = (this.height - HEIGHT) / 2;
         graphics.drawCenteredString(font, this.title, cx + WIDTH / 2 + 25, cy + 5, 0xFFFFFF);
-        graphics.drawString(font, "最低温度:", cx + 10, cy + 26, 0xAAAAAA);
-        graphics.drawString(font, "最高温度:", cx + 10, cy + 52, 0xAAAAAA);
+        graphics.drawString(font, Component.translatable("rsi.aetherworks.config.min_temp_label"),
+                cx + 10, cy + 26, 0xAAAAAA);
+        graphics.drawString(font, Component.translatable("rsi.aetherworks.config.max_temp_label"),
+                cx + 10, cy + 52, 0xAAAAAA);
     }
 
     private void saveSettings() {

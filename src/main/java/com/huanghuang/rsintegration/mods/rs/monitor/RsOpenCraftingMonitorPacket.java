@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.blockentity.grid.GridBlockEntity;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
@@ -31,6 +32,6 @@ public record RsOpenCraftingMonitorPacket(GlobalPos terminal) {
                 || block.getLevel() == null || !block.getLevel().dimension().equals(terminal.dimension())
                 || !block.getBlockPos().equals(terminal.pos())) return;
         var result = RsMonitorNavigationServer.openMonitor(player, block.getNode().getNetwork());
-        if (result.messageKey != null) player.sendSystemMessage(Component.translatable(result.messageKey));
+        if (result.messageKey != null) CraftChatNotifier.sendWarn(player, result.messageKey);
     }
 }

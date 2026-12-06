@@ -69,7 +69,7 @@ public final class AnvilHUDOverlay implements IGuiOverlay {
                         Component.translatable("rsi.aetherworks.hud.progress", hits, total), x, y, color);
             } else {
                 graphics.drawString(font,
-                        Component.literal("敲击: " + hits), x, y, color);
+                        Component.translatable("rsi.aetherworks.hud.hits", hits), x, y, color);
             }
             y += lineHeight;
 
@@ -84,21 +84,26 @@ public final class AnvilHUDOverlay implements IGuiOverlay {
                     int maxT = AetherworksHelper.getRecipeTempMax(recipe);
                     boolean tempOk = heat >= minT && heat <= maxT;
                     graphics.drawString(font,
-                            Component.literal(String.format("温度: %.0f°  [%d-%d°]", heat, minT, maxT)),
+                            Component.translatable("rsi.aetherworks.hud.temp_range",
+                                    String.format("%.0f", heat), minT, maxT),
                             x, y, tempOk ? goodColor : badColor);
                     y += lineHeight;
 
                     int cost = AetherworksHelper.getRecipeEmberPerHit(recipe);
                     boolean emberOk = ember >= cost;
                     graphics.drawString(font,
-                            Component.literal(String.format("余烬: %.0f/%.0f EM (消耗 %d/锤)", ember, emberMax, cost)),
+                            Component.translatable("rsi.aetherworks.hud.ember_cost",
+                                    String.format("%.0f", ember), String.format("%.0f", emberMax), cost),
                             x, y, emberOk ? goodColor : badColor);
                 } else {
                     graphics.drawString(font,
-                            Component.literal(String.format("温度: %.0f°", heat)), x, y, color);
+                            Component.translatable("rsi.aetherworks.hud.temp", String.format("%.0f", heat)),
+                            x, y, color);
                     y += lineHeight;
                     graphics.drawString(font,
-                            Component.literal(String.format("余烬: %.0f/%.0f EM", ember, emberMax)), x, y, color);
+                            Component.translatable("rsi.aetherworks.hud.ember",
+                                    String.format("%.0f", ember), String.format("%.0f", emberMax)),
+                            x, y, color);
                 }
                 y += lineHeight;
             } else {
@@ -133,36 +138,43 @@ public final class AnvilHUDOverlay implements IGuiOverlay {
                     double rate = AetherworksHelper.getTsRecipeTempRate(recipe);
                     boolean tempOk = Math.abs(heat - target) <= 50;
                     graphics.drawString(font,
-                            Component.literal(String.format("温度: %.0f°  [需求 %d°]", heat, target)),
+                            Component.translatable("rsi.aetherworks.hud.temp_target",
+                                    String.format("%.0f", heat), target),
                             x, y, tempOk ? goodColor : badColor);
                     y += lineHeight;
                     if (rate > 0) {
                         graphics.drawString(font,
-                                Component.literal(String.format("温变率: %.1f°/t", rate)),
+                                Component.translatable("rsi.aetherworks.hud.temp_rate",
+                                        String.format("%.1f", rate)),
                                 x, y, color);
                         y += lineHeight;
                     }
                     graphics.drawString(font,
-                            Component.literal(String.format("余烬: %.0f/%.0f EM", ember, emberMax)),
+                            Component.translatable("rsi.aetherworks.hud.ember",
+                                    String.format("%.0f", ember), String.format("%.0f", emberMax)),
                             x, y, ember > 0 ? goodColor : warnColor);
                 } else {
                     graphics.drawString(font,
-                            Component.literal(String.format("温度: %.0f°", heat)), x, y, color);
+                            Component.translatable("rsi.aetherworks.hud.temp", String.format("%.0f", heat)),
+                            x, y, color);
                     y += lineHeight;
                     graphics.drawString(font,
-                            Component.literal(String.format("余烬: %.0f/%.0f EM", ember, emberMax)), x, y, color);
+                            Component.translatable("rsi.aetherworks.hud.ember",
+                                    String.format("%.0f", ember), String.format("%.0f", emberMax)),
+                            x, y, color);
                 }
                 y += lineHeight;
             } else if (recipe != null) {
                 int target = AetherworksHelper.getTsRecipeTemp(recipe);
                 double rate = AetherworksHelper.getTsRecipeTempRate(recipe);
                 graphics.drawString(font,
-                        Component.literal(String.format("温度需求: %d°", target)),
+                        Component.translatable("rsi.aetherworks.hud.temp_required", target),
                         x, y, target > 0 ? color : warnColor);
                 y += lineHeight;
                 if (rate > 0) {
                     graphics.drawString(font,
-                            Component.literal(String.format("温变率: %.1f°/t", rate)),
+                            Component.translatable("rsi.aetherworks.hud.temp_rate",
+                                    String.format("%.1f", rate)),
                             x, y, color);
                     y += lineHeight;
                 }
@@ -182,21 +194,25 @@ public final class AnvilHUDOverlay implements IGuiOverlay {
         // Separator + temp range
         y += gap;
         graphics.drawString(font,
-                String.format("温控: %d° - %d°", LeverBinder.getTempMin(), LeverBinder.getTempMax()),
+                Component.translatable("rsi.aetherworks.hud.temp_control",
+                        LeverBinder.getTempMin(), LeverBinder.getTempMax()),
                 x, y, color);
         y += lineHeight;
 
         // Lever status
         if (LeverBinder.isBound()) {
-            graphics.drawString(font, "● 拉杆已绑定", x, y, goodColor);
+            graphics.drawString(font, Component.translatable("rsi.aetherworks.hud.lever_bound"), x, y, goodColor);
         } else {
-            graphics.drawString(font, "○ 未绑定拉杆", x, y, 0xAAAAAA);
+            graphics.drawString(font, Component.translatable("rsi.aetherworks.hud.lever_unbound"), x, y, 0xAAAAAA);
         }
         y += lineHeight;
 
         // Auto-refill
         boolean refillOn = LeverBinder.isAutoRefillEnabled();
-        graphics.drawString(font, refillOn ? "[自动补货: 开]" : "[自动补货: 关]", x, y, refillOn ? goodColor : 0xAAAAAA);
+        graphics.drawString(font,
+                Component.translatable("rsi.aetherworks.hud.auto_refill",
+                        Component.translatable(refillOn ? "options.on" : "options.off")),
+                x, y, refillOn ? goodColor : 0xAAAAAA);
         y += lineHeight;
 
     }

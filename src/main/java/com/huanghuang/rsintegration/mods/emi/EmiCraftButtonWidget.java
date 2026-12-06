@@ -8,23 +8,15 @@ import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
-import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.client.Minecraft;
 
 import java.util.List;
 import java.util.ArrayList;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 final class EmiCraftButtonWidget extends Widget {
     private static final int SIZE = 10;
-    // Keep double-click protection short so a slow preview remains retryable.
-    private static final long CLICK_DEDUP_MS = 250L;
-    private static final Map<ResourceLocation, Long> LAST_REQUEST_MS = new ConcurrentHashMap<>();
 
     private final Bounds bounds;
     private final EmiCraftButtonSpec spec;
@@ -95,20 +87,7 @@ final class EmiCraftButtonWidget extends Widget {
     }
 
     private boolean isDuplicateRequest() {
-        long now = Util.getMillis();
-        Long previous = LAST_REQUEST_MS.get(spec.recipeId());
-        if (previous != null && now - previous < CLICK_DEDUP_MS) {
-            RSIntegrationMod.LOGGER.debug("[RSI-EMI] Dedup: skipped {} ({}ms since last request)",
-                    spec.recipeId(), now - previous);
-            var mc = Minecraft.getInstance();
-            if (mc.player != null) {
-                mc.player.displayClientMessage(
-                        Component.translatable("rsi.plan.failure.request_pending"), true);
-            }
-            return true;
-        }
-        LAST_REQUEST_MS.put(spec.recipeId(), now);
-        return false;
+        return AltarCraftButtons.isDuplicateRequest(spec.recipeId(), "[RSI-EMI]");
     }
 
     private void renderCraftButton(GuiGraphics graphics, boolean hovered) {

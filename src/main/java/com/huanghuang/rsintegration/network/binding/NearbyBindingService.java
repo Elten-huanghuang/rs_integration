@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -194,15 +195,7 @@ public final class NearbyBindingService {
 
         private static Set<BlockPos> collectPlayerBindings(ServerPlayer player, ServerLevel level) {
             Set<BlockPos> result = new HashSet<>();
-            for (List<ItemStack> group : List.of(
-                    player.getInventory().items,
-                    player.getInventory().offhand,
-                    player.getInventory().armor)) {
-                collect(group, level, result);
-            }
-            for (ItemStack curio : CuriosAccess.stacks(player)) {
-                collect(Collections.singletonList(curio), level, result);
-            }
+            collect(PlayerUtils.allCarriedStacks(player), level, result);
             return result;
         }
 
@@ -217,14 +210,8 @@ public final class NearbyBindingService {
         private boolean connectorStillCarried() {
             if (player.serverLevel() != level) return false;
             if (player.getMainHandItem() == connector || player.getOffhandItem() == connector) return true;
-            for (ItemStack stack : player.getInventory().items) {
+            for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
                 if (stack == connector) return true;
-            }
-            for (ItemStack stack : player.getInventory().armor) {
-                if (stack == connector) return true;
-            }
-            for (ItemStack curio : CuriosAccess.stacks(player)) {
-                if (curio == connector) return true;
             }
             return false;
         }

@@ -15,7 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.fluids.FluidStack;
-import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import javax.annotation.Nullable;
@@ -180,15 +180,7 @@ public final class BeyondDimensionsReflection {
 
     private static Set<Integer> boundNetworkIds(ServerPlayer player) {
         Set<Integer> ids = new HashSet<>();
-        addBoundNetworkIds(ids, player.getInventory().items);
-        addBoundNetworkIds(ids, player.getInventory().armor);
-        addBoundNetworkIds(ids, player.getInventory().offhand);
-        // BD's own terminal supports Curios, so it must be treated as an
-        // authenticated network item everywhere we resolve or authorize a
-        // storage session. CuriosAccess is reflective and returns an empty
-        // list when Curios is not installed.
-        addBoundNetworkIds(ids,
-                CuriosAccess.stacks(player));
+        addBoundNetworkIds(ids, PlayerUtils.allCarriedStacks(player));
         return ids;
     }
 

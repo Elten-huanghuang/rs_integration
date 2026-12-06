@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.Util;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,7 +21,7 @@ public final class CraftStatusRequestPacket {
     @Nullable
     private final UUID craftId;
 
-    private static final ConcurrentHashMap<UUID, Long> STATUS_COOLDOWN = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter STATUS_COOLDOWN = new PlayerRateLimiter();
     private static final long STATUS_COOLDOWN_MS = 500;
 
     public CraftStatusRequestPacket() {
@@ -97,10 +98,7 @@ public final class CraftStatusRequestPacket {
 
     // 请求和登出均在服务端线程处理，拒绝的请求不能刷新冷却时间。
     static boolean tryAcceptRequest(UUID playerId, long now) {
-        Long previous = STATUS_COOLDOWN.get(playerId);
-        if (previous != null && now - previous < STATUS_COOLDOWN_MS) return false;
-        STATUS_COOLDOWN.put(playerId, now);
-        return true;
+        return !STATUS_COOLDOWN.isRateLimited(playerId, now, STATUS_COOLDOWN_MS);
     }
 
     public static void onPlayerLogout(UUID playerId) {

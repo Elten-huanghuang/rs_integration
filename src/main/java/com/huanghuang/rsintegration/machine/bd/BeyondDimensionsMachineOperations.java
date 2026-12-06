@@ -12,7 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
-import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 
 import java.util.ArrayList;
@@ -59,12 +59,7 @@ public final class BeyondDimensionsMachineOperations {
     }
 
     private static List<ItemStack> connectorStacks(ServerPlayer player) {
-        List<ItemStack> stacks = new ArrayList<>();
-        stacks.addAll(player.getInventory().items);
-        stacks.addAll(player.getInventory().offhand);
-        stacks.addAll(player.getInventory().armor);
-        stacks.addAll(CuriosAccess.stacks(player));
-        return stacks;
+        return PlayerUtils.allCarriedStacks(player);
     }
 
     private static int readNetworkId(ItemStack stack) {

@@ -42,7 +42,7 @@ public final class UnifiedDiskEvents {
                 .then(Commands.literal("status").executes(context -> {
                     ItemStack held = context.getSource().getPlayerOrException().getMainHandItem();
                     if (!(held.getItem() instanceof UnifiedDiskItem item) || !item.isValid(held)) {
-                        context.getSource().sendFailure(Component.literal("请手持已初始化的统一盘")); return 0;
+                        context.getSource().sendFailure(Component.translatable("rsi.unified_disk.command.hold_initialized")); return 0;
                     }
                     UnifiedDiskManager manager = UnifiedDiskManager.get(context.getSource().getLevel());
                     context.getSource().sendSuccess(() -> Component.literal(manager.diagnostic(item.getId(held))), false);

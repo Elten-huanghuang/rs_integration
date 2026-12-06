@@ -33,7 +33,7 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
-import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.util.ModIds;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiIngredient;
@@ -306,17 +306,7 @@ final class EmiCraftButtonResolver {
             @Nullable ModType recipeType) {
         var player = Minecraft.getInstance().player;
         if (player == null) return null;
-        for (ItemStack stack : player.getInventory().items) {
-            BindingStorage.BindingEntry found = findBinding(
-                    stack, filter, recipe, backingRecipe, recipeType);
-            if (found != null) return found;
-        }
-        for (ItemStack stack : player.getInventory().offhand) {
-            BindingStorage.BindingEntry found = findBinding(
-                    stack, filter, recipe, backingRecipe, recipeType);
-            if (found != null) return found;
-        }
-        for (ItemStack stack : CuriosAccess.stacks(player)) {
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
             BindingStorage.BindingEntry found = findBinding(
                     stack, filter, recipe, backingRecipe, recipeType);
             if (found != null) return found;

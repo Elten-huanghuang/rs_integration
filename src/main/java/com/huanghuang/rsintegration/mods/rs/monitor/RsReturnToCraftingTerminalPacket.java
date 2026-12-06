@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -26,7 +27,7 @@ public record RsReturnToCraftingTerminalPacket(int containerId, @Nullable Global
             var player = context.getSender();
             if (player == null) return;
             var result = RsMonitorNavigationServer.returnToTerminal(player, packet.containerId(), packet.terminal());
-            if (result.messageKey != null) player.sendSystemMessage(Component.translatable(result.messageKey));
+            if (result.messageKey != null) CraftChatNotifier.sendWarn(player, result.messageKey);
         });
         context.setPacketHandled(true);
     }

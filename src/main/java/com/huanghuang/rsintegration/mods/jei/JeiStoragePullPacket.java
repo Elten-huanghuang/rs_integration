@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.api.RSIItemRetrieval;
 import com.huanghuang.rsintegration.api.RSIItemRetrieval.*;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -52,7 +53,7 @@ public record JeiStoragePullPacket(ItemStack stack) {
     }
 
     private static void notify(ServerPlayer player, String key, Object... args) {
-        player.sendSystemMessage(Component.translatable(key, args));
+        RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, key, args);
     }
 
     public static void register() {

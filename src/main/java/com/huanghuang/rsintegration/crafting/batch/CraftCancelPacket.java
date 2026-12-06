@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,17 +31,14 @@ public final class CraftCancelPacket {
         return new CraftCancelPacket(buf.readUUID());
     }
 
-    private static final ConcurrentHashMap<UUID, Long> CANCEL_COOLDOWN = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter CANCEL_COOLDOWN = new PlayerRateLimiter();
     private static final long CANCEL_COOLDOWN_MS = 500;
 
     public static void handle(CraftCancelPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
             if (player == null) return;
-            Long lastCancel = CANCEL_COOLDOWN.get(player.getUUID());
-            long now = System.currentTimeMillis();
-            if (lastCancel != null && now - lastCancel < CANCEL_COOLDOWN_MS) return;
-            CANCEL_COOLDOWN.put(player.getUUID(), now);
+            if (CANCEL_COOLDOWN.isRateLimited(player.getUUID(), CANCEL_COOLDOWN_MS)) return;
             AsyncCraftManager mgr = AsyncCraftManager.getInstance();
             AsyncCraftChain chain = mgr.getCraft(packet.craftId);
             if (chain == null) {

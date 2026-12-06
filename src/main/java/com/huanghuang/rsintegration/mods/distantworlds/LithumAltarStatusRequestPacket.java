@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
@@ -19,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public final class LithumAltarStatusRequestPacket {
-    private static final Map<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter LAST_REQUEST = new PlayerRateLimiter();
     private final ResourceLocation dimension;
     private final BlockPos pos;
 
@@ -41,10 +42,7 @@ public final class LithumAltarStatusRequestPacket {
         ctx.get().enqueueWork(() -> {
             var player = ctx.get().getSender();
             if (player == null) return;
-            long now = System.currentTimeMillis();
-            long last = LAST_REQUEST.getOrDefault(player.getUUID(), 0L);
-            if (now - last < 200) return;
-            LAST_REQUEST.put(player.getUUID(), now);
+            if (LAST_REQUEST.isRateLimited(player.getUUID(), 200)) return;
             ResourceKey<Level> key = ResourceKey.create(
                     Registries.DIMENSION, packet.dimension);
             ServerLevel level = player.server.getLevel(key);

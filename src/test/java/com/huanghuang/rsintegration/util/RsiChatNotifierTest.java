@@ -7,12 +7,15 @@ import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
@@ -61,6 +64,23 @@ class RsiChatNotifierTest extends BootstrapTest {
         assertEquals(ChatFormatting.AQUA.getColor(), sent.getSiblings().get(0).getStyle().getColor().getValue());
         assertEquals("rsi.ftb_quest.complete", key(sent.getSiblings().get(2)));
         assertEquals(ChatFormatting.GREEN.getColor(), sent.getSiblings().get(2).getStyle().getColor().getValue());
+    }
+
+    @Test
+    void allCarriedStacksCombinesMainOffhandAndArmorSafely() {
+        assertTrue(PlayerUtils.allCarriedStacks(null).isEmpty());
+
+        ServerPlayer player = mock(ServerPlayer.class);
+        Inventory inv = new Inventory(player);
+        inv.items.set(0, new ItemStack(Items.IRON_INGOT));
+        inv.offhand.set(0, new ItemStack(Items.GOLD_INGOT));
+        inv.armor.set(0, new ItemStack(Items.DIAMOND_HELMET));
+        when(player.getInventory()).thenReturn(inv);
+
+        List<ItemStack> carried = PlayerUtils.allCarriedStacks(player);
+        assertTrue(carried.stream().anyMatch(stack -> stack.is(Items.IRON_INGOT)));
+        assertTrue(carried.stream().anyMatch(stack -> stack.is(Items.GOLD_INGOT)));
+        assertTrue(carried.stream().anyMatch(stack -> stack.is(Items.DIAMOND_HELMET)));
     }
 
     @Test
