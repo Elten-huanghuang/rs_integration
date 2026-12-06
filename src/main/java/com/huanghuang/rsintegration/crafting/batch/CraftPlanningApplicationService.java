@@ -122,6 +122,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -2442,23 +2443,19 @@ final class CraftPlanningApplicationService {
                     SaturatingLongMath::signedAdd);
         }
 
-        // Add fuel requirement for machine recipes that consume fuel items.
-        // CrockPot: any burnable item (coal, charcoal, etc.)
-        // Aether: machine-specific fuel selected from the recipe family.
-        long requiredFuelBurnUnits =
-                CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount);
-        CrockPotBatchDelegate.addFuelIfNeeded(
-                recipeModType != null ? recipeModType.id() : null,
-                itemAvailable, itemSource, neededCounts, requiredFuelBurnUnits);
+        // 只有已加载 CrockPot 的烹饪配方才可引用其执行器，避免 JVM 解析缺失的模组类型。
+        String recipeModTypeId = recipeModType != null ? recipeModType.id() : null;
+        if (ModIds.CROCKPOT.equals(recipeModTypeId) && ModList.get().isLoaded(ModIds.CROCKPOT)) {
+            long requiredFuelBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount);
+            CrockPotBatchDelegate.addFuelIfNeeded(
+                    recipeModTypeId, itemAvailable, itemSource, neededCounts, requiredFuelBurnUnits);
+        }
         AetherFurnaceBatchDelegate.addFuelIfNeeded(
-                recipeModType != null ? recipeModType.id() : null, recipe,
-                itemAvailable, itemSource, neededCounts, repeatCount);
+                recipeModTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
         CookingPotBatchDelegate.addFuelIfNeeded(
-                recipeModType != null ? recipeModType.id() : null,
-                itemAvailable, itemSource, neededCounts, repeatCount);
+                recipeModTypeId, itemAvailable, itemSource, neededCounts, repeatCount);
         MokaPotBatchDelegate.addFuelIfNeeded(
-                recipeModType != null ? recipeModType.id() : null,
-                itemAvailable, itemSource, neededCounts, repeatCount);
+                recipeModTypeId, itemAvailable, itemSource, neededCounts, repeatCount);
 
         CraftPlanGraph displayGraph = planGraph != null ? planGraph : cacheInputGraph;
         boolean reuseTypedEstimates = completedTyped != null && displayGraph == completedTyped.graph();
