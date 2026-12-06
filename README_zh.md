@@ -96,6 +96,8 @@ RS 与 BD 始终是独立网络，库存不会自动合并。功能边界与详�
 
 `compileJava` 不运行测试。运行 `.\gradlew.bat test` 还需要本地测试模组；`-PskipMissingTestDependencies=true` 仅在缺少 Dungeons Delight 的 JAR 时跳过对应的兼容测试。
 
+日常开发可运行 `.\gradlew.bat fastTest`，快速验证规划、执行、存储和协议的核心用例。它与 `test` 使用同一套本地测试依赖。发版前运行 `.\gradlew.bat check`，执行完整的常规测试套件及构建检查。
+
 经校验的发布 JAR 位于 `build/libs/`。
 
 ## 许可

@@ -636,6 +636,43 @@ test {
     }
 }
 
+tasks.register('fastTest', Test) {
+    group = 'verification'
+    description = '运行规划、执行、存储和协议的核心回归用例。'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter {
+        [
+                // 规划图、动态兼容与计划状态
+                'crafting.planning.PureRecipePlannerTest',
+                'crafting.planning.PureRecipePlannerPropertyTest',
+                'crafting.HybridBranchPlanningTest',
+                'crafting.graph.CraftPlanGraphCompactorTest',
+                'crafting.batch.CraftPlanOutcomeResolverTest',
+                'crafting.plan.PlanInventoryClientStateTest',
+                // 执行产物、调度、扣料与退款
+                'crafting.AsyncCraftChainProductionTest',
+                'crafting.loadbalancer.ParallelCraftGroupSchedulingTest',
+                'crafting.ExtractionLedgerTest',
+                // 存储身份与两个后端的会话
+                'storage.StorageItemKeyTest',
+                'storage.rs.RefinedStorageSessionTest',
+                'storage.bd.BeyondDimensionsFluidSessionTest',
+                // 请求及响应的编码和边界
+                'crafting.batch.CraftPacketCodecTest',
+                'crafting.plan.PlanResponsePacketBoundsTest',
+                'network.machine.MachinePacketCodecTest'
+        ].each { suite ->
+            includeTestsMatching("com.huanghuang.rsintegration.${suite}")
+        }
+    }
+    testLogging {
+        events 'skipped', 'failed'
+        exceptionFormat 'full'
+    }
+}
+
 compileJava {
     dependsOn verifyLocalModJarsTask
     options.encoding = 'UTF-8'

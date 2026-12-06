@@ -96,6 +96,8 @@ Requires JDK 17. The repository includes the mod JARs in `libs/` needed to compi
 
 `compileJava` does not run tests. `.\gradlew.bat test` requires additional local test mods; `-PskipMissingTestDependencies=true` skips only the Dungeons Delight compatibility test when its JAR is absent.
 
+Run `.\gradlew.bat fastTest` during development to check core planning, execution, storage, and protocol behavior. It uses the same local test dependencies as `test`. Run `.\gradlew.bat check` before release for the full standard test suite and build checks.
+
 Verified release JARs are written to `build/libs/`.
 
 ## License
