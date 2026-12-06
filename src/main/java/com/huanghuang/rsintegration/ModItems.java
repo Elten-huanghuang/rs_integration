@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration;
 
+import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
+import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem;
 import com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
@@ -60,6 +62,10 @@ public final class ModItems {
     public static final RegistryObject<Item> INFINITY_LAVA_DISK =
             ITEMS.register("infinity_lava_disk", () -> ModList.get().isLoaded(ModIds.REFINED_STORAGE)
                     ? RSOptionalBootstrap.createInfiniteLavaDisk() : new Item(new Item.Properties().stacksTo(1)));
+    // 彩蛋玩偶，默认不加入创造模式标签页，也不在 JEI / EMI 公开展示。
+    public static final RegistryObject<Item> HUANG_LOVE_DOLL =
+            ITEMS.register("huang_love_doll",
+                    () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()));
     public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = MENUS.register(
             "resonance_backpack",
             () -> IForgeMenuType.create(ResonanceBackpackContainer::new));

@@ -2480,5 +2480,21 @@
   "rsi.aetherworks.hud.lever_unbound": "○ No Lever Bound",
   "rsi.aetherworks.hud.auto_refill": "[Auto Refill: %s]",
   "rsi.unified_disk.command.hold_initialized": "Hold an initialized unified disk in your main hand",
-  "rsi.summoning_rituals.bundle_name": "§e[x%s] §f%s"
+  "rsi.summoning_rituals.bundle_name": "§e[x%s] §f%s",
+  "block.rs_integration.huang_love_doll": "Huang_Love Doll",
+  "item.rs_integration.huang_love_doll": "Huang_Love Doll",
+  "item.rs_integration.huang_love_doll.tooltip": "Enter the Nai family, become one of us.",
+  "item.rs_integration.huang_love_doll.lore.expand": "Hold Shift to read the story",
+  "item.rs_integration.huang_love_doll.lore.title": "Calling All Nai Family",
+  "item.rs_integration.huang_love_doll.lore.1": "Nobody remembers which comment section that big-eyed yellow creature crawled out of.",
+  "item.rs_integration.huang_love_doll.lore.2": "With green eyes on top, a round belly, and an outrageously contagious laugh.",
+  "item.rs_integration.huang_love_doll.lore.3": "Someone overseas posted: 'What on earth is this yellow thing?'",
+  "item.rs_integration.huang_love_doll.lore.4": "Five minutes later, the replies lined up in perfect formation to claim it.",
+  "item.rs_integration.huang_love_doll.lore.5": "Some printed life-sized standees and left them drifting around campus hallways.",
+  "item.rs_integration.huang_love_doll.lore.6": "Some walked past a Shaxian Delicacies sign and stared at the red logo in silence.",
+  "item.rs_integration.huang_love_doll.lore.7": "Some only went looking for a meme, and ended up laughing out loud at midnight.",
+  "item.rs_integration.huang_love_doll.lore.8": "You thought turning off your phone kept you safe.",
+  "item.rs_integration.huang_love_doll.lore.9": "Until you clicked and triggered that very first laugh in a world of blocks.",
+  "item.rs_integration.huang_love_doll.lore.10": "The moment you heard it, you were already part of the Nai family.",
+  "subtitle.rs_integration.huang_love_doll.laugh": "Huang_Love Doll laughs heartily"
 }

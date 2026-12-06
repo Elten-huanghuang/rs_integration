@@ -2480,5 +2480,21 @@
   "rsi.aetherworks.hud.lever_unbound": "○ 未绑定拉杆",
   "rsi.aetherworks.hud.auto_refill": "[自动补货: %s]",
   "rsi.unified_disk.command.hold_initialized": "请手持已初始化的统一盘",
-  "rsi.summoning_rituals.bundle_name": "§e[共 %s 个] §f%s"
+  "rsi.summoning_rituals.bundle_name": "§e[共 %s 个] §f%s",
+  "block.rs_integration.huang_love_doll": "晃晃玩偶",
+  "item.rs_integration.huang_love_doll": "晃晃玩偶",
+  "item.rs_integration.huang_love_doll.tooltip": "进奶家门，做奶家人。",
+  "item.rs_integration.huang_love_doll.lore.expand": "按住 Shift 阅读故事",
+  "item.rs_integration.huang_love_doll.lore.title": "全网呼叫奶家人",
+  "item.rs_integration.huang_love_doll.lore.1": "没人记得那只黄色大眼生物最初是从哪条评论区钻出来的。",
+  "item.rs_integration.huang_love_doll.lore.2": "它顶着一对绿眼睛，揣着圆滚滚的肚子，笑声魔性得离谱。",
+  "item.rs_integration.huang_love_doll.lore.3": "有人在海外发帖问：「这到底是什么黄色生物？」",
+  "item.rs_integration.huang_love_doll.lore.4": "五分钟后，评论区排满了整齐划一的认领。",
+  "item.rs_integration.huang_love_doll.lore.5": "有人把它印成一人高的立牌，塞进教学楼拐角开始漂流。",
+  "item.rs_integration.huang_love_doll.lore.6": "有人路过沙县小吃，抬头盯着红色招牌沉默了三秒。",
+  "item.rs_integration.huang_love_doll.lore.7": "有人只是想找张表情包，结果半夜对着屏幕笑出了声。",
+  "item.rs_integration.huang_love_doll.lore.8": "你以为关掉手机就安全了。",
+  "item.rs_integration.huang_love_doll.lore.9": "直到你在方块世界里，也点响了第一声大笑。",
+  "item.rs_integration.huang_love_doll.lore.10": "听见那声笑的时候，你已经进奶家门了。",
+  "subtitle.rs_integration.huang_love_doll.laugh": "晃晃玩偶：捧腹大笑"
 }

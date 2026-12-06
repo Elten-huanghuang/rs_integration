@@ -23,6 +23,8 @@ public final class RSEmiPlugin implements EmiPlugin {
     public void register(EmiRegistry registry) {
         ResourceLocation disk = new ResourceLocation("rs_integration", "unified_storage_disk");
         if (!UnifiedDiskVisibility.visible()) registry.removeEmiStacks(stack -> disk.equals(stack.getId()));
+        ResourceLocation huangLoveDoll = new ResourceLocation(RSIntegrationMod.MOD_ID, "huang_love_doll");
+        registry.removeEmiStacks(stack -> huangLoveDoll.equals(stack.getId()));
         if (RSIntegrationConfig.ENABLE_BOTANIA.get()
                 && ModList.get().isLoaded(ModIds.BOTANIA)) {
             ResourceLocation manaPool = new ResourceLocation("botania", "mana_pool");

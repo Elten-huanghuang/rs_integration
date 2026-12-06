@@ -21,7 +21,11 @@ class FluidDiskTooltipArtTest {
             "rs_integration", "textures/gui/disk_tooltip/water_disk_story.png");
 
     @ParameterizedTest
-    @CsvSource({"infinity_water_disk, water_disk_story", "infinity_lava_disk, lava_disk_story"})
+    @CsvSource({
+            "infinity_water_disk, water_disk_story",
+            "infinity_lava_disk, lava_disk_story",
+            "huang_love_doll, huang_love_doll_story"
+    })
     void selectsTheMatchingBundledTexture(String item, String image) throws Exception {
         ResourceLocation itemId = new ResourceLocation("rs_integration", item);
         var theme = DiskTooltipBackground.themeFor(itemId);
@@ -48,6 +52,7 @@ class FluidDiskTooltipArtTest {
             RSIntegrationConfig.TOOLTIP_CUSTOM_BACKGROUNDS.set(false);
             assertNull(DiskTooltipBackground.themeFor(new ResourceLocation("rs_integration", "infinity_water_disk")));
             assertNull(DiskTooltipBackground.themeFor(new ResourceLocation("rs_integration", "infinity_lava_disk")));
+            assertNull(DiskTooltipBackground.themeFor(new ResourceLocation("rs_integration", "huang_love_doll")));
         } finally {
             spec.setConfig(null);
         }

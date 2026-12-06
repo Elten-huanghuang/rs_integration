@@ -73,6 +73,8 @@ public final class DiskTooltipBackground {
             texture("water_disk_story"), 0, 0, 0xFF599BA7, 0xFF355C77, Artwork.FLUID_STORY);
     private static final Theme INFINITE_LAVA = new Theme(
             texture("lava_disk_story"), 0, 0, 0xFFB97859, 0xFF64435B, Artwork.FLUID_STORY);
+    private static final Theme HUANG_LOVE_DOLL = new Theme(
+            texture("huang_love_doll_story"), 0, 0, 0xFFF2C14E, 0xFF3E6499, Artwork.FLUID_STORY);
 
     private DiskTooltipBackground() {}
 
@@ -170,6 +172,7 @@ public final class DiskTooltipBackground {
         return switch (id.getPath()) {
             case "infinity_water_disk" -> INFINITE_WATER;
             case "infinity_lava_disk" -> INFINITE_LAVA;
+            case "huang_love_doll" -> HUANG_LOVE_DOLL;
             case "resonance_storage_disk" -> RESONANCE_DISK;
             case "resonance_network_generator" -> RESONANCE;
             case "unified_storage_disk" -> GUIXU;

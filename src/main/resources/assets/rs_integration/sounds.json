@@ -1,0 +1,11 @@
+{
+  "doll.huang_love_laugh": {
+    "subtitle": "subtitle.rs_integration.huang_love_doll.laugh",
+    "sounds": [
+      {
+        "name": "rs_integration:doll/huang_love_laugh",
+        "stream": false
+      }
+    ]
+  }
+}

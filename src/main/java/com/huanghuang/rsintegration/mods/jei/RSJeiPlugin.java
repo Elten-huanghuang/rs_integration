@@ -106,7 +106,8 @@ public final class RSJeiPlugin implements IModPlugin {
         fluidContainerRuntime = new FluidContainerJeiRuntime(jeiRuntime.getRecipeManager());
         MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
         jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK,
-                List.of(new ItemStack(ModItems.ALCHEMIST_INK_FLUID.get())));
+                List.of(new ItemStack(ModItems.ALCHEMIST_INK_FLUID.get()),
+                        new ItemStack(ModItems.HUANG_LOVE_DOLL.get())));
         unifiedDiskRemoved = false;
         refreshUnifiedDiskVisibility();
         TetraWorkbenchMaterialState.refreshForJei();

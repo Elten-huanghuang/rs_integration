@@ -1,0 +1,8 @@
+{
+  "multipart": [
+    { "when": { "facing": "north" }, "apply": { "model": "rs_integration:block/huang_love_doll" } },
+    { "when": { "facing": "east" }, "apply": { "model": "rs_integration:block/huang_love_doll", "y": 90 } },
+    { "when": { "facing": "south" }, "apply": { "model": "rs_integration:block/huang_love_doll", "y": 180 } },
+    { "when": { "facing": "west" }, "apply": { "model": "rs_integration:block/huang_love_doll", "y": 270 } }
+  ]
+}

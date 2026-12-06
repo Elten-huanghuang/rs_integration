@@ -1,0 +1,50 @@
+package com.huanghuang.rsintegration.feature.doll.client;
+
+import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+
+/** 彩蛋玩偶客户端渲染器、Tooltip 与可选 Curios 饰品联动注册入口（仅在客户端加载）。 */
+@OnlyIn(Dist.CLIENT)
+public final class DollClientSetup {
+
+    private static final String CURIOS_CLIENT_CLASS =
+            "com.huanghuang.rsintegration.feature.doll.client.DollCuriosClient";
+
+    private DollClientSetup() {}
+
+    public static void register(IEventBus modBus) {
+        modBus.addListener(DollClientSetup::onRegisterRenderers);
+        modBus.addListener(DollClientSetup::onClientSetup);
+        MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
+    }
+
+    private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerBlockEntityRenderer(
+                DollRegistry.DOLL_BLOCK_ENTITY.get(),
+                DollBlockEntityRenderer::new);
+    }
+
+    private static void onClientSetup(FMLClientSetupEvent event) {
+        if (!ModList.get().isLoaded(ModIds.CURIOS)) {
+            return;
+        }
+        event.enqueueWork(() -> {
+            try {
+                Class<?> curiosClient = Class.forName(
+                        CURIOS_CLIENT_CLASS, true, DollClientSetup.class.getClassLoader());
+                curiosClient.getMethod("register").invoke(null);
+            } catch (ReflectiveOperationException | LinkageError exception) {
+                RSIntegrationMod.LOGGER.debug(
+                        "[RSI-Doll] Curios 头部饰品渲染器注册跳过", exception);
+            }
+        });
+    }
+}

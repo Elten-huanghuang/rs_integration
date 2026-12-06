@@ -73,6 +73,8 @@ import com.huanghuang.rsintegration.feature.autoeat.AutoEatEngine;
 import com.huanghuang.rsintegration.feature.autoeat.AutoEatRateLimiter;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderEvents;
 import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderNetworkHandler;
+import com.huanghuang.rsintegration.feature.doll.DollRegistry;
+import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.feature.experience.ExperienceFluids;
 import com.huanghuang.rsintegration.feature.experience.ExperienceWandNetwork;
 import com.huanghuang.rsintegration.feature.experience.ExperienceWandService;
@@ -391,6 +393,7 @@ public final class RSIntegrationMod {
             SophisticatedBackpacksItems.init(bus);
         }
         ModItems.init(bus);
+        DollRegistry.register(bus);
         ExperienceFluids.register(bus);
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RSOptionalBootstrap.registerBlocks(bus);
@@ -405,6 +408,8 @@ public final class RSIntegrationMod {
 
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                 () -> () -> MinecraftForge.EVENT_BUS.addListener(UpdateCheckClient::onClientTick));
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                () -> () -> DollClientSetup.register(bus));
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
                 || ModList.get().isLoaded("beyonddimensions")) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
