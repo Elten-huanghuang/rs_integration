@@ -12,9 +12,12 @@ import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.plan.PlanPopovers.Kind;
+import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -33,6 +36,7 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +48,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.sounds.SoundManager;
@@ -64,6 +69,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import static com.huanghuang.rsintegration.crafting.plan.PlanQuantityControls.BUTTON_DEBOUNCE_TICKS;
@@ -179,6 +185,61 @@ class CraftingPlanConsolidatedTest1 {
             assertEquals(14, shortenRefreshTick(22, 10));
             assertEquals(12, shortenRefreshTick(12, 10));
             assertEquals(14, shortenRefreshTick(-1, 10));
+        }
+    }
+
+    @Nested
+    class PlanPopoverTest {
+        private final PlanPopovers.Actions actions = mock(PlanPopovers.Actions.class);
+        private final PlanPopovers popovers = new PlanPopovers(actions);
+        private final Rect anchor = new Rect(710, 100, 200, 20);
+        private final PlanWorkspaceLayout layout = PlanWorkspaceLayout.create(960, 540, true, 240);
+
+        @Test
+        void escapeClosesThePopoverAfterOpeningReleasesCompetingFocus() {
+            var search = mock(EditBox.class);
+            var treeSearch = mock(PlanTreeSearchPanel.class);
+            var unfocusQuantity = mock(Runnable.class);
+
+            popovers.toggle(Kind.SOURCES, search, treeSearch, unfocusQuantity);
+
+            verify(search).setFocused(false);
+            verify(treeSearch).close();
+            verify(unfocusQuantity).run();
+            assertTrue(popovers.keyPressed(GLFW.GLFW_KEY_ESCAPE));
+            assertFalse(popovers.isOpen());
+            assertFalse(popovers.keyPressed(GLFW.GLFW_KEY_ESCAPE));
+        }
+
+        @Test
+        void clickingTheTriggerClosesWithoutReopeningAndOtherOutsideClicksFallThrough() {
+            var view = view(List.of());
+            popovers.toggle(Kind.QUANTITY, null, null, () -> {});
+            assertTrue(popovers.click(view, null, anchor.right() - 1, anchor.y() + 1, 0));
+            assertFalse(popovers.isOpen());
+
+            popovers.toggle(Kind.QUANTITY, null, null, () -> {});
+            assertFalse(popovers.click(view, null, 50, 50, 0));
+            assertFalse(popovers.isOpen());
+            verifyNoInteractions(actions);
+        }
+
+        @Test
+        void scrolledMachineClickSelectsTheVisibleCandidateAndSwitchesFromAuto() {
+            var selections = new ArrayList<Map.Entry<MachineSelectionMode, Integer>>();
+            when(actions.selectMachine()).thenReturn((mode, index) -> selections.add(Map.entry(mode, index)));
+            var view = view(Collections.nCopies(8, mock(MachineCandidateView.class)));
+            popovers.toggle(Kind.MACHINES, null, null, () -> {});
+
+            assertTrue(popovers.scroll(view, 710, 180, -2));
+            assertTrue(popovers.click(view, mock(Font.class), 710, 180, 0));
+            assertEquals(List.of(Map.entry(MachineSelectionMode.PREFERRED, 2)), selections);
+            assertTrue(popovers.isOpen(Kind.MACHINES));
+        }
+
+        private PlanPopovers.View view(List<MachineCandidateView> candidates) {
+            return new PlanPopovers.View(layout, anchor, MaterialSourceSelection.ALL, false, candidates,
+                    MachineSelectionMode.AUTO, -1, false, false);
         }
     }
 

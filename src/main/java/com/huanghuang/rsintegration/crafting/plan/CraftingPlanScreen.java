@@ -31,6 +31,7 @@ import com.huanghuang.rsintegration.client.gui.CraftingGlassBackground;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeDecoration;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.crafting.plan.PlanPopovers.Kind;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseRequestState.Confirmation;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -167,9 +168,12 @@ public final class CraftingPlanScreen extends Screen {
     private boolean onlyMissingTree;
     private OutputDestination outputDestination;
     private MaterialSourceSelection materialSources = CraftingPlanPreferences.load(PLAN_PREFS_PATH).materialSources();
-    private enum Popover { NONE, QUANTITY, SOURCES, MACHINES }
-    private Popover openPopover = Popover.NONE;
-    private int machinesPopoverScroll, machinesPopoverMaxScroll;
+    private final PlanPopovers popovers = new PlanPopovers(new PlanPopovers.Actions(
+            this::applyRepeatCountOffset, this::toggleMaterialSource, this::cycleStorageNetworkFromStrip,
+            this::onOpenMachine, (mode, index) -> {
+                machineSelectionMode = mode;
+                selectedMachineIndex = index;
+            }));
     @Nullable
     private StorageReference storageReference;
     private List<StorageNetworkDescriptor> storageNetworks = List.of();
@@ -530,7 +534,7 @@ public final class CraftingPlanScreen extends Screen {
                 this::bookmarkAllMissingMaterials);
         materialTable.setRecipePreview(recipePreview);
         materialTable.setInspectNode(node -> {
-            openPopover = Popover.NONE;
+            popovers.close();
             detailsPanel.open(node);
         });
         materialTable.update(plan, treeModel.root);
@@ -1117,8 +1121,8 @@ public final class CraftingPlanScreen extends Screen {
         renderWorkspaceHeader(gfx);
         renderExtensionSummary(gfx);
 
-        int bgMouseX = openPopover != Popover.NONE ? Integer.MIN_VALUE : mouseX;
-        int bgMouseY = openPopover != Popover.NONE ? Integer.MIN_VALUE : mouseY;
+        int bgMouseX = popovers.isOpen() ? Integer.MIN_VALUE : mouseX;
+        int bgMouseY = popovers.isOpen() ? Integer.MIN_VALUE : mouseY;
         if (embersDetailsOpen) {
             renderEmbersSheet(gfx);
         } else if (materialView) {
@@ -1136,16 +1140,16 @@ public final class CraftingPlanScreen extends Screen {
 
         super.render(gfx, bgMouseX, bgMouseY, partialTick);
 
-        if (openPopover != Popover.NONE) {
+        if (popovers.isOpen()) {
             hoveredItemForTooltip = ItemStack.EMPTY;
             hoveredStepWarnings = List.of();
             hoveredRecipePreviewId = null;
             hoveredRecipePreviewNode = null;
             hoveredTooltipIsRoot = false;
-            renderPopoverBackdrop(gfx);
-            if (openPopover == Popover.QUANTITY) renderQuantityPopover(gfx);
-            else if (openPopover == Popover.SOURCES) renderSourcesPopover(gfx);
-            else if (openPopover == Popover.MACHINES) renderMachinesPopover(gfx);
+            hoveredStepWarnings = popovers.render(gfx, popoverView(), chrome, font, mouseX, mouseY,
+                    popovers.isOpen(Kind.SOURCES) ? currentDestinationLabel() : "");
+            hoveredTooltipX = mouseX;
+            hoveredTooltipY = mouseY;
         }
 
         if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()) {
@@ -1160,7 +1164,7 @@ public final class CraftingPlanScreen extends Screen {
             treeSearch.close();
         }
 
-        if (openPopover == Popover.NONE) {
+        if (!popovers.isOpen()) {
             if (materialView && !embersDetailsOpen) materialTable.renderTooltip(gfx, mouseX, mouseY);
             detailsPanel.renderTooltip(gfx, mouseX, mouseY);
         }
@@ -1274,7 +1278,7 @@ public final class CraftingPlanScreen extends Screen {
                     : detailsPanel.hasWarningCondition() ? Color.WARNING
                     : condCount > 0 ? Color.ACCENT : Color.MUTED;
             chrome.pillButton(g, tipRect, tipLbl, tipDot, detailsPanel.actionableConditionCount() > 0, mouseX, mouseY, () -> {
-                openPopover = Popover.NONE;
+                popovers.close();
                 detailsPanel.showOrderConfigAndExpandTips();
             });
             if (tipRect.contains(mouseX, mouseY)) {
@@ -1307,7 +1311,7 @@ public final class CraftingPlanScreen extends Screen {
         Color missDot = shortages > 0 ? Color.ERROR : Color.READY;
         boolean missEmph = shortages > 0 || (!materialView && !embersDetailsOpen && onlyMissingTree);
         chrome.pillButton(g, missRect, missLbl, missDot, missEmph, mouseX, mouseY, () -> {
-            openPopover = Popover.NONE;
+            popovers.close();
             if (embersDetailsOpen) {
                 switchView(true, false);
                 if (shortages > 0) materialTable.setFilter(PlanMaterialTable.Filter.MISSING);
@@ -1394,7 +1398,7 @@ public final class CraftingPlanScreen extends Screen {
         int iconPad = (slotSize - 16) / 2;
         InkFluidRenderer.render(g, plan.targetResult(), slotX + iconPad, slotY + iconPad);
         chrome.registerHit(targetSlotRect, () -> {
-            openPopover = Popover.NONE;
+            popovers.close();
             detailsPanel.open(treeModel.root);
         }, null);
         if (targetSlotRect.contains(mouseX, mouseY)) {
@@ -1498,10 +1502,10 @@ public final class CraftingPlanScreen extends Screen {
         String srcSummary = summarizeSources();
         String machMode = Component.translatable("rsi.machine_candidate."
                 + machineSelectionMode.name().toLowerCase(Locale.ROOT)).getString();
-        int readyMach = countReadyMachines();
+        int readyMach = PlanPopovers.countReadyMachines(plan.machineCandidates());
         int totalMach = plan.machineCandidates().size();
         String machSummary = machMode + " " + readyMach + "/" + totalMach;
-        boolean canOpenGui = plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating();
+        boolean canOpenGui = canOpenExecutionMachine();
         return new PlanDetailsPanel.OrderControls(
                 externalRequest == null,
                 currentRepeat,
@@ -1515,8 +1519,8 @@ public final class CraftingPlanScreen extends Screen {
                     if (m > 0) setRepeatCount(clampRepeatCount(m), true);
                 },
                 this::focusRepeatCountInput,
-                () -> togglePopover(Popover.QUANTITY),
-                openPopover == Popover.QUANTITY,
+                () -> togglePopover(Kind.QUANTITY),
+                popovers.isOpen(Kind.QUANTITY),
                 externalRequest == null && !quest,
                 modeLbl,
                 partialPreparation,
@@ -1528,20 +1532,20 @@ public final class CraftingPlanScreen extends Screen {
                 storageNetworks.size() > 1,
                 externalRequest == null,
                 srcSummary,
-                openPopover == Popover.SOURCES,
-                () -> togglePopover(Popover.SOURCES),
+                popovers.isOpen(Kind.SOURCES),
+                () -> togglePopover(Kind.SOURCES),
                 machSummary,
                 readyMach,
                 totalMach,
-                openPopover == Popover.MACHINES,
+                popovers.isOpen(Kind.MACHINES),
                 canOpenGui,
-                () -> togglePopover(Popover.MACHINES),
+                () -> togglePopover(Kind.MACHINES),
                 this::onOpenMachine
         );
     }
 
     private String summarizeSources() {
-        int enabled = countEnabledSources();
+        int enabled = PlanPopovers.countEnabledSources(materialSources);
         if (enabled == 0) return "0/3";
         if (enabled == Source.values().length) {
             return workspaceText("filter_all").getString() + " (" + enabled + "/3)";
@@ -1608,20 +1612,6 @@ public final class CraftingPlanScreen extends Screen {
         return SharedText.STORAGE_NETWORK.text().getString();
     }
 
-    private int countEnabledSources() {
-        int count = 0;
-        for (Source s : Source.values()) if (materialSources.includes(s)) count++;
-        return count;
-    }
-
-    private int countReadyMachines() {
-        int ready = 0;
-        for (MachineCandidateView m : plan.machineCandidates()) {
-            if (m.state() == MachineCandidateView.State.READY) ready++;
-        }
-        return ready;
-    }
-
     private void selectMainView(boolean materials) {
         switchView(materials, false);
         PlanUiConfig.rememberView(materials);
@@ -1630,18 +1620,23 @@ public final class CraftingPlanScreen extends Screen {
     private void switchView(boolean materials, boolean embers) {
         materialView = materials;
         embersDetailsOpen = embers;
-        openPopover = Popover.NONE;
+        popovers.close();
         if (workspaceSearch != null) workspaceSearch.setFocused(false);
         if (treeSearch != null) treeSearch.close();
     }
 
-    private void togglePopover(Popover target) {
-        openPopover = openPopover == target ? Popover.NONE : target;
-        if (openPopover != Popover.NONE) {
-            if (workspaceSearch != null) workspaceSearch.setFocused(false);
-            if (treeSearch != null) treeSearch.close();
-            unfocusRepeatCountInput();
-        }
+    private void togglePopover(Kind target) {
+        popovers.toggle(target, workspaceSearch, treeSearch, this::unfocusRepeatCountInput);
+    }
+
+    private PlanPopovers.View popoverView() {
+        return new PlanPopovers.View(workspace, popovers.anchor(detailsPanel), materialSources, storageNetworks.size() > 1,
+                plan.machineCandidates(), machineSelectionMode, selectedMachineIndex, responseRequests.calculating(),
+                canOpenExecutionMachine());
+    }
+
+    private boolean canOpenExecutionMachine() {
+        return plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating();
     }
 
     /** 右下固定执行区精简摘要行（左右边距与确认/取消按钮及右栏完全对齐）。 */
@@ -1656,7 +1651,7 @@ public final class CraftingPlanScreen extends Screen {
         String leftText = plan.outcome().incomplete()
                 ? workspaceText("settled_materials").getString()
                 : (totalMach > 0
-                        ? workspaceText("footer_steps_machines", stepCount, countReadyMachines(), totalMach).getString()
+                        ? workspaceText("footer_steps_machines", stepCount, PlanPopovers.countReadyMachines(plan.machineCandidates()), totalMach).getString()
                         : workspaceText("footer_steps", stepCount).getString());
         int shortages = detailsPanel.shortageCount();
         String rightText = responseRequests.refreshScheduled() ? workspaceText("status_replan").getString()
@@ -1681,431 +1676,6 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     // ── 浮动配置弹出层（柔暗遮罩 + 多层投影 + 就近锚定 + 指示三角） ────
-
-    private void renderPopoverBackdrop(GuiGraphics g) {
-        Rect f = workspace.frame();
-        g.flush();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 590);
-        try {
-            g.fill(f.x(), f.y(), f.right(), f.bottom(), 0x36060A10);
-        } finally {
-            g.flush();
-            g.pose().popPose();
-        }
-    }
-
-    private Rect quantityPopoverBounds() {
-        Rect anchor = detailsPanel == null ? null : detailsPanel.qtyPopoverAnchor();
-        int w = anchor != null ? Math.max(168, anchor.width()) : 168;
-        int h = 52;
-        int rawX = anchor != null ? anchor.right() - w : workspace.inspector().right() - workspace.inspectorPadX() - w;
-        int x = Math.max(workspace.frame().x() + 4, Math.min(workspace.frame().right() - w - 4, rawX));
-        int belowY = anchor != null ? anchor.bottom() + 4 : workspace.inspector().y() + 44;
-        int y = (belowY + h <= workspace.frame().bottom() - 4 || anchor == null)
-                ? belowY : Math.max(workspace.header().bottom() + 4, anchor.y() - h - 4);
-        return new Rect(x, y, w, h);
-    }
-
-    private static Rect quantityCellRect(Rect pop, int index) {
-        int padX = 5, padY = 6, gapX = 3, gapY = 4;
-        int col = index % 4;
-        int row = index / 4;
-        int availW = pop.width() - padX * 2 - gapX * 3;
-        int baseW = availW / 4;
-        int extra = availW - baseW * 4;
-        int bx = pop.x() + padX + col * (baseW + gapX) + Math.min(col, extra);
-        int bw = baseW + (col < extra ? 1 : 0);
-        int by = pop.y() + padY + row * (18 + gapY);
-        return new Rect(bx, by, bw, 18);
-    }
-
-    private void renderQuantityPopover(GuiGraphics g) {
-        Rect r = quantityPopoverBounds();
-        Rect anchor = detailsPanel == null ? null : detailsPanel.qtyPopoverAnchor();
-        g.flush();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 600);
-        try {
-            PlanUiDraw.dropShadow(g, r.x(), r.y(), r.width(), r.height(), 3);
-            PlanWorkspaceChrome.panel(g, r, Color.PANEL, Color.ACTIVE_BORDER);
-            if (anchor != null) {
-                int caretX = Math.max(r.x() + 8, Math.min(r.right() - 8, anchor.right() - 8));
-                boolean below = r.y() >= anchor.bottom();
-                PlanUiDraw.popoverCaretVertical(g, caretX, below ? r.y() : r.bottom() - 1, below,
-                        Color.PANEL.value(), Color.ACTIVE_BORDER.value());
-            }
-            String[] labels = {"×1", "−10", "−5", "−1", "+1", "+5", "+10", "+64"};
-            for (int i = 0; i < labels.length; i++) {
-                Rect br = quantityCellRect(r, i);
-                boolean hover = br.contains(mouseX, mouseY);
-                PlanUiDraw.bevelButton(g, br.x(), br.y(), br.width(), br.height(),
-                        hover ? Color.HOVER.value() : Color.BUTTON.value(),
-                        hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), false);
-                g.drawString(font, labels[i], br.x() + (br.width() - font.width(labels[i])) / 2,
-                        PlanUiDraw.textCenterY(font, br.y(), br.height()), Color.TEXT.value(), false);
-            }
-        } finally {
-            g.flush();
-            g.pose().popPose();
-        }
-    }
-
-    private Rect sourcesPopoverBounds() {
-        Rect anchor = detailsPanel == null ? null : detailsPanel.sourcesPopoverAnchor();
-        int desiredW = anchor != null ? Math.max(176, anchor.width() + 28) : 184;
-        int w = Math.min(desiredW, Math.max(140, workspace.frame().width() - 16));
-        int h = storageNetworks.size() > 1 ? 116 : 88;
-        if (anchor != null) {
-            int x = Math.max(workspace.frame().x() + 4, Math.min(workspace.frame().right() - w - 4, anchor.right() - w));
-            if (anchor.bottom() + 4 + h <= workspace.frame().bottom() - 4) {
-                return new Rect(x, anchor.bottom() + 4, w, h);
-            }
-            if (anchor.y() - 4 - h >= workspace.header().bottom() + 4) {
-                return new Rect(x, anchor.y() - 4 - h, w, h);
-            }
-        }
-        int x = Math.max(workspace.frame().x() + 4, workspace.inspector().x() - w - 6);
-        int rawY = anchor != null ? anchor.y() - 4 : workspace.inspector().y() + 92;
-        int y = Math.max(workspace.header().bottom() + 4, Math.min(workspace.frame().bottom() - h - 4, rawY));
-        return new Rect(x, y, w, h);
-    }
-
-    private void renderSourcesPopover(GuiGraphics g) {
-        Rect menu = sourcesPopoverBounds();
-        Rect anchor = detailsPanel == null ? null : detailsPanel.sourcesPopoverAnchor();
-        g.flush();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 600);
-        try {
-            PlanUiDraw.dropShadow(g, menu.x(), menu.y(), menu.width(), menu.height(), 3);
-            PlanWorkspaceChrome.panel(g, menu, Color.PANEL, Color.ACTIVE_BORDER);
-            if (anchor != null) {
-                if (menu.right() <= workspace.inspector().x()) {
-                    int cy = Math.max(menu.y() + 10, Math.min(menu.bottom() - 10, anchor.y() + anchor.height() / 2));
-                    PlanUiDraw.popoverCaretRight(g, menu.right() - 1, cy, Color.PANEL.value(), Color.ACTIVE_BORDER.value());
-                } else {
-                    int cx = Math.max(menu.x() + 10, Math.min(menu.right() - 10, anchor.x() + anchor.width() / 2));
-                    boolean below = menu.y() >= anchor.bottom();
-                    PlanUiDraw.popoverCaretVertical(g, cx, below ? menu.y() : menu.bottom() - 1, below,
-                            Color.PANEL.value(), Color.ACTIVE_BORDER.value());
-                }
-            }
-            chrome.label(g, I18n.get("rsi.plan.sources.label") + " (" + countEnabledSources() + "/3)",
-                    menu.x() + 7, PlanUiDraw.textCenterY(font, menu.y() + 2, 16), menu.width() - 14, Color.ACCENT);
-            g.fill(menu.x() + 6, menu.y() + 19, menu.right() - 6, menu.y() + 20, Color.BORDER.value());
-            for (Source source : Source.values()) {
-                boolean selected = materialSources.includes(source);
-                Rect row = new Rect(menu.x() + 6, menu.y() + 23 + source.ordinal() * 21, menu.width() - 12, 18);
-                boolean hover = row.contains(mouseX, mouseY);
-                PlanUiDraw.bevelButton(g, row.x(), row.y(), row.width(), row.height(),
-                        selected ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.BUTTON.value(),
-                        selected || hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), selected);
-                int checkY = row.y() + (row.height() - 8) / 2;
-                g.fill(row.x() + 5, checkY, row.x() + 13, checkY + 8, Color.BORDER.value());
-                g.fill(row.x() + 6, checkY + 1, row.x() + 12, checkY + 7, Color.BACKGROUND.value());
-                if (selected) {
-                    g.fill(row.x() + 7, checkY + 3, row.x() + 8, checkY + 6, Color.ACCENT.value());
-                    g.fill(row.x() + 8, checkY + 2, row.x() + 11, checkY + 4, Color.ACCENT.value());
-                }
-                String key = "rsi.plan.sources." + source.name().toLowerCase(Locale.ROOT);
-                chrome.label(g, I18n.get(key), row.x() + 18, PlanUiDraw.textCenterY(font, row.y(), row.height()),
-                        row.width() - 22, Color.TEXT);
-                if (hover) {
-                    String descKey = switch (source) {
-                        case INVENTORY -> "rsi.plan.tooltip.source_inventory_desc";
-                        case STORAGE_NETWORK -> "rsi.plan.tooltip.source_storage_desc";
-                        case BACKPACKS -> "rsi.plan.tooltip.source_backpacks_desc";
-                    };
-                    hoveredStepWarnings = PlanTooltips.action(key, descKey, "rsi.plan.tooltip.source_toggle_hint");
-                    hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-                }
-            }
-            if (storageNetworks.size() > 1) {
-                int divY = menu.y() + 87;
-                g.fill(menu.x() + 6, divY, menu.right() - 6, divY + 1, Color.BORDER.value());
-                Rect netBtn = new Rect(menu.x() + 6, divY + 4, menu.width() - 12, 20);
-                boolean hover = netBtn.contains(mouseX, mouseY);
-                PlanUiDraw.bevelButton(g, netBtn.x(), netBtn.y(), netBtn.width(), netBtn.height(),
-                        hover ? Color.HOVER.value() : Color.SURFACE.value(),
-                        hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), false);
-                chrome.label(g, currentDestinationLabel() + " ↔", netBtn.x() + 6,
-                        PlanUiDraw.textCenterY(font, netBtn.y(), netBtn.height()), netBtn.width() - 12, Color.ACCENT);
-                if (hover) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.title("rsi.plan.tooltip.cycle_network_title"),
-                            PlanTooltips.body("rsi.plan.tooltip.cycle_network_body", currentDestinationLabel()),
-                            PlanTooltips.hint("rsi.plan.tooltip.cycle_network"));
-                    hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-                }
-            }
-        } finally {
-            g.flush();
-            g.pose().popPose();
-        }
-    }
-
-    private Rect machinesPopoverBounds() {
-        Rect anchor = detailsPanel == null ? null : detailsPanel.machinesPopoverAnchor();
-        int count = plan == null ? 0 : plan.machineCandidates().size();
-        int listContentH = count == 0 ? 28 : count * 37 + 4;
-        int h = Math.min(220, Math.max(88, 56 + listContentH));
-        int desiredW = anchor != null ? Math.max(216, anchor.width() + 40) : 224;
-        int w = Math.min(desiredW, Math.max(168, workspace.frame().width() - 16));
-        if (anchor != null) {
-            int x = Math.max(workspace.frame().x() + 4, Math.min(workspace.frame().right() - w - 4, anchor.right() - w));
-            if (anchor.bottom() + 4 + h <= workspace.frame().bottom() - 4) {
-                return new Rect(x, anchor.bottom() + 4, w, h);
-            }
-            if (anchor.y() - 4 - h >= workspace.header().bottom() + 4) {
-                return new Rect(x, anchor.y() - 4 - h, w, h);
-            }
-        }
-        int x = Math.max(workspace.frame().x() + 4, workspace.inspector().x() - w - 6);
-        int rawY = anchor != null ? anchor.y() - 6 : workspace.inspector().y() + 96;
-        int y = Math.max(workspace.header().bottom() + 4, Math.min(workspace.frame().bottom() - h - 4, rawY));
-        return new Rect(x, y, w, h);
-    }
-
-    private void renderMachinesPopover(GuiGraphics g) {
-        Rect pop = machinesPopoverBounds();
-        Rect anchor = detailsPanel == null ? null : detailsPanel.machinesPopoverAnchor();
-        g.flush();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 600);
-        try {
-            PlanUiDraw.dropShadow(g, pop.x(), pop.y(), pop.width(), pop.height(), 3);
-            PlanWorkspaceChrome.panel(g, pop, Color.PANEL, Color.ACTIVE_BORDER);
-            if (anchor != null) {
-                if (pop.right() <= workspace.inspector().x()) {
-                    int caretY = Math.max(pop.y() + 12, Math.min(pop.bottom() - 12, anchor.y() + anchor.height() / 2));
-                    PlanUiDraw.popoverCaretRight(g, pop.right() - 1, caretY, Color.PANEL.value(), Color.ACTIVE_BORDER.value());
-                } else {
-                    int cx = Math.max(pop.x() + 10, Math.min(pop.right() - 10, anchor.x() + anchor.width() / 2));
-                    boolean below = pop.y() >= anchor.bottom();
-                    PlanUiDraw.popoverCaretVertical(g, cx, below ? pop.y() : pop.bottom() - 1, below,
-                            Color.PANEL.value(), Color.ACTIVE_BORDER.value());
-                }
-            }
-
-            // 标题行与远程打开按钮共享 18px 基线
-            int hdrY = pop.y() + 5;
-            int hdrH = 18;
-            boolean canOpenGui = plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating();
-            String openText = Component.translatable("rsi.plan.open_machine").getString();
-            int openW = Math.min(72, Math.max(46, font.width(openText) + 10));
-            Rect openRect = new Rect(pop.right() - 6 - openW, hdrY, openW, hdrH);
-            chrome.label(g, workspaceText("machines").getString() + " (" + countReadyMachines() + "/" + plan.machineCandidates().size() + ")",
-                    pop.x() + 7, PlanUiDraw.textCenterY(font, hdrY, hdrH), openRect.x() - pop.x() - 11, Color.TEXT);
-            boolean openHover = canOpenGui && openRect.contains(mouseX, mouseY);
-            PlanUiDraw.bevelButton(g, openRect.x(), openRect.y(), openRect.width(), openRect.height(),
-                    openHover ? Color.HOVER.value() : Color.BUTTON.value(),
-                    canOpenGui ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), false);
-            String openLbl = chrome.fit(openText, openRect.width() - 6);
-            g.drawString(font, openLbl, openRect.x() + (openRect.width() - font.width(openLbl)) / 2,
-                    PlanUiDraw.textCenterY(font, openRect.y(), openRect.height()),
-                    (canOpenGui ? Color.ACCENT : Color.DISABLED).value(), false);
-            if (openRect.contains(mouseX, mouseY)) {
-                hoveredStepWarnings = canOpenGui
-                        ? PlanTooltips.action("rsi.plan.tooltip.open_machine_title", "rsi.plan.tooltip.open_machine_body")
-                        : PlanTooltips.of(
-                                PlanTooltips.title(ChatFormatting.GOLD, "rsi.plan.tooltip.machine_no_gui_title"),
-                                PlanTooltips.body("rsi.plan.tooltip.machine_no_gui"));
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-            }
-
-            // 路由策略 3 分段：内凹槽 + AUTO / PREFERRED / EXCLUSIVE
-            int segY = pop.y() + 27;
-            Rect segWell = new Rect(pop.x() + 6, segY, pop.width() - 12, 20);
-            PlanUiDraw.well(g, segWell.x(), segWell.y(), segWell.width(), segWell.height());
-            int innerSegW = segWell.width() - 4;
-            int modeW = (innerSegW - 4) / 3;
-            for (MachineSelectionMode mode : MachineSelectionMode.values()) {
-                int i = mode.ordinal();
-                int mx = segWell.x() + 2 + i * (modeW + 2);
-                int mw = i == 2 ? segWell.right() - 2 - mx : modeW;
-                Rect mr = new Rect(mx, segY + 1, mw, 18);
-                boolean active = machineSelectionMode == mode;
-                boolean hover = mr.contains(mouseX, mouseY);
-                if (active || hover) {
-                    PlanUiDraw.bevelButton(g, mr.x(), mr.y(), mr.width(), mr.height(),
-                            active ? Color.SELECTED.value() : Color.HOVER.value(),
-                            active ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(), active);
-                }
-                String modeKey = "rsi.machine_candidate." + mode.name().toLowerCase(Locale.ROOT);
-                String lbl = chrome.fit(Component.translatable(modeKey).getString(), mw - 4);
-                g.drawString(font, lbl, mr.x() + (mr.width() - font.width(lbl)) / 2,
-                        PlanUiDraw.textCenterY(font, mr.y(), mr.height()),
-                        (active ? Color.ACCENT : Color.TEXT).value(), false);
-                if (hover) {
-                    hoveredStepWarnings = PlanTooltips.action(modeKey, modeKey + ".tip");
-                    hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-                }
-            }
-
-            // 候选机器列表（内凹容器 + 滚动条）
-            Rect listWell = new Rect(pop.x() + 6, segWell.bottom() + 4, pop.width() - 12,
-                    Math.max(20, pop.bottom() - 6 - (segWell.bottom() + 4)));
-            PlanUiDraw.well(g, listWell.x(), listWell.y(), listWell.width(), listWell.height());
-            int listTop = listWell.y() + 3;
-            int listBottom = listWell.bottom() - 3;
-            int listH = Math.max(1, listBottom - listTop);
-            List<MachineCandidateView> candidates = plan.machineCandidates();
-            int rowH = 34;
-            int totalH = candidates.isEmpty() ? 0 : candidates.size() * (rowH + 3) - 3;
-            machinesPopoverMaxScroll = Math.max(0, totalH - listH);
-            machinesPopoverScroll = Math.max(0, Math.min(machinesPopoverScroll, machinesPopoverMaxScroll));
-            g.enableScissor(listWell.x() + 2, listTop, listWell.right() - 2, listBottom);
-            try {
-                if (candidates.isEmpty()) {
-                    chrome.label(g, workspaceText("no_machines").getString(), listWell.x() + 7,
-                            PlanUiDraw.textCenterY(font, listTop, Math.min(24, listH)), listWell.width() - 14, Color.MUTED);
-                } else {
-                    int ry = listTop - machinesPopoverScroll;
-                    int cardW = listWell.width() - (machinesPopoverMaxScroll > 0 ? 11 : 8);
-                    for (int i = 0; i < candidates.size(); i++) {
-                        MachineCandidateView m = candidates.get(i);
-                        if (ry + rowH > listTop && ry < listBottom) {
-                            Rect cr = new Rect(listWell.x() + 4, ry, cardW, rowH);
-                            boolean sel = machineSelectionMode != MachineSelectionMode.AUTO && selectedMachineIndex == i;
-                            boolean hover = cr.contains(mouseX, mouseY) && mouseY >= listTop && mouseY < listBottom;
-                            Color stCol = switch (m.state()) {
-                                case READY -> Color.READY;
-                                case TEMPORARY -> Color.WARNING;
-                                case INCOMPATIBLE -> Color.ERROR;
-                            };
-                            PlanUiDraw.card(g, cr.x(), cr.y(), cr.width(), cr.height(),
-                                    sel ? Color.SELECTED.value() : hover ? Color.HOVER.value() : Color.SURFACE.value(),
-                                    sel ? Color.ACCENT.value() : Color.BORDER.value(), stCol.value());
-                            int tx = cr.x() + 6;
-                            if (!m.icon().isEmpty()) {
-                                int slotY = cr.y() + (rowH - 20) / 2;
-                                PlanUiDraw.slot(g, cr.x() + 5, slotY, 20, 20);
-                                InkFluidRenderer.render(g, m.icon(), cr.x() + 7, slotY + 2);
-                                tx = cr.x() + 29;
-                            }
-                            String name = m.icon().isEmpty()
-                                    ? Component.translatable("rsi.plan.details.machine", i + 1).getString()
-                                    : m.icon().getHoverName().getString();
-                            chrome.label(g, name, tx, cr.y() + 4, cr.width() - (tx - cr.x()) - 5, Color.TEXT);
-                            chrome.label(g, m.x() + "," + m.y() + "," + m.z() + " · " + m.status().getString(),
-                                    tx, cr.y() + 14, cr.width() - (tx - cr.x()) - 5, stCol);
-                            chrome.label(g, m.dimension(), tx, cr.y() + 24, cr.width() - (tx - cr.x()) - 5, Color.MUTED);
-                            if (hover) {
-                                ChatFormatting stateFmt = switch (m.state()) {
-                                    case READY -> ChatFormatting.GREEN;
-                                    case TEMPORARY -> ChatFormatting.GOLD;
-                                    case INCOMPATIBLE -> ChatFormatting.RED;
-                                };
-                                hoveredStepWarnings = PlanTooltips.of(
-                                        PlanTooltips.titleText(stateFmt, name),
-                                        PlanTooltips.body("rsi.plan.tooltip.machine_card_body",
-                                                m.x() + "," + m.y() + "," + m.z() + " (" + m.dimension() + ")",
-                                                m.status()),
-                                        PlanTooltips.hint("rsi.plan.tooltip.machine_card_hint"));
-                                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-                            }
-                        }
-                        ry += rowH + 3;
-                    }
-                }
-            } finally {
-                g.disableScissor();
-            }
-            if (machinesPopoverMaxScroll > 0 && listH > 12) {
-                int trackX = listWell.right() - 4;
-                int thumbH = Math.min(listH, Math.max(12, listH * listH / (listH + machinesPopoverMaxScroll)));
-                int thumbY = listTop + (listH - thumbH) * machinesPopoverScroll / machinesPopoverMaxScroll;
-                g.fill(trackX, listTop, trackX + 2, listBottom, Color.SURFACE.value());
-                g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, Color.ACCENT.value());
-            }
-        } finally {
-            g.flush();
-            g.pose().popPose();
-        }
-    }
-
-    private boolean clickPopover(double mx, double my, int button) {
-        if (openPopover == Popover.NONE) return false;
-        if (openPopover == Popover.QUANTITY) {
-            Rect r = quantityPopoverBounds();
-            if (!r.contains(mx, my)) return false;
-            if (button == 0) {
-                int[] offsets = {0, -10, -5, -1, 1, 5, 10, 64};
-                for (int i = 0; i < offsets.length; i++) {
-                    if (quantityCellRect(r, i).contains(mx, my)) {
-                        applyRepeatCountOffset(offsets[i]);
-                        openPopover = Popover.NONE;
-                        return true;
-                    }
-                }
-            }
-            return true;
-        }
-        if (openPopover == Popover.SOURCES) {
-            Rect menu = sourcesPopoverBounds();
-            if (!menu.contains(mx, my)) return false;
-            if (button == 0) {
-                for (Source source : Source.values()) {
-                    Rect row = new Rect(menu.x() + 6, menu.y() + 23 + source.ordinal() * 21, menu.width() - 12, 18);
-                    if (row.contains(mx, my)) { toggleMaterialSource(source); return true; }
-                }
-                if (storageNetworks.size() > 1) {
-                    Rect netBtn = new Rect(menu.x() + 6, menu.y() + 91, menu.width() - 12, 20);
-                    if (netBtn.contains(mx, my)) { cycleStorageNetworkFromStrip(); return true; }
-                }
-            }
-            return true;
-        }
-        if (openPopover == Popover.MACHINES) {
-            Rect pop = machinesPopoverBounds();
-            if (!pop.contains(mx, my)) return false;
-            if (button == 0) {
-                String openText = Component.translatable("rsi.plan.open_machine").getString();
-                int openW = Math.min(72, Math.max(46, font.width(openText) + 10));
-                Rect openRect = new Rect(pop.right() - 6 - openW, pop.y() + 5, openW, 18);
-                if (openRect.contains(mx, my) && plan.executionMachineSupportsGui()
-                        && plan.executionDim() != null && !responseRequests.calculating()) {
-                    openPopover = Popover.NONE;
-                    onOpenMachine();
-                    return true;
-                }
-                int segY = pop.y() + 27;
-                int segX = pop.x() + 6;
-                int segW = pop.width() - 12;
-                int modeW = (segW - 8) / 3;
-                for (MachineSelectionMode mode : MachineSelectionMode.values()) {
-                    int i = mode.ordinal();
-                    int x0 = segX + 2 + i * (modeW + 2);
-                    int mw = i == 2 ? segX + segW - 2 - x0 : modeW;
-                    Rect mr = new Rect(x0, segY + 1, mw, 18);
-                    if (mr.contains(mx, my) && !responseRequests.calculating()) {
-                        machineSelectionMode = mode;
-                        if (mode != MachineSelectionMode.AUTO && selectedMachineIndex < 0) {
-                            selectedMachineIndex = plan.machineCandidates().stream()
-                                    .filter(c -> c.state() == MachineCandidateView.State.READY)
-                                    .findFirst().map(c -> plan.machineCandidates().indexOf(c)).orElse(-1);
-                        }
-                        return true;
-                    }
-                }
-                int listTop = segY + 27;
-                int listBottom = pop.bottom() - 9;
-                if (my >= listTop && my < listBottom && !responseRequests.calculating()) {
-                    int idx = ((int) my - listTop + machinesPopoverScroll) / 37;
-                    if (idx >= 0 && idx < plan.machineCandidates().size()) {
-                        selectedMachineIndex = idx;
-                        if (machineSelectionMode == MachineSelectionMode.AUTO) {
-                            machineSelectionMode = MachineSelectionMode.PREFERRED;
-                        }
-                        return true;
-                    }
-                }
-            }
-            return true;
-        }
-        return false;
-    }
 
     private void updateTreeViewport() {
         Rect r = workspace.tree();
@@ -2333,7 +1903,7 @@ public final class CraftingPlanScreen extends Screen {
     private void renderTreeArea(GuiGraphics gfx, int left, int areaTop, int contentW,
                                 int areaBottom, int mouseX, int mouseY, float partialTick) {
         if (areaBottom <= areaTop) return;
-        if (openPopover != Popover.NONE || (detailsPanel != null && detailsPanel.contains(mouseX, mouseY))) {
+        if (popovers.isOpen() || (detailsPanel != null && detailsPanel.contains(mouseX, mouseY))) {
             mouseX = mouseY = Integer.MIN_VALUE;
         }
         // 内凹蓝图底板 + 点阵
@@ -2866,7 +2436,7 @@ public final class CraftingPlanScreen extends Screen {
     private void openRecipeCandidates(PlanTreeNode node) {
         if (workspaceSearch != null) workspaceSearch.setFocused(false);
         if (node == null) return;
-        openPopover = Popover.NONE;
+        popovers.close();
         unfocusRepeatCountInput();
         setFocused(null);
         detailsPanel.open(node);
@@ -3031,11 +2601,7 @@ public final class CraftingPlanScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
-        if (openPopover == Popover.MACHINES && machinesPopoverBounds().contains(mouseX, mouseY)) {
-            machinesPopoverScroll = Math.max(0, Math.min(machinesPopoverMaxScroll,
-                    machinesPopoverScroll - (int) (delta * 37)));
-            return true;
-        }
+        if (popovers.isOpen(Kind.MACHINES) && popovers.scroll(popoverView(), mouseX, mouseY, delta)) return true;
         Rect qtyArea = detailsPanel == null ? null : detailsPanel.qtyControlArea();
         if (externalRequest == null && qtyArea != null && qtyArea.contains(mouseX, mouseY)) {
             unfocusRepeatCountInput();
@@ -3079,17 +2645,7 @@ public final class CraftingPlanScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (themeButton != null && themeButton.mouseClicked(mx, my, button)) return true;
-        if (openPopover != Popover.NONE) {
-            if (clickPopover(mx, my, button)) return true;
-            Rect qtyRow = detailsPanel == null ? null : detailsPanel.qtyPopoverAnchor();
-            Rect trigger = detailsPanel == null ? null
-                    : openPopover == Popover.QUANTITY
-                            ? (qtyRow == null ? null : new Rect(qtyRow.right() - 16, qtyRow.y(), 16, qtyRow.height()))
-                    : openPopover == Popover.SOURCES ? detailsPanel.sourcesPopoverAnchor()
-                    : detailsPanel.machinesPopoverAnchor();
-            openPopover = Popover.NONE;
-            if (trigger != null && trigger.contains(mx, my)) return true;
-        }
+        if (popovers.isOpen() && popovers.click(popoverView(), font, mx, my, button)) return true;
         treeMouseGesture.cancel();
         if (treeSearch != null) {
             if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()
@@ -3099,7 +2655,7 @@ public final class CraftingPlanScreen extends Screen {
         if (button == 0 && workspaceSearchBounds != null && workspaceSearchBounds.contains(mx, my)) {
             workspaceSearch.mouseClicked(mx, my, button);
             workspaceSearch.setFocused(true);
-            openPopover = Popover.NONE;
+            popovers.close();
             unfocusRepeatCountInput();
             detailsPanel.releaseFocus();
             if (!materialView && !embersDetailsOpen) treeSearch.show();
@@ -3193,10 +2749,7 @@ public final class CraftingPlanScreen extends Screen {
         if (heldConfirmationKeys.contains(keyCode)) return true;
         if (enter || confirmWithSpace) heldConfirmationKeys.add(keyCode);
         if (themeButton != null && themeButton.wheelKeyPressed(keyCode, scanCode, modifiers)) return true;
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && openPopover != Popover.NONE) {
-            openPopover = Popover.NONE;
-            return true;
-        }
+        if (popovers.keyPressed(keyCode)) return true;
         if (workspaceSearch != null && workspaceSearch.isFocused()) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 treeSearch.close(); workspaceSearch.setFocused(false); return true;
