@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -35,22 +36,27 @@ public final class CraftingUiStyle {
     }
 
     public static void panel(GuiGraphics graphics, int x, int y, int width, int height) {
-        if (!CraftingUiTheme.current().isGlass()) {
+        CraftingUiTheme theme = CraftingUiTheme.current();
+        if (!theme.isGlass()) {
             graphics.fill(x + 3, y + 4, x + width + 3, y + height + 4, CraftingUiColors.PANEL_SHADOW.argb());
         }
         surface(graphics, x, y, width, height, panel(), border());
-        if (!CraftingUiTheme.current().isGlass()) {
+        if (theme.isGlass()) {
+            PlanUiDraw.glassSpecular(graphics, x, y, width, height, theme.isLightGlass(), false);
+        } else {
             graphics.fill(x + 1, y + 1, x + width - 1, y + 2, CraftingUiColors.PANEL_TOP_EDGE.argb());
             graphics.fill(x + 1, y + 2, x + 2, y + height - 1, CraftingUiColors.PANEL_LEFT_EDGE.argb());
         }
-        CraftingThemeDecoration.frame(graphics, x, y, width, height, CraftingUiTheme.current());
+        CraftingThemeDecoration.frame(graphics, x, y, width, height, theme);
     }
 
     /** 监控器使用紧凑的像素边框，避免深色粗线与大阴影争抢内容。 */
     public static void raised(GuiGraphics graphics, int x, int y, int width, int height,
                               int background, int border) {
-        if (CraftingUiTheme.current().isGlass()) {
+        CraftingUiTheme theme = CraftingUiTheme.current();
+        if (theme.isGlass()) {
             surface(graphics, x, y, width, height, background, border);
+            PlanUiDraw.glassSpecular(graphics, x, y, width, height, theme.isLightGlass(), false);
             return;
         }
         raised(graphics, x, y, width, height, background, border, highlight(), CraftingUiColors.EDGE_SHADOW.argb());

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -53,10 +54,15 @@ public final class PlanUiDraw {
         int bg = Color.BACKGROUND.value();
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, bg, Color.BORDER.value());
+            int innerEdge = theme.isLightGlass() ? 0x36FFFFFF : 0x20CBE7FF;
+            g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, innerEdge);
+            g.fill(x + w - 2, y + 1, x + w - 1, y + h - 2, innerEdge);
             return;
         }
         boolean light = isLight(bg);
+        boolean windowImage = UiBackgroundRenderer.hasActiveRenderBackground();
         int wellFill = darken(bg, light ? 0.08f : 0.22f);
+        if (windowImage) wellFill = withAlpha(wellFill, 0x52);
         int topLeft = darken(bg, light ? 0.36f : 0.55f);
         int bottomRight = light ? lighten(bg, 0.28f) : withAlpha(0xFFFFFFFF, 0x16);
         g.fill(x + 1, y + 1, x + w - 1, y + h - 1, wellFill);
@@ -77,7 +83,7 @@ public final class PlanUiDraw {
         int bg = Color.BACKGROUND.value();
         boolean light = isLight(bg);
         int slotFill = theme.isGlass()
-                ? withAlpha(darken(bg, 0.35f), 0xB8)
+                ? withAlpha(darken(bg, 0.30f), theme.isLightGlass() ? 0x5A : 0x72)
                 : darken(bg, light ? 0.20f : 0.42f);
         int topLeft = darken(bg, light ? 0.52f : 0.72f);
         int bottomRight = light ? 0xCCFFFFFF : withAlpha(0xFFFFFFFF, 0x20);
@@ -104,6 +110,7 @@ public final class PlanUiDraw {
         boolean light = isLight(fill);
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, fill, border);
+            glassSpecular(g, x, y, w, h, theme.isLightGlass(), false);
         } else {
             g.fill(x, y, x + w, y + 1, border);
             g.fill(x, y + h - 1, x + w, y + h, border);
@@ -127,6 +134,7 @@ public final class PlanUiDraw {
         CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
         if (theme.isGlass()) {
             framed(g, x, y, w, h, 2, fill, border);
+            glassSpecular(g, x, y, w, h, theme.isLightGlass(), pressed);
             return;
         }
         boolean light = isLight(fill);
@@ -141,6 +149,24 @@ public final class PlanUiDraw {
         g.fill(x + 1, y + 2, x + 2, y + h - 1, topEdge);
         g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, botEdge);
         g.fill(x + w - 2, y + 2, x + w - 1, y + h - 2, botEdge);
+    }
+
+    /** 玻璃质感公共高光与表面光泽：顶/左晶亮边缘 + 顶部柔光渐变，强化玻璃折射与通透层次。 */
+    public static void glassSpecular(GuiGraphics g, int x, int y, int w, int h,
+                                     boolean lightGlass, boolean pressed) {
+        if (w <= 3 || h <= 3) return;
+        int topHi = pressed
+                ? (lightGlass ? 0x26000000 : 0x30000000)
+                : (lightGlass ? 0x74FFFFFF : 0x38CBE7FF);
+        int bottomRim = lightGlass ? 0x2AFFFFFF : 0x18FFFFFF;
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, topHi);
+        g.fill(x + 1, y + 2, x + 2, y + h - 1, pressed ? bottomRim : topHi);
+        if (!pressed && h >= 10) {
+            int sheenTop = lightGlass ? 0x24FFFFFF : 0x14D8EEFF;
+            int sheenHeight = Math.min(18, Math.max(4, h / 3));
+            g.fillGradient(x + 1, y + 2, x + w - 1, y + 2 + sheenHeight, sheenTop, 0x00FFFFFF);
+        }
+        g.fill(x + 2, y + h - 2, x + w - 1, y + h - 1, bottomRim);
     }
 
     public static void textBackdrop(GuiGraphics g, Font font, int x, int y, String text, int color) {

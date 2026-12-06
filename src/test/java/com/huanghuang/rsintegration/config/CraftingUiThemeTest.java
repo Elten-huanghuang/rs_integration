@@ -239,6 +239,16 @@ class CraftingUiThemeTest extends BootstrapTest {
             assertTrue(contrast(reference, panel) >= 4.5, theme + ": REFERENCE/PANEL 对比度不足: " + contrast(reference, panel));
             assertTrue(contrast(btnText, btn) >= 4.5, theme + ": BUTTON_TEXT/BUTTON 对比度不足: " + contrast(btnText, btn));
         }
+
+        // 双玻璃主题必须同时启用磨砂模糊且外框/面板真正保持通透，避免叠成实色糊块
+        for (CraftingUiTheme glassTheme : List.of(CraftingUiTheme.FROSTED_GLASS, CraftingUiTheme.SMOKED_GLASS)) {
+            assertTrue(glassTheme.isGlass());
+            assertTrue(glassTheme.usesFrostBlur(), glassTheme + " 必须启用磨砂背景模糊");
+            int frameAlpha = (glassTheme.treeColor(Color.FRAME) >>> 24) & 0xFF;
+            int panelAlpha = (glassTheme.treeColor(Color.PANEL) >>> 24) & 0xFF;
+            assertTrue(frameAlpha <= 0x70, glassTheme + " 外框透明度过高，失去玻璃感: " + frameAlpha);
+            assertTrue(panelAlpha <= 0x80, glassTheme + " 面板透明度过高，失去玻璃感: " + panelAlpha);
+        }
     }
 
     private static double contrast(int fgArgb, int bgArgb) {

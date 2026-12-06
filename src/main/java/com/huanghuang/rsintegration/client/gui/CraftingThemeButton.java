@@ -3,16 +3,24 @@ package com.huanghuang.rsintegration.client.gui;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundEditorOverlay;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import javax.annotation.Nullable;
+
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,8 +33,12 @@ public final class CraftingThemeButton extends Button {
             "###########", "########## ", "########   ", " #######   ", "  #####    "
     };
     private final CraftingUiTheme.Scope scope;
+    private final UiBackgroundTarget backgroundTarget;
     private final CraftingThemeWheel wheel = new CraftingThemeWheel();
+    private final UiBackgroundEditorOverlay backgroundEditor = new UiBackgroundEditorOverlay();
     private boolean open;
+    private int viewportWidth = 320;
+    private int viewportHeight = 180;
     private int highlighted;
     private int lastMouseX = Integer.MIN_VALUE, lastMouseY = Integer.MIN_VALUE;
     private CraftingUiTheme lastTheme;
@@ -34,8 +46,19 @@ public final class CraftingThemeButton extends Button {
     private List<Component> tooltipLines = List.of();
 
     public CraftingThemeButton(int x, int y, boolean tree) {
+        this(x, y, tree ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR,
+                tree ? UiBackgroundTarget.PLAN : UiBackgroundTarget.CONTROL_CENTER);
+    }
+
+    public CraftingThemeButton(int x, int y, UiBackgroundTarget backgroundTarget) {
+        this(x, y, backgroundTarget == UiBackgroundTarget.PLAN
+                ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR, backgroundTarget);
+    }
+
+    private CraftingThemeButton(int x, int y, CraftingUiTheme.Scope scope, UiBackgroundTarget backgroundTarget) {
         super(x, y, SIZE, SIZE, Component.empty(), button -> ((CraftingThemeButton) button).toggleWheel(), DEFAULT_NARRATION);
-        this.scope = tree ? CraftingUiTheme.Scope.TREE : CraftingUiTheme.Scope.MONITOR;
+        this.scope = scope;
+        this.backgroundTarget = backgroundTarget;
         updateState();
     }
 
@@ -53,8 +76,12 @@ public final class CraftingThemeButton extends Button {
         updateState();
     }
 
-    public boolean isWheelOpen() { return open; }
-    public void setWheelViewport(int width, int height) { wheel.resize(width, height); }
+    public boolean isWheelOpen() { return open || backgroundEditor.isOpen(); }
+    public void setWheelViewport(int width, int height) {
+        viewportWidth = width;
+        viewportHeight = height;
+        wheel.resize(width, height);
+    }
 
     private void choose(CraftingUiTheme theme) {
         try {
@@ -70,7 +97,17 @@ public final class CraftingThemeButton extends Button {
     }
 
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (backgroundEditor.isOpen()) {
+            return backgroundEditor.mouseClicked(mouseX, mouseY, button);
+        }
         if (!open) return super.mouseClicked(mouseX, mouseY, button);
+        if (button == 0 && wheel.layout().customBackgroundButton(viewportWidth, viewportHeight).contains(mouseX, mouseY)) {
+            open = false;
+            lastTheme = null;
+            backgroundEditor.open(backgroundTarget);
+            updateState();
+            return true;
+        }
         int requestedPage = wheel.layout().pageAt(mouseX, mouseY);
         if (button == 0 && requestedPage >= 0) {
             showPage(requestedPage);
@@ -88,7 +125,18 @@ public final class CraftingThemeButton extends Button {
         return true;
     }
 
+    public boolean wheelMouseDragged(double mouseX, double mouseY, int button) {
+        if (backgroundEditor.isOpen()) return backgroundEditor.mouseDragged(mouseX, mouseY, button);
+        return open;
+    }
+
+    public boolean wheelMouseReleased(int button) {
+        if (backgroundEditor.isOpen()) return backgroundEditor.mouseReleased(button);
+        return open;
+    }
+
     public boolean wheelScrolled(double delta) {
+        if (backgroundEditor.isOpen()) return true;
         if (!open) return false;
         if (delta != 0) move(delta < 0 ? 1 : -1);
         return true;
@@ -103,6 +151,11 @@ public final class CraftingThemeButton extends Button {
     }
 
     public boolean wheelKeyPressed(int key) {
+        return wheelKeyPressed(key, 0, 0);
+    }
+
+    public boolean wheelKeyPressed(int key, int scanCode, int modifiers) {
+        if (backgroundEditor.isOpen()) return backgroundEditor.keyPressed(key, scanCode, modifiers);
         if (!open) return false;
         switch (key) {
             case GLFW.GLFW_KEY_ESCAPE -> { open = false; lastTheme = null; updateState(); }
@@ -114,15 +167,48 @@ public final class CraftingThemeButton extends Button {
         return true;
     }
 
+    public boolean wheelCharTyped(char character, int modifiers) {
+        if (backgroundEditor.isOpen()) return backgroundEditor.charTyped(character, modifiers);
+        return open;
+    }
+
+    public boolean wheelFilesDrop(List<Path> paths) {
+        if (backgroundEditor.isOpen()) return backgroundEditor.handleFilesDrop(paths);
+        return false;
+    }
+
+    @Nullable
+    public static CraftingThemeButton activeOverlay(@Nullable Screen screen) {
+        if (screen == null) return null;
+        Screen target = screen instanceof PlanScreenHost host && host.rsi$planPage() != null
+                ? host.rsi$planPage()
+                : screen;
+        for (var child : target.children()) {
+            if (child instanceof CraftingThemeButton btn && btn.isWheelOpen()) {
+                return btn;
+            }
+        }
+        return null;
+    }
+
     public void renderWheel(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
-        if (!open) return;
+        // 统一由 ThemeOverlayInputGuard 在 ScreenEvent.Render.Post 最顶层绘制，确保始终压在 JEI 之上
+    }
+
+    public void renderOverlayNow(GuiGraphics graphics, Font font, int width, int height, int mouseX, int mouseY) {
         setWheelViewport(width, height);
+        if (backgroundEditor.isOpen()) {
+            backgroundEditor.render(graphics, font, width, height, mouseX, mouseY, this::toggleWheel);
+            return;
+        }
+        if (!open) return;
         if (mouseX != lastMouseX || mouseY != lastMouseY) {
             int hovered = wheel.layout().themeAt(mouseX, mouseY, highlighted / CraftingThemeWheel.PAGE_SIZE);
             if (hovered >= 0) highlighted = hovered;
             lastMouseX = mouseX; lastMouseY = mouseY;
         }
-        wheel.render(graphics, font, width, height, scope, highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY);
+        wheel.render(graphics, font, width, height, scope, backgroundTarget,
+                highlighted, CraftingUiTheme.current(scope), saveFailed, mouseX, mouseY);
     }
 
     private void updateState() {

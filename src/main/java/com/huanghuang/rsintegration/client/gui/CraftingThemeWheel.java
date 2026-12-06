@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundStore;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -20,7 +23,7 @@ public final class CraftingThemeWheel {
             boolean compact = width < 400 || height < 220;
             int cw = compact ? 78 : 96, ch = compact ? 28 : 36;
             return new Layout(width / 2, height / 2, Math.min(170, Math.max(20, width / 2 - cw / 2 - 10)),
-                    Math.min(106, Math.max(20, height / 2 - ch / 2 - 32)), cw, ch);
+                    Math.min(102, Math.max(20, height / 2 - ch / 2 - 42)), cw, ch);
         }
         private double angle(int index) {
             int count = Math.min(PAGE_SIZE, CraftingUiTheme.values().length - index / PAGE_SIZE * PAGE_SIZE);
@@ -47,6 +50,12 @@ public final class CraftingThemeWheel {
         public int pageStepAt(double mouseX, double mouseY) {
             return previousPage().contains(mouseX, mouseY) ? -1 : nextPage().contains(mouseX, mouseY) ? 1 : 0;
         }
+        public Card customBackgroundButton(int viewportWidth, int viewportHeight) {
+            int btnW = Math.min(200, Math.max(120, viewportWidth - 24));
+            int btnH = 18;
+            int btnY = Math.min(viewportHeight - btnH - 14, y + radiusY + cardHeight / 2 + 7);
+            return new Card(x - btnW / 2, btnY, btnW, btnH);
+        }
     }
 
     private Layout layout = Layout.forViewport(320, 180);
@@ -54,7 +63,8 @@ public final class CraftingThemeWheel {
     public void resize(int width, int height) { layout = Layout.forViewport(width, height); }
 
     public void render(GuiGraphics graphics, Font font, int width, int height, CraftingUiTheme.Scope scope,
-                       int highlighted, CraftingUiTheme current, boolean saveFailed, int mouseX, int mouseY) {
+                       UiBackgroundTarget bgTarget, int highlighted, CraftingUiTheme current,
+                       boolean saveFailed, int mouseX, int mouseY) {
         resize(width, height);
         CraftingUiTheme[] themes = CraftingUiTheme.values();
         int page = highlighted / PAGE_SIZE;
@@ -112,9 +122,30 @@ public final class CraftingThemeWheel {
         }
         centered(graphics, font, Component.translatable("rsi.theme.tree").getString(), width / 2, Math.max(4,
                 layout.y - layout.radiusY - layout.cardHeight / 2 - 20), 0xFFF4F0E8);
+
+        // 最底部二级入口：自定义背景 / 插入图片（按当前界面显示独立启用状态）
+        Card bgBtn = layout.customBackgroundButton(width, height);
+        boolean bgHover = bgBtn.contains(mouseX, mouseY);
+        UiBackgroundStore store = UiBackgroundStore.instance();
+        boolean bgActive = store.isEnabled(bgTarget);
+        UiBackgroundTemplate activeTpl = store.activeTemplate(bgTarget);
+        box(graphics, bgBtn, bgHover ? 0xFF344252 : 0xF0202B39,
+                bgHover ? 0xFFF0D499 : bgActive ? 0xFF9BBECA : 0xFF4C5D70);
+        if (bgActive) {
+            graphics.fill(bgBtn.x + 6, bgBtn.y + bgBtn.height / 2 - 2,
+                    bgBtn.x + 10, bgBtn.y + bgBtn.height / 2 + 2, 0xFF7BE0B8);
+        }
+        String bgLabel = bgActive && activeTpl != null
+                ? Component.translatable("rsi.bg.entry_active", activeTpl.name()).getString()
+                : Component.translatable("rsi.bg.entry").getString();
+        String fittedBg = CraftingUiStyle.fit(font, bgLabel, bgBtn.width - (bgActive ? 22 : 12));
+        centered(graphics, font, fittedBg, bgBtn.x + bgBtn.width / 2 + (bgActive ? 3 : 0),
+                bgBtn.y + (bgBtn.height - font.lineHeight) / 2 + 1,
+                bgHover ? 0xFFFFE6B1 : 0xFFDFE9F3);
+
         String hint = Component.translatable(saveFailed ? "rsi.theme.save_failed_short" : "rsi.theme.wheel_hint").getString();
         centered(graphics, font, CraftingUiStyle.fit(font, hint, width - 12), width / 2,
-                Math.min(height - font.lineHeight - 4, layout.y + layout.radiusY + layout.cardHeight / 2 + 17),
+                Math.min(height - font.lineHeight - 2, bgBtn.y + bgBtn.height + 4),
                 saveFailed ? 0xFFFFAEB8 : 0xFFB5C6D9);
         graphics.pose().popPose();
     }

@@ -17,6 +17,7 @@ import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
@@ -36,6 +37,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -159,7 +161,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         // 顶栏居中三段导航 + 右侧主题轮盘与关闭按钮
         int tabW = nav.tabW();
 
-        themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, false));
+        themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, UiBackgroundTarget.CONTROL_CENTER));
         themeButton.setWheelViewport(width, height);
         addRenderableWidget(new FlatButton(nav.closeX(), panelY + 9, 18, 18, Component.literal("×"), b -> onClose())
                 .tip(PlanTooltips.action(
@@ -434,7 +436,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
         int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
         ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
-                headerHeight, footerHeight, partialTick);
+                headerHeight, footerHeight, partialTick, UiBackgroundTarget.CONTROL_CENTER);
 
         // 顶栏左侧图标与标题
         ControlCenterChrome.drawHubIcon(g, panelX + 10, panelY + 9, 18, 1);
@@ -789,7 +791,9 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.isWheelOpen()) {
+            return themeButton.wheelMouseDragged(mouseX, mouseY, button);
+        }
         if (selectingBlacklist && button == 1) {
             selectionCurrentX = clampX(mouseX);
             selectionCurrentY = clampY(mouseY);
@@ -800,7 +804,9 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.isWheelOpen()) {
+            return themeButton.wheelMouseReleased(button);
+        }
         if (selectingBlacklist && button == 1) {
             selectionCurrentX = clampX(mouseX);
             selectionCurrentY = clampY(mouseY);
@@ -838,7 +844,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (themeButton != null && themeButton.wheelKeyPressed(key)) return true;
+        if (themeButton != null && themeButton.wheelKeyPressed(key, scan, modifiers)) return true;
         if (searchBox != null && searchBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 if (!searchText.isEmpty()) {
@@ -855,9 +861,15 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.wheelCharTyped(character, modifiers)) return true;
         if (searchBox != null && searchBox.isFocused()) return searchBox.charTyped(character, modifiers);
         return super.charTyped(character, modifiers);
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (themeButton != null && themeButton.wheelFilesDrop(paths)) return;
+        super.onFilesDrop(paths);
     }
 
     private int columns() {

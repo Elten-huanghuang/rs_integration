@@ -23,6 +23,7 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 
 import javax.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -253,6 +254,12 @@ public final class CraftProgressScreen extends Screen implements CraftingPanelBo
     @Override
     public boolean charTyped(char character, int modifiers) {
         return panel != null && panel.charTyped(character, modifiers) || super.charTyped(character, modifiers);
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (panel != null && panel.onFilesDrop(paths)) return;
+        super.onFilesDrop(paths);
     }
 
     @Override

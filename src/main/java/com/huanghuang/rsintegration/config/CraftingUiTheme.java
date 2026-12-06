@@ -36,9 +36,9 @@ public enum CraftingUiTheme {
             0xFF7A2A46, 0xFF332028, 0xFF614752, 0xFF9B838D, 0xFF7A2A46,
             0xFF235D41, 0xFF7A4C0E, 0xFF9E2538, 0xFF2A5282, 0xFF6E3B84)),
     FROSTED_GLASS(new Palette(
-            0xB8EAF2F7, 0x90D6E5EE, 0xC8F1F7FB, 0xDCEAF3F9, 0xE6D7E9F3, 0xECC4DDEA, 0x90607D8F,
-            0xFF184861, 0xFF152833, 0xFF365160, 0xFF6B8492, 0xEB1C516B,
-            0xFF1A5A3E, 0xFF75490B, 0xFF992738, 0xFF1F4E80, 0xFF633B82),
+            0x52EAF3FA, 0x34CBE0EC, 0x62F0F7FC, 0x7EEAF3FA, 0x98D8EAF5, 0xB2C2DDF0, 0x96607D8F,
+            0xFF144259, 0xFF11232E, 0xFF2D4756, 0xFF5D7685, 0xDC1C516B,
+            0xFF165238, 0xFF6B4208, 0xFF8F2032, 0xFF1B4778, 0xFF5B347A),
             false, true, true, Decoration.NONE),
     CUSTOM(null),
 
@@ -75,10 +75,10 @@ public enum CraftingUiTheme {
             0xFF7BE0B8, 0xFFF2CE7A, 0xFFF593B0, 0xFF9EC2FF, 0xFFD2AEFA),
             false, false, false, Decoration.STARFIELD),
     SMOKED_GLASS(new Palette(
-            0xBC10161E, 0x940A0F16, 0xCC121A24, 0xDC1B2634, 0xE6253547, 0xEC243F54, 0x885A748A,
-            0xFF8CE0F5, 0xFFF2F8FC, 0xFFB0C5D6, 0xFF72899C, 0xEB225B73,
+            0x5C0D1520, 0x38080E16, 0x6C121C29, 0x86192636, 0xA024364B, 0xB622415C, 0x965A748A,
+            0xFF8CE0F5, 0xFFF2F8FC, 0xFFB0C5D6, 0xFF72899C, 0xDC225B73,
             0xFF7CE6AB, 0xFFF4D078, 0xFFFF98A6, 0xFF90CAFC, 0xFFD5B0FA),
-            false, true, false, Decoration.NONE);
+            false, true, true, Decoration.NONE);
 
     private static ForgeConfigSpec.EnumValue<CraftingUiTheme> config;
     public enum Scope { TREE, MONITOR }
@@ -115,12 +115,17 @@ public enum CraftingUiTheme {
         }
         // 玻璃主题保持线条与投影通透，同时确保文字与主按钮具备清晰对比度。
         if (glass && palette != null) {
-            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x12000000;
-            treeColors[PlanUiConfig.Color.GRID.ordinal()] = withAlpha(palette.border, 0x30);
-            treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = palette.border;
-            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x12000000;
-            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = withAlpha(palette.border, 0x30);
-            craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = palette.border;
+            treeColors[PlanUiConfig.Color.SHADOW.ordinal()] = 0x18000000;
+            treeColors[PlanUiConfig.Color.GRID.ordinal()] = withAlpha(palette.border, 0x26);
+            treeColors[PlanUiConfig.Color.NODE_BORDER.ordinal()] = lightTheme
+                    ? withAlpha(0xFFFFFFFF, 0xA8)
+                    : withAlpha(0xFFC2E4FF, 0x62);
+            treeColors[PlanUiConfig.Color.TEXT_BACKDROP.ordinal()] = withAlpha(palette.background, 0xB8);
+            craftingColors[CraftingUiColors.PANEL_SHADOW.ordinal()] = 0x1A000000;
+            craftingColors[CraftingUiColors.GRID_LINE.ordinal()] = withAlpha(palette.border, 0x2C);
+            craftingColors[CraftingUiColors.HIGHLIGHT.ordinal()] = lightTheme
+                    ? withAlpha(0xFFFFFFFF, 0x8C)
+                    : withAlpha(0xFFC2E4FF, 0x4C);
         }
         // 完整保留石英终端的标志性亮白机壳、灰紫槽位与深色按钮文字，作为默认配色。
         if (name().equals("QUARTZ")) {

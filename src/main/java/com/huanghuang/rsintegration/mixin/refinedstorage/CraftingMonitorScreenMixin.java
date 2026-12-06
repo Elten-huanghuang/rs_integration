@@ -50,6 +50,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import javax.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -387,6 +388,16 @@ public abstract class CraftingMonitorScreenMixin extends BaseScreen<CraftingMoni
     @Override
     public boolean charTyped(char character, int modifiers) {
         return rsi$panel != null && rsi$panel.charTyped(character, modifiers) || super.charTyped(character, modifiers);
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (rsi$page != null) {
+            rsi$page.onFilesDrop(paths);
+            return;
+        }
+        if (rsi$panel != null && rsi$panel.onFilesDrop(paths)) return;
+        super.onFilesDrop(paths);
     }
 
     @Override public GlobalPos rsi$returnTerminal() { return rsi$returnTerminal; }

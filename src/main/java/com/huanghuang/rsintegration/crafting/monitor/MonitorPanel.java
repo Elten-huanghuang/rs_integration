@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,6 +21,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 import javax.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -149,7 +151,7 @@ public final class MonitorPanel {
                             "rsi.monitor.return_to_terminal.hint")));
         }
 
-        theme = new CraftingThemeButton(nav.themeX(), y + 9, false);
+        theme = new CraftingThemeButton(nav.themeX(), y + 9, UiBackgroundTarget.CONTROL_CENTER);
         theme.setWheelViewport(viewportWidth, viewportHeight);
         trackAndRegister.accept(theme);
 
@@ -390,7 +392,8 @@ public final class MonitorPanel {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, int offset,
                                  float partialTick, MonitorIcon.FluidDrawer fluids) {
         ControlCenterChrome.renderFrame(graphics, viewportWidth, viewportHeight,
-                x, y, layout.width(), layout.height(), layout.headerHeight(), FOOTER_HEIGHT, partialTick);
+                x, y, layout.width(), layout.height(), layout.headerHeight(), FOOTER_HEIGHT,
+                partialTick, UiBackgroundTarget.CONTROL_CENTER);
 
         ControlCenterChrome.drawHubIcon(graphics, x + 10, y + 9, 18, 2);
         ControlCenterChrome.drawHeaderNav(graphics, nav, y, callbacks.returnToTerminal() != null);
@@ -631,11 +634,12 @@ public final class MonitorPanel {
     }
 
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        return wheelOpen() || tasks.mouseDragged(mx, my, button, dx, dy) || details.mouseDragged(mx, my, button, dx, dy);
+        if (wheelOpen()) return theme.wheelMouseDragged(mx, my, button);
+        return tasks.mouseDragged(mx, my, button, dx, dy) || details.mouseDragged(mx, my, button, dx, dy);
     }
 
     public boolean mouseReleased(double mx, double my, int button) {
-        if (wheelOpen()) return true;
+        if (wheelOpen()) return theme.wheelMouseReleased(button);
         boolean rail = tasks.mouseReleased(mx, my, button);
         return details.mouseReleased(mx, my, button) || rail;
     }
@@ -645,11 +649,15 @@ public final class MonitorPanel {
     }
 
     public boolean keyPressed(int key, int scan, int modifiers) {
-        return theme.wheelKeyPressed(key) || details.keyPressed(key, scan, modifiers);
+        return theme.wheelKeyPressed(key, scan, modifiers) || details.keyPressed(key, scan, modifiers);
     }
 
     public boolean charTyped(char character, int modifiers) {
-        return theme.isWheelOpen() || details.charTyped(character, modifiers);
+        return theme.wheelCharTyped(character, modifiers) || details.charTyped(character, modifiers);
+    }
+
+    public boolean onFilesDrop(List<Path> paths) {
+        return theme.wheelFilesDrop(paths);
     }
 
     public boolean wheelOpen() { return theme.isWheelOpen(); }

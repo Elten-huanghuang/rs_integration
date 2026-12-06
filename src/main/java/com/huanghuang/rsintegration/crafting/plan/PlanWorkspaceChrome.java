@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceLayout.Rect;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -28,14 +30,26 @@ public final class PlanWorkspaceChrome {
         Rect inspector = layout.inspector();
         Rect footer = layout.footer();
 
-        // 柔和半透明压暗衬底，保留后处理背景模糊的通透感，同时为窗体增加悬浮投影
-        int scrim = theme.isGlass() ? 0x16060A10
-                : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
-        g.fill(0, 0, frame.right() + frame.x(), frame.bottom() + frame.y(), scrim);
+        int screenW = frame.right() + frame.x();
+        int screenH = frame.bottom() + frame.y();
+        boolean fullscreenImage = UiBackgroundRenderer.hasFullscreenBackground(UiBackgroundTarget.PLAN);
+        boolean windowImage = UiBackgroundRenderer.hasWindowBackground(UiBackgroundTarget.PLAN);
 
+        // 全屏背景不叠加主题压暗底色，避免全屏图被双重压暗显得图层偏暗偏低
+        if (!fullscreenImage) {
+            int scrim = theme.isGlass() ? 0x16060A10
+                    : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
+            g.fill(0, 0, screenW, screenH, scrim);
+        }
+        UiBackgroundRenderer.renderFullscreen(g, UiBackgroundTarget.PLAN, screenW, screenH);
+
+        int frameFill = windowImage && !theme.isGlass()
+                ? PlanUiDraw.withAlpha(Color.FRAME.value(), 0x58)
+                : Color.FRAME.value();
         if (!theme.isGlass()) {
             PlanUiDraw.dropShadow(g, frame.x(), frame.y(), frame.width(), frame.height(), 3);
-            panel(g, frame, Color.FRAME, Color.NODE_BORDER);
+            g.drawManaged(() -> PlanUiDraw.framed(g, frame.x(), frame.y(), frame.width(), frame.height(),
+                    2, frameFill, Color.NODE_BORDER.value()));
             int hi = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x70FFFFFF : 0x16FFFFFF;
             int lo = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x26000000 : 0x50000000;
             g.fill(frame.x() + 1, frame.y() + 1, frame.right() - 1, frame.y() + 2, hi);
@@ -45,20 +59,33 @@ public final class PlanWorkspaceChrome {
             panel(g, frame, Color.FRAME, Color.NODE_BORDER);
         }
 
+        UiBackgroundRenderer.renderFrame(g, UiBackgroundTarget.PLAN, frame.x() + 1, frame.y() + 1,
+                Math.max(0, frame.width() - 2), Math.max(0, frame.height() - 2));
+
         // 单行顶栏底板 + 底分割线
-        g.fill(header.x(), header.y(), header.right(), header.bottom(), Color.HEADER.value());
+        int headerFill = windowImage && !theme.isGlass()
+                ? PlanUiDraw.withAlpha(Color.HEADER.value(), 0x8C)
+                : Color.HEADER.value();
+        g.fill(header.x(), header.y(), header.right(), header.bottom(), headerFill);
         g.fill(header.x(), header.bottom(), header.right(), header.bottom() + 1, Color.BORDER.value());
 
         // 右侧固定宽操作/详情栏底板 + 左分割线
-        g.fill(inspector.x(), inspector.y(), inspector.right(), inspector.bottom(), Color.PANEL.value());
+        int inspectorFill = windowImage && !theme.isGlass()
+                ? PlanUiDraw.withAlpha(Color.PANEL.value(), 0x82)
+                : Color.PANEL.value();
+        g.fill(inspector.x(), inspector.y(), inspector.right(), inspector.bottom(), inspectorFill);
         g.fill(inspector.x() - 1, inspector.y(), inspector.x(), inspector.bottom(), Color.BORDER.value());
 
         // 右下锚定执行区底板 + 顶分割线
-        int footerFill = theme.isGlass() ? Color.HEADER.value()
+        int baseFooter = theme.isGlass() ? Color.HEADER.value()
                 : PlanUiDraw.darken(Color.PANEL.value(), PlanUiDraw.isLight(Color.PANEL.value()) ? 0.04f : 0.14f);
+        int footerFill = windowImage && !theme.isGlass() ? PlanUiDraw.withAlpha(baseFooter, 0x94) : baseFooter;
         g.fill(footer.x(), footer.y(), footer.right(), footer.bottom(), footerFill);
         g.fill(footer.x(), footer.y(), footer.right(), footer.y() + 1, Color.BORDER.value());
 
+        if (theme.isGlass()) {
+            PlanUiDraw.glassSpecular(g, frame.x(), frame.y(), frame.width(), frame.height(), theme.isLightGlass(), false);
+        }
         CraftingThemeDecoration.frame(g, frame.x(), frame.y(), frame.width(), frame.height(), theme);
     }
 
@@ -136,10 +163,6 @@ public final class PlanWorkspaceChrome {
     public void label(GuiGraphics g, String value, int x, int y, int width, int argb) {
         String visible = fit(value, width);
         CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
-        if (theme.isGlass() && !visible.isEmpty()) {
-            g.fill(x - 1, y - 1, x + font.width(visible) + 1, y + font.lineHeight + 1,
-                    theme.isLightGlass() ? 0xA8F1F7FB : 0xAC101720);
-        }
         g.drawString(font, visible, x, y, argb, theme.isDarkGlass());
     }
 

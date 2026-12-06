@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 import com.huanghuang.rsintegration.client.config.JeiConfigButton;
+import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
+import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.mods.jei.JeiConfigButtonPlacement;
 import com.huanghuang.rsintegration.mods.jei.JeiConfigButtonPlacement.Position;
 import mezz.jei.api.gui.handlers.IGuiProperties;
@@ -12,6 +14,7 @@ import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.ingredients.IngredientGridWithNavigation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.fml.ModList;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -51,16 +54,28 @@ public abstract class BookmarkOverlayConfigButtonV15Mixin {
         rsi$configButton.beginFrame();
     }
 
+    @Unique
+    private static boolean rsi$hostedFullscreen() {
+        Screen screen = Minecraft.getInstance().screen;
+        return screen instanceof PlanScreenHost host
+                && host.rsi$planPage() != null
+                && !(host.rsi$planPage() instanceof CraftingPanelBounds);
+    }
+
     @Inject(method = "drawScreen", at = @At("TAIL"), require = 0)
     private void rsi$drawConfigButton(Minecraft minecraft, GuiGraphics graphics,
                                      int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        if (screenPropertiesCache.hasValidScreen()) rsi$configButton.draw(graphics, mouseX, mouseY);
+        if (screenPropertiesCache.hasValidScreen() && !rsi$hostedFullscreen()) {
+            rsi$configButton.draw(graphics, mouseX, mouseY);
+        }
     }
 
     @Inject(method = "drawTooltips", at = @At("TAIL"), require = 0)
     private void rsi$drawConfigButtonTooltip(Minecraft minecraft, GuiGraphics graphics,
                                             int mouseX, int mouseY, CallbackInfo ci) {
-        if (screenPropertiesCache.hasValidScreen()) rsi$configButton.drawTooltip(graphics, mouseX, mouseY);
+        if (screenPropertiesCache.hasValidScreen() && !rsi$hostedFullscreen()) {
+            rsi$configButton.drawTooltip(graphics, mouseX, mouseY);
+        }
     }
 
     @Inject(method = "createInputHandler", at = @At("RETURN"), cancellable = true, require = 0)

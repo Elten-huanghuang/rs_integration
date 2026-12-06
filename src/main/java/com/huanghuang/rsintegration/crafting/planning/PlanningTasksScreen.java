@@ -24,6 +24,7 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
@@ -38,6 +39,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -309,7 +311,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         nav = ControlCenterChrome.layoutHeaderNav(panelX, panelY, panelWidth);
         int tabW = nav.tabW();
 
-        themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, false));
+        themeButton = addRenderableWidget(new CraftingThemeButton(nav.themeX(), panelY + 9, UiBackgroundTarget.CONTROL_CENTER));
         themeButton.setWheelViewport(width, height);
         addRenderableWidget(new FlatButton(nav.closeX(), panelY + 9, 18, 18, Component.literal("×"), b -> onClose())
                 .tip(PlanTooltips.action(
@@ -563,7 +565,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
         int headerHeight = ControlCenterChrome.headerHeight(panelWidth);
         ControlCenterChrome.renderFrame(g, width, height, panelX, panelY, panelWidth, panelHeight,
-                headerHeight, FOOTER_H, partialTick);
+                headerHeight, FOOTER_H, partialTick, UiBackgroundTarget.CONTROL_CENTER);
 
         // 顶栏左侧图标与标题
         ControlCenterChrome.drawHubIcon(g, panelX + 10, panelY + 9, 18, 0);
@@ -876,17 +878,21 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        return themeButton != null && themeButton.isWheelOpen() || super.mouseDragged(x, y, button, dx, dy);
+        return themeButton != null && themeButton.isWheelOpen()
+                ? themeButton.wheelMouseDragged(x, y, button)
+                : super.mouseDragged(x, y, button, dx, dy);
     }
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
-        return themeButton != null && themeButton.isWheelOpen() || super.mouseReleased(x, y, button);
+        return themeButton != null && themeButton.isWheelOpen()
+                ? themeButton.wheelMouseReleased(button)
+                : super.mouseReleased(x, y, button);
     }
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (themeButton != null && themeButton.wheelKeyPressed(key)) return true;
+        if (themeButton != null && themeButton.wheelKeyPressed(key, scan, modifiers)) return true;
         if (searchBox != null && searchBox.isFocused()) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 if (!searchText.isEmpty()) {
@@ -903,9 +909,15 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.wheelCharTyped(character, modifiers)) return true;
         if (searchBox != null && searchBox.isFocused()) return searchBox.charTyped(character, modifiers);
         return super.charTyped(character, modifiers);
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (themeButton != null && themeButton.wheelFilesDrop(paths)) return;
+        super.onFilesDrop(paths);
     }
 
     private void openExecutionMonitor() {

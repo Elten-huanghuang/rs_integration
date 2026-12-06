@@ -673,7 +673,12 @@ public final class CraftingPlanScreen extends Screen {
             long parsed = Long.parseLong(value);
             if (parsed < 1L) return;
             int normalized = clampRepeatCount(parsed);
+            boolean unchangedWhileScheduled = normalized == currentRepeat && responseRequests.refreshScheduled();
             setRepeatCount(normalized, parsed != normalized);
+            // 清空重打成相同数量时也顺延停顿计时，避免旧时间戳立即触发或丢失。
+            if (unchangedWhileScheduled) {
+                planRefreshTick = ticksOpen + PlanQuantityControls.INPUT_DEBOUNCE_TICKS;
+            }
         } catch (NumberFormatException ignored) {
             setRepeatCount(repeatCountLimit(), true);
         }
@@ -718,10 +723,31 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void unfocusRepeatCountInput() {
+        unfocusRepeatCountInput(false);
+    }
+
+    private void unfocusRepeatCountInput(boolean flushImmediately) {
         if (repeatCountBox == null || !repeatCountBox.isFocused()) return;
         commitRepeatCountInput();
         repeatCountBox.setFocused(false);
         setFocused(null);
+        if (!responseRequests.refreshScheduled()) return;
+        if (flushImmediately) {
+            refreshPlan();
+        } else {
+            planRefreshTick = PlanQuantityControls.shortenRefreshTick(planRefreshTick, ticksOpen);
+        }
+    }
+
+    private boolean isRepeatCountInputIncomplete() {
+        if (repeatCountBox == null || !repeatCountBox.isFocused()) return false;
+        String value = repeatCountBox.getValue();
+        if (value.isEmpty()) return true;
+        try {
+            return Long.parseLong(value) < 1L;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private void selectOutputDestination(OutputDestination destination) {
@@ -1031,7 +1057,8 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     private void schedulePlanRefresh() {
-        planRefreshTick = ticksOpen + 4;
+        boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
+        planRefreshTick = ticksOpen + PlanQuantityControls.debounceTicks(inputFocused);
         long supersededRequestId = responseRequests.scheduleRefresh();
         if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
         planExtensions.invalidate();
@@ -1054,8 +1081,9 @@ public final class CraftingPlanScreen extends Screen {
         if (workspaceSearch != null) workspaceSearch.tick();
         if (detailsPanel != null) detailsPanel.tick();
         ticksOpen++;
-        if (planRefreshTick >= 0 && ticksOpen >= planRefreshTick
-                && (repeatCountBox == null || !repeatCountBox.isFocused())) {
+        boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
+        if (PlanQuantityControls.shouldFlushRefresh(
+                planRefreshTick, ticksOpen, inputFocused, isRepeatCountInputIncomplete())) {
             refreshPlan();
         }
         long requestId = responseRequests.activeRequestId();
@@ -1388,10 +1416,11 @@ public final class CraftingPlanScreen extends Screen {
         Color statusColor;
         String statusDetail;
         if (responseRequests.pending() || responseRequests.refreshScheduled()) {
-            statusText = workspaceText("status_recalc").getString();
+            boolean waitingDebounce = responseRequests.refreshScheduled();
+            statusText = workspaceText(waitingDebounce ? "status_replan" : "status_recalc").getString();
             statusColor = Color.WARNING;
             PlanningProgressSnapshot progress = PlanningProgressTracker.get(responseRequests.activeRequestId());
-            if (responseRequests.refreshScheduled()) {
+            if (waitingDebounce) {
                 statusDetail = workspaceText("recalculate_scheduled").getString();
             } else {
                 String phase = progress == null ? I18n.get("rsi.planning.phase.accepting")
@@ -1399,10 +1428,11 @@ public final class CraftingPlanScreen extends Screen {
                 long elapsed = Math.max(progress == null ? 0L : progress.elapsedMillis(),
                         System.currentTimeMillis() - previewStartedAt);
                 statusDetail = workspaceText("recalculating", phase, String.format(Locale.ROOT, "%.1f", elapsed / 1000.0)).getString();
+                // 仅在请求已真正发往服务端时显示滚动进度条，避免防抖等待期误导玩家。
+                int span = Math.max(1, r.width() / 5);
+                int offset = (int) ((System.currentTimeMillis() / 12L) % Math.max(1, r.width() - span));
+                g.fill(r.x() + offset, r.bottom() - 1, r.x() + offset + span, r.bottom(), Color.ACCENT.value());
             }
-            int span = Math.max(1, r.width() / 5);
-            int offset = (int) ((System.currentTimeMillis() / 12L) % Math.max(1, r.width() - span));
-            g.fill(r.x() + offset, r.bottom() - 1, r.x() + offset + span, r.bottom(), Color.ACCENT.value());
         } else if (plan.outcome().incomplete()) {
             statusText = workspaceText("status_draft").getString();
             statusColor = Color.WARNING;
@@ -1636,13 +1666,14 @@ public final class CraftingPlanScreen extends Screen {
                         ? workspaceText("footer_steps_machines", stepCount, countReadyMachines(), totalMach).getString()
                         : workspaceText("footer_steps", stepCount).getString());
         int shortages = detailsPanel.shortageCount();
-        String rightText = responseRequests.pending() ? workspaceText("status_recalc").getString()
+        String rightText = responseRequests.refreshScheduled() ? workspaceText("status_replan").getString()
+                : responseRequests.pending() ? workspaceText("status_recalc").getString()
                 : plan.outcome().incomplete() ? workspaceText("status_draft").getString()
                 : partialPreparation ? I18n.get("rsi.plan.mode.prepare")
                 : plan.executionBlocked() ? workspaceText("status_blocked").getString()
                 : shortages > 0 ? workspaceText("status_missing", shortages).getString()
                 : workspaceText("status_ready").getString();
-        Color rightCol = responseRequests.pending() || plan.outcome().incomplete() ? Color.WARNING
+        Color rightCol = responseRequests.calculating() || plan.outcome().incomplete() ? Color.WARNING
                 : partialPreparation ? Color.ACCENT
                 : (plan.executionBlocked() || shortages > 0) ? Color.ERROR : Color.READY;
         int rw = Math.min(f.width() / 2, font.width(rightText) + 2);
@@ -2178,7 +2209,9 @@ public final class CraftingPlanScreen extends Screen {
         int y = top + 4;
         if (hasCards) {
             String hdr = Component.translatable("rsi.embers.pedestal_layout").getString();
-            PlanUiDraw.textBackdrop(gfx, font, left + 10, y, hdr, Color.TEXT_BACKDROP.value());
+            if (!CraftingUiTheme.current().isGlass()) {
+                PlanUiDraw.textBackdrop(gfx, font, left + 10, y, hdr, Color.TEXT_BACKDROP.value());
+            }
             gfx.drawString(font, hdr, left + 10, y, Color.ACCENT.value());
             if (plan.embersCodeFromCache()) {
                 String cachedNote = Component.translatable("rsi.embers.code_from_cache").getString();
@@ -3012,6 +3045,7 @@ public final class CraftingPlanScreen extends Screen {
         }
         Rect qtyArea = detailsPanel == null ? null : detailsPanel.qtyControlArea();
         if (externalRequest == null && qtyArea != null && qtyArea.contains(mouseX, mouseY)) {
+            unfocusRepeatCountInput();
             int step = hasControlDown() ? 64 : (hasShiftDown() ? 10 : 1);
             applyRepeatCountOffset(delta > 0 ? step : -step);
             return true;
@@ -3034,7 +3068,9 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.isWheelOpen()) {
+            return themeButton.wheelMouseDragged(mx, my, button);
+        }
         if (!materialView && !embersDetailsOpen && miniMap.drag(mx, my, this::centerMiniMap)) return true;
         if (treeMouseGesture.captures(button)) {
             PlanTreeMouseGesture.PanDelta movement = treeMouseGesture.drag(mx, my, button);
@@ -3143,7 +3179,9 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.isWheelOpen()) {
+            return themeButton.wheelMouseReleased(button);
+        }
         miniMap.release();
         if (treeMouseGesture.captures(button)) {
             PlanTreeNode selected = treeMouseGesture.release(mx, my, button, gestureNodeAt(mx, my));
@@ -3161,7 +3199,7 @@ public final class CraftingPlanScreen extends Screen {
         boolean confirmWithSpace = keyCode == GLFW.GLFW_KEY_SPACE && confirmButton != null && confirmButton.isFocused();
         if (heldConfirmationKeys.contains(keyCode)) return true;
         if (enter || confirmWithSpace) heldConfirmationKeys.add(keyCode);
-        if (themeButton != null && themeButton.wheelKeyPressed(keyCode)) return true;
+        if (themeButton != null && themeButton.wheelKeyPressed(keyCode, scanCode, modifiers)) return true;
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && openPopover != Popover.NONE) {
             openPopover = Popover.NONE;
             return true;
@@ -3176,8 +3214,12 @@ public final class CraftingPlanScreen extends Screen {
             return true;
         }
         if (repeatCountBox != null && repeatCountBox.isFocused()) {
-            if (enter || keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                unfocusRepeatCountInput();
+            if (enter) {
+                unfocusRepeatCountInput(true);
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                unfocusRepeatCountInput(false);
                 return true;
             }
             return super.keyPressed(keyCode, scanCode, modifiers);
@@ -3205,10 +3247,16 @@ public final class CraftingPlanScreen extends Screen {
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        if (themeButton != null && themeButton.isWheelOpen()) return true;
+        if (themeButton != null && themeButton.wheelCharTyped(character, modifiers)) return true;
         if (workspaceSearch != null && workspaceSearch.isFocused()) return workspaceSearch.charTyped(character, modifiers);
         if (detailsPanel != null && detailsPanel.charTyped(character, modifiers)) return true;
         return super.charTyped(character, modifiers);
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (themeButton != null && themeButton.wheelFilesDrop(paths)) return;
+        super.onFilesDrop(paths);
     }
 
     private static int repeatCountLimit() {

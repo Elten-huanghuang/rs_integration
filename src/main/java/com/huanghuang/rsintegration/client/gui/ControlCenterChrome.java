@@ -5,6 +5,8 @@ import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import net.minecraft.ChatFormatting;
@@ -124,33 +126,57 @@ public final class ControlCenterChrome {
     public static void renderFrame(GuiGraphics g, int screenW, int screenH,
                                    int x, int y, int w, int h,
                                    int headerH, int footerH, float partialTick) {
+        renderFrame(g, screenW, screenH, x, y, w, h, headerH, footerH, partialTick, UiBackgroundTarget.CONTROL_CENTER);
+    }
+
+    public static void renderFrame(GuiGraphics g, int screenW, int screenH,
+                                   int x, int y, int w, int h,
+                                   int headerH, int footerH, float partialTick,
+                                   UiBackgroundTarget backgroundTarget) {
         CraftingUiTheme theme = CraftingUiTheme.current();
         CraftingGlassBackground.render(g, theme, partialTick);
-        int scrim = theme.isGlass() ? 0x16060A10
-                : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
-        g.fill(0, 0, screenW, screenH, scrim);
+        boolean fullscreenImage = UiBackgroundRenderer.hasFullscreenBackground(backgroundTarget);
+        boolean windowImage = UiBackgroundRenderer.hasWindowBackground(backgroundTarget);
 
-        int frameColor = Color.FRAME.value();
+        if (!fullscreenImage) {
+            int scrim = theme.isGlass() ? 0x16060A10
+                    : PlanUiDraw.isLight(Color.FRAME.value()) ? 0x42080E16 : 0x5C060A10;
+            g.fill(0, 0, screenW, screenH, scrim);
+        }
+        UiBackgroundRenderer.renderFullscreen(g, backgroundTarget, screenW, screenH);
+
+        int frameColor = windowImage && !theme.isGlass()
+                ? PlanUiDraw.withAlpha(Color.FRAME.value(), 0x58)
+                : Color.FRAME.value();
         int borderColor = Color.NODE_BORDER.value();
         PlanUiDraw.dropShadow(g, x, y, w, h, theme.isGlass() ? 2 : 3);
         PlanUiDraw.framed(g, x, y, w, h, 2, frameColor, borderColor);
         if (!theme.isGlass()) {
-            int hi = PlanUiDraw.isLight(frameColor) ? 0x70FFFFFF : 0x16FFFFFF;
-            int lo = PlanUiDraw.isLight(frameColor) ? 0x26000000 : 0x50000000;
+            int hi = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x70FFFFFF : 0x16FFFFFF;
+            int lo = PlanUiDraw.isLight(Color.FRAME.value()) ? 0x26000000 : 0x50000000;
             g.fill(x + 1, y + 1, x + w - 1, y + 2, hi);
             g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, lo);
         }
 
+        UiBackgroundRenderer.renderFrame(g, backgroundTarget, x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+
         if (headerH > 0) {
-            g.fill(x + 1, y + 1, x + w - 1, y + headerH, Color.HEADER.value());
+            int headerFill = windowImage && !theme.isGlass()
+                    ? PlanUiDraw.withAlpha(Color.HEADER.value(), 0x8C)
+                    : Color.HEADER.value();
+            g.fill(x + 1, y + 1, x + w - 1, y + headerH, headerFill);
             g.fill(x + 1, y + headerH, x + w - 1, y + headerH + 1, Color.BORDER.value());
         }
         if (footerH > 0) {
             int footerTop = y + h - footerH;
-            int footerFill = theme.isGlass() ? Color.HEADER.value()
+            int baseFooter = theme.isGlass() ? Color.HEADER.value()
                     : PlanUiDraw.darken(Color.PANEL.value(), PlanUiDraw.isLight(Color.PANEL.value()) ? 0.04f : 0.14f);
+            int footerFill = windowImage && !theme.isGlass() ? PlanUiDraw.withAlpha(baseFooter, 0x94) : baseFooter;
             g.fill(x + 1, footerTop + 1, x + w - 1, y + h - 1, footerFill);
             g.fill(x + 1, footerTop, x + w - 1, footerTop + 1, Color.BORDER.value());
+        }
+        if (theme.isGlass()) {
+            PlanUiDraw.glassSpecular(g, x, y, w, h, theme.isLightGlass(), false);
         }
         CraftingThemeDecoration.frame(g, x, y, w, h, theme);
     }
