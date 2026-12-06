@@ -313,7 +313,7 @@ public final class CraftFailureReport {
         } else {
             var legacyCounts = FailureReportFinding.legacyBatchCounts(rawDetail);
             if (legacyCounts != null) {
-                lines.add(Component.translatable("rsi.diagnostic.legacy_batch_counts",
+                lines.add(Component.translatable("rsi.diagnostic.batch_material_check",
                         displayCount(legacyCounts.requestedCrafts(), detailed),
                         displayCount(legacyCounts.availableCrafts(), detailed)));
             }

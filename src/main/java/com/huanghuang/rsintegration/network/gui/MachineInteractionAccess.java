@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.network.gui;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -93,6 +94,6 @@ public final class MachineInteractionAccess {
             case CHUNK_UNAVAILABLE -> "rsi.error.chunk_unloaded";
             case PROTECTED -> "rsi.error.protected_block";
         };
-        player.sendSystemMessage(Component.translatable(key));
+        RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, key);
     }
 }

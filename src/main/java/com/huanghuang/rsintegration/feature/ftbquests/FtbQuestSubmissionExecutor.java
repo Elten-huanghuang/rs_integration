@@ -11,6 +11,7 @@ import dev.ftb.mods.ftbquests.quest.task.ItemTask;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -42,14 +43,14 @@ public final class FtbQuestSubmissionExecutor {
         ServerQuestFile file = ServerQuestFile.INSTANCE;
         TeamData data = TeamData.get(player);
         if (file == null || file.isLoading() || data == null || data.isLocked()) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.not_eligible"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
             return false;
         }
         Quest quest = file.getQuest(questId);
         if (quest == null) return false;
         LockKey key = new LockKey(data.getTeamId(), questId);
         if (!ACTIVE.add(key)) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.busy"));
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.busy");
             return false;
         }
         try {
@@ -66,7 +67,7 @@ public final class FtbQuestSubmissionExecutor {
                                      CraftStorageEndpoint endpoint) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.inspect(quest, data, true);
         if (!snapshot.eligible()) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.not_eligible"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
             return false;
         }
 
@@ -86,14 +87,14 @@ public final class FtbQuestSubmissionExecutor {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-FTBQuests] Escrow reservation failed task={} remaining={} display={}",
                             FtbQuestObjectId.getId(task), remaining, requirement.displayStack());
-                    player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                    RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
                     return false;
                 }
             }
             if (!escrow.commit()) {
                 RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Escrow commit failed quest={} requirements={}",
                         FtbQuestObjectId.getId(quest), snapshot.requirements().size());
-                player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
                 return false;
             }
 
@@ -110,7 +111,7 @@ public final class FtbQuestSubmissionExecutor {
                     if (data.isLocked() || data.isCompleted(task) || expected != entry.count()
                             || extracted.stream().mapToLong(ItemStack::getCount).sum() != entry.count()
                             || extracted.stream().anyMatch(stack -> !task.test(stack))) {
-                        player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                        RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
                         return false;
                     }
                     // 所有实物通过原生匹配后一次回写进度，不把不同变体伪装成同一个栈。
@@ -119,20 +120,20 @@ public final class FtbQuestSubmissionExecutor {
                     boolean completed = data.isCompleted(task);
                     if (accepted > 0L || completed) escrow.settle(entry);
                     if (accepted != entry.count() && !completed) {
-                        player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.material_changed"));
+                        RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.material_changed");
                         return false;
                     }
                 }
                 questCompleted = data.isCompleted(quest);
             }
             if (!questCompleted) {
-                player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.partial"));
+                RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.partial");
                 return false;
             }
             ensureCompletionTimestamps(data, quest, tasks.values());
         }
         claimSafeRewards(player, data, quest);
-        player.sendSystemMessage(Component.translatable("rsi.ftb_quest.complete", snapshot.title()));
+        RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.complete", snapshot.title());
         return true;
     }
 

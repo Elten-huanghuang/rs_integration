@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
@@ -62,7 +63,7 @@ public final class CheckmarkConfirmService {
                 player, data, quest, blacklist, initiallyAvailable));
 
         if (initiallyAvailable.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.checkmarks.none"));
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.checkmarks.none");
             return;
         }
         ACTIVE_JOBS.put(data.getTeamId(), new ConfirmationJob(
@@ -138,10 +139,10 @@ public final class CheckmarkConfirmService {
 
     private static void sendResult(ServerPlayer player, int confirmed) {
         if (confirmed == 0) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.checkmarks.none"));
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.checkmarks.none");
         } else {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.ftb_quest.checkmarks.confirmed", confirmed));
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.QUEST,
+                    "rsi.ftb_quest.checkmarks.confirmed", confirmed);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.machine;
 
 import com.huanghuang.rsintegration.network.gui.MachineInteractionAccess;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -36,7 +37,8 @@ public final class MachineManualActions {
         if (toNetwork && policy == CollectionPolicy.BOUND_NETWORK) {
             destination = resolveDestination.get();
             if (destination.isEmpty()) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.network_unavailable"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE,
+                        "rsi.generic.error.network_unavailable");
                 return;
             }
         }
@@ -54,9 +56,10 @@ public final class MachineManualActions {
         } else if (!player.getInventory().add(output)) {
             player.drop(output, false);
         }
-        player.sendSystemMessage(Component.translatable("rsi.machine.collected", output.getCount(),
+        RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.MACHINE,
+                "rsi.machine.collected", output.getCount(),
                 policy == CollectionPolicy.BOUND_NETWORK ? output.getHoverName()
-                        : Component.translatable(output.getDescriptionId())));
+                        : Component.translatable(output.getDescriptionId()));
     }
 
     public static void insert(ServerPlayer player, ResourceLocation dimension, BlockPos position, MachineSlotType slot) {
@@ -72,6 +75,6 @@ public final class MachineManualActions {
 
     private static void sendFurnaceError(ServerPlayer player, FurnaceMachineAccess.Result result) {
         Component error = FurnaceMachineAccess.errorMessage(result.error());
-        if (error != null) player.sendSystemMessage(error);
+        if (error != null) RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, error);
     }
 }

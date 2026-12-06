@@ -449,7 +449,7 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
             }
             MachineOperation.CraftObservation observation;
             Component capturedObserveError;
-            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(player)) {
                 try {
                     observation = operation.poll(observeLevel);
                 } catch (Throwable error) {

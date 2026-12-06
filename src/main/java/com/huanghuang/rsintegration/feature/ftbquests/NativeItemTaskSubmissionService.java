@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.storage.StorageRestockSupport;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
 import dev.ftb.mods.ftbquests.quest.Quest;
@@ -142,7 +143,7 @@ public final class NativeItemTaskSubmissionService {
         try {
             plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
         } catch (CraftingPlanningTimeoutException timeout) {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_timeout"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.plan.failure.planning_timeout");
             return true;
         } catch (RuntimeException | LinkageError failure) {
             RSIntegrationMod.LOGGER.error(
@@ -169,8 +170,8 @@ public final class NativeItemTaskSubmissionService {
                 ServerPlayer current = player.getServer().getPlayerList().getPlayer(player.getUUID());
                 if (current == null) return;
                 if (chain.state() != AsyncCraftChain.State.COMPLETED) {
-                    current.sendSystemMessage(Component.translatable(
-                            "rsi.ftb_quest.error.crafting_failed", chain.abortReason()));
+                    RsiChatNotifier.sendError(current, RsiChatNotifier.Channel.QUEST,
+                            "rsi.ftb_quest.error.crafting_failed", chain.abortReason());
                     return;
                 }
                 TeamData currentData = TeamData.get(current);
@@ -190,8 +191,8 @@ public final class NativeItemTaskSubmissionService {
             boolean completed = AsyncCraftManager.getInstance()
                     .submitAndAdvance(chain, player.getServer());
             if (!completed) {
-                player.sendSystemMessage(Component.translatable(
-                    "rsi.ftb_quest.info.crafting_started", plan.graph().nodes().size()));
+                RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST,
+                        "rsi.ftb_quest.info.crafting_started", plan.graph().nodes().size());
             }
             return true;
         } catch (RuntimeException | LinkageError failure) {

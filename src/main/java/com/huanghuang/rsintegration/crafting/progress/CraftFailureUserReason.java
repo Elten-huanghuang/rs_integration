@@ -34,6 +34,32 @@ public final class CraftFailureUserReason {
         return raw.isBlank() ? PREFIX + json : PREFIX + json + SEPARATOR + raw;
     }
 
+    /** 已有本地化原因时优先保留，否则将捕获到的机器报错编码进详情。 */
+    public static String encodePreserving(@Nullable Component capturedError, @Nullable String detail) {
+        Decoded decoded = extract(detail);
+        if (decoded.userReason() != null) {
+            return encode(decoded.userReason(), decoded.rawTechnicalDetail());
+        }
+        return encode(capturedError, decoded.rawTechnicalDetail());
+    }
+
+    /** 在不破坏已有本地化原因编码的前提下，为原始技术详情追加前缀（如机器坐标或超时说明）。 */
+    public static String prependRawPrefix(String prefix, @Nullable String encodedOrRaw) {
+        Decoded decoded = extract(encodedOrRaw);
+        String raw = decoded.rawTechnicalDetail();
+        String combined = raw.isBlank() ? prefix.stripTrailing() : prefix + raw;
+        return encode(decoded.userReason(), combined);
+    }
+
+    /** 面向监控与界面展示的解码文本：优先返回本地化原因，其次返回干净的技术详情。 */
+    @Nullable
+    public static Component displayText(@Nullable String technicalDetail) {
+        Decoded decoded = extract(technicalDetail);
+        if (decoded.userReason() != null) return decoded.userReason();
+        if (!decoded.rawTechnicalDetail().isBlank()) return Component.literal(decoded.rawTechnicalDetail());
+        return null;
+    }
+
     public static Decoded extract(@Nullable String detail) {
         if (detail == null || detail.isBlank()) return new Decoded(null, "");
         String graphPrefix = "";

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.network.gui;
 
 import com.huanghuang.rsintegration.network.gui.RemoteGuiAuth;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.blockentity.grid.GridBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -64,17 +65,16 @@ public final class ReturnToRSPacket {
                     new MachineInteractionCheckEvent(player, packet.pos);
             MinecraftForge.EVENT_BUS.post(event);
             if (event.isCanceled()) {
-                player.sendSystemMessage(
-                    Component.translatable("rsi.error.protected_block"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, "rsi.error.protected_block");
                 return;
             }
 
             if (!level.hasChunkAt(packet.pos)) {
-                player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, "rsi.error.chunk_unloaded");
                 return;
             }
             if (!ProtectionChecker.canInteract(player, level, packet.pos)) {
-                player.sendSystemMessage(Component.translatable("rsi.error.protection_denied"));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, "rsi.error.protection_denied");
                 return;
             }
 

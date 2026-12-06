@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.monitor.MonitorDependencyDetails;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorStepEntry;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
@@ -169,6 +171,28 @@ class MonitorStepEntryTest extends BootstrapTest {
         } finally {
             targets.remove(target);
         }
+    }
+
+    @Test void monitorEntriesAndDependencyDetailsDecodeEncodedUserReasons() {
+        String encoded = CraftFailureUserReason.encode(
+                Component.translatable("rsi.ironfurnaces.error.no_fuel"),
+                "worker start failed");
+        var failedNode = new NodeProgress(1, NodeState.FAILED, "test:smelt", "vanilla_furnace",
+                new ItemStack(Items.IRON_INGOT), 0, 1, 0, "minecraft:overworld@1, 2, 3",
+                Reason.START_REJECTED, encoded, false);
+        var snap = snapshot(List.of(failedNode));
+
+        var entry = MonitorStepEntry.forRsi(snap).get(0);
+        String tooltipJson = entry.tooltip().stream().map(Component.Serializer::toJson)
+                .reduce("", (a, b) -> a + "\n" + b);
+        assertTrue(tooltipJson.contains("rsi.ironfurnaces.error.no_fuel"), tooltipJson);
+        assertFalse(tooltipJson.contains("[rsi_msg]"), tooltipJson);
+
+        var rows = new MonitorDependencyDetails(snap).rows(failedNode.nodeId());
+        String rowsJson = rows.stream().map(row -> Component.Serializer.toJson(row.detail()))
+                .reduce("", (a, b) -> a + "\n" + b);
+        assertTrue(rowsJson.contains("rsi.ironfurnaces.error.no_fuel"), rowsJson);
+        assertFalse(rowsJson.contains("[rsi_msg]"), rowsJson);
     }
 
     private static NodeProgress unassigned(int id, String recipe, String type) {

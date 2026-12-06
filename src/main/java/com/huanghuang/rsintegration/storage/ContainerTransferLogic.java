@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.InsertedStackDelta;
 import com.huanghuang.rsintegration.util.ModIds;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StoragePermission;
@@ -72,7 +73,7 @@ public final class ContainerTransferLogic {
         // BD 手持物品的配置槽和菜品配方书的材料槽只保存模板，不能作为库存转移。
         if (isBeyondDimensionsVirtualMenu(menuClassName)
                 || DELIGHT_O_FLIGHT_COOK_BOOK_MENU.equals(menuClassName)) {
-            player.sendSystemMessage(Component.translatable("rsi.transfer.nothing"), false);
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
             return;
         }
         if (mode == 1) {
@@ -86,8 +87,7 @@ public final class ContainerTransferLogic {
 
     private static void transferToBeyondDimensions(ServerPlayer player, AbstractContainerMenu menu) {
         if (isBeyondDimensionsSelfStorageMenu(menu.getClass().getName())) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.self_network_blocked"), false);
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.self_network_blocked");
             return;
         }
         StorageSession session = RSIntegrationMod.STORAGE_BACKENDS.registry()
@@ -95,7 +95,7 @@ public final class ContainerTransferLogic {
                 .filter(s -> "beyonddimensions".equals(s.reference().backendId().value()))
                 .findFirst().orElse(null);
         if (session == null || !session.hasPermission(player, StoragePermission.INSERT)) {
-            player.sendSystemMessage(Component.translatable("rsi.transfer.no_network"), false);
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
         }
         int totalStacks = 0;
@@ -123,27 +123,27 @@ public final class ContainerTransferLogic {
             totalStacks++;
         }
         menu.broadcastChanges();
-        player.sendSystemMessage(totalStacks > 0
-                ? Component.translatable("rsi.transfer.success", totalItems, totalStacks)
-                : Component.translatable("rsi.transfer.nothing"), false);
+        if (totalStacks > 0) {
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.transfer.success", totalItems, totalStacks);
+        } else {
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
+        }
     }
 
     private static void transferToRS(ServerPlayer player, AbstractContainerMenu menu) {
         if (!ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.no_network"), false);
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
         }
         if (isSelfNetworkStorageMenu(menu.getClass().getName())) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.self_network_blocked"), false);
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.self_network_blocked");
             return;
         }
 
         INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.no_network"), false);
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
         }
 
@@ -213,25 +213,22 @@ public final class ContainerTransferLogic {
         menu.broadcastChanges();
 
         if (totalStacks > 0) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.success", totalItems, totalStacks), false);
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.transfer.success", totalItems, totalStacks);
         } else {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.nothing"), false);
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
         }
     }
 
     private static void transferToBackpack(ServerPlayer player, AbstractContainerMenu menu) {
         if (isBackpackMenu(menu)) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.backpack_self"), false);
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.backpack_self");
             return;
         }
 
         IItemHandler backpackHandler = findBackpack(player);
         if (backpackHandler == null) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.no_backpack"), false);
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_backpack");
             return;
         }
 
@@ -278,11 +275,10 @@ public final class ContainerTransferLogic {
         menu.broadcastChanges();
 
         if (totalStacks > 0) {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.backpack_success", totalItems, totalStacks), false);
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.transfer.backpack_success", totalItems, totalStacks);
         } else {
-            player.sendSystemMessage(
-                    Component.translatable("rsi.transfer.nothing"), false);
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
         }
     }
 

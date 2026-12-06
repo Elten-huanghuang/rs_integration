@@ -190,10 +190,11 @@ public final class CraftFailureScreen extends Screen {
         var labels = new BundleLabels(bundleText("title"), bundleText("missing"), bundleText("remote"),
                 bundleText("task"), bundleText("preview"), bundleText("nearby"),
                 bundleText("limited"), bundleText("unreadable"));
+        String rawFailureDetail = CraftFailureUserReason.extract(snapshot.technicalDetail()).rawTechnicalDetail();
         CompletableFuture.supplyAsync(() -> {
             try {
                 return CraftFailureReportExporter.exportBundle(gameDir, snapshot.craftId(), plainReport,
-                        context.receivedAt(), recipe, snapshot.technicalDetail(), labels, remote);
+                        context.receivedAt(), recipe, rawFailureDetail, labels, remote);
             } catch (IOException failure) {
                 throw new CompletionException(failure);
             }

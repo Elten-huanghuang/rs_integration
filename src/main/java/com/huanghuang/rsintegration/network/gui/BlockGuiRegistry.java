@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.network.gui;
 import net.minecraft.network.chat.Component;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.api.machine.gui.MachineGuiOpener;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -65,7 +66,7 @@ public final class BlockGuiRegistry {
         // must never revive an unloaded target chunk.
         if (!level.hasChunkAt(pos)) {
             RSIntegrationMod.LOGGER.warn("[RSI-MachineGUI] openGui denied: chunk not loaded at {} dim={}", pos, dim);
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, "rsi.error.chunk_unloaded");
             return false;
         }
         var blockState = level.getBlockState(pos);

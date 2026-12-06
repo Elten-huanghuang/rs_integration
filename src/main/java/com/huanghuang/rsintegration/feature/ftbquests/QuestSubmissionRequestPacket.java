@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.network.NetworkEvent;
@@ -64,7 +65,7 @@ public final class QuestSubmissionRequestPacket {
                         FtbQuestSubmissionService.sendPreviewFailure(player, packet.questId,
                                 packet.repeatCount, null, message);
                     } else {
-                        player.sendSystemMessage(message);
+                        RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, message);
                     }
                 }
             }

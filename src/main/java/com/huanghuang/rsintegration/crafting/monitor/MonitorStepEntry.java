@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.util.PinyinUtil;
@@ -65,8 +66,9 @@ public record MonitorStepEntry(String key, int elementIndex, ItemStack item, Flu
             }
             tooltip.add(machine.copy().withStyle(ChatFormatting.GRAY));
             if (!machineLabel.isBlank()) tooltip.add(location.copy().withStyle(ChatFormatting.GRAY));
-            if (!node.technicalDetail().isBlank()) {
-                tooltip.add(Component.literal(node.technicalDetail())
+            Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
+            if (detailText != null) {
+                tooltip.add(detailText.copy()
                         .withStyle(rank == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
             }
             for (var input : node.waitingInputs()) {

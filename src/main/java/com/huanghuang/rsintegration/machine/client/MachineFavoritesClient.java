@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
+import com.huanghuang.rsintegration.util.SharedText;
 import com.refinedmods.refinedstorage.screen.BaseScreen;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import net.minecraft.ChatFormatting;
@@ -159,8 +160,8 @@ public final class MachineFavoritesClient {
     private static void renderTooltip(GuiGraphics graphics, BindingInfo info, int mouseX, int mouseY) {
         List<Component> lines = new ArrayList<>();
         lines.add(MachineDisplayNameResolver.displayName(info));
-        lines.add(Component.literal(info.dim() + " " + info.pos().toShortString())
-                .withStyle(ChatFormatting.DARK_GRAY));
+        lines.add(SharedText.machineLocation(info.dim() + "@" + info.pos().toShortString())
+                .copy().withStyle(ChatFormatting.DARK_GRAY));
         ClientTooltipGuard.begin();
         try {
             graphics.renderTooltip(Minecraft.getInstance().font, lines,

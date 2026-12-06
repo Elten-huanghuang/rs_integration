@@ -356,6 +356,34 @@ class CraftFailureDiagnosticsTest extends BootstrapTest {
         assertFalse(technicalJson.contains("[rsi_msg]"), technicalJson);
     }
 
+    @Test
+    void errorCaptureScopeIsIsolatedPerPlayerAndPrependPreservesUserReason() {
+        ServerPlayer playerA = Mockito.mock(ServerPlayer.class);
+        ServerPlayer playerB = Mockito.mock(ServerPlayer.class);
+        UUID idA = UUID.randomUUID();
+        UUID idB = UUID.randomUUID();
+        Mockito.when(playerA.getUUID()).thenReturn(idA);
+        Mockito.when(playerB.getUUID()).thenReturn(idB);
+
+        Component capturedA;
+        try (var scopeA = CraftChatNotifier.captureErrors(playerA)) {
+            CraftChatNotifier.sendError(playerB, "rsi.youkaishomecoming.no_heat");
+            CraftChatNotifier.sendError(playerA, "rsi.ironfurnaces.error.no_fuel");
+            capturedA = scopeA.firstError();
+        }
+        assertNotNull(capturedA);
+        assertEquals("rsi.ironfurnaces.error.no_fuel", key(capturedA));
+        Mockito.verify(playerA, Mockito.never()).sendSystemMessage(Mockito.any(Component.class));
+        Mockito.verify(playerB, Mockito.times(1)).sendSystemMessage(Mockito.any(Component.class));
+
+        String encoded = CraftFailureUserReason.encode(capturedA, "worker start failed");
+        String prefixed = CraftFailureUserReason.prependRawPrefix("BlockPos{x=1, y=64, z=2}: ", encoded);
+        var decoded = CraftFailureUserReason.extract(prefixed);
+        assertNotNull(decoded.userReason());
+        assertEquals("rsi.ironfurnaces.error.no_fuel", key(decoded.userReason()));
+        assertEquals("BlockPos{x=1, y=64, z=2}: worker start failed", decoded.rawTechnicalDetail());
+    }
+
     private static CraftProgressSnapshot failed(List<NodeProgress> nodes) {
         return new CraftProgressSnapshot(UUID.randomUUID(), TERMINAL_SEQUENCE, Result.FAILED,
                 Reason.UNKNOWN, 0, Math.max(1, nodes.size()), 0, "task aborted", nodes);

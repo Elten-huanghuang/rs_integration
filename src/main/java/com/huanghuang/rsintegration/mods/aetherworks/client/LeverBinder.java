@@ -93,24 +93,26 @@ public final class LeverBinder {
         if (mc.level == null) return;
         if (tryAutoSetTempFromAnvil(mc)) {
             mc.player.displayClientMessage(
-                    Component.literal("§a已绑定拉杆 温控: " + tempMin + "° - " + tempMax + "°"), true);
+                    Component.translatable("rsi.aetherworks.lever.bound", tempMin, tempMax), true);
         } else {
             mc.player.displayClientMessage(
-                    Component.literal("§a已绑定拉杆 默认温控: " + tempMin + "° - " + tempMax + "°"), true);
+                    Component.translatable("rsi.aetherworks.lever.bound_default", tempMin, tempMax), true);
         }
     }
 
     public static void unbind() {
         clearBinding();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal("§c已解绑拉杆"), true);
+        if (mc.player != null) {
+            mc.player.displayClientMessage(Component.translatable("rsi.aetherworks.lever.unbound"), true);
+        }
     }
 
     private static void unbindMissingLever() {
         clearBinding();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
-            mc.player.displayClientMessage(Component.literal("§e拉杆已消失，自动解除绑定"), true);
+            mc.player.displayClientMessage(Component.translatable("rsi.aetherworks.lever.missing"), true);
         }
     }
 
@@ -203,7 +205,9 @@ public final class LeverBinder {
         if (!isLeverActuallyOn()) return;
         toggleLever();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal("§e加热拉杆已关闭"), true);
+        if (mc.player != null) {
+            mc.player.displayClientMessage(Component.translatable("rsi.aetherworks.lever.off"), true);
+        }
     }
 
     private static void pickupResult(Minecraft mc, BlockPos anvilPos) {

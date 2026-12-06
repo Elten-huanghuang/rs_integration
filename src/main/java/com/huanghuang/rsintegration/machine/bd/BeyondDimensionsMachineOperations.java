@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,7 +38,8 @@ public final class BeyondDimensionsMachineOperations {
     public static void unbind(ServerPlayer player, ResourceLocation dim, BlockPos pos) {
         MachineUnbindService.Result result =
                 MachineUnbindService.unbind(player, dim, pos);
-        player.sendSystemMessage(result.message());
+        if (result.success()) RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.MACHINE, result.message());
+        else RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, result.message());
         MachineBindingSyncBridge.send(player);
     }
 

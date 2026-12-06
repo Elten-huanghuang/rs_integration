@@ -1801,7 +1801,7 @@ public final class AsyncCraftChain {
             @Nullable ResourceLocation dimension, BlockPos position) {
         IBatchDelegate.PreparationResult result;
         Component capturedError;
-        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(player)) {
             try {
                 result = PreparationMessageScope.prepare(
                         delegate, player, recipeId, dimension, position);
@@ -2190,7 +2190,8 @@ public final class AsyncCraftChain {
             resource = targetResource;
         }
         if (resource != null) group.setTargetResource(resource);
-        if (prepared.delegate() instanceof CrockPotBatchDelegate crockPot
+        if (ModIds.CROCKPOT.equals(step.modType().id())
+                && prepared.delegate() instanceof CrockPotBatchDelegate crockPot
                 && crockPot.usesPlannedCategoryMaterials()) {
             List<IngredientSpec> layout = new ArrayList<>();
             List<InputDemand> inputs = new ArrayList<>(graphNodes.get(nodeId).inputs());
@@ -2253,7 +2254,7 @@ public final class AsyncCraftChain {
             }
             boolean started;
             Component capturedStartError;
-            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(playerId)) {
                 started = runtime.start(OperationStartContext.chainReserved(online, nodeLedger,
                         MaterialPlan.none(), List.of(), InputBufferPlan.none()));
                 capturedStartError = capture.firstError();
@@ -2368,7 +2369,7 @@ public final class AsyncCraftChain {
 
         boolean accepted;
         Component capturedStartError;
-        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(playerId)) {
             accepted = operationSession.tryStart(() -> runtime.start(
                     OperationStartContext.delegateExtracted(online, nodeLedger)));
             capturedStartError = capture.firstError();
@@ -3376,7 +3377,7 @@ public final class AsyncCraftChain {
                                 logLedgerState(ledger);
                                 if (allowPhysicalFallback) {
                                     abort("Missing: " + describeIngredientSafe(ingredient),
-                                            Component.translatable("rsi.async.abort.missing_material",
+                                            Component.translatable("rsi.generic.error.missing_materials",
                                                     nameIngredientSafe(ingredient)));
                                 }
                             }

@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.network.machine;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSyncBridge;
 import com.huanghuang.rsintegration.network.binding.MachineUnbindService;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -55,7 +56,8 @@ public final class UnbindMachinePacket {
     private static void unbind(ServerPlayer player, ResourceLocation dim, BlockPos pos) {
         MachineUnbindService.Result result =
                 MachineUnbindService.unbind(player, dim, pos);
-        player.sendSystemMessage(result.message());
+        if (result.success()) RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.MACHINE, result.message());
+        else RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, result.message());
         MachineBindingSyncBridge.send(player);
         if (result.success()) {
             RSIntegrationMod.LOGGER.debug(

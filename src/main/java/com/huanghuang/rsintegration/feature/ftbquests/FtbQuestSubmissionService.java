@@ -15,6 +15,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
@@ -74,7 +75,7 @@ public final class FtbQuestSubmissionService {
     public static void execute(ServerPlayer player, long questId, int repeatCount) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.not_eligible"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
             return;
         }
         CraftStorageEndpoint endpoint = StorageRestockSupport.resolve(player).orElse(null);
@@ -86,19 +87,19 @@ public final class FtbQuestSubmissionService {
                                          CraftStorageEndpoint endpoint, int remaining) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.not_eligible"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.error.not_eligible");
             return;
         }
         QuestSubmissionPlan plan;
         try {
             plan = FtbQuestSubmissionPlanner.plan(player, snapshot, endpoint);
         } catch (CraftingPlanningTimeoutException timeout) {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_timeout"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.plan.failure.planning_timeout");
             return;
         }
         if (!plan.feasible()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials",
-                    CraftPacketUtils.formatMissingSummary(plan.missing())));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.generic.error.missing_materials",
+                    CraftPacketUtils.formatMissingSummary(plan.missing()));
             return;
         }
 
@@ -120,15 +121,15 @@ public final class FtbQuestSubmissionService {
                     continueIfNeeded(current, questId, endpoint, remaining);
                 }
             } else {
-                current.sendSystemMessage(Component.translatable("rsi.ftb_quest.error.crafting_failed",
-                        chain.abortReason()));
+                RsiChatNotifier.sendError(current, RsiChatNotifier.Channel.QUEST,
+                        "rsi.ftb_quest.error.crafting_failed", chain.abortReason());
             }
         });
         boolean completed = AsyncCraftManager.getInstance()
                 .submitAndAdvance(chain, player.getServer());
         if (!completed) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.info.crafting_started",
-                    steps.size()));
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST,
+                    "rsi.ftb_quest.info.crafting_started", steps.size());
         }
     }
 

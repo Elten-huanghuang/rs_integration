@@ -142,7 +142,7 @@ public final class OpenBoundMachineGuiPacket {
             // 这是 RSI 的虚拟机器界面总开关。即使客户端仍持有旧的快捷按钮，
             // 服务端也必须拒绝绕过开关直接发来的打开请求。
             if (!RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS.get()) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.machine_gui_failed"));
+                CraftChatNotifier.sendError(player, "rsi.generic.machine_gui_failed");
                 return;
             }
 
@@ -167,8 +167,8 @@ public final class OpenBoundMachineGuiPacket {
             if (requestedBlock != null
                     && "apotheosis".equals(requestedBlock.getNamespace())
                     && !ModList.get().isLoaded("apotheosis")) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.machine.error.required_mod_missing", "Apotheosis"));
+                CraftChatNotifier.sendError(player,
+                        "rsi.machine.error.required_mod_missing", "Apotheosis");
                 return;
             }
 
@@ -184,8 +184,8 @@ public final class OpenBoundMachineGuiPacket {
                         && ApotheosisLibraryBinding.isLibrary(bindingEntry.blockRegKey())
                         && !ApotheosisLibraryBinding.matchesSavedBlock(
                                 bindingEntry.blockRegKey(), currentBlock)) {
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.machine.error.binding_block_changed"));
+                    CraftChatNotifier.sendError(player,
+                            "rsi.machine.error.binding_block_changed");
                     return;
                 }
                 BlockEntity be = level.getBlockEntity(packet.pos);
@@ -221,11 +221,9 @@ public final class OpenBoundMachineGuiPacket {
             }
 
             if (success) {
-                player.sendSystemMessage(
-                    Component.translatable("rsi.generic.machine_gui_opened"));
+                CraftChatNotifier.sendSuccess(player, "rsi.generic.machine_gui_opened");
             } else {
-                player.sendSystemMessage(
-                    Component.translatable("rsi.generic.machine_gui_failed"));
+                CraftChatNotifier.sendError(player, "rsi.generic.machine_gui_failed");
             }
         });
         ctx.get().setPacketHandled(true);
@@ -255,7 +253,7 @@ public final class OpenBoundMachineGuiPacket {
         var levelOpt = player.server.getLevel(dimKey);
         if (levelOpt == null) return;
         if (!levelOpt.hasChunkAt(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, "rsi.error.chunk_unloaded");
             return;
         }
 
@@ -288,7 +286,7 @@ public final class OpenBoundMachineGuiPacket {
                     }
                 }
                 if (!matches) {
-                    player.sendSystemMessage(Component.translatable("rsi.vanilla.error.furnace_occupied"));
+                    CraftChatNotifier.sendError(player, "rsi.vanilla.error.furnace_occupied");
                     return;
                 }
                 // Already has the right item — skip extraction
@@ -296,11 +294,11 @@ public final class OpenBoundMachineGuiPacket {
                 // Extract one unit of the input from RS
                 ItemStack extracted = extractIngredientFromRS(network, input, player);
                 if (extracted.isEmpty()) {
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player,
                             "rsi.generic.error.missing_materials",
                             input.getItems().length > 0
                                     ? input.getItems()[0].getHoverName()
-                                    : Component.literal("?")));
+                                    : Component.literal("?"));
                     return;
                 }
                 furnace.setItem(0, extracted.copy());
@@ -656,7 +654,7 @@ public final class OpenBoundMachineGuiPacket {
     public static void openSmithingForFaModifier(ServerPlayer player, ResourceLocation recipeId,
                                                   @Nullable ItemStack baseItem) {
         if (!RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS.get()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.machine_gui_failed"));
+            CraftChatNotifier.sendError(player, "rsi.generic.machine_gui_failed");
             return;
         }
         ModType smithing = ModType.byId("smithing");
@@ -677,7 +675,7 @@ public final class OpenBoundMachineGuiPacket {
 
         boolean success = BlockGuiRegistry.openGui(player, dimKey, m.pos());
         if (!success) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.machine_gui_failed"));
+            CraftChatNotifier.sendError(player, "rsi.generic.machine_gui_failed");
             return;
         }
 

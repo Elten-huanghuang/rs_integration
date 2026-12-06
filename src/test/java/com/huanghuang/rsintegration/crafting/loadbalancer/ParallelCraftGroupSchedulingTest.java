@@ -1,7 +1,10 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
@@ -26,6 +29,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import java.lang.reflect.Proxy;
@@ -40,6 +45,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ParallelCraftGroupSchedulingTest extends BootstrapTest {
+    @BeforeAll
+    static void initializeMod() {
+        DeepPlanningFixture.initializeMod();
+        CommentedConfig server = CommentedConfig.inMemory();
+        RSIntegrationConfig.SERVER_SPEC.correct(server);
+        RSIntegrationConfig.SERVER_SPEC.setConfig(server);
+    }
+
+    @AfterAll
+    static void resetConfig() {
+        RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+    }
+
     @Test
     void compatibilityScanStopsAtNbtBoundaryAndIntegerCapacity() {
         IngredientSpec iron = new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1);
@@ -300,6 +318,71 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
         assertEquals("rsi.ironfurnaces.error.no_fuel",
                 ((TranslatableContents) decoded.userReason().getContents()).getKey());
         assertTrue(decoded.rawTechnicalDetail().contains("worker start failed"), decoded.rawTechnicalDetail());
+    }
+
+    @Test
+    void workerPollFailurePreservesCapturedMachineErrorWithoutDuplicateChat() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        ServerPlayer otherPlayer = Mockito.mock(ServerPlayer.class);
+        ServerLevel level = Mockito.mock(ServerLevel.class);
+        Mockito.when(player.getUUID()).thenReturn(UUID.randomUUID());
+        Mockito.when(otherPlayer.getUUID()).thenReturn(UUID.randomUUID());
+        Mockito.when(player.serverLevel()).thenReturn(level);
+        Mockito.when(level.getGameTime()).thenReturn(100L);
+
+        IBatchDelegate failingOnPoll = new PollFailingDelegate(player, otherPlayer);
+        AltarBindingRegistry.BoundMachine machine = new AltarBindingRegistry.BoundMachine(
+                new ResourceLocation("minecraft", "overworld"),
+                new BlockPos(3, 64, 4),
+                ModType.CUSTOM_GUI,
+                "cooking_pot");
+        ParallelCraftGroup group = new ParallelCraftGroup(
+                List.of(machine), ModType.CUSTOM_GUI,
+                new ResourceLocation("farmersdelight", "cooking/fried_rice"),
+                player, 1, false, null, null, 1, ignored -> failingOnPoll, failingOnPoll);
+
+        assertTrue(group.start(OperationStartContext.delegateExtracted(player, ExtractionLedger.external())));
+        group.outputSource().transferAvailable(level);
+        group.advance(level);
+
+        // 任务归属玩家的报错被吸收进失败报告，不直接刷聊天栏；其他玩家的报错不会被误吞。
+        Mockito.verify(player, Mockito.never()).sendSystemMessage(Mockito.any(Component.class));
+        Mockito.verify(otherPlayer, Mockito.times(1)).sendSystemMessage(Mockito.any(Component.class));
+
+        MachineOperation.CraftObservation observation = group.observe(level);
+        assertEquals(MachineOperation.CraftPhase.FAILED, observation.phase());
+        var decoded = CraftFailureUserReason.extract(observation.detail());
+        assertTrue(decoded.userReason() != null, observation.detail());
+        assertEquals("rsi.youkaishomecoming.no_heat",
+                ((TranslatableContents) decoded.userReason().getContents()).getKey());
+        assertTrue(decoded.rawTechnicalDetail().contains("BlockPos{x=3, y=64, z=4}: machine stalled"),
+                decoded.rawTechnicalDetail());
+    }
+
+    private static final class PollFailingDelegate implements IBatchDelegate, MachineOperation {
+        private final ServerPlayer owner;
+        private final ServerPlayer otherPlayer;
+
+        PollFailingDelegate(ServerPlayer owner, ServerPlayer otherPlayer) {
+            this.owner = owner;
+            this.otherPlayer = otherPlayer;
+        }
+
+        @Override public MachineOperation machineOperation() { return this; }
+        @Override public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
+                                                 ResourceLocation dim, BlockPos pos) { return true; }
+        @Override public boolean start(OperationStartContext context) { return true; }
+        @Override public CraftObservation observe(ServerLevel level) {
+            CraftChatNotifier.sendError(otherPlayer, "rsi.error.chunk_unloaded");
+            CraftChatNotifier.sendError(owner, "rsi.youkaishomecoming.no_heat");
+            return new CraftObservation(CraftPhase.FAILED, "machine stalled");
+        }
+        @Override public OperationOutputSource outputSource() {
+            return OperationOutputSource.single(player -> ItemStack.EMPTY, outputContract());
+        }
+        @Override public void recover(ServerPlayer player, String reason) {}
+        @Override public void cleanup(ServerPlayer player) {}
+        @Override public BlockPos getMachinePos() { return new BlockPos(3, 64, 4); }
     }
 
     private static final class RejectingFuelDelegate implements IBatchDelegate, MachineOperation {

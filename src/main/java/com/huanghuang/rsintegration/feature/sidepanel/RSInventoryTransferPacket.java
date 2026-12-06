@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.sidepanel;
 import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import java.util.HashSet;
@@ -81,8 +82,8 @@ public final class RSInventoryTransferPacket {
             } catch (Exception e) {
                 RSIntegrationMod.LOGGER.error("[RSI-InvTransfer] Failed for {}:",
                         packet.recipeId, e);
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.side_panel.transfer_failed", packet.recipeId.toString()));
+                RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                        "rsi.side_panel.transfer_failed", packet.recipeId.toString());
             }
         });
         context.setPacketHandled(true);
@@ -96,8 +97,8 @@ public final class RSInventoryTransferPacket {
         Recipe<?> recipe = player.serverLevel().getRecipeManager()
                 .byKey(recipeId).orElse(null);
         if (recipe == null) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.side_panel.transfer_no_recipe", recipeId.toString()));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.side_panel.transfer_no_recipe", recipeId.toString());
             return;
         }
 
@@ -119,22 +120,22 @@ public final class RSInventoryTransferPacket {
             specs = filterCrystalSpecs(specs, recipe);
         }
         if (specs == null || specs.isEmpty()) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.side_panel.transfer_no_ingredients"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.side_panel.transfer_no_ingredients");
             return;
         }
 
         INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.side_panel.transfer_no_network"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.side_panel.transfer_no_network");
             return;
         }
 
         if (network.getSecurityManager() != null
                 && !network.getSecurityManager().hasPermission(Permission.EXTRACT, player)) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.side_panel.transfer_no_permission"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.side_panel.transfer_no_permission");
             return;
         }
 
@@ -196,8 +197,8 @@ public final class RSInventoryTransferPacket {
                     "rsi.side_panel.transferred", finalTransferred), false);
         }
         if (missing > 0) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.side_panel.transfer_missing", missing));
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.side_panel.transfer_missing", missing);
         }
     }
 

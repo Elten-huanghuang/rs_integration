@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.storage.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.util.CuriosAccess;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
 import dev.ftb.mods.ftbquests.quest.task.ItemTask;
@@ -82,23 +83,23 @@ public final class StorageQuestScanService {
         try {
             Optional<CraftStorageEndpoint> endpoint = StorageRestockSupport.resolve(player);
             if (endpoint.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.ftb_quest.storage_scan.no_network"));
+                RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST,
+                        "rsi.ftb_quest.storage_scan.no_network");
             } else {
                 StorageSnapshotResult result = endpoint.orElseThrow().snapshot(player);
                 Optional<StorageSnapshot> snapshot = result.snapshot();
                 if (result.successful() && snapshot.isPresent()) {
                     items.addAll(snapshotItems(snapshot.orElseThrow()));
                 } else {
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.ftb_quest.storage_scan.failed"));
+                    RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST,
+                            "rsi.ftb_quest.storage_scan.failed");
                 }
             }
         } catch (RuntimeException | LinkageError exception) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-FTBQuests] Full item-task storage snapshot unavailable for {}",
                     player.getGameProfile().getName(), exception);
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.storage_scan.failed"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.storage_scan.failed");
         }
 
         startScan(player, request, ScanKind.STORAGE, items);
@@ -176,7 +177,7 @@ public final class StorageQuestScanService {
         long now = player.serverLevel().getGameTime();
         UUID teamId = data.getTeamId();
         if (ACTIVE_JOBS.containsKey(teamId)) {
-            player.sendSystemMessage(Component.translatable("rsi.ftb_quest.storage_scan.busy"));
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.QUEST, "rsi.ftb_quest.storage_scan.busy");
             return null;
         }
         LAST_TEAM_REQUEST.entrySet().removeIf(entry -> now < entry.getValue()
@@ -203,14 +204,14 @@ public final class StorageQuestScanService {
                                   Collection<Long> taskIds) {
         if (taskIds.isEmpty()) {
             if (kind.noneKey != null) {
-                player.sendSystemMessage(Component.translatable(kind.noneKey));
+                RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST, kind.noneKey);
             }
             return;
         }
 
         enqueueJob(new ScanJob(player.getUUID(), request.teamId(), List.copyOf(taskIds), items, kind));
         if (kind.startedKey != null) {
-            player.sendSystemMessage(Component.translatable(kind.startedKey));
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST, kind.startedKey);
         }
     }
 
@@ -279,7 +280,7 @@ public final class StorageQuestScanService {
                         job.kind.logName,
                         job.teamId, exception);
                 if (job.kind.failedKey != null) {
-                    player.sendSystemMessage(Component.translatable(job.kind.failedKey));
+                    RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, job.kind.failedKey);
                 }
                 jobs.remove(key);
                 continue;
@@ -506,9 +507,9 @@ public final class StorageQuestScanService {
     private static void sendResult(ServerPlayer player, ScanKind kind, int updated) {
         if (kind.completedKey == null || kind.noneKey == null) return;
         if (updated == 0) {
-            player.sendSystemMessage(Component.translatable(kind.noneKey));
+            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.QUEST, kind.noneKey);
         } else {
-            player.sendSystemMessage(Component.translatable(kind.completedKey, updated));
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.QUEST, kind.completedKey, updated);
         }
     }
 

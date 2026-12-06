@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
@@ -96,8 +97,9 @@ public final class MonitorDependencyDetails {
                 Component.translatable("rsi.monitor.cycle.unknown_hint"), ItemStack.EMPTY, -1));
         if (trace.incomplete()) rows.add(new Row(Component.translatable("rsi.monitor.wait.partial"),
                 Component.translatable("rsi.monitor.wait.unsynced_hint"), ItemStack.EMPTY, -1));
-        if (!node.technicalDetail().isBlank()) rows.add(new Row(Component.translatable("rsi.monitor.wait.technical"),
-                Component.literal(node.technicalDetail()), ItemStack.EMPTY, -1));
+        Component detailText = CraftFailureUserReason.displayText(node.technicalDetail());
+        if (detailText != null) rows.add(new Row(Component.translatable("rsi.monitor.wait.technical"),
+                detailText, ItemStack.EMPTY, -1));
         return List.copyOf(rows);
     }
 

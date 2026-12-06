@@ -372,7 +372,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         }
         Component message = preparationFailure != null
                 ? preparationFailure
-                : Component.literal("RSI Integration machine is not ready");
+                : Component.translatable("rsi.integration.error.machine_not_ready");
         return preparationRetryable
                 ? PreparationResult.waiting(
                 "integration_machine_preparation_failed", message)
@@ -390,35 +390,31 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         RSIIntegrationApi api = apiProvider.get();
         if (api == null) {
             preparationRetryable = true;
-            preparationFailure = Component.literal(
-                    "RSI Integration API is unavailable");
+            preparationFailure = Component.translatable("rsi.integration.error.machine_not_ready");
             return false;
         }
         level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(pos)) {
             preparationRetryable = true;
-            preparationFailure = Component.literal(
-                    "RSI Integration machine chunk is not loaded");
+            preparationFailure = Component.translatable("rsi.error.chunk_unloaded");
             return false;
         }
         machinePos = pos.immutable();
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (blockEntity == null || blockEntity.isRemoved()) {
-            preparationFailure = Component.literal(
-                    "RSI Integration machine block entity is missing");
+            preparationFailure = Component.translatable("rsi.error.machine_missing");
             return false;
         }
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            preparationFailure = Component.literal(
-                    "RSI Integration recipe is missing: " + recipeId);
+            preparationFailure = Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;
         }
         var recipeClaim = api.recipes().claim(found);
         if (recipeClaim.winner() == null) {
             preparationFailure = firstDiagnostic(
                     recipeClaim.diagnostics(),
-                    "RSI Integration recipe has no unique owner");
+                    Component.translatable("rsi.integration.error.incompatible"));
             return false;
         }
         ExternalRecipeProjection.Result projection =
@@ -430,14 +426,14 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         if (!projection.available()) {
             preparationFailure = firstDiagnostic(
                     projection.diagnostics(),
-                    "RSI Integration recipe projection failed");
+                    Component.translatable("rsi.integration.error.incompatible"));
             return false;
         }
         MachineClaim machineClaim = api.machines().claim(blockEntity);
         if (machineClaim.winner() == null) {
             preparationFailure = firstDiagnostic(
                     machineClaim.diagnostics(),
-                    "RSI Integration machine has no unique owner");
+                    Component.translatable("rsi.integration.error.incompatible"));
             return false;
         }
         MachineIntegration machine = machineClaim.winner();
@@ -450,38 +446,34 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             described = machine.describe(machineContext, blockEntity);
         } catch (RuntimeException | LinkageError failure) {
             preparationRetryable = true;
-            preparationFailure = Component.literal(
-                    "RSI Integration machine describe failed: "
-                            + failure.getClass().getSimpleName());
+            preparationFailure = Component.translatable(
+                    "rsi.integration.error.machine_reported",
+                    failure.getClass().getSimpleName());
             return false;
         }
         if (described.descriptor() == null) {
             preparationRetryable = true;
             preparationFailure = firstDiagnostic(
                     described.diagnostics(),
-                    "RSI Integration machine descriptor is unavailable");
+                    Component.translatable("rsi.integration.error.machine_not_ready"));
             return false;
         }
         MachineDescriptor machineDescriptor = described.descriptor();
         if (!machineDescriptor.acceptedProcesses().contains(
                 projection.view().processId())) {
-            preparationFailure = Component.literal(
-                    "RSI Integration machine does not accept process "
-                            + projection.view().processId());
+            preparationFailure = Component.translatable("rsi.integration.error.incompatible");
             return false;
         }
         RecipeExecutionKind executionKind = recipeClaim.winner().executionKind();
         if (executionKind == RecipeExecutionKind.NONE) {
-            preparationFailure = Component.literal(
-                    "RSI Integration recipe is display-only");
+            preparationFailure = Component.translatable("rsi.integration.error.incompatible");
             return false;
         }
         boolean customRecipe = executionKind == RecipeExecutionKind.CUSTOM;
         boolean customMachine = machineDescriptor.executionMode()
                 == MachineExecutionMode.CUSTOM;
         if (customRecipe != customMachine) {
-            preparationFailure = Component.literal(
-                    "RSI Integration recipe and machine use different execution modes");
+            preparationFailure = Component.translatable("rsi.integration.error.incompatible");
             return false;
         }
         MachineStateProvider provider = machine.stateProvider().orElse(null);
@@ -491,31 +483,26 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                 state = provider.readState(machineContext, blockEntity);
             } catch (RuntimeException | LinkageError failure) {
                 preparationRetryable = true;
-                preparationFailure = Component.literal(
-                        "RSI Integration machine state read failed: "
-                                + failure.getClass().getSimpleName());
+                preparationFailure = Component.translatable(
+                        "rsi.integration.error.machine_reported",
+                        failure.getClass().getSimpleName());
                 return false;
             }
             if (!state.loaded() || !state.valid()) {
                 preparationRetryable = true;
-                preparationFailure = Component.literal(
-                        "RSI Integration machine is unloaded or invalid");
+                preparationFailure = Component.translatable("rsi.integration.error.machine_not_ready");
                 return false;
             }
             if (state.failure() != null) {
                 preparationRetryable = true;
-                preparationFailure = Component.literal(
-                        "RSI Integration machine reported "
-                                + state.failure().code());
+                preparationFailure = Component.translatable(
+                        "rsi.integration.error.machine_reported",
+                        state.failure().code());
                 return false;
             }
             if (state.busy()) {
                 preparationRetryable = true;
-                preparationFailure = Component.literal(
-                        "RSI Integration machine is busy with recipe "
-                                + state.activeRecipeId()
-                                + " and process "
-                                + state.activeProcessId());
+                preparationFailure = Component.translatable("rsi.integration.error.machine_busy");
                 return false;
             }
         }
@@ -526,7 +513,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             if (executionClaim.winner() == null) {
                 preparationFailure = firstDiagnostic(
                         executionClaim.diagnostics(),
-                        "RSI Integration custom execution has no unique owner");
+                        Component.translatable("rsi.integration.error.incompatible"));
                 return false;
             }
             custom = executionClaim.winner();
@@ -562,14 +549,14 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     preparationRetryable = true;
                     preparationFailure = firstDiagnostic(
                             result.diagnostics(),
-                            "RSI Integration recipe is temporarily unavailable");
+                            Component.translatable("rsi.integration.error.machine_not_ready"));
                     return false;
                 }
             } catch (RuntimeException | LinkageError failure) {
                 preparationRetryable = true;
-                preparationFailure = Component.literal(
-                        "RSI Integration availability callback failed: "
-                                + failure.getClass().getSimpleName());
+                preparationFailure = Component.translatable(
+                        "rsi.integration.error.machine_reported",
+                        failure.getClass().getSimpleName());
                 return false;
             }
         }
@@ -618,16 +605,13 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         if (!customRecipe
                 && machineDescriptor.executionMode() == MachineExecutionMode.TICKED_AND_BUSY
                 && stateProvider == null) {
-            preparationFailure = Component.literal(
-                    "RSI Integration TICKED_AND_BUSY machine has no state provider");
+            preparationFailure = Component.translatable("rsi.integration.error.incompatible");
             return false;
         }
         if (!customRecipe && stateProvider == null
                 && machineDescriptor.executionMode() == MachineExecutionMode.OUTPUT_DELTA_ONLY
                 && recipeView.outputs().stream().allMatch(OutputDeclaration::permitsEmptyResult)) {
-            preparationFailure = Component.literal(
-                    "RSI Integration optional outputs require a completion signal: "
-                            + "provide machine state, immediate input consumption, or CUSTOM execution");
+            preparationFailure = Component.translatable("rsi.integration.error.incompatible");
             return false;
         }
         return true;
@@ -756,9 +740,14 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
     }
 
     private boolean failPreparedStart(String detail) {
-        preparationFailure = Component.literal(
-                "RSI Integration " + detail);
-        return logPreparedStartFailure();
+        preparationFailure = Component.translatable("rsi.integration.error.start_failed");
+        LOGGER.warn(
+                "[RSI-API] start rejected for {} at {}: {}",
+                recipe == null ? "unknown" : recipe.getId(),
+                machinePos,
+                detail
+        );
+        return false;
     }
 
     private boolean logPreparedStartFailure() {
@@ -1185,8 +1174,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         if (operationStartContext == null
                 || operationStartContext.transactionId() == null
                 || operationStartContext.operationId() == null) {
-            preparationFailure = Component.literal(
-                    "RSI Integration custom operation identity is missing");
+            preparationFailure = Component.translatable("rsi.integration.error.start_failed");
             return false;
         }
         this.ledger = sharedLedger;
@@ -1202,9 +1190,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         for (MaterialRequirement requirement : recipeView.materials()) {
             ItemStack stack = materials.get(requirement.entryId().toString());
             if (stack == null || stack.isEmpty()) {
-                preparationFailure = Component.literal(
-                        "RSI Integration reserved material is empty: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             reserved.add(new ReservedMaterial(
@@ -1240,15 +1226,15 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     )
             );
         } catch (RuntimeException | LinkageError failure) {
-            preparationFailure = Component.literal(
-                    "RSI custom execution createPlan failed: "
-                            + failure.getClass().getSimpleName());
+            preparationFailure = Component.translatable(
+                    "rsi.integration.error.machine_reported",
+                    failure.getClass().getSimpleName());
             return false;
         }
         if (planned.plan() == null) {
             preparationFailure = firstDiagnostic(
                     planned.diagnostics(),
-                    "RSI custom execution rejected its plan");
+                    Component.translatable("rsi.integration.error.start_failed"));
             return false;
         }
         String planMismatch = validateCustomPlan(planned.plan());
@@ -1276,7 +1262,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                 || started.operation() == null) {
             preparationFailure = firstDiagnostic(
                     started.diagnostics(),
-                    "RSI custom execution rejected start");
+                    Component.translatable("rsi.integration.error.start_failed"));
             persistCustomOperation(
                     ExternalOperationJournal.State.FAILED,
                     "start rejected");
@@ -2593,9 +2579,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             StorageFluidKey key = ExternalFluidMatcher.find(
                     requirement, snapshot, reserved);
             if (key == null) {
-                preparationFailure = Component.literal(
-                        "RSI Integration fluid is unavailable: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             ExternalFluidMatcher.reserve(
@@ -2605,9 +2589,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             if (simulated.status() != StorageOperationStatus.SUCCESS
                     || simulated.transferredAmountExact()
                     .orElse(-1L) != requirement.amount()) {
-                preparationFailure = Component.literal(
-                        "RSI Integration fluid extraction preflight failed: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             StorageFluidOperationResult extracted =
@@ -2620,9 +2602,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             if (extracted.status() != StorageOperationStatus.SUCCESS
                     || extracted.transferredAmountExact().orElse(-1L) != requirement.amount()) {
                 refundFluids(player, extracted.transferredFluids());
-                preparationFailure = Component.literal(
-                        "RSI Integration fluid extraction failed: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             long remaining = requirement.amount();
@@ -2648,16 +2628,12 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     refund.setAmount((int) remainder);
                     refundFluids(player, List.of(refund));
                     refundFluids(player, fragments.subList(index + 1, fragments.size()));
-                    preparationFailure = Component.literal(
-                            "RSI Integration fluid port rejected "
-                                    + requirement.entryId());
+                    preparationFailure = Component.translatable("rsi.integration.error.fluid_port_rejected");
                     return false;
                 }
             }
             if (remaining > 0L) {
-                preparationFailure = Component.literal(
-                        "RSI Integration fluid extraction was short: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
         }
@@ -2677,9 +2653,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     requirement, snapshot, selected);
             if (key == null) {
                 refundCustomFluids(player);
-                preparationFailure = Component.literal(
-                        "RSI Integration custom fluid is unavailable: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             ExternalFluidMatcher.reserve(
@@ -2690,9 +2664,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     || simulated.transferredAmountExact().orElse(-1L)
                     != requirement.amount()) {
                 refundCustomFluids(player);
-                preparationFailure = Component.literal(
-                        "RSI Integration custom fluid preflight failed: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             StorageFluidOperationResult extracted =
@@ -2709,9 +2681,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     || extracted.transferredFluids().isEmpty()) {
                 refundFluids(player, extracted.transferredFluids());
                 refundCustomFluids(player);
-                preparationFailure = Component.literal(
-                        "RSI Integration custom fluid extraction failed: "
-                                + requirement.entryId());
+                preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
             }
             List<FluidStack> fragments = extracted.transferredFluids()
@@ -2828,14 +2798,14 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         if (fluidTransferUncertain) return null;
         if (taskFluids != null) {
             if (taskFluids.usable()) return taskFluids.snapshot();
-            preparationFailure = Component.literal("RSI Integration task fluid account is unavailable");
+            preparationFailure = Component.translatable("rsi.integration.error.fluid_storage_unavailable");
             return null;
         }
         if (hasStorageAccess() && storageEndpoint().session().supports(StorageCapability.FLUID_STORAGE)) {
             var snapshot = storageEndpoint().session().snapshotFluids(player);
             if (snapshot.successful()) return snapshot.snapshotValue().orElseThrow();
         }
-        preparationFailure = Component.literal("RSI Integration fluid storage is unavailable");
+        preparationFailure = Component.translatable("rsi.integration.error.fluid_storage_unavailable");
         return null;
     }
 
@@ -2856,7 +2826,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                 taskFluids.markUncertain(transferId, entry.getValue(), reason);
             }
         }
-        preparationFailure = Component.literal("RSI Integration fluid transfer is unknown; automatic retry stopped");
+        preparationFailure = Component.translatable("rsi.integration.error.fluid_transfer_uncertain");
     }
 
     private void markFluidTransferUncertain(FluidStack fluid, long amount, String reason) {
@@ -2865,7 +2835,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             if (fluid == null || fluid.isEmpty()) taskFluids.markUncertain(amount, reason);
             else taskFluids.markUncertain(fluid, amount, reason);
         }
-        preparationFailure = Component.literal("RSI Integration fluid transfer is unknown; automatic retry stopped");
+        preparationFailure = Component.translatable("rsi.integration.error.fluid_transfer_uncertain");
     }
 
     private int takeMatchingInputCount(
@@ -3431,7 +3401,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                 if (tank == port.tank()) continue;
                 FluidStack other = handler.getFluidInTank(tank);
                 if (other != null && !other.isEmpty() && other.isFluidEqual(request)) {
-                    preparationFailure = Component.literal("同一流体存在于多个罐，标准能力无法安全指定抽取罐");
+                    preparationFailure = Component.translatable("rsi.integration.error.fluid_port_rejected");
                     return FluidStack.EMPTY;
                 }
             }
@@ -3724,10 +3694,10 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
 
     private Component firstDiagnostic(
             List<IntegrationDiagnostic> diagnostics,
-            String fallback
+            Component fallback
     ) {
-        return Component.literal(diagnostics.isEmpty()
-                ? fallback : diagnostics.get(0).code().name());
+        return diagnostics.isEmpty()
+                ? fallback : Component.literal(diagnostics.get(0).code().name());
     }
 
     private static void merge(

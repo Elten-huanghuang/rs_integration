@@ -183,11 +183,17 @@ class CraftFailureMetadataTest extends BootstrapTest {
                     "waiting_input", "waiting_input_simple", "input_external", "input_step", "waiting_inputs_truncated",
                     "material_availability", "material_preparation", "batch_material_check",
                     "batch_material_candidate", "batch_material_candidate_simple", "technical_hint",
-                    "failure_location", "section.feedback", "step_progress", "completed_steps", "state_count",
+                    "failure_location", "step_progress", "completed_steps", "state_count",
                     "nbt_present", "nbt_absent", "states", "activity", "mode_graph", "mode_flat", "reason_code",
                     "node_activity", "inputs_unknown", "detailed", "nbt_scope", "nbt_entry", "nbt_omitted", "nbt_none")) {
                 assertTrue(json.has("rsi.diagnostic." + name), language + ": " + name);
                 assertFalse(json.get("rsi.diagnostic." + name).getAsString().isBlank());
+            }
+            for (String name : List.of("machine_not_ready", "machine_busy", "machine_reported",
+                    "incompatible", "material_unavailable", "fluid_storage_unavailable",
+                    "fluid_port_rejected", "fluid_transfer_uncertain", "start_failed")) {
+                assertTrue(json.has("rsi.integration.error." + name), language + ": integration." + name);
+                assertFalse(json.get("rsi.integration.error." + name).getAsString().isBlank());
             }
         }
     }

@@ -278,8 +278,8 @@ public final class MachineHubRenderer {
                             .withStyle(ChatFormatting.LIGHT_PURPLE));
                 }
                 if (info.dim() != null) {
-                    String dimName = I18n.get(info.dim().toString());
-                    tip.add(Component.literal("§7" + dimName + " " + info.pos().toShortString()));
+                    tip.add(SharedText.machineLocation(info.dim() + "@" + info.pos().toShortString())
+                            .copy().withStyle(ChatFormatting.GRAY));
                 }
                 if (iType == MachineInteractType.QUICK) {
                     if (iStatus.state() == MachineState.HAS_OUTPUT) {

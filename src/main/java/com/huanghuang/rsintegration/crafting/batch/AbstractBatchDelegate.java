@@ -7,7 +7,10 @@ import java.util.ArrayList;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
@@ -642,6 +645,45 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         machineChunkForced = false;
         forcedChunkLevel = null;
         forcedChunkOwner = null;
+    }
+
+    /**
+     * 通用机器前置校验：解析目标维度并确认区块已加载，失败时按统一格式提示玩家。
+     * 同时记录机器维度与服务端引用，供离线清理与恢复使用。
+     */
+    @Nullable
+    protected final ServerLevel resolveLoadedMachineLevel(
+            ServerPlayer player, @Nullable ResourceLocation dim, BlockPos pos) {
+        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        if (level == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
+            return null;
+        }
+        if (!level.hasChunkAt(pos)) {
+            CraftChatNotifier.sendError(player, "rsi.error.chunk_unloaded");
+            return null;
+        }
+        setMachineDim(level.dimension().location());
+        setMachineServer(player.server);
+        return level;
+    }
+
+    /**
+     * 通用配方解析辅助：查找配方并校验类型，缺失或类型不符时通过统一通知口报错。
+     */
+    @Nullable
+    protected final <R extends Recipe<?>> R resolveRecipe(
+            ServerPlayer player, ServerLevel level, ResourceLocation recipeId, Class<R> recipeType) {
+        Recipe<?> recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
+        if (recipe == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
+            return null;
+        }
+        if (!recipeType.isInstance(recipe)) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.wrong_recipe_type");
+            return null;
+        }
+        return recipeType.cast(recipe);
     }
 
     /** Call at end of recover and cleanup — resets all shared state. */

@@ -1,0 +1,98 @@
+package com.huanghuang.rsintegration.util;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
+
+import javax.annotation.Nullable;
+
+/**
+ * 全模组服务端聊天栏统一通知出口。
+ * 按功能通道统一前缀与等级配色，严格只定向发送给目标在线玩家，避免样式割裂或向离线/无效玩家发消息。
+ */
+public final class RsiChatNotifier {
+    public enum Channel {
+        CRAFTING("rsi.chat.prefix"),
+        MACHINE("rsi.chat.prefix.machine"),
+        QUEST("rsi.chat.prefix.quest"),
+        STORAGE("rsi.chat.prefix.storage");
+
+        private final String prefixKey;
+
+        Channel(String prefixKey) {
+            this.prefixKey = prefixKey;
+        }
+
+        public String prefixKey() {
+            return prefixKey;
+        }
+    }
+
+    public enum Level {
+        SUCCESS(ChatFormatting.GREEN),
+        INFO(ChatFormatting.GRAY),
+        WARN(ChatFormatting.YELLOW),
+        ERROR(ChatFormatting.RED);
+
+        private final ChatFormatting color;
+
+        Level(ChatFormatting color) {
+            this.color = color;
+        }
+
+        public ChatFormatting color() {
+            return color;
+        }
+    }
+
+    private RsiChatNotifier() {}
+
+    public static MutableComponent format(Channel channel, Level level, Component body) {
+        MutableComponent prefix = Component.translatable(channel.prefixKey())
+                .withStyle(ChatFormatting.AQUA);
+        MutableComponent content = body.copy().withStyle(level.color());
+        return Component.empty().append(prefix).append(" ").append(content);
+    }
+
+    public static MutableComponent format(Channel channel, Level level, String translationKey, Object... args) {
+        return format(channel, level, Component.translatable(translationKey, args));
+    }
+
+    public static void send(@Nullable ServerPlayer player, Channel channel, Level level, @Nullable Component body) {
+        if (body == null || player == null || player.hasDisconnected() || player.isRemoved()) return;
+        player.sendSystemMessage(format(channel, level, body));
+    }
+
+    public static void sendSuccess(@Nullable ServerPlayer player, Channel channel, Component body) {
+        send(player, channel, Level.SUCCESS, body);
+    }
+
+    public static void sendSuccess(@Nullable ServerPlayer player, Channel channel, String translationKey, Object... args) {
+        send(player, channel, Level.SUCCESS, Component.translatable(translationKey, args));
+    }
+
+    public static void sendInfo(@Nullable ServerPlayer player, Channel channel, Component body) {
+        send(player, channel, Level.INFO, body);
+    }
+
+    public static void sendInfo(@Nullable ServerPlayer player, Channel channel, String translationKey, Object... args) {
+        send(player, channel, Level.INFO, Component.translatable(translationKey, args));
+    }
+
+    public static void sendWarn(@Nullable ServerPlayer player, Channel channel, Component body) {
+        send(player, channel, Level.WARN, body);
+    }
+
+    public static void sendWarn(@Nullable ServerPlayer player, Channel channel, String translationKey, Object... args) {
+        send(player, channel, Level.WARN, Component.translatable(translationKey, args));
+    }
+
+    public static void sendError(@Nullable ServerPlayer player, Channel channel, Component body) {
+        send(player, channel, Level.ERROR, body);
+    }
+
+    public static void sendError(@Nullable ServerPlayer player, Channel channel, String translationKey, Object... args) {
+        send(player, channel, Level.ERROR, Component.translatable(translationKey, args));
+    }
+}

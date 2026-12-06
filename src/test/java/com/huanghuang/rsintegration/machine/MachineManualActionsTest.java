@@ -154,8 +154,14 @@ class MachineManualActionsTest extends BootstrapTest {
     }
 
     private static boolean hasKey(Component message, String key) {
-        return message != null && message.getContents() instanceof TranslatableContents text
-                && key.equals(text.getKey());
+        if (message == null) return false;
+        if (message.getContents() instanceof TranslatableContents text && key.equals(text.getKey())) {
+            return true;
+        }
+        for (Component sibling : message.getSiblings()) {
+            if (hasKey(sibling, key)) return true;
+        }
+        return false;
     }
 
     private static final class Fixture {

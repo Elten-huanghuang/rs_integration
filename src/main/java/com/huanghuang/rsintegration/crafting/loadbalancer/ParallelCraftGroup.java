@@ -846,7 +846,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             }
             boolean accepted;
             Component capturedStartError;
-            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(player)) {
                 if (sharedMaterialMode) {
                     if (delegate instanceof AbstractBatchDelegate abstractDelegate) {
                         abstractDelegate.useSharedLedger(sharedLedger);
@@ -1045,19 +1045,23 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             WorkerSlot worker = workers.get(observationCursor++);
             if (!worker.running()) continue;
             CraftObservation observation;
-            try {
-                observation = worker.operation.advanceAndObserve(level);
-            } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker observation threw at {}",
-                        worker.machine.pos(), e);
-                // This worker can no longer be observed to natural completion. Its
-                // reservation stays unsettled and recover recovers its machine.
-                operations.abandonBatch(worker.id);
-                worker.clearOperations();
-                closeOperationResources(worker);
-                worker.needsFailureCleanup = true;
-                beginDraining("worker observation failed at " + worker.machine.pos());
-                continue;
+            Component capturedObserveError;
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(player)) {
+                try {
+                    observation = worker.operation.advanceAndObserve(level);
+                } catch (Exception e) {
+                    RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker observation threw at {}",
+                            worker.machine.pos(), e);
+                    // This worker can no longer be observed to natural completion. Its
+                    // reservation stays unsettled and recover recovers its machine.
+                    operations.abandonBatch(worker.id);
+                    worker.clearOperations();
+                    closeOperationResources(worker);
+                    worker.needsFailureCleanup = true;
+                    beginDraining("worker observation failed at " + worker.machine.pos());
+                    continue;
+                }
+                capturedObserveError = capture.firstError();
             }
             worker.lastObservation = observation;
             drainWorkerResources(worker);
@@ -1072,8 +1076,11 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 lastProgressTick = currentTick;
             }
             if (observation.phase() == CraftPhase.FAILED) {
+                String encodedDetail = CraftFailureUserReason.prependRawPrefix(
+                        worker.machine.pos() + ": ",
+                        CraftFailureUserReason.encodePreserving(capturedObserveError, observation.detail()));
                 if (worker.delegate.failureConsumesInputs(observation)) {
-                    beginDraining(worker.machine.pos() + ": " + observation.detail());
+                    beginDraining(encodedDetail);
                     settleCompletedOperation(worker);
                     continue;
                 }
@@ -1081,7 +1088,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 worker.clearOperations();
                 closeOperationResources(worker);
                 worker.needsFailureCleanup = true;
-                beginDraining(worker.machine.pos() + ": " + observation.detail());
+                beginDraining(encodedDetail);
                 continue;
             }
             boolean capturedWorldOutput = hasCapturedExpectedOutput(worker);
@@ -1103,9 +1110,10 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             if (waitingSinceTick < 0) waitingSinceTick = tick;
             if (shouldAbortStalledStart(tick, waitingSinceTick,
                     operations.queuedOperations(), operations.runningOperations())) {
-                beginDraining("parallel group waited " + START_TIMEOUT_TICKS / 20
-                        + "s without a startable worker: "
-                        + (lastStartFailure.isEmpty() ? "no detail" : lastStartFailure));
+                beginDraining(CraftFailureUserReason.prependRawPrefix(
+                        "parallel group waited " + START_TIMEOUT_TICKS / 20
+                                + "s without a startable worker: ",
+                        lastStartFailure.isEmpty() ? "no detail" : lastStartFailure));
             }
         } else {
             waitingSinceTick = -1;
@@ -1758,14 +1766,15 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             configureDelegate(delegate, machine);
             IBatchDelegate.PreparationResult result;
             Component capturedPrepError;
-            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors(player)) {
                 result = PreparationMessageScope.prepare(
                         delegate, player, recipeId, machine.dim(), machine.pos());
                 capturedPrepError = capture.firstError();
             }
             if (result.state() == IBatchDelegate.PreparationState.RETRY) {
                 releasePreparationQuietly(delegate, machine);
-                return ChildPreparation.retry(result.detail());
+                Component userError = result.userMessage() != null ? result.userMessage() : capturedPrepError;
+                return ChildPreparation.retry(CraftFailureUserReason.encode(userError, result.detail()));
             }
             if (result.state() == IBatchDelegate.PreparationState.FATAL) {
                 releasePreparationQuietly(delegate, machine);

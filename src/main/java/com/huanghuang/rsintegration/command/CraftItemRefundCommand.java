@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.command;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -22,9 +23,9 @@ public final class CraftItemRefundCommand {
         CraftItemRecovery recovery = CraftItemRecovery.get(player.server);
         int claimed = recovery.claim(player);
         if (claimed > 0) {
-            player.sendSystemMessage(Component.translatable("rsi.item_recovery.claimed", claimed));
+            CraftChatNotifier.sendSuccess(player, "rsi.item_recovery.claimed", claimed);
         } else if (recovery.hasPending(player.getUUID())) {
-            player.sendSystemMessage(Component.translatable("rsi.item_recovery.pending"));
+            CraftChatNotifier.sendWarn(player, "rsi.item_recovery.pending");
         }
     }
 

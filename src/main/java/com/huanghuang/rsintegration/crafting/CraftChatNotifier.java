@@ -1,16 +1,18 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 import javax.annotation.Nullable;
+import java.util.UUID;
 
 /**
  * 自动合成相关的统一聊天栏提示出口。
- * 统一前缀与级别配色；在执行链调用机器适配器期间可开启错误捕获作用域，
- * 将机器具体报错收拢进失败报告，避免聊天栏双发。
+ * 统一前缀与级别配色；在执行链调用机器适配器期间可开启按玩家隔离的错误捕获作用域，
+ * 将该玩家的机器具体报错收拢进失败报告，避免聊天栏双发，也不会误截其他玩家消息。
  */
 public final class CraftChatNotifier {
     public enum Level {
@@ -34,11 +36,17 @@ public final class CraftChatNotifier {
 
     public static final class ErrorCaptureScope implements AutoCloseable {
         @Nullable private final ErrorCaptureScope parent;
+        @Nullable private final UUID ownerId;
         @Nullable private Component firstError;
         private boolean closed;
 
-        private ErrorCaptureScope(@Nullable ErrorCaptureScope parent) {
+        private ErrorCaptureScope(@Nullable ErrorCaptureScope parent, @Nullable UUID ownerId) {
             this.parent = parent;
+            this.ownerId = ownerId;
+        }
+
+        private boolean matches(@Nullable ServerPlayer player) {
+            return ownerId == null || player == null || ownerId.equals(player.getUUID());
         }
 
         private void record(Component body) {
@@ -63,16 +71,31 @@ public final class CraftChatNotifier {
 
     /** 在当前线程开启错误捕获作用域：期间 sendError 不直接发聊天栏，仅保留首条具体错误。 */
     public static ErrorCaptureScope captureErrors() {
-        ErrorCaptureScope scope = new ErrorCaptureScope(ACTIVE_CAPTURE.get());
+        return captureErrors((UUID) null);
+    }
+
+    /** 在当前线程开启按玩家隔离的错误捕获作用域，仅捕获目标归属玩家的报错。 */
+    public static ErrorCaptureScope captureErrors(@Nullable ServerPlayer owner) {
+        return captureErrors(owner == null ? null : owner.getUUID());
+    }
+
+    /** 在当前线程开启按玩家 UUID 隔离的错误捕获作用域，避免串台或误截其他玩家报错。 */
+    public static ErrorCaptureScope captureErrors(@Nullable UUID ownerId) {
+        ErrorCaptureScope scope = new ErrorCaptureScope(ACTIVE_CAPTURE.get(), ownerId);
         ACTIVE_CAPTURE.set(scope);
         return scope;
     }
 
+    @Nullable
+    private static ErrorCaptureScope findMatchingScope(@Nullable ServerPlayer player) {
+        for (ErrorCaptureScope scope = ACTIVE_CAPTURE.get(); scope != null; scope = scope.parent) {
+            if (scope.matches(player)) return scope;
+        }
+        return null;
+    }
+
     public static MutableComponent format(Level level, Component body) {
-        MutableComponent prefix = Component.translatable("rsi.chat.prefix")
-                .withStyle(ChatFormatting.AQUA);
-        MutableComponent content = body.copy().withStyle(level.color());
-        return Component.empty().append(prefix).append(" ").append(content);
+        return RsiChatNotifier.format(RsiChatNotifier.Channel.CRAFTING, toSharedLevel(level), body);
     }
 
     public static MutableComponent format(Level level, String translationKey, Object... args) {
@@ -82,14 +105,22 @@ public final class CraftChatNotifier {
     public static void send(@Nullable ServerPlayer player, Level level, @Nullable Component body) {
         if (body == null) return;
         if (level == Level.ERROR) {
-            ErrorCaptureScope scope = ACTIVE_CAPTURE.get();
+            ErrorCaptureScope scope = findMatchingScope(player);
             if (scope != null) {
                 scope.record(body);
                 return;
             }
         }
-        if (player == null || player.hasDisconnected() || player.isRemoved()) return;
-        player.sendSystemMessage(format(level, body));
+        RsiChatNotifier.send(player, RsiChatNotifier.Channel.CRAFTING, toSharedLevel(level), body);
+    }
+
+    private static RsiChatNotifier.Level toSharedLevel(Level level) {
+        return switch (level) {
+            case SUCCESS -> RsiChatNotifier.Level.SUCCESS;
+            case INFO -> RsiChatNotifier.Level.INFO;
+            case WARN -> RsiChatNotifier.Level.WARN;
+            case ERROR -> RsiChatNotifier.Level.ERROR;
+        };
     }
 
     public static void sendSuccess(@Nullable ServerPlayer player, Component body) {
