@@ -74,7 +74,6 @@ import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.embers.EmbersPlanInfo;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
-import com.huanghuang.rsintegration.mods.farmersdelight.CookingPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
@@ -90,7 +89,6 @@ import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRRecipeHandler;
-import com.huanghuang.rsintegration.mods.youkaishomecoming.moka.MokaPotBatchDelegate;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
@@ -2452,10 +2450,6 @@ final class CraftPlanningApplicationService {
         }
         AetherFurnaceBatchDelegate.addFuelIfNeeded(
                 recipeModTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
-        CookingPotBatchDelegate.addFuelIfNeeded(
-                recipeModTypeId, itemAvailable, itemSource, neededCounts, repeatCount);
-        MokaPotBatchDelegate.addFuelIfNeeded(
-                recipeModTypeId, itemAvailable, itemSource, neededCounts, repeatCount);
 
         CraftPlanGraph displayGraph = planGraph != null ? planGraph : cacheInputGraph;
         boolean reuseTypedEstimates = completedTyped != null && displayGraph == completedTyped.graph();

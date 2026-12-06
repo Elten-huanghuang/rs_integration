@@ -30,7 +30,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -46,7 +45,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 
 /** Batch delegate for Youkais Homecoming Moka Pot. */
@@ -536,12 +534,6 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     // -- plan helpers --
-
-    public static void addFuelIfNeeded(@Nullable String recipeModTypeId,
-                                       Map<Item, Long> itemAvailable,
-                                       Map<Item, Ingredient> itemSource,
-                                       Map<Item, Long> neededCounts,
-                                       int repeatCount) {}
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
                                                 @Nullable ResourceLocation dim,
