@@ -7,8 +7,8 @@ import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestSubmissionC
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.client.recipe.FluidContainerRecipeCategory;
-import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import net.minecraft.client.Minecraft;
 import com.huanghuang.rsintegration.machine.client.BeyondDimensionsMachineHubClient;

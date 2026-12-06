@@ -2,10 +2,10 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressOverlay;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressOverlay;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.planning.PlanningCancelPacket;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;

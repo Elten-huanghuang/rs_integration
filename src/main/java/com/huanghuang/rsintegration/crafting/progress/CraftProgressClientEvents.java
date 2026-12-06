@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
 

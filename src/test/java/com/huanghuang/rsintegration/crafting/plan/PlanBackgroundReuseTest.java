@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;

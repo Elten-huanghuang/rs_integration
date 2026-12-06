@@ -1,10 +1,12 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -96,5 +98,38 @@ class ControlCenterUiTest extends BootstrapTest {
         when(plan.missing()).thenReturn(missing);
         when(plan.materials()).thenReturn(Map.of());
         return plan;
+    }
+
+    @Nested
+    class ProgressTimeoutTest {
+        @Test
+        void longComputationOnlyTimesOutWhenHeartbeatStops() {
+            long now = 600_000L;
+            assertFalse(PlanningProgressTracker.heartbeatTimedOut(now - 1_000L, now));
+            assertTrue(PlanningProgressTracker.heartbeatTimedOut(now - 60_000L, now));
+        }
+
+        @Test
+        void successFallbackIsBriefButFailuresRemainReadable() {
+            assertEquals(400L, PlanningProgressTracker.terminalVisibleMillis(
+                    PlanningProgressSnapshot.State.SUCCEEDED));
+            assertEquals(3_000L, PlanningProgressTracker.terminalVisibleMillis(
+                    PlanningProgressSnapshot.State.FAILED));
+            assertEquals(3_000L, PlanningProgressTracker.terminalVisibleMillis(
+                    PlanningProgressSnapshot.State.TIMED_OUT));
+        }
+
+        @Test
+        void finalizingHasAnIndependentClientFallbackTimeout() {
+            long started = 1_000L;
+
+            assertEquals(8_000L, PlanningProgressTracker.FINALIZING_VISIBLE_MS);
+            assertFalse(PlanningProgressTracker.finalizingTimedOut(
+                    PlanningProgressSnapshot.State.FINALIZING, started, started + 7_999L));
+            assertTrue(PlanningProgressTracker.finalizingTimedOut(
+                    PlanningProgressSnapshot.State.FINALIZING, started, started + 8_000L));
+            assertFalse(PlanningProgressTracker.finalizingTimedOut(
+                    PlanningProgressSnapshot.State.RUNNING, started, started + 8_000L));
+        }
     }
 }

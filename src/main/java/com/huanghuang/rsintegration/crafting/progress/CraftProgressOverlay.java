@@ -2,10 +2,10 @@ package com.huanghuang.rsintegration.crafting.progress;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.planning.PlanningHudLayout;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressOverlay;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningHudLayout;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressOverlay;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;

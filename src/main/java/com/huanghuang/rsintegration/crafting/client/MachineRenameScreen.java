@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.client;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;

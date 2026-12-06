@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
+import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorLayout;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCell;
@@ -10,7 +10,7 @@ import com.huanghuang.rsintegration.crafting.monitor.MonitorTaskView;
 import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;

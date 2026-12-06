@@ -1,5 +1,7 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningCancelPacket;
+import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraftforge.api.distmarker.Dist;

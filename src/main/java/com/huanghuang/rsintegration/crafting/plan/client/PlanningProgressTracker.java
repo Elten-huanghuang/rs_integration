@@ -1,5 +1,6 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;

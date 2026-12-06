@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.plan.client;
 
 /** 按完整提示区域定位，窗口缩放后不遗留屏幕外的按钮或文字。 */
 public record PlanningHudLayout(int x, int y, int width, int height, boolean visible) {

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
-import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.mojang.blaze3d.platform.InputConstants;

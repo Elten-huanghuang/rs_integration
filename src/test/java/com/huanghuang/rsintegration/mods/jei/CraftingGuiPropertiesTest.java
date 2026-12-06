@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.jei;
 
-import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;

@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
@@ -12,7 +12,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
 import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.crafting.planning.PlanningTasksScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
