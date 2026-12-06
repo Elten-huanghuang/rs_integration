@@ -125,7 +125,7 @@ final class FlatCraftExecutor {
                 continue;
             }
             if (HistoryStagesCompat.isRecipeLocked(recipe, online)) {
-                online.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_stage_missing"));
+                CraftChatNotifier.sendError(online, "rsi.generic.error.recipe_stage_missing");
                 RSIntegrationMod.LOGGER.debug(log.format("  step {} blocked by History Stages"), stepId);
                 return new ExecutionResult(Status.FAILURE, CraftFailureCode.START_REJECTED,
                         "history stage blocked " + stepId);

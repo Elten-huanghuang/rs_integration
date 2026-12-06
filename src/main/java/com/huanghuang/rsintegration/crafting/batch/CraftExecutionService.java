@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -157,11 +158,13 @@ public final class CraftExecutionService {
                         ServerPlayer online = server == null
                                 ? null : server.getPlayerList().getPlayer(player.getUUID());
                         if (online == null) return;
-                        online.sendSystemMessage(Component.translatable(
-                                chain.state() == AsyncCraftChain.State.COMPLETED
-                                        ? "rsi.generic.preparation.completed"
-                                        : "rsi.generic.preparation.failed_detail",
-                                products, stillMissing));
+                        if (chain.state() == AsyncCraftChain.State.COMPLETED) {
+                            CraftChatNotifier.sendSuccess(online, "rsi.generic.preparation.completed",
+                                    products, stillMissing);
+                        } else {
+                            CraftChatNotifier.sendError(online, "rsi.generic.preparation.failed_detail",
+                                    products, stillMissing);
+                        }
                     });
                 },
                 Component.translatable("rsi.generic.preparation.started", products, stillMissing));
@@ -199,13 +202,13 @@ public final class CraftExecutionService {
                     "[RSI-Craft] execution chain deferred craftId={} recipe={} state={} steps={}",
                     chain.getCraftId(), recipeId, chain.state(), displayedSteps);
             if (startedMessage != null) {
-                player.sendSystemMessage(startedMessage);
+                CraftChatNotifier.sendSuccess(player, startedMessage);
             } else {
-                player.sendSystemMessage(TextBuilder.translate(
+                CraftChatNotifier.sendSuccess(player,
                         outputDestination == OutputDestination.PLAYER_INVENTORY
                                 ? "rsi.async.chain_started_player"
                                 : "rsi.async.chain_started",
-                        displayedSteps).build());
+                        displayedSteps);
             }
         }
         return chain;

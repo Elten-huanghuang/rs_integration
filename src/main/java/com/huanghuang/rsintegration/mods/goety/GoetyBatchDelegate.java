@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -142,7 +143,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         ServerLevel level = resolveAltarLevel(player, dim);
         if (level == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] validateAndInit [FAIL-1] dim resolution failed for dim={}", dim);
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myDim = level.dimension();
@@ -160,7 +161,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         this.machineDim = level.dimension().location();
 
         if (!level.isLoaded(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [2/9] chunk ready, getting BE at {} dim={}", pos, myDim);
@@ -168,7 +169,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] validateAndInit [FAIL-3] no BE at pos={} dim={}", pos, myDim);
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.altar_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.altar_not_found"));
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [3/9] BE found: class={} at {}",
@@ -190,7 +191,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (GoetyReflection.darkAltarBEClass == null || !GoetyReflection.darkAltarBEClass.isInstance(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] validateAndInit [FAIL-4] BE is not DarkAltar (got {} class={}) at {}",
                     be.getClass().getSimpleName(), be.getClass().getName(), pos);
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.altar_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.altar_not_found"));
             return false;
         }
         this.altar = be;
@@ -200,7 +201,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (GoetyReflection.ritualRecipeClass == null || !GoetyReflection.ritualRecipeClass.isInstance(foundRecipe)) {
             if (foundRecipe == null) {
                 RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] validateAndInit [FAIL-5] recipe not found: {}", recipeId);
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             } else {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [FAIL-5] Dark Altar: recipe {} is not a RitualRecipe (got {}) — trying next machine",
                         recipeId, foundRecipe.getClass().getSimpleName());
@@ -225,7 +226,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (ritualObj == null) {
             RSIntegrationMod.LOGGER.error(
                     "[RSI-Batch-Goety] validateAndInit [FAIL-6] ritual is null for recipe {}", recipeId);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.prerequisite_check_failed"));
             prerequisiteBlocked = true;
             prerequisiteFailurePermanent = true;
@@ -233,7 +234,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         } else {
             if (GoetyReflection.teleportRitualClass != null && GoetyReflection.teleportRitualClass.isInstance(ritualObj)) {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [FAIL-7] teleport ritual blocked: recipe={}", recipeId);
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.unsupported_ritual_type", "teleport"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.unsupported_ritual_type", "teleport"));
                 return false;
             }
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [7/9] ritual type OK: {}", ritualObj.getClass().getSimpleName());
@@ -243,7 +244,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (currentRitual != null) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [FAIL-8] altar busy: currentRitualRecipe={}",
                     currentRitual.getClass().getSimpleName());
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [8/9] altar idle confirmed");
@@ -263,7 +264,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                         if (!pedItem.isEmpty()) {
                             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [FAIL-9] pedestal occupied with {} x{}",
                                     pedItem.getDisplayName().getString(), pedItem.getCount());
-                            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+                            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
                             return false;
                         }
                     }
@@ -272,7 +273,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-Batch-Goety] validateAndInit [FAIL-9] pedestal scan failed; blocking before extraction",
                         e);
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.prerequisite_check_failed"));
                 prerequisiteBlocked = true;
                 return false;
@@ -306,7 +307,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (GoetyReflection.brazierRecipeClass == null || !GoetyReflection.brazierRecipeClass.isInstance(foundRecipe)) {
             if (foundRecipe == null)
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             else {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] Brazier: recipe {} is not a BrazierRecipe (got {}) — trying next machine",
                         recipeId, foundRecipe.getClass().getSimpleName());
@@ -320,13 +321,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         int ct = Reflect.getIntField(brazier, GoetyReflection.F_CURRENT_TIME).orElse(1);
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         if (ct > 0 || recipe != null) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
         // Inventory must be empty
         if (!Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(true)) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
@@ -334,7 +335,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         ResourceKey<Biome> deepDark = ResourceKey.create(Registries.BIOME,
                 new ResourceLocation("minecraft", "deep_dark"));
         if (!level.getBiome(myPos).is(deepDark)) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.brazier_wrong_biome"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.brazier_wrong_biome"));
             return false;
         }
 
@@ -356,7 +357,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         PreparationResult soulResult = soulPreparationResult(brazierSoulCost, combinedSouls);
         if (soulResult.state() != PreparationState.READY) {
             soulPreparationFailure = soulResult;
-            player.sendSystemMessage(soulResult.userMessage());
+            CraftChatNotifier.sendError(player, soulResult.userMessage());
             return false;
         }
 
@@ -394,7 +395,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && machineLevel != null && machineLevel.isLoaded(myPos)) {
             BlockEntity current = machineLevel.getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -478,7 +479,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             Object ritual = Reflect.invoke(ritualRecipe, GoetyReflection.M_GET_RITUAL).orElse(null);
             availablePedestals = findAvailablePedestals(resolveMachineLevel(player), ritual);
             if (availablePedestals.size() < specList.size()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.wr.error.pedestals_insufficient", specList.size(), availablePedestals.size()));
                 ledger.rollback(player);
                 return false;
@@ -489,7 +490,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                 if (stack.isEmpty()) {
-                    player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
                     ledger.rollback(player);
                     return false;
                 }
@@ -537,7 +538,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] Activation item not in RS, extracting from player");
             stack = extractActivationFromPlayer(activationIng);
             if (stack.isEmpty()) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.missing_activation",
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.missing_activation",
                         CraftPacketUtils.describeIngredient(activationIng)));
                 return null;
             }
@@ -569,14 +570,14 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             }
             rememberCommittedRitualInputs(activationItemStack, List.of());
             if (!checkRitualIsValid(ritual, activationItemStack)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_invalid"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_invalid"));
                 refundActivationToPlayer();
                 refundRitualInputs((BlockEntity) altar, player);
                 closeSoulTask();
                 return false;
             }
             if (!startAltarRitual(altar, player, activationItemStack, ritualRecipe)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_start_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_start_failed"));
                 refundActivationToPlayer();
                 refundRitualInputs((BlockEntity) altar, player);
                 closeSoulTask();
@@ -599,7 +600,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (availablePedestals.size() < specList.size()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] Insufficient pedestals: need {}, found {}",
                     specList.size(), availablePedestals.size());
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.wr.error.pedestals_insufficient", specList.size(), availablePedestals.size()));
             refundActivationToPlayer();
             ledger.rollback(player);
@@ -648,14 +649,14 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             }
 
             if (!checkRitualIsValid(ritual, activationItemStack)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_invalid"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_invalid"));
                 refundActivationToPlayer();
                 refundRitualInputs((BlockEntity) altar, player);
                 closeSoulTask();
                 return false;
             }
             if (!startAltarRitual(altar, player, activationItemStack, ritualRecipe)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_start_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_start_failed"));
                 refundActivationToPlayer();
                 refundRitualInputs((BlockEntity) altar, player);
                 closeSoulTask();
@@ -685,7 +686,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         boolean empty = Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(false);
         if (ct > 0 || recipe != null || !empty) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
@@ -830,7 +831,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && machineLevel != null && machineLevel.isLoaded(myPos)) {
             BlockEntity current = machineLevel.getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 // abort() in the chain framework refunds the shared ledger
                 return false;
             }
@@ -840,7 +841,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
         // ── Dark Altar path ────────────────────────────────
         if (Reflect.getField(altar, GoetyReflection.F_CURRENT_RITUAL_RECIPE).orElse(null) != null) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
@@ -852,7 +853,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (ritual == null) {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] startPreparedOperation: Ritual is null for recipe {}",
                     ((Recipe<?>) ritualRecipe).getId());
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
             return false;
         }
 
@@ -867,7 +868,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] Activation item not in materials, extracting from player");
                 activationItem = extractActivationFromPlayer(activationIng);
                 if (activationItem.isEmpty()) {
-                    player.sendSystemMessage(Component.translatable("rsi.goety.error.missing_activation",
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.missing_activation",
                             CraftPacketUtils.describeIngredient(activationIng)));
                     return false;
                 }
@@ -885,7 +886,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     return true;
                 }
                 if (!checkRitualIsValid(ritual, activationItem)) {
-                    player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_invalid"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_invalid"));
                     refundActivationToPlayer();
                     return false;
                 }
@@ -894,13 +895,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     ritualStartRequested = true;
                     return true;
                 }
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
                 refundActivationToPlayer();
                 closeSoulTask();
                 return false;
             } catch (Exception e) {
                 RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] startPreparedOperation: Failed to start ritual (no materials)", e);
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
                 refundActivationToPlayer();
                 closeSoulTask();
                 return false;
@@ -911,7 +912,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (availablePedestals.size() < remainingMaterials.size()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] startPreparedOperation: insufficient pedestals (need {}, found {})",
                     remainingMaterials.size(), availablePedestals.size());
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
             refundActivationToPlayer();
             return false;
         }
@@ -933,14 +934,14 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 return true;
             }
             if (!checkRitualIsValid(ritual, activationItem)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.ritual_invalid"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.ritual_invalid"));
                 refundActivationToPlayer();
                 recoverFromPedestals();
                 return false;
             }
             if (!beginSoulTask()) return false;
             if (!startAltarRitual(altar, player, activationItem, ritualRecipe)) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
                 refundActivationToPlayer();
                 recoverFromPedestals();
                 closeSoulTask();
@@ -949,7 +950,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             ritualStartRequested = true;
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] Material placement/start failed:", e);
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
             refundActivationToPlayer();
             recoverFromPedestals();
             closeSoulTask();
@@ -970,7 +971,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         boolean empty = Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(false);
         if (ct > 0 || recipe != null || !empty) {
-            player.sendSystemMessage(Component.translatable("rsi.goety.warn.altar_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
@@ -1005,7 +1006,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] Brazier recipe not set in startPreparedOperation: {}",
                     ((Recipe<?>) brazierRecipeObj).getId());
             refundBrazierInputs((BlockEntity) brazier, player);
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
             return false;
         }
 
@@ -1019,7 +1020,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] Brazier activate returned false in startPreparedOperation: {}",
                     ((Recipe<?>) brazierRecipeObj).getId());
             refundBrazierInputs((BlockEntity) brazier, player);
-            player.sendSystemMessage(Component.translatable("rsi.goety.error.one_click_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
             closeSoulTask();
             return false;
         }
@@ -1078,7 +1079,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 ItemHandlerHelper.giveItemToPlayer(player, activation);
                 Ingredient activationIng = effectiveActivationIngredient();
                 Component itemName = CraftPacketUtils.describeIngredient(activationIng);
-                player.sendSystemMessage(Component.translatable("rsi.goety.manual_ritual_prepared", itemName));
+                CraftChatNotifier.sendSuccess(player, Component.translatable("rsi.goety.manual_ritual_prepared", itemName));
             }
             return;
         }
@@ -1563,7 +1564,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (soulResult.state() != PreparationState.READY) {
             soulPreparationFailure = soulResult;
             if (notifyPlayer) {
-                player.sendSystemMessage(soulResult.userMessage());
+                CraftChatNotifier.sendError(player, soulResult.userMessage());
             }
             return false;
         }
@@ -1599,11 +1600,11 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (soulTask == null) return true;
         if (!soulTask.prepareBeforeStart(altar)) {
             if (soulTask.startupAvailable() < soulTask.total()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.soul_reservation_incomplete",
                         soulTask.total(), soulTask.startupAvailable()));
             } else {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.soul_source_rejected"));
             }
             closeSoulTask();
@@ -1621,11 +1622,11 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         if (soulTask == null) return true;
         if (!soulTask.prepareBeforeStart(brazier)) {
             if (soulTask.startupAvailable() < brazierSoulCost) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.insufficient_souls",
                         brazierSoulCost, soulTask.startupAvailable()));
             } else {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.soul_source_rejected"));
             }
             closeSoulTask();
@@ -1982,7 +1983,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-Goety] Research requirement lookup failed; blocking ritual before extraction", e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.prerequisite_check_failed"));
             return false;
         }
@@ -1990,7 +1991,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         Component researchName = resolveResearchName(researchId);
         if (GoetyReflection.researchListClass == null || GoetyReflection.seHelperClass == null) {
             rejectUnverifiablePrerequisite("research reflection unavailable", researchId);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.research_check_failed", researchName));
             return false;
         }
@@ -1999,7 +2000,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     .invoke(null, researchId);
             if (research == null) {
                 rejectUnverifiablePrerequisite("unknown research id", researchId);
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.research_check_failed", researchName));
                 return false;
             }
@@ -2008,13 +2009,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     "hasResearch", player, research);
             if (hasResearch == null) {
                 rejectUnverifiablePrerequisite("hasResearch method unavailable", researchId);
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.research_check_failed", researchName));
                 return false;
             }
             boolean hasIt = Boolean.TRUE.equals(hasResearch.invoke(null, player, research));
             if (!hasIt) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.research_required", researchName));
                 return false;
             }
@@ -2023,7 +2024,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-Goety] Research check failed; blocking ritual {} before extraction",
                     ((Recipe<?>) ritualRecipe).getId(), e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.research_check_failed", researchName));
             return false;
         }
@@ -2061,7 +2062,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-Goety] Sacrifice check failed; blocking ritual before extraction", e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.prerequisite_check_failed"));
             return false;
         }
@@ -2085,7 +2086,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     && checkNativeStructure(GoetyReflection.ritualRequirementsClass,
                             GoetyReflection.ritualBlockEntityClass, craftType, player, (BlockEntity) altar, level);
             if (!valid) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.structure_mismatch", resolveCraftTypeName(craftType)));
                 return false;
             }
@@ -2093,7 +2094,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-Goety] Structure check failed; blocking ritual before extraction", e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.prerequisite_check_failed"));
             return false;
         }
@@ -2160,7 +2161,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             ItemStack centre = GoetyDynamicRitualRecipe.buildInput(
                     dynamicRecipe, targetLevel, targetOutput);
             if (targetLevel == 0 || centre.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.goety.error.prerequisite_check_failed"));
                 return false;
             }
@@ -2168,7 +2169,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                     .orElse(Math.multiplyExact(xpCost, targetLevel));
         }
         if (xpCost > 0 && player.experienceLevel < xpCost) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.insufficient_xp", xpCost, player.experienceLevel));
             return false;
         }
@@ -2180,13 +2181,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         try {
             Object enchantment = Reflect.invoke(recipe, GoetyReflection.M_GET_ENCHANTMENT).orElse(null);
             if (enchantment == null) {
-                player.sendSystemMessage(Component.translatable("rsi.goety.error.no_enchantment"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.no_enchantment"));
                 return false;
             }
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-Goety] Enchantment check failed; blocking ritual before extraction", e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.prerequisite_check_failed"));
             return false;
         }

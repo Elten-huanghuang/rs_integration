@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialVariantPreferences;
@@ -66,7 +67,7 @@ public final class CraftRequestCoordinator {
         }
         if (RecipeIndex.generationBuildFailed()) {
             Component message = Component.translatable("rsi.plan.failure.catalog_unavailable");
-            player.sendSystemMessage(message);
+            CraftChatNotifier.sendError(player, message);
             PlanningProgressServer.fail(player, previewGeneration, message);
             return;
         }
@@ -75,14 +76,14 @@ public final class CraftRequestCoordinator {
                 player.getUUID(), request.preview, previewGeneration, action));
         if (!queued) {
             Component message = Component.translatable("rsi.plan.failure.planner_busy");
-            player.sendSystemMessage(message);
+            CraftChatNotifier.sendWarn(player, message);
             PlanningProgressServer.fail(player, previewGeneration, message);
             return;
         }
         if (request.preview) {
             PlanningProgressServer.warmingUp(player.getUUID(), previewGeneration);
         } else {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.catalog_loading"));
+            CraftChatNotifier.sendInfo(player, "rsi.plan.failure.catalog_loading");
         }
         RSIntegrationMod.debug(
                 "[RSI-Generic] deferred until recipe warm-up: recipeId={} preview={} queued={}",
@@ -127,7 +128,7 @@ public final class CraftRequestCoordinator {
             RSIntegrationMod.LOGGER.error("[RSI-Generic] Failed for {}:", request.recipeId, e);
             try {
                 Component message = CraftFailureMessages.build(e, request.recipeId);
-                player.sendSystemMessage(message);
+                CraftChatNotifier.sendError(player, message);
                 if (request.preview) PlanningProgressServer.fail(player, previewGeneration, message);
             } catch (Exception ex) {
                 RSIntegrationMod.LOGGER.error(
@@ -153,12 +154,11 @@ public final class CraftRequestCoordinator {
                 PerformanceMonitor.recordResolveTimeout();
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-exec] deferred server-thread resolver timeout recipe={}", recipeId);
-                readyPlayer.sendSystemMessage(Component.translatable(
-                        "rsi.plan.failure.dynamic_plan_unavailable"));
+                CraftChatNotifier.sendError(readyPlayer, "rsi.plan.failure.dynamic_plan_unavailable");
             } catch (Throwable failure) {
                 RSIntegrationMod.LOGGER.error(
                         "[RSI-Generic] Deferred execution failed for {}:", recipeId, failure);
-                readyPlayer.sendSystemMessage(CraftFailureMessages.build(failure, recipeId));
+                CraftChatNotifier.sendError(readyPlayer, CraftFailureMessages.build(failure, recipeId));
             }
         };
         boolean queued = CraftRequestQueues.offerExecution(
@@ -166,7 +166,7 @@ public final class CraftRequestCoordinator {
                 player.getUUID(), false, 0L,
                 guardedAction));
         if (!queued) {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.planner_busy"));
+            CraftChatNotifier.sendWarn(player, "rsi.plan.failure.planner_busy");
             return;
         }
         RSIntegrationMod.debug("[RSI-Generic] execution queued: recipeId={} queueSize={}",
@@ -179,8 +179,7 @@ public final class CraftRequestCoordinator {
             if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
                     && !RSGridMatrixNormalizer.returnToSelectedNetwork(
                             player, request.storageReference)) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.matrix_return_failed"));
+                CraftChatNotifier.sendError(player, "rsi.generic.error.matrix_return_failed");
                 return;
             }
             RSIntegrationMod.debug(
@@ -197,13 +196,12 @@ public final class CraftRequestCoordinator {
             PerformanceMonitor.recordResolveTimeout();
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-exec] queued server-thread resolver timeout recipe={}", request.recipeId);
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.plan.failure.dynamic_plan_unavailable"));
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.dynamic_plan_unavailable");
         } catch (Throwable e) {
             RSIntegrationMod.LOGGER.error("[RSI-Generic] Queued execution failed for {}:",
                     request.recipeId, e);
             try {
-                player.sendSystemMessage(CraftFailureMessages.build(e, request.recipeId));
+                CraftChatNotifier.sendError(player, CraftFailureMessages.build(e, request.recipeId));
             } catch (Exception ex) {
                 RSIntegrationMod.LOGGER.error(
                         "[RSI-Generic] Failed to send queued execution error", ex);
@@ -214,7 +212,7 @@ public final class CraftRequestCoordinator {
     private static void refreshConfirmedQuote(ServerPlayer player, Request request) {
         long generation = beginPreview(player, request.requestId, request.recipeId);
         if (generation == 0L) {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.planner_busy"));
+            CraftChatNotifier.sendWarn(player, "rsi.plan.failure.planner_busy");
             return;
         }
         CraftPlanningApplicationService.tryBuildPlan(player, request.recipeId, request.forcedRecipes,
@@ -238,12 +236,10 @@ public final class CraftRequestCoordinator {
         }
     }
 
-    /** Runs at most one valid deferred request after a complete generation is ready. */
+    /** 在完整配方索引就绪后，每个服务端 tick 至多放行一条有效的延迟请求。 */
     public static void tickWarmUpRequests(MinecraftServer server) {
         PlanningProgressServer.tick(server, CraftRequestCoordinator::cancelTimedOutPlanning);
-        // Runtime recipe drift is handled from the server tick, never from the
-        // request handler, so the first craft request cannot synchronously rebuild
-        // the complete recipe catalog on its network task.
+        // 动态配方变化只在服务端 tick 检查，避免首次请求在网络线程同步重建索引。
         RecipeIndex.refreshDynamicRuntimeIfNeeded(server.overworld());
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredWarmUp(System.nanoTime()));
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredExecution(System.nanoTime()));
@@ -251,16 +247,14 @@ public final class CraftRequestCoordinator {
             tickExecutionRequests(server);
         }
         if (RecipeIndex.generationBuildFailed()) {
-            // Keep even failure notifications incremental. A full warm-up queue
-            // can contain dozens of clicks and draining it here used to create a
-            // server-thread burst exactly when the recipe catalog was unhealthy.
+            // 索引构建失败时同样逐 tick 通知，避免队列积压一次性打满主线程。
             DeferredCraftRequestQueue.Entry<Consumer<ServerPlayer>> request =
                     CraftRequestQueues.pollWarmUp();
             if (request != null) {
                 ServerPlayer player = server.getPlayerList().getPlayer(request.playerId());
                 if (player != null) {
                     Component message = Component.translatable("rsi.plan.failure.catalog_unavailable");
-                    player.sendSystemMessage(message);
+                    CraftChatNotifier.sendError(player, message);
                     if (request.preview()) {
                         PlanningProgressServer.fail(player, request.generation(), message);
                     }
@@ -300,7 +294,7 @@ public final class CraftRequestCoordinator {
         if (player == null || request.preview()
                 && !CraftPlanningRuntime.planRequests().isCurrent(request.playerId(), request.generation())) return;
         Component message = Component.translatable("rsi.plan.failure.catalog_wait_timeout");
-        player.sendSystemMessage(message);
+        CraftChatNotifier.sendError(player, message);
         if (request.preview()) {
             PlanningProgressServer.fail(player, request.generation(), message);
             cancelTimedOutPlanning(request.playerId(), request.generation());
@@ -366,7 +360,7 @@ public final class CraftRequestCoordinator {
         PlanningProgressServer.remove(playerId);
     }
 
-    /** Cancels preview workers during server shutdown before world objects are torn down. */
+    /** 服务器关闭时取消所有预览规划任务。 */
     public static synchronized void cancelAllPlanning() {
         CraftPlanResultDispatcher.clear(null);
         CraftPlanningRuntime.shutdown();
@@ -375,7 +369,7 @@ public final class CraftRequestCoordinator {
         ImmutableRecipeGraphProjector.clearCache();
     }
 
-    /** Applies server-configured planner resource limits by replacing the bounded executor. */
+    /** 重载配置后替换规划执行器以应用最新资源上限。 */
     public static synchronized void reloadPlanningConfig() {
         CraftPlanResultDispatcher.clear(null);
         MaterialVariantPreferences.refresh();

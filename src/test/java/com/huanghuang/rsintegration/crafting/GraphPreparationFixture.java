@@ -17,6 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
@@ -101,11 +102,13 @@ final class GraphPreparationFixture implements AutoCloseable {
                 default -> RETURNS_DEFAULTS.answer(call);
             };
         }));
+        PlayerList players = mock(PlayerList.class, withSettings().stubOnly());
         MinecraftServer server = mock(MinecraftServer.class,
                 withSettings().stubOnly().defaultAnswer(call -> {
                     return switch (call.getMethod().getName()) {
                         case "getLevel", "overworld" -> level;
                         case "getRecipeManager" -> recipes;
+                        case "getPlayerList" -> players;
                         default -> RETURNS_DEFAULTS.answer(call);
                     };
                 }));

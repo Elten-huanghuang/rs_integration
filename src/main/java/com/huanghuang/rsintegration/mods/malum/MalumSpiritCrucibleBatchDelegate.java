@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
@@ -109,7 +110,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         if (!MalumReflection.isAvailable()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.mod_missing"));
             return false;
         }
@@ -129,7 +130,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             level = player.serverLevel();
         }
         if (level == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.dim_not_found"));
             return false;
         }
@@ -141,7 +142,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // may have clicked on a component block rather than the core.  Scan a
         // 2-block radius for the core BE.
         if (pos == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.machine_not_found"));
             return false;
         }
@@ -155,7 +156,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
             }
         }
         if (be == null || !MalumReflection.crucibleBEClass.isInstance(be) || !(be instanceof NativeItemOutput)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.not_crucible"));
             return false;
         }
@@ -164,7 +165,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // Resolve recipe
         this.recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (recipe == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
@@ -181,7 +182,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         this.invCatalyst = readHandler(be, "inventory");
         this.invSpirits = readHandler(be, "spiritInventory");
         if (invCatalyst == null || invSpirits == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.inventory_error"));
             return false;
         }
@@ -202,7 +203,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // Check crucible is idle (no active recipe)
         Object currentRecipe = Reflect.getField(be, "recipe").orElse(null);
         if (currentRecipe != null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendWarn(player, Component.translatable(
                     "rsi.malum_crucible.warn.already_crafting"));
             return false;
         }
@@ -560,7 +561,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // Re-validate BE still exists and is idle
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be != crucibleBE || !canReceiveOutput(be) || hasUnownedSpirits()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.not_crucible"));
             return false;
         }
@@ -568,7 +569,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         this.invCatalyst = readHandler(be, "inventory");
         this.invSpirits = readHandler(be, "spiritInventory");
         if (invCatalyst == null || invSpirits == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.inventory_error"));
             return false;
         }
@@ -576,7 +577,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // Check still idle
         Object currentRecipe = Reflect.getField(be, "recipe").orElse(null);
         if (currentRecipe != null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendWarn(player, Component.translatable(
                     "rsi.malum_crucible.warn.already_crafting"));
             return false;
         }
@@ -630,7 +631,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         }
 
         if (invCatalyst.getStackInSlot(0).isEmpty() && catalystToPlace.isEmpty()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.malum_crucible.error.no_catalyst"));
             return false;
         }
@@ -638,7 +639,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         List<ItemStack> spiritStacks = reserveSpiritStacks(player, localLedger, usingSharedLedger);
         if (spiritStacks == null) {
             clearUncommittedPlacements();
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.missing_materials", recipe.getId().toString()));
             return false;
         }
@@ -653,8 +654,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         if (!usingSharedLedger) {
             if (!localLedger.commitToEndpoint(storageEndpoint(), player)) {
                 clearUncommittedPlacements();
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.craft_failed", "Ledger commit failed"));
+                CraftChatNotifier.sendError(player, "rsi.async.error.commit_failed");
                 return false;
             }
         }
@@ -767,7 +767,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                 "[RSI-Crucible] Core rejected recipe {} after material placement at {}",
                 recipe.getId(), myPos);
         logRejectedState(be);
-        player.sendSystemMessage(Component.translatable(
+        CraftChatNotifier.sendError(player, Component.translatable(
                 "rsi.malum_crucible.error.recipe_rejected", recipe.getId().toString()));
         return false;
     }

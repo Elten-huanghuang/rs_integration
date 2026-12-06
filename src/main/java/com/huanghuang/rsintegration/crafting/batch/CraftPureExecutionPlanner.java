@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
@@ -295,7 +296,7 @@ final class CraftPureExecutionPlanner {
                     }
                     Recipe<?> executionRecipe = CraftRecipeResolver.resolve(player.serverLevel(), recipeId);
                     if (executionRecipe == null) {
-                        player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_cancelled"));
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
                         return;
                     }
                     try {
@@ -306,8 +307,7 @@ final class CraftPureExecutionPlanner {
                                 player, snapshot, PlanGraphView.from(graph),
                                 ResourceKey.create(Registries.DIMENSION, effectiveDimension),
                                 effectivePosition, selectedReference)) {
-                            player.sendSystemMessage(Component.translatable(
-                                    "rsi.plan.failure.planning_cancelled"));
+                            CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
                             return;
                         }
                         RSIntegrationMod.LOGGER.info(
@@ -321,8 +321,7 @@ final class CraftPureExecutionPlanner {
                         RSIntegrationMod.LOGGER.warn(
                                 "[RSI-exec] Cannot execute recorded {} material flow recipe={}",
                                 planKind, recipeId, mismatch);
-                        player.sendSystemMessage(Component.translatable(
-                                "rsi.plan.failure.planning_cancelled"));
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
                     }
                 },
                 failure -> {
@@ -347,7 +346,7 @@ final class CraftPureExecutionPlanner {
                         String key = failure instanceof CraftingPlanningTimeoutException
                                 ? "rsi.plan.failure.complexity_limit"
                                 : "rsi.plan.failure.missing_materials";
-                        player.sendSystemMessage(Component.translatable(key));
+                        CraftChatNotifier.sendError(player, key);
                     }
                 });
         RSIntegrationMod.debug("[RSI-exec] queued async {} planning recipe={} repeat={}",

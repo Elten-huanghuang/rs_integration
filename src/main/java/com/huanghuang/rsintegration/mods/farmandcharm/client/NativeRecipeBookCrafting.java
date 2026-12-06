@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.farmandcharm.client;
 
 
 
+import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
@@ -57,10 +58,6 @@ public final class NativeRecipeBookCrafting {
     }
 
     public static void tellSelectionRequired() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) {
-            minecraft.player.sendSystemMessage(Component.translatable(
-                    "gui.rs_integration.native_recipe_book_craft.select_recipe"));
-        }
+        CraftClientChat.sendWarn("gui.rs_integration.native_recipe_book_craft.select_recipe");
     }
 }

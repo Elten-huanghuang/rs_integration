@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
@@ -55,12 +56,12 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         if (!AetherworksReflection.isAvailable()) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Aetherworks"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Aetherworks"));
             return false;
         }
         ServerLevel lvl = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (lvl == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.level = lvl;
@@ -70,14 +71,14 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         BlockEntity be = lvl.getBlockEntity(pos);
         if (be == null || !AetherworksReflection.anvilBEClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.aetherworks.error.not_anvil"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.not_anvil"));
             return false;
         }
         this.anvilBE = be;
 
         BlockEntity attachedForge = AetherworksMachineSafety.findAttachedForge(lvl, pos, be);
         if (attachedForge == null) {
-            player.sendSystemMessage(Component.translatable("rsi.aetherworks.error.no_attached_forge"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.no_attached_forge"));
             return false;
         }
         this.forgeBE = attachedForge;
@@ -87,11 +88,11 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         Recipe<?> r = lvl.getRecipeManager().byKey(recipeId).orElse(null);
         if (r == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         if (AetherworksReflection.anvilRecipeClass != null && !AetherworksReflection.anvilRecipeClass.isInstance(r)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.wrong_recipe_type"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.wrong_recipe_type"));
             return false;
         }
         this.recipe = r;
@@ -151,14 +152,14 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         BlockEntity current = level.getBlockEntity(machinePos);
         if (current == null || current.isRemoved() || !AetherworksReflection.anvilBEClass.isInstance(current)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
             return false;
         }
         this.anvilBE = current;
 
         BlockEntity attachedForge = AetherworksMachineSafety.findAttachedForge(level, machinePos, current);
         if (attachedForge == null) {
-            player.sendSystemMessage(Component.translatable("rsi.aetherworks.error.no_attached_forge"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.no_attached_forge"));
             return false;
         }
         this.forgeBE = attachedForge;
@@ -172,7 +173,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         ItemStack existing = Reflect.invoke(inv, "getStackInSlot", 0)
                 .map(o -> (ItemStack) o).orElse(ItemStack.EMPTY);
         if (!existing.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.aetherworks.error.slot_occupied"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.aetherworks.error.slot_occupied"));
             return false;
         }
 

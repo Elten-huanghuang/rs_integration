@@ -132,6 +132,20 @@ class CraftFailureLinksTest extends BootstrapTest {
         assertNull(CraftFailureLinks.localCommand(style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/rsi_failure_report_other"))));
     }
 
+    @Test
+    void failureMessageIncludesUnifiedPrefixTargetAndReasonInSingleLine() {
+        var snapshot = new CraftProgressSnapshot(UUID.randomUUID(), TERMINAL_SEQUENCE, Result.FAILED,
+                Reason.WAITING_MATERIALS, 0, 1, 0, "missing", List.of());
+        CraftProgressTracker.onStarted(new CraftStartedPacket(snapshot.craftId(), 1, true, new ItemStack(Items.DIAMOND)));
+        CraftProgressTracker.onProgress(snapshot);
+        String json = Component.Serializer.toJson(CraftFailureLinks.message(snapshot.craftId()));
+        assertTrue(json.contains("rsi.chat.prefix"), json);
+        assertTrue(json.contains("rsi.diagnostic.chat_failure_target"), json);
+        assertTrue(json.contains("rsi.diagnostic.material_availability"), json);
+        assertTrue(json.contains("rsi.diagnostic.chat_link"), json);
+        assertFalse(json.contains("\\n"), json);
+    }
+
     private static CraftProgressSnapshot failure() {
         return new CraftProgressSnapshot(UUID.randomUUID(), TERMINAL_SEQUENCE, Result.FAILED,
                 Reason.UNKNOWN, 0, 1, 0, "test", List.of());

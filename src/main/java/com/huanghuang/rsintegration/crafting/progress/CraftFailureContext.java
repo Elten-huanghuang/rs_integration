@@ -35,8 +35,14 @@ public record CraftFailureContext(ZonedDateTime receivedAt, String mode, Map<Str
                 relevant.add(BuiltInRegistries.ITEM.getKey(output.getItem()).getNamespace());
             }
             ResourceLocation adapter = ResourceLocation.tryParse(node.modTypeId());
-            if (adapter != null) relevant.add(node.modTypeId().contains(":")
-                    ? adapter.getNamespace() : adapter.getPath());
+            if (adapter != null) {
+                String adapterModId = node.modTypeId().contains(":")
+                        ? adapter.getNamespace() : adapter.getPath();
+                // 跳过内部虚拟适配器名，避免占用模组抽样名额。
+                if (!adapterModId.equals("generic") && !adapterModId.equals("integration_api")) {
+                    relevant.add(adapterModId);
+                }
+            }
         }
         ModList mods = ModList.get();
         for (String id : relevant.stream().limit(32).toList()) {

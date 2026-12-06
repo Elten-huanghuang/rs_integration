@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.kettle;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
@@ -72,7 +73,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -82,7 +83,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null || YHKReflection.kettleRecipeClass == null || !YHKReflection.kettleRecipeClass.isInstance(found)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.brewing = KettleRecipeSupport.brewing(found);
@@ -146,7 +147,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         BlockEntity be = findKettleBE();
         if (be == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Kettle] BE not found at {}", myPos);
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -154,7 +155,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
         probeReflection();
 
         if (!isHeated(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
         }
@@ -425,7 +426,7 @@ public final class KettleBatchDelegate extends AbstractBatchDelegate {
             be.setChanged();
             return true;
         }
-        player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.kettle_water_warning"));
+        CraftChatNotifier.sendWarn(player, Component.translatable("rsi.youkaishomecoming.kettle_water_warning"));
         return false;
     }
 

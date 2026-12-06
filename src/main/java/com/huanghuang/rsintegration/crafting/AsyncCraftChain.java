@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
@@ -96,6 +97,7 @@ import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -224,6 +226,8 @@ public final class AsyncCraftChain {
     /** 图模式下从 MaterialBroker 预留里取出、等待逐个污染的大地之心。 */
     private final List<ItemStack> taintHeartQueue = new ArrayList<>();
     private String abortReason = "";
+    @Nullable
+    private Component abortUserReason;
     private CraftFailureCode failureCode = CraftFailureCode.NONE;
     private TerminationCoordinator.Cause terminalCause;
     private final TerminalListeners terminalListeners;
@@ -1626,13 +1630,11 @@ public final class AsyncCraftChain {
                     graphRequests.getOrDefault(nodeId, List.of()), preparation.reason());
         }
         if (preparation.state() == PreparationState.FATAL || preparation.prepared() == null) {
-            graphFailureDetails.put(nodeId, preparation.detail());
+            String encodedDetail = CraftFailureUserReason.encode(preparation.userMessage(), preparation.detail());
+            graphFailureDetails.put(nodeId, encodedDetail);
             graphFailureCodes.put(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE);
             RSIntegrationMod.LOGGER.warn(ctx.format("Graph node {} preparation failed: {}"),
                     nodeId, preparation.detail());
-            if (preparation.userMessage() != null) {
-                online.sendSystemMessage(preparation.userMessage());
-            }
             return ConcurrentNodeExecutor.StartResult.failed();
         }
         PreparedGraphNode prepared = preparation.prepared();
@@ -1765,7 +1767,7 @@ public final class AsyncCraftChain {
         if (!graphRetryNotified.add(detail)) return;
         ServerPlayer online = resolvePlayer();
         if (online == null) return;
-        online.sendSystemMessage(Component.translatable("rsi.async.wait.slow", detail));
+        CraftChatNotifier.sendWarn(online, "rsi.async.wait.slow", detail);
     }
 
     private void logGraphRetry(NodeId nodeId, String detail,
@@ -1798,15 +1800,23 @@ public final class AsyncCraftChain {
             IBatchDelegate delegate, ServerPlayer player, ResourceLocation recipeId,
             @Nullable ResourceLocation dimension, BlockPos position) {
         IBatchDelegate.PreparationResult result;
-        try {
-            result = PreparationMessageScope.prepare(
-                    delegate, player, recipeId, dimension, position);
-        } catch (RuntimeException exception) {
-            releasePreparationQuietly(delegate);
-            throw exception;
+        Component capturedError;
+        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            try {
+                result = PreparationMessageScope.prepare(
+                        delegate, player, recipeId, dimension, position);
+            } catch (RuntimeException exception) {
+                releasePreparationQuietly(delegate);
+                throw exception;
+            }
+            capturedError = capture.firstError();
         }
         if (result.state() != IBatchDelegate.PreparationState.READY) {
             releasePreparationQuietly(delegate);
+            if (result.userMessage() == null && capturedError != null) {
+                result = new IBatchDelegate.PreparationResult(
+                        result.state(), result.detail(), capturedError);
+            }
         }
         return result;
     }
@@ -1855,9 +1865,11 @@ public final class AsyncCraftChain {
         // reuse the generic material transaction logic while still requiring a
         // bound machine, so the virtual ModType check must stay explicit.
         if (delegate.getClass() == GenericBatchDelegate.class || step.modType().isVirtual()) {
-            if (!validatePreparedDelegate(
-                    delegate, online, step.recipeId(), null, BlockPos.ZERO)) {
-                return PreparationResult.fatal("Virtual recipe validation failed for " + step.recipeId());
+            IBatchDelegate.PreparationResult virtualPrep = prepareDelegate(
+                    delegate, online, step.recipeId(), null, BlockPos.ZERO);
+            if (virtualPrep.state() != IBatchDelegate.PreparationState.READY) {
+                return PreparationResult.fatal("Virtual recipe validation failed for " + step.recipeId(),
+                        virtualPrep.userMessage());
             }
             try {
                 if (delegate instanceof AbstractBatchDelegate abd) {
@@ -2207,8 +2219,8 @@ public final class AsyncCraftChain {
         try {
             Component outputFailure = prepared.delegate().validateOutputStorage(online);
             if (outputFailure != null) {
-                online.sendSystemMessage(outputFailure);
-                return GraphDispatchResult.fatal("output storage preflight rejected");
+                return GraphDispatchResult.fatal(
+                        CraftFailureUserReason.encode(outputFailure, "output storage preflight rejected"));
             }
             group = createExecutionGroup(prepared, nodeId, online);
             group.setOperationKernel(operationKernel, craftId, nodeId,
@@ -2239,9 +2251,16 @@ public final class AsyncCraftChain {
             if (group.usesTaskFluidInputs() && materialAccount != null) {
                 materializeTaskFluidGraphInputs(admission.materialToken());
             }
-            if (!runtime.start(OperationStartContext.chainReserved(online, nodeLedger,
-                    MaterialPlan.none(), List.of(), InputBufferPlan.none()))) {
-                runtime.markStartFailed("execution group rejected graph dispatch");
+            boolean started;
+            Component capturedStartError;
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+                started = runtime.start(OperationStartContext.chainReserved(online, nodeLedger,
+                        MaterialPlan.none(), List.of(), InputBufferPlan.none()));
+                capturedStartError = capture.firstError();
+            }
+            if (!started) {
+                runtime.markStartFailed(CraftFailureUserReason.encode(
+                        capturedStartError, "execution group rejected graph dispatch"));
             } else if (attempt != null) attempt.started();
             return GraphDispatchResult.started(runtime);
         } catch (RuntimeException exception) {
@@ -2347,10 +2366,17 @@ public final class AsyncCraftChain {
         materializePrivateLedgerGraphInputs(admission, online);
         attachMagicReservation(delegate);
 
-        boolean accepted = operationSession.tryStart(() -> runtime.start(
-                OperationStartContext.delegateExtracted(online, nodeLedger)));
-        if (!accepted) runtime.markStartFailed("delegate rejected private-ledger graph dispatch");
-        else if (attempt != null) attempt.started();
+        boolean accepted;
+        Component capturedStartError;
+        try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+            accepted = operationSession.tryStart(() -> runtime.start(
+                    OperationStartContext.delegateExtracted(online, nodeLedger)));
+            capturedStartError = capture.firstError();
+        }
+        if (!accepted) {
+            runtime.markStartFailed(CraftFailureUserReason.encode(
+                    capturedStartError, "delegate rejected private-ledger graph dispatch"));
+        } else if (attempt != null) attempt.started();
         return GraphDispatchResult.started(runtime);
     }
 
@@ -2952,8 +2978,10 @@ public final class AsyncCraftChain {
         int sequence = terminal ? CraftProgressSnapshot.TERMINAL_SEQUENCE : ++progressSequence;
         var nodes = buildNodeProgress();
         var output = outputProgress();
+        String taskDetail = abortReason.isEmpty()
+                ? null : CraftFailureUserReason.encode(abortUserReason, abortReason);
         return new CraftProgressSnapshot(craftId, sequence, progressResult, progressReason,
-                completed, total, running, abortReason.isEmpty() ? null : abortReason,
+                completed, total, running, taskDetail,
                 nodes, output, executionClock.sample(nodes, output, terminal));
     }
 
@@ -3174,8 +3202,7 @@ public final class AsyncCraftChain {
         // 旧语义要求手动把大地之心放进玩家背包再污染；没有诅咒之戒也应
         // 保留这条路径，只提示玩家，而不是直接中止整个合成。
         if (!hasEquippedCursedRing(player)) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.async.earth_heart.warn.cursed_ring_missing"));
+            CraftChatNotifier.sendWarn(player, "rsi.async.earth_heart.warn.cursed_ring_missing");
         }
         int slot = player.getInventory().getFreeSlot();
         if (slot < 0 || slot >= player.getInventory().items.size()) {
@@ -3215,7 +3242,7 @@ public final class AsyncCraftChain {
         // snapshot so an abort mid-taint doesn't re-mint it into the network
         // while it also sits in the player's inventory.
         snapshotCommittedVirtual();
-        player.sendSystemMessage(Component.translatable("rsi.async.earth_heart.info.waiting"));
+        CraftChatNotifier.sendInfo(player, "rsi.async.earth_heart.info.waiting");
         return true;
     }
 
@@ -3645,9 +3672,9 @@ public final class AsyncCraftChain {
         if (!finalSettlementPrepared && !commitLedger(ledger, online)) {
             RSIntegrationMod.LOGGER.warn(ctx.format("Commit failed for player {} after {} steps"),
                     online.getName().getString(), stepsCount());
-            online.sendSystemMessage(Component.translatable("rsi.async.error.commit_failed"));
             abort("Final commit failed",
-                    Component.translatable("rsi.async.abort.final_commit_failed"));
+                    Component.translatable("rsi.async.abort.final_commit_failed"),
+                    CraftFailureCode.MATERIAL_EXTRACTION_FAILED);
             return true;
         }
         finalSettlementPrepared = true;
@@ -3717,7 +3744,7 @@ public final class AsyncCraftChain {
                 online.getName().getString(), stepsCount());
         if (online != null) {
             ItemStack completedOutput = displayTarget();
-            online.sendSystemMessage(CraftPacketUtils.craftCompletedMessage(
+            CraftChatNotifier.sendSuccess(online, CraftPacketUtils.craftCompletedMessage(
                     completedOutput, totalExecutionsForNotification()));
         }
         sendTerminalProgress(online);
@@ -3923,19 +3950,7 @@ public final class AsyncCraftChain {
         };
     }
 
-    /**
-     * Unified terminal-abort skeleton. All three former {@code abort*} variants
-     * funnel through here; {@code policy} selects the refund/delivery/silence
-     * behaviour. Idempotent: a chain already in a terminal state is a no-op.
-     *
-     * <p>Fixed order (identical to the pre-merge variants): delegate cleanup ->
-     * captured outputs ->graph-node cleanup ->ledger refund/rollback ->recover
-     * earlier settled products ->close ledger ->notify ->fire terminal listeners.
-     * {@code committedVirtual} is disjoint from both the ledger (this step's
-     * reserved inputs) and the captured outputs (this step's world drop), so
-     * recovery never duplicates; in-flight products from rolled-back
-     * reservations are discarded.
-     */
+    /** 统一终止流程（幂等），按策略决定退款、产物回收和玩家通知。 */
     private void terminate(String reason, Component userReason, TerminationService.Policy policy,
                            TerminationCoordinator.Cause cause) {
         if (state == State.ABORTED || state == State.COMPLETED) return;
@@ -3950,6 +3965,12 @@ public final class AsyncCraftChain {
         supplementalSearches.clear();
         terminalCause = cause;
         abortReason = reason;
+        abortUserReason = (cause == TerminationCoordinator.Cause.FAILURE
+                || cause == TerminationCoordinator.Cause.INTERNAL_ERROR)
+                && userReason != null
+                && !isGenericNodeFailureWrapper(userReason)
+                && CraftFailureUserReason.extract(reason).userReason() == null
+                ? userReason : null;
 
         if (graphExecutor != null) {
             // 暂停前已收取的产物必须先入账，不能按尚在机器里的投入退款。
@@ -3980,8 +4001,10 @@ public final class AsyncCraftChain {
                     @Override public void deliverSettledAssets() { recoverCommittedVirtual(online); }
                     @Override public void closeLedger() { ledger.close(); }
                     @Override public void notifyOwner() {
-                        if (online != null) online.sendSystemMessage(Component.translatable(
-                                "rsi.async.chain_aborted", userReason));
+                        // 执行失败由紧随其后的终态快照触发客户端统一失败通知（含目标、人话原因与查看详情链接），避免聊天栏双发。
+                        if (online != null && cause == TerminationCoordinator.Cause.CANCELLED) {
+                            CraftChatNotifier.sendWarn(online, "rsi.async.cancelled");
+                        }
                     }
                 });
         if (!terminationReport.clean()) {
@@ -3998,6 +4021,12 @@ public final class AsyncCraftChain {
         if (online != null) sendTerminalProgress(online);
         closeMagicReservation();
         fireOnDone();
+    }
+
+    private static boolean isGenericNodeFailureWrapper(@Nullable Component userReason) {
+        return userReason != null
+                && userReason.getContents() instanceof TranslatableContents translated
+                && "rsi.async.abort.graph_node_failed".equals(translated.getKey());
     }
 
     /** Stop graph executor and clean up every running node runtime. */
@@ -4178,8 +4207,6 @@ public final class AsyncCraftChain {
             }
         }
     }
-
-    //  progress packets
 
     private void maybeSendProgress(ServerPlayer online, boolean terminal) {
         if (terminal) {

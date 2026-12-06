@@ -21,4 +21,14 @@ class CraftFailureMessagesTest {
         assertEquals(RSICraftException.Reason.NETWORK_UNAVAILABLE, failure.reason());
         assertTrue(failure.retryable());
     }
+
+    @Test
+    void unexpectedExceptionUsesCleanFallbackMessageWithoutRawExceptionText() {
+        TranslatableContents contents = (TranslatableContents) CraftFailureMessages
+                .build(new IllegalStateException("internal stack leak"), new ResourceLocation("test", "recipe"))
+                .getContents();
+
+        assertEquals("rsi.generic.error.craft_failed_generic", contents.getKey());
+        assertEquals(0, contents.getArgs().length);
+    }
 }

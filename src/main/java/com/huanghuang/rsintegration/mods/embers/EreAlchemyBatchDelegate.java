@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -64,37 +65,37 @@ extends AbstractBatchDelegate {
 
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId, @Nullable ResourceLocation dim, BlockPos pos) {
         if (!EmbersReflection.isAvailable()) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Embers"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Embers"));
             return false;
         }
         ServerLevel lvl = CraftPacketUtils.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
         if (lvl == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.level = lvl;
         this.machinePos = pos;
         this.player = player;
         if (!lvl.hasChunkAt(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         if (!isAlchemyTabletBlock(lvl, pos)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] No Alchemy Tablet block at {}", pos);
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.not_tablet"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.not_tablet"));
             return false;
         }
         BlockEntity be = lvl.getBlockEntity(pos);
         if (!isAlchemyTabletBlockEntity(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] Alchemy Tablet block found at {}, but its block entity is unavailable", pos);
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.tablet_data_unavailable"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.tablet_data_unavailable"));
             return false;
         }
         this.tablet = be;
         Recipe r = lvl.getRecipeManager().byKey(recipeId).orElse(null);
         if (r == null || !EmbersReflection.alchemyRecipeClass.isInstance(r)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] Recipe {} is not an AlchemyRecipe", (Object)recipeId);
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.not_alchemy_recipe", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.not_alchemy_recipe", recipeId.toString()));
             return false;
         }
         this.recipe = r;
@@ -113,7 +114,7 @@ extends AbstractBatchDelegate {
         this.pedestals = EreAlchemyBatchDelegate.scanPedestals((Level)lvl, pos);
         if (this.pedestals.size() < this.code.size()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal count mismatch: {} available, {} needed", (Object)this.pedestals.size(), (Object)this.code.size());
-            player.sendSystemMessage(pedestalScanFailure(
+            CraftChatNotifier.sendError(player, pedestalScanFailure(
                     lvl, pos, this.code.size(), this.pedestals.size()));
             return false;
         }
@@ -133,7 +134,7 @@ extends AbstractBatchDelegate {
                 ItemStack topStack = readInventoryStack(topInv);
                 if (!topStack.isEmpty()) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal top at {} still occupied after recycle: {}", (Object)p.pos(), (Object)topStack);
-                    player.sendSystemMessage(Component.translatable("rsi.embers.error.pedestal_top_occupied", p.pos().toShortString(), topStack.getHoverName()));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_top_occupied", p.pos().toShortString(), topStack.getHoverName()));
                     return false;
                 }
             }
@@ -141,7 +142,7 @@ extends AbstractBatchDelegate {
             if (bottomBE == null || !EmbersReflection.alchemyPedestalBEClass.isInstance(bottomBE)) {
                 String reason = bottomBE == null ? "missing block entity" : "type=" + bottomBE.getClass().getSimpleName();
                 RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} missing or invalid: {}", (Object)p.pos().below(), (Object)reason);
-                player.sendSystemMessage(Component.translatable("rsi.embers.error.pedestal_bottom_invalid", p.pos().below().toShortString(), reason));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_bottom_invalid", p.pos().below().toShortString(), reason));
                 return false;
             }
             if (bottomBE.isRemoved()) {
@@ -152,7 +153,7 @@ extends AbstractBatchDelegate {
             ItemStack bottomStack = readInventoryStack(bottomInv);
             if (bottomStack.isEmpty()) continue;
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] Pedestal bottom at {} still occupied after recycle: {}", (Object)p.pos().below(), (Object)bottomStack);
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.pedestal_bottom_occupied", p.pos().below().toShortString(), bottomStack.getHoverName()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.pedestal_bottom_occupied", p.pos().below().toShortString(), bottomStack.getHoverName()));
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Embers] validateAndInit OK: recipe={} pedestals={}", (Object)recipeId, (Object)this.pedestals.size());
@@ -172,7 +173,7 @@ extends AbstractBatchDelegate {
             return false;
         }
         if (this.machinePos != null && this.level != null && this.level.isLoaded(this.machinePos) && ((current = this.level.getBlockEntity(this.machinePos)) == null || current.isRemoved())) {
-            player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
             if (this.ledger != null && this.ledger.isCommitted()) {
                 this.ledger.refundCommittedToEndpoint(storageEndpoint(), player);
             }
@@ -181,7 +182,7 @@ extends AbstractBatchDelegate {
         Object outHandler = Reflect.getField((Object)this.tablet, "outputHandler").orElse(null);
         if (outHandler != null && !(outputStack = Reflect.invoke(outHandler, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY)).isEmpty()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Embers] Tablet output slot not empty \u2014 previous craft?");
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.tablet_output_occupied"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.tablet_output_occupied"));
             return false;
         }
         int expectedMaterialCount = this.materials != null
@@ -213,7 +214,7 @@ extends AbstractBatchDelegate {
                     }
                 } else {
                     RSIntegrationMod.LOGGER.error("[RSI-Embers] No bottom pedestal at {}", (Object)bottomPos);
-                    player.sendSystemMessage(Component.translatable("rsi.embers.error.bottom_pedestal_missing"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.bottom_pedestal_missing"));
                     this.clearAllSlots();
                     return false;
                 }
@@ -237,7 +238,7 @@ extends AbstractBatchDelegate {
             }
             if (ignition != EmbersBeamCannonIgnition.Result.STARTED) {
                 RSIntegrationMod.LOGGER.warn("[RSI-Embers] Beam Cannon ignition failed: {}", ignition);
-                player.sendSystemMessage(Component.translatable(ignition.translationKey()));
+                CraftChatNotifier.sendError(player, Component.translatable(ignition.translationKey()));
                 this.clearAllSlots();
                 releaseAlchemyLease();
                 return false;
@@ -247,7 +248,7 @@ extends AbstractBatchDelegate {
         }
         catch (Exception e) {
             RSIntegrationMod.LOGGER.error("[RSI-Embers] Material placement failed:", (Throwable)e);
-            player.sendSystemMessage(Component.translatable("rsi.embers.error.placement_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.embers.error.placement_failed"));
             this.clearAllSlots();
             releaseAlchemyLease();
             return false;
@@ -287,14 +288,14 @@ extends AbstractBatchDelegate {
                     return workingObservation();
                 }
                 if (this.player != null) {
-                    this.player.sendSystemMessage(Component.translatable(ignition.translationKey()));
+                    CraftChatNotifier.sendError(this.player, Component.translatable(ignition.translationKey()));
                 }
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-Embers] Beam Cannon still below 1000 Ember after 10 seconds");
                 return failObservation("Beam Cannon did not reach 1000 Ember within 10 seconds");
             }
             if (this.player != null) {
-                this.player.sendSystemMessage(Component.translatable(ignition.translationKey()));
+                CraftChatNotifier.sendError(this.player, Component.translatable(ignition.translationKey()));
             }
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Embers] Beam Cannon ignition failed while waiting for Ember: {}", ignition);

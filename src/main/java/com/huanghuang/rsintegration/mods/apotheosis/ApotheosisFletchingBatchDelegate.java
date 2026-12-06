@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -57,17 +58,17 @@ public final class ApotheosisFletchingBatchDelegate extends InstantBatchDelegate
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
         ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (resolved == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         if (!isFletchingTable(resolved, pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.apotheosis.error.not_fletching_table"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.apotheosis.error.not_fletching_table"));
             return false;
         }
 
         Recipe<?> found = resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }

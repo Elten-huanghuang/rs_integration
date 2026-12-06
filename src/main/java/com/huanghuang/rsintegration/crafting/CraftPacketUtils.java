@@ -70,14 +70,13 @@ public final class CraftPacketUtils {
 
     private CraftPacketUtils() {}
 
-    /** Keep the item-name component unresolved until it reaches the player's client. */
+    /** 保持物品名翻译组件未展开，交给客户端按本地语言渲染。 */
     public static Component craftCompletedMessage(@Nullable ItemStack output, int executions) {
         Component name = output == null || output.isEmpty()
                 ? Component.translatable("rsi.plan.unknown_item") : output.getHoverName().copy();
         return Component.translatable("rsi.generic.craft_completed", name, Math.max(1, executions));
     }
 
-    /** Public bridge to {@link StepExecutor#mulCount} for callers outside this package. */
     public static int mulCount(int count, int factor) {
         return StepExecutor.mulCount(count, factor);
     }
@@ -85,7 +84,6 @@ public final class CraftPacketUtils {
     private static final Map<ResourceLocation, List<Ingredient>> ingredientCache = new ConcurrentHashMap<>();
     private static final Set<ResourceLocation> emptyIngredientMarkers = ConcurrentHashMap.newKeySet();
     private static final Map<Ingredient, DemandRole> craftingDemandRoleCache = new ConcurrentHashMap<>();
-    /** Caches the ingredient-list Field per recipe class for scanAllFieldsForIngredients. */
     private static final Map<Class<?>, Field> ingredientFieldCache = new ConcurrentHashMap<>();
     private static final Field NO_INGREDIENT_FIELD;
     private static final String INGREDIENT_WITH_COUNT_CLASS =
@@ -100,21 +98,12 @@ public final class CraftPacketUtils {
     }
 
     private record IngredientWithCountProbe(Class<?> type, Field ingredientField, Field countField) {}
-    /**
-     * ThreadLocal guard to prevent re-entrant {@link #extractIngredients(Object)} calls.
-     * <p>
-     * When the crafting resolver checks {@code isIdentityRecipe}, it triggers ingredient
-     * extraction which can re-enter the crafting system and cause exponential regress.
-     */
+    /** 防止 extractIngredients 递归重入。 */
     private static final ThreadLocal<Boolean> extractingIngredients = ThreadLocal.withInitial(() -> false);
-    /**
-     * Cache of "this method does not exist on this class" so we don't re-probe the
-     * same {@code getMethod} for every recipe instance of the same type.
-     * Key: {@code className::methodName}.
-     */
+    /** 缓存探测不到的 className::methodName，避免重复反射失败。 */
     private static final Set<String> methodAbsenceMarkers = ConcurrentHashMap.newKeySet();
 
-    /** Clear ingredient extraction cache — called when recipes are reloaded. */
+    /** 配方重载时清理材料提取缓存。 */
     public static void clearIngredientCache() {
         ingredientCache.clear();
         emptyIngredientMarkers.clear();
@@ -123,8 +112,6 @@ public final class CraftPacketUtils {
         methodAbsenceMarkers.clear();
         KubeJsCraftingSemantics.clearRecipeCache();
     }
-
-    // ── shared utilities used by all craft packets ──────────────
 
     @Nullable
     public static ServerLevel resolveLevel(@Nonnull MinecraftServer server, @Nullable ResourceLocation dim,
@@ -144,19 +131,14 @@ public final class CraftPacketUtils {
                 if (!stack.hasTag()) {
                     return missingMaterialName(stack.getDescriptionId());
                 }
-                // Tagged items may resolve hover text through client-only code.
+                // 带 NBT 的物品可能走客户端逻辑取名，服务端只发翻译键。
                 return Component.translatable(stack.getDescriptionId());
             }
         }
         return Component.translatable("rsi.plan.unknown_item");
     }
 
-    /**
-     * Builds a client-resolved item name for missing-material messages.
-     * Some mod items use a parameterized base translation even though recipe
-     * ingredients expose an NBT-less template stack. Supply a neutral value for
-     * those templates so their raw {@code %s} placeholder is never shown.
-     */
+    /** 生成客户端渲染的物品名，兼容带占位符的模板翻译键（如药水护符）。 */
     public static Component missingMaterialName(@Nonnull String descriptionId) {
         if ("item.apotheosis.potion_charm".equals(descriptionId)) {
             return Component.translatable(descriptionId,
@@ -165,22 +147,13 @@ public final class CraftPacketUtils {
         return Component.translatable(descriptionId);
     }
 
-    /** Converts a value-only planner material into the translation-key protocol used by missing lists. */
     public static String missingMaterialKey(@Nonnull ResourceLocation itemId) {
         return BuiltInRegistries.ITEM.getOptional(itemId)
                 .map(Item::getDescriptionId)
                 .orElse(itemId.toString());
     }
 
-    /**
-     * Merge duplicate item names with counts: "大地精魂, 大地精魂, 大地精魂" → "大地精魂 x3".
-     * Caps output at ~24 entries to avoid flooding chat with an unreadable wall.
-     *
-     * <p>Entries are item {@code descriptionId}s, so each name is emitted as a
-     * translatable child rather than resolved here: this runs server-side, where
-     * a dedicated server has no client lang table and {@code getString()} would
-     * yield raw ids like {@code item.malum.earthen_spirit}.</p>
-     */
+    /** 合并重复缺料并限制最多展示 24 项，保留翻译键由客户端渲染。 */
     @Nonnull
     public static Component formatMissingSummary(@Nonnull List<String> missing) {
         LinkedHashMap<String, Integer> counts = new LinkedHashMap<>();
@@ -192,8 +165,6 @@ public final class CraftPacketUtils {
         MutableComponent result = Component.empty();
         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
             if (shown > 0) result.append(", ");
-            // The resolver emits descriptionIds; anything else (a pre-formatted
-            // overflow marker, for instance) is passed through verbatim.
             String key = entry.getKey();
             result.append(looksLikeTranslationKey(key)
                     ? missingMaterialName(key)
@@ -211,7 +182,6 @@ public final class CraftPacketUtils {
         return result;
     }
 
-    /** Upper bound on entries listed before collapsing into "+N more". */
     private static final int MISSING_SUMMARY_LIMIT = 24;
 
     /**
@@ -220,21 +190,11 @@ public final class CraftPacketUtils {
      */
     private static final long UNLIMITED_USES = Integer.MAX_VALUE;
 
-    /** Heuristic: descriptionIds look like "item.mod.path"; free text does not. */
     private static boolean looksLikeTranslationKey(String value) {
         return value.indexOf('.') > 0 && value.indexOf(' ') < 0;
     }
 
-    /**
-     * Execute crafting steps using virtual inventory forward-feeding.
-     *
-     * Intermediate step outputs are held in a virtual list so later steps
-     * consume them first, avoiding real RS network extraction for items
-     * that were just produced.  Reduces RS I/O by 50-90% for typical chains.
-     *
-     * Ledger entries are committed atomically at the end.
-     * On any failure, nothing is physically moved.
-     */
+    /** 使用虚拟库存传递中间产物执行合成步骤，最后原子提交账本。 */
     public static boolean executeCraftingSteps(@Nonnull ServerPlayer player,
                                                @Nonnull List<CraftingResolver.ResolutionStep> steps,
                                                @Nullable CraftStorageEndpoint endpoint) {
@@ -286,9 +246,7 @@ public final class CraftPacketUtils {
                 return false;
             }
 
-            // Flush remaining virtual inventory into the selected storage;
-            // any remainder that doesn't fit goes to the player (split into
-            // max-stack-size chunks to prevent item-entity explosions).
+            // 剩余虚拟库存写回存储，装不下的返还给玩家。
             for (ItemStack vi : virtualInventory) {
                 if (!vi.isEmpty()) {
                     if (endpoint != null) {
@@ -307,14 +265,7 @@ public final class CraftPacketUtils {
         }
     }
 
-    /**
-     * Get crafting remainders using the <b>actually consumed</b> items.
-     * This is critical for durability-based remainders (tools, weapons) —
-     * calling {@code getCraftingRemainingItem()} on a fresh template item
-     * would ignore damage and produce incorrect remainders.
-     *
-     * @param consumed the items that were actually placed in the crafting grid
-     */
+    /** 按实际消耗的物品计算工作台残留物，确保耐久损耗正确生效。 */
     public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe, ItemStack[] consumed) {
         List<ItemStack> result = new ArrayList<>();
         for (ItemStack remainder : getRecipeRemaindersBySpec(recipe, consumed)) {
@@ -323,7 +274,7 @@ public final class CraftPacketUtils {
         return result;
     }
 
-    /** Returns crafting remainders aligned with the recipe ingredient list. */
+    /** 返回与配方材料槽位一一对应的残留物列表。 */
     public static List<ItemStack> getRecipeRemaindersBySpec(
             CraftingRecipe recipe, ItemStack[] consumed) {
         List<IngredientSpec> specs = extractCraftingIngredientSpecs(recipe);
@@ -354,11 +305,7 @@ public final class CraftPacketUtils {
         return List.copyOf(result);
     }
 
-    /**
-     * Get crafting remainders using template items from the ingredient list.
-     * Prefer {@link #getRecipeRemainders(CraftingRecipe, ItemStack[])} when
-     * actual consumed items are available, to correctly handle durability.
-     */
+    /** 按配方模板物品计算残留物；有实际消耗物品时优先使用带 consumed 的重载。 */
     public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe) {
         List<IngredientSpec> specs = extractCraftingIngredientSpecs(recipe);
         AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
@@ -383,13 +330,7 @@ public final class CraftPacketUtils {
         return result;
     }
 
-    /**
-     * Assemble crafting output by feeding the actually consumed items into a
-     * 3×3 crafting container and calling {@code recipe.assemble()}. This is
-     * required for any recipe whose result depends on input NBT (backpack
-     * upgrades, blade smithing, etc.) — {@code getResultItem()} returns a
-     * bare template with no NBT, silently discarding stored data.
-     */
+    /** 用实际消耗的物品组装工作台产物，保留依赖输入 NBT 的数据。 */
     public static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
                                                     ServerPlayer player) {
         if (!KubeJsCraftingSemantics.hasRequiredStage(recipe, player)) return ItemStack.EMPTY;
@@ -439,14 +380,8 @@ public final class CraftPacketUtils {
         return ingredientIndex;
     }
 
-    /**
-     * Extract items matching {@code ingredient} from the player's main inventory,
-     * aggregating across multiple stacks when no single stack has enough.
-     * Uses a two-pass approach: first verify total availability, then extract,
-     * so partial extraction never needs to be rolled back.
-     */
+    /** 从玩家主背包汇总提取指定数量材料；先检查总数充足再扣除。 */
     private static ItemStack extractFromPlayerInventoryAggregated(ServerPlayer player, Ingredient ingredient, int count) {
-        // First pass: verify enough total items exist
         int total = 0;
         for (ItemStack stack : player.getInventory().items) {
             if (IngredientMatcher.test(ingredient, stack) && stack.getCount() > 0) {
@@ -456,7 +391,6 @@ public final class CraftPacketUtils {
         }
         if (total < count) return ItemStack.EMPTY;
 
-        // Second pass: extract with confidence
         ItemStack aggregated = ItemStack.EMPTY;
         int stillNeeded = count;
         for (ItemStack stack : player.getInventory().items) {
@@ -478,8 +412,6 @@ public final class CraftPacketUtils {
         }
         return ItemStack.EMPTY; // Unreachable — first pass verified sufficiency
     }
-
-    // ── ingredient extraction helpers ───────────────────────────
 
     @Nullable
     @SuppressWarnings("unchecked")
@@ -554,43 +486,17 @@ public final class CraftPacketUtils {
         return immutable;
     }
 
-    /**
-     * WR crystal infusion/ritual recipes: the crystal stays in the ritual block
-     * as a catalyst and must NOT be extracted from RS as a material.
-     * <p>
-     * Primary strategy: use the ritual's {@code getCrystalType(ItemStack)} which
-     * does {@code item instanceof CrystalItem} internally — the same check WR
-     * uses at runtime.
-     * <p>
-     * Fallback (no ritual available): detect crystal items by their class
-     * (CrystalItem / FracturedCrystalItem / PrecisionCrystalItem).
-     */
+    /** 过滤 WR 仪式/注魔中作为催化剂的水晶，并为奥术迭代器附魔配方补上隐式中心书。 */
     private static List<Ingredient> filterWRCrystal(Object recipe, List<Ingredient> ingredients) {
         String className = recipe.getClass().getName();
         boolean isWR = className.startsWith("mod.maxbogomol.wizards_reborn.");
-
-        // Only filter WR recipes; for everything else return unfiltered
         if (!isWR) return ingredients;
 
-        // WissenCrystallizerRecipe: fractured crystals are the actual
-        // consumed input materials, not catalysts. Do NOT strip them.
+        // 灵知结晶器里的碎裂水晶是真实消耗材料，不能过滤。
         if (className.endsWith("WissenCrystallizerRecipe")) return ingredients;
 
-        // ArcaneIteratorRecipe: crystal goes on a pedestal as a consumable
-        // input (the Arcane Iterator has no separate crystal block).
-        // Do NOT strip crystals — the delegate must extract and place them.
+        // 奥术迭代器的水晶作为消耗品放在基座上；附魔配方隐式需要中心槽的一本书。
         if (className.endsWith("ArcaneIteratorRecipe")) {
-            // Enchantment recipes (vanilla `enchantment` or WR `arcane_enchantment`)
-            // declare NO center item in their JSON `ingredients` — the enchant
-            // target book is a HIDDEN input the block entity reads from the center
-            // pedestal (getPedestals().get(0)) and skips during recipe matching
-            // (matches(..., skip=true) ignores container slot 0). RS never sees
-            // this requirement, so the plan tree omits the book and the executor
-            // (which places ingredient[i] on pedestals.get(i)) leaves the center
-            // empty, aborting the craft. Prepend a plain minecraft:book at index 0
-            // so it (a) shows in the plan tree as a required material and (b) lands
-            // on the center pedestal, with the real materials shifting to the
-            // surrounding pedestals (indices 1+) exactly as the machine expects.
             if (isArcaneIteratorEnchantRecipe(recipe)) {
                 List<Ingredient> withBook = new ArrayList<>(ingredients.size() + 1);
                 withBook.add(Ingredient.of(new ItemStack(Items.BOOK)));
@@ -605,10 +511,6 @@ public final class CraftPacketUtils {
         }
 
         Set<Item> crystalItems = new HashSet<>();
-
-        // CrystalRitualRecipe has getRitual(); CrystalInfusionRecipe has neither.
-        // For both, the crystal sits in a separate Crystal block as a catalyst
-        // and must NOT be extracted from RS as a material.
         Object ritual = null;
         Method getCrystalType = null;
         try {
@@ -626,7 +528,6 @@ public final class CraftPacketUtils {
         }
 
         if (getCrystalType != null && ritual != null) {
-            // Use the official WR API to identify crystal items
             for (Ingredient ing : ingredients) {
                 for (ItemStack is : ing.getItems()) {
                     try {
@@ -641,7 +542,6 @@ public final class CraftPacketUtils {
             }
         }
 
-        // Fallback: use CrystalHandler.getItems() — WR's official crystal registry
         if (crystalItems.isEmpty()) {
             try {
                 Class<?> handlerClass = Class.forName(
@@ -657,8 +557,6 @@ public final class CraftPacketUtils {
             }
         }
 
-        // Class-based detection — catches any WR crystal item regardless
-        // of recipe type (CrystalRitualRecipe, CrystalInfusionRecipe, etc.).
         if (crystalItems.isEmpty()) {
             try {
                 Class<?> crystalItemClass = Class.forName(
@@ -702,15 +600,7 @@ public final class CraftPacketUtils {
         return filtered;
     }
 
-    /**
-     * Crystal Infusion checks its inputs by item, while some generated recipe
-     * ingredients retain the NBT from the JEI display stack.  In particular,
-     * the gold-crown infusion accepts any {@code tarnished_helmet} state; the
-     * durability/attribute NBT is runtime state and is intentionally ignored.
-     * Keep this exception scoped to the known recipe and an ingredient whose
-     * candidates are all that one item, so other NBT-sensitive recipes remain
-     * unchanged.
-     */
+    /** 金冠注魔接受任意耐久/NBT 的 tarnished_helmet，规范化为按物品匹配。 */
     private static List<Ingredient> normalizeWRCrystalInfusionIngredients(
             Object recipe, List<Ingredient> ingredients) {
         if (!(recipe instanceof Recipe<?> r)
@@ -759,14 +649,7 @@ public final class CraftPacketUtils {
                     || new ResourceLocation("irons_spellbooks", "tarnished_helmet").equals(itemId));
     }
 
-    /**
-     * True when the recipe is a WR ArcaneIteratorRecipe that enchants the center
-     * book (vanilla {@code enchantment} or WR {@code arcane_enchantment}). These
-     * recipes need an implicit {@code minecraft:book} center input; crystal-ritual
-     * and static-output iterator recipes ({@code arcanum_lens}, trims, tools) do
-     * not. Uses WR's own {@code hasEnchantment}/{@code hasArcaneEnchantment} — not
-     * vanilla methods — so it is safe under SRG remapping.
-     */
+    /** 判断是否为需要隐式中心书的奥术迭代器附魔配方。 */
     private static boolean isArcaneIteratorEnchantRecipe(Object recipe) {
         try {
             Method hasEnch = Reflect.findMethod(
@@ -878,7 +761,6 @@ public final class CraftPacketUtils {
     private static List<Ingredient> tryExtractRitualBasedIngredients(Object recipe) {
         List<Ingredient> all = new ArrayList<>();
 
-        // Probe mainIngredient field (FA Ritual, generic ritual recipes)
         try {
             Field mainField = findAnyField(recipe.getClass(), "mainIngredient");
             if (mainField != null && Ingredient.class.isAssignableFrom(mainField.getType())) {
@@ -886,9 +768,8 @@ public final class CraftPacketUtils {
                 Ingredient main = (Ingredient) mainField.get(recipe);
                 if (main != null && !main.isEmpty()) all.add(main);
             }
-        } catch (Exception e) { /* skip — field structure may differ */ }
+        } catch (Exception e) { }
 
-        // Probe inputs field — list of objects each with an `ingredient` sub-field
         try {
             Field inputsField = findAnyField(recipe.getClass(), "inputs");
             if (inputsField != null && List.class.isAssignableFrom(inputsField.getType())) {
@@ -903,11 +784,11 @@ public final class CraftPacketUtils {
                                 Ingredient ing = (Ingredient) ingField.get(ri);
                                 if (ing != null && !ing.isEmpty()) all.add(ing);
                             }
-                        } catch (Exception e) { /* skip — input structure may differ */ }
+                        } catch (Exception e) { }
                     }
                 }
             }
-        } catch (Exception e) { /* skip — inputs field may not exist */ }
+        } catch (Exception e) { }
 
         return all.isEmpty() ? null : all;
     }
@@ -920,11 +801,7 @@ public final class CraftPacketUtils {
         return specs.stream().map(IngredientSpec::ingredient).collect(Collectors.toList());
     }
 
-    /**
-     * Like {@link #extractIngredients(Object)} but preserves the {@code count} field
-     * from {@code IngredientWithCount} objects (Malum, Lodestone, etc.).
-     * Falls back to {@code extractIngredients()} with count=1 for standard recipes.
-     */
+    /** 提取带数量的材料列表，优先使用已注册模组处理器，未命中再做反射探测。 */
     @Nullable
     @SuppressWarnings("unchecked")
     public static List<IngredientSpec> extractIngredientSpecs(Object recipe) {
@@ -943,7 +820,6 @@ public final class CraftPacketUtils {
         List<IngredientSpec> craftTweakerSpecs = tryExtractCraftTweakerSpecs(recipe);
         if (craftTweakerSpecs != null) return craftTweakerSpecs;
 
-        // Try registered handler first (explicit per-mod logic)
         if (recipe instanceof Recipe<?> r) {
             var handler = ModRecipeHandlers.claimFor(r).winner();
             if (handler != null) {
@@ -952,7 +828,6 @@ public final class CraftPacketUtils {
             }
         }
 
-        // Fallback probes for unrecognized recipe types
         List<IngredientSpec> result = tryExtractIngredientSpecsWithCount(recipe);
         if (result != null) return result;
 
@@ -1006,9 +881,7 @@ public final class CraftPacketUtils {
     }
 
     public static List<IngredientSpec> extractCraftingIngredientSpecs(CraftingRecipe recipe) {
-        // Some machine recipes implement CraftingRecipe only so JEI can display
-        // them.  Give their registered handler a chance to preserve semantics
-        // such as reusable catalysts before applying vanilla or script probes.
+        // 部分机器配方仅为了 JEI 展示才实现 CraftingRecipe，先交给已注册处理器保留催化剂等语义。
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         if (handler != null && handler.preferHandlerIngredients()) {
             List<IngredientSpec> handled = handler.getIngredients(recipe);
@@ -1025,12 +898,7 @@ public final class CraftPacketUtils {
                 .toList();
     }
 
-    /**
-     * Classify ordinary Forge crafting remainders without assuming that every
-     * item in a tag behaves like the first display candidate. Only an unchanged
-     * self-remainder is reusable across every execution; replacement containers
-     * and durability/NBT transformations still need per-execution accounting.
-     */
+    /** 仅当标签下所有候选项都原样返回自身时才视为可复用，否则按单次消耗计账。 */
     static DemandRole craftingDemandRole(Ingredient ingredient) {
         return craftingDemandRoleCache.computeIfAbsent(ingredient,
                 key -> craftingDemandRole(key, ItemStack::getCraftingRemainingItem));
@@ -1329,10 +1197,6 @@ public final class CraftPacketUtils {
         }
     }
 
-    /**
-     * Read the {@code count} field from an {@code IngredientWithCount} object.
-     * Returns {@code fallback} if the object is null or has no count field.
-     */
     public static int readIngredientCount(@Nullable Object iwcObj, int fallback) {
         if (iwcObj == null) return fallback;
         return Reflect.getIntField(iwcObj, "count").orElse(fallback);
@@ -1387,8 +1251,6 @@ public final class CraftPacketUtils {
         return Reflect.findField(clazz, name).orElse(null);
     }
 
-    // ── multi-block chain helper ──────────────────────────────────
-
     /**
      * 同步补齐普通合成中间物。实体机器和虚拟工作流必须由外层 DAG 统一规划，
      * 这里仅允许通用合成配方内联执行。
@@ -1409,8 +1271,7 @@ public final class CraftPacketUtils {
         }
         if (genericSteps.isEmpty()) return false;
 
-        player.sendSystemMessage(Component.translatable(
-                "rsi.generic.info.auto_crafting", genericSteps.size()));
+        CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", genericSteps.size());
         List<ResolutionStep> wrapped = new ArrayList<>(genericSteps.size());
         for (ResourceLocation id : genericSteps) {
             wrapped.add(new ResolutionStep(id, ModType.GENERIC,
@@ -1419,38 +1280,20 @@ public final class CraftPacketUtils {
         return executeCraftingSteps(player, wrapped, endpoint);
     }
 
-    // ── shared material extraction with auto-crafting ────────────
-
-    /**
-     * Try extracting from: altar binding → RS network → player inventory.
-     * If all fail and auto-crafting is enabled, resolve intermediates via CraftingResolver.
-     * Performs immediate extraction (backward-compatible).
-     */
+    /** 按绑定网络 → 玩家背包顺序提取材料，缺失且开启自动合成时尝试内联补齐中间品。 */
     public static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                      BlockPos altarPos, Ingredient ingredient, int count) {
         return ensureMaterialAvailable(player, altarDim, altarPos, ingredient, count, null, null);
     }
 
-    /**
-     * Ledger-aware variant: when {@code ledger} is non-null, reserves from the ledger
-     * (no physical extraction yet) and returns a copy suitable for slot placement.
-     * When ledger is null, performs immediate extraction as before.
-     *
-     * Auto-crafting fallback is executed inline (physical) in both modes because the
-     * intermediate items must exist in the network before extraction can proceed.
-     */
+    /** 带账本版本：ledger 非空时仅记账预留而不物理提取；内联补齐中间品仍即时写入存储。 */
     public static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                      BlockPos altarPos, Ingredient ingredient, int count,
                                                      @Nullable ExtractionLedger ledger) {
         return ensureMaterialAvailable(player, altarDim, altarPos, ingredient, count, ledger, null);
     }
 
-    /**
-     * Ledger-aware material lookup with an already resolved storage endpoint.
-     * Execution must reuse the endpoint selected while building the recursive
-     * plan; resolving again from the player's current terminal/inventory can
-     * lose wireless or otherwise non-held NetworkItem context.
-     */
+    /** 复用规划阶段选定的存储端点执行取料或账本预留，避免重新解析丢失无线终端上下文。 */
     public static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                      BlockPos altarPos, Ingredient ingredient, int count,
                                                      @Nullable ExtractionLedger ledger,
@@ -1491,13 +1334,11 @@ public final class CraftPacketUtils {
             }
             if (!reserved.isEmpty()) return reserved;
 
-            // Auto-craft fallback (inline vanilla or async multi-block)
             if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() && !ingredient.isEmpty()
                     && !candidates.isEmpty()) {
                 for (CraftStorageEndpoint candidate : candidates) {
                     if (!tryResolveGenericChainInline(player, candidate, ingredient, count)) continue;
-                    // The first reserve cached the network before this inline
-                    // craft inserted the requested intermediate stack.
+                    // 内联补齐写入了新中间品，需刷新账本缓存的网络快照后再预留。
                     ledger.invalidateNetworkSnapshot();
                     reserved = ledger.reserve(ingredient, count, candidate,
                             player, altarDim, altarPos);
@@ -1526,7 +1367,6 @@ public final class CraftPacketUtils {
         result = extractFromPlayerInventoryAggregated(player, ingredient, count);
         if (!result.isEmpty()) return result;
 
-        // Phase 2: auto-craft intermediates (inline vanilla or async multi-block)
         if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return ItemStack.EMPTY;
         if (ingredient.isEmpty()) return ItemStack.EMPTY;
         boolean crafted = false;
@@ -1537,11 +1377,10 @@ public final class CraftPacketUtils {
             break;
         }
         if (!crafted) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.auto_craft_failed"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.auto_craft_failed");
             return ItemStack.EMPTY;
         }
 
-        // Retry the selected endpoint after auto-crafting refreshed its inventory.
         for (CraftStorageEndpoint candidate : candidates) {
             MaterialSources.invalidateFor(player, candidate);
             result = candidate.extractMatching(player, ingredient, count, false)
@@ -1564,7 +1403,7 @@ public final class CraftPacketUtils {
         }
     }
 
-    /** Resolves the machine binding first, then the player's current/default endpoint. */
+    /** 优先解析机器绑定的存储端点，其次取玩家当前/默认端点。 */
     public static Optional<CraftStorageEndpoint> resolveEndpointForCraft(
             ServerPlayer player, @Nullable ResourceKey<Level> altarDim,
             @Nullable BlockPos altarPos) {
@@ -1591,13 +1430,7 @@ public final class CraftPacketUtils {
         return List.copyOf(endpoints);
     }
 
-    /**
-     * Adds estimated fuel to the material requirements for machines that
-     * consume burnable fuel items (CrockPot, vanilla furnaces, etc.).
-     * Fuel burn time varies by item (coal=1600t, stick=100t, etc.) so the
-     * exact count is an estimate.  One fuel item typically lasts for several
-     * crafts; we estimate conservatively.
-     */
+    /** 为需要燃烧燃料的机器估算燃料消耗并加入材料需求。 */
     public static void addFuelToMaterials(Map<Item, Long> itemAvailable,
                                            Map<Item, Ingredient> itemSource,
                                            Map<Item, Long> neededCounts,
@@ -1656,7 +1489,6 @@ public final class CraftPacketUtils {
                     return number.intValue();
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Fall through to known field names.
             }
         }
         for (String fieldName : List.of(
@@ -1670,7 +1502,6 @@ public final class CraftPacketUtils {
                     return number.intValue();
                 }
             } catch (IllegalAccessException | RuntimeException ignored) {
-                // Try the next known field name.
             }
         }
         return 200;

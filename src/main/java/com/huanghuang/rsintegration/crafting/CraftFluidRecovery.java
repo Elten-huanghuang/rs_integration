@@ -40,7 +40,7 @@ public final class CraftFluidRecovery {
             LOGGER.warn("[RSI] 流体退款开始暂存 owner={} network={}", owner, networkId);
         }
         if (first && player != null && !player.hasDisconnected()) {
-            player.sendSystemMessage(Component.translatable("rsi.fluid_recovery.pending"));
+            CraftChatNotifier.sendWarn(player, "rsi.fluid_recovery.pending");
         }
     }
 

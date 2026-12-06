@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
@@ -75,7 +76,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -85,11 +86,11 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         if (!(found instanceof CampfireCookingRecipe)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -216,7 +217,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
             }
         }
         if (!hasEmptySlot) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.farmersdelight.arcane_stove.full"));
             return false;
         }
@@ -265,7 +266,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
 
     private boolean tryStartSkillet(BlockEntity be, ItemStack input) {
         if (!isHeated(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.farmersdelight.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersdelight.no_heat"));
             return false;
         }
 

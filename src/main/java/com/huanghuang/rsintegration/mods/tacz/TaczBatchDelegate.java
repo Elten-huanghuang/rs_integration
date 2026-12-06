@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.tacz;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
@@ -32,7 +33,7 @@ public final class TaczBatchDelegate extends GenericBatchDelegate {
                 || AltarBindingRegistry.findBindingEntry(
                 player, level.dimension().location(), pos) == null
                 || !TaczWorkbenchCompatibility.accepts(level, pos, recipeId)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.unsupported_machine", recipeId));
             return false;
         }

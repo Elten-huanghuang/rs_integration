@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.moka;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
@@ -84,7 +85,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -94,7 +95,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null || YHKReflection.mokaRecipeClass == null || !YHKReflection.mokaRecipeClass.isInstance(found)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -308,7 +309,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
         if (be == null || !isMokaBE(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Moka] BE not found or not MokaBE at {} class={}",
                     myPos, be != null ? be.getClass().getName() : "null");
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -317,7 +318,7 @@ public final class MokaPotBatchDelegate extends AbstractBatchDelegate {
 
         if (!isHeated(be)) {
             RSIntegrationMod.LOGGER.debug("[RSI-Moka] Not heated at {}", myPos);
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
         }

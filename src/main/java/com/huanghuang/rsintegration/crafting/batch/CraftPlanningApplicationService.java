@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.PlanningCallbackException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
@@ -235,13 +236,12 @@ final class CraftPlanningApplicationService {
                 ? "rsi.plan.failure.no_bound_machine"
                 : CraftPlanDecisionRules.purePlanningFailureKey(result, availableItems);
         if (!"rsi.plan.failure.missing_materials".equals(key)) {
-            player.sendSystemMessage(Component.translatable(key));
+            CraftChatNotifier.sendError(player, key);
             return;
         }
         Component details =
                 CraftFailureMessages.pureMissingSummary(result.missing());
-        player.sendSystemMessage(Component.translatable(
-                "rsi.generic.error.missing_materials", details));
+        CraftChatNotifier.sendError(player, "rsi.generic.error.missing_materials", details);
     }
 
     static ModType modTypeForCachedExecution(Recipe<?> recipe) {
@@ -1291,9 +1291,9 @@ final class CraftPlanningApplicationService {
         CraftForcedRecipeOverrides.Resolution forcedResolution =
                 CraftForcedRecipeOverrides.resolve(player, forcedRecipes);
         if (!forcedResolution.valid()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player,
                     "rsi.generic.error.invalid_forced_recipe",
-                    forcedResolution.invalidKey(), forcedResolution.invalidRecipe()));
+                    forcedResolution.invalidKey(), forcedResolution.invalidRecipe());
             return;
         }
         Map<ResourceLocation, ResourceLocation> forcedOverrides =

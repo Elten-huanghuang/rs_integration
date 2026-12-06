@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -39,19 +40,17 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
                                              @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return false;
         }
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) found = FluidContainerCatalog.resolve(level, recipeId);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;
         }
         if (HistoryStagesCompat.isRecipeLocked(found, player)) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.generic.error.recipe_stage_missing"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_stage_missing");
             return false;
         }
         ModRecipeHandler resolvedHandler = ModRecipeHandlers.claimFor(found).winner();

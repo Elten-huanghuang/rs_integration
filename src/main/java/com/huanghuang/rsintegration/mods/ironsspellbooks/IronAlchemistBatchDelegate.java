@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -137,7 +138,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
                 outputStoragePreflightPassed &= canStoreOutput(storageEndpoint(), player, extra);
             }
             if (!outputStoragePreflightPassed) {
-                player.sendSystemMessage(Component.translatable("rsi.alchemist.error.fluid_storage_required"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.alchemist.error.fluid_storage_required"));
             }
         }
         if (!outputStoragePreflightPassed) return false;
@@ -461,7 +462,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
             ItemStack collected = collectFluid(tank, storageEndpoint(), player, result);
             if (collected.isEmpty()) {
                 if (!outputStorageWarningSent) {
-                    player.sendSystemMessage(Component.translatable("rsi.alchemist.error.fluid_storage_missing_output_kept"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.alchemist.error.fluid_storage_missing_output_kept"));
                     outputStorageWarningSent = true;
                 }
                 return ItemStack.EMPTY;

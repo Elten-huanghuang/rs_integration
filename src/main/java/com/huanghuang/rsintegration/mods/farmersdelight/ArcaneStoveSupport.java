@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -141,14 +142,14 @@ final class ArcaneStoveSupport {
             if (!accepted) fuelAccess.refund(cinder);
         }
 
-        player.sendSystemMessage(Component.translatable(
+        CraftChatNotifier.sendError(player, Component.translatable(
                 "rsi.farmersdelight.arcane_stove.fuel_missing"));
         return false;
     }
 
     private static void sendFuelTooShort(ServerPlayer player, BlockEntity blockEntity,
                                          int requiredTicks) {
-        player.sendSystemMessage(Component.translatable(
+        CraftChatNotifier.sendError(player, Component.translatable(
                 "rsi.farmersdelight.arcane_stove.fuel_too_short",
                 Math.max(1, (requiredTicks + 19) / 20),
                 Math.max(0, remainingBurnTicks(blockEntity) / 20)));

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -355,8 +356,7 @@ public final class GenericCraftPacket {
             context.setPacketHandled(true);
             return;
         }
-        // Supplementary: catch fake players that extend ServerPlayer directly
-        // without implementing FakePlayer (some mods do this).
+        // 拦截未实现 FakePlayer 但直接继承 ServerPlayer 的假人。
         if (player.getServer() != null
                 && player.getServer().getPlayerList().getPlayer(player.getUUID()) != player) {
             RSIntegrationMod.LOGGER.warn("[RSI-Generic] handle() DROP: not in player list (fake?), recipeId={}", packet.recipeId);
@@ -367,7 +367,7 @@ public final class GenericCraftPacket {
             RSIntegrationMod.debug("[RSI-Generic] handle() DROP: rate-limited, recipeId={} player={}",
                     packet.recipeId, player.getGameProfile().getName());
             Component message = Component.translatable("rsi.plan.failure.request_pending");
-            player.sendSystemMessage(message);
+            CraftChatNotifier.sendWarn(player, message);
             context.enqueueWork(() -> PlanningProgressServer.failDirect(
                     player, packet.requestId, packet.recipeId, message));
             context.setPacketHandled(true);

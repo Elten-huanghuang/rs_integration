@@ -159,11 +159,13 @@ public final class CraftFailureScreen extends Screen {
 
     private void refreshLines() {
         List<Component> lines = new ArrayList<>();
-        if (exportStatus != null) lines.add(exportStatus);
-        lines.add(Component.translatable("rsi.diagnostic.export_directory", exportDirectory.toString())
-                .withStyle(ChatFormatting.GRAY));
-        lines.add(Component.empty());
-        if (report.size() > 1) lines.addAll(report.subList(1, report.size()));
+        if (exportStatus != null) {
+            lines.add(exportStatus);
+            lines.add(Component.empty());
+        }
+        int start = report.size() > 1 ? 1 : 0;
+        if (start < report.size() && report.get(start).getString().isEmpty()) start++;
+        if (start < report.size()) lines.addAll(report.subList(start, report.size()));
         int wrapW = Math.max(60, bodyWidth - 22);
         wrapped = lines.stream().flatMap(line -> line.getString().isEmpty()
                 ? Stream.of(FormattedCharSequence.EMPTY)
@@ -179,7 +181,9 @@ public final class CraftFailureScreen extends Screen {
         var client = minecraft;
         boolean remote = !client.hasSingleplayerServer();
         Path gameDir = client.gameDirectory.toPath();
-        String plainReport = CraftFailureReport.plainText(report);
+        // 导出始终包含完整技术细节与 NBT，不受界面简洁/详细开关影响。
+        String plainReport = CraftFailureReport.plainText(
+                CraftFailureReport.technicalLines(snapshot, target, context));
         String recipe = snapshot.nodes().stream().filter(node -> !target.isEmpty()
                         && node.displayOutput().is(target.getItem()))
                 .reduce((first, last) -> last).map(CraftProgressSnapshot.NodeProgress::recipeId).orElse("");

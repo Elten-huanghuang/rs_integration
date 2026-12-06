@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.ferment;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
@@ -95,7 +96,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -105,7 +106,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null || YHKReflection.simpleFermentationRecipeClass == null || !YHKReflection.simpleFermentationRecipeClass.isInstance(found)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -203,7 +204,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         if (be == null || !isFermentationBE(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Ferment] BE not found or not FermentBE at {} class={}",
                     myPos, be != null ? be.getClass().getName() : "null");
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -212,7 +213,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
 
         SimpleContainer itemHandler = getItemHandler(be);
         if (itemHandler == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -231,7 +232,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-Ferment] Inventory not empty, refusing to start recipe={} slot={} item={}",
                         recipe.getId(), i, itemHandler.getItem(i));
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
                 forceChunkLoad(false);
                 return false;
             }
@@ -280,7 +281,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         IFluidHandler fluidHandler = getFluidHandler(be);
         FluidStack requiredInputFluid = inputFluidMaterial.fluid();
         if (fluidHandler == null && !requiredInputFluid.isEmpty()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.machine_valid_failed", recipe.getId()));
             forceChunkLoad(false);
             return false;
@@ -293,7 +294,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
                     ? !tankFluid.isEmpty() && tankFluid.getFluid() != Fluids.WATER
                     : !tankFluid.isEmpty();
             if (wrongExistingFluid) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_valid_failed", recipe.getId()));
                 forceChunkLoad(false);
                 return false;
             }
@@ -386,7 +387,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             for (int i = 0; i < snapshot.length; i++) itemHandler.setItem(i, snapshot[i]);
             rollbackOwnedInputFluid(fluidHandler);
             notifyTile(be);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.youkaishomecoming.ferment_unsafe_output", recipe.getId()));
             forceChunkLoad(false);
             return false;
@@ -1034,7 +1035,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
         }
         if (storageEndpoint() == null && storageEndpoint() == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Ferment] No network, cannot get water");
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
             return false;
         }
 
@@ -1044,7 +1045,7 @@ public final class FermentationTankBatchDelegate extends AbstractBatchDelegate {
             be.setChanged();
             return true;
         }
-        player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
+        CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.ferment_water_warning"));
         return false;
     }
 

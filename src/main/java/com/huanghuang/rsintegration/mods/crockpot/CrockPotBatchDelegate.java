@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -77,7 +78,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -92,7 +93,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -101,7 +102,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
         if (!(level.getBlockEntity(pos) instanceof CrockPotBlockEntity pot) || pot.isCooking()) return false;
         if (pot.getPotLevel() < recipeMinTier) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.crockpot.error.pot_level_too_low", recipeMinTier, pot.getPotLevel()));
             return false;
         }
@@ -166,10 +167,10 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                 // 固定原料允许补产；补位按规划选定的库存身份预留。
                 var plan = CrockPotCategoryPlanning.solve(categoryContext());
                 if (plan == null) {
-                    player.sendSystemMessage(Component.translatable("rsi.crockpot.error.food_values"));
-                    String blocked = buildBlockedCategoriesMessage();
-                    if (!blocked.isEmpty()) {
-                        player.sendSystemMessage(Component.literal(blocked));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.crockpot.error.food_values"));
+                    Component blocked = buildBlockedCategoriesMessage();
+                    if (blocked != null) {
+                        CraftChatNotifier.sendError(player, blocked);
                     }
                     return false;
                 }
@@ -297,7 +298,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         // 燃料单独结算。提前补足所需数量，避免短效燃料烧完后停煮。
         boolean fuelReady = topUpFuel(itemHandler);
         if (!fuelReady && !pot.isBurning()) {
-            player.sendSystemMessage(Component.translatable("rsi.crockpot.no_fuel"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.crockpot.no_fuel"));
             return rollbackRejectedStart(pot);
         }
         be.setChanged();
@@ -384,18 +385,19 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     /** 列出上限为零、不允许加入的食材属性。 */
-    private String buildBlockedCategoriesMessage() {
-        String[] names = {"MEAT", "MONSTER", "FISH", "EGG", "FRUIT",
-                "VEGGIE", "DAIRY", "SWEETENER", "FROZEN", "INEDIBLE"};
-        StringBuilder sb = new StringBuilder();
+    @Nullable
+    private Component buildBlockedCategoriesMessage() {
+        String[] keys = {"meat", "monster", "fish", "egg", "fruit",
+                "veggie", "dairy", "sweetener", "frozen", "inedible"};
+        var list = Component.empty();
+        int count = 0;
         for (int c = 0; c < CrockPotRecipeHandler.CAT_COUNT; c++) {
             if (catMaxs[c] <= 0.001f) {
-                if (!sb.isEmpty()) sb.append(", ");
-                sb.append(names[c]).append("=0");
+                if (count++ > 0) list.append(", ");
+                list.append(Component.translatable("rsi.crockpot.category." + keys[c]));
             }
         }
-        if (sb.length() == 0) return "";
-        return "§7Blocked (max=0): " + sb;
+        return count == 0 ? null : Component.translatable("rsi.crockpot.error.blocked_categories", list);
     }
 
     private List<IngredientSpec> getIngredients() {

@@ -17,6 +17,8 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -446,18 +448,19 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
                 drainingTicks = 0;
             }
             MachineOperation.CraftObservation observation;
-            try {
-                observation = operation.poll(observeLevel);
-            } catch (Throwable error) {
-                // A broken optional-mod delegate must fail its node cleanly.  In
-                // particular, never let a null ServerLevel from a cross-dimension
-                // machine abort the whole graph worker thread.
-                failureReason = "machine observation crashed: "
-                        + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
-                failureCode = CraftFailureCode.INTERNAL_ERROR;
-                RSIntegrationMod.LOGGER.error(
-                        "[RSI] Graph node {} observation failed", nodeId, error);
-                return ConcurrentNodeExecutor.Observation.FAILED;
+            Component capturedObserveError;
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+                try {
+                    observation = operation.poll(observeLevel);
+                } catch (Throwable error) {
+                    failureReason = "machine observation crashed: "
+                            + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+                    failureCode = CraftFailureCode.INTERNAL_ERROR;
+                    RSIntegrationMod.LOGGER.error(
+                            "[RSI] Graph node {} observation failed", nodeId, error);
+                    return ConcurrentNodeExecutor.Observation.FAILED;
+                }
+                capturedObserveError = capture.firstError();
             }
             if (delegate instanceof ParallelCraftGroup group) {
                 if (group.isWaitingForLeasedMachine()) waitTicks = 0;
@@ -475,7 +478,10 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
                 }
             }
             if (observation.phase() == MachineOperation.CraftPhase.FAILED) {
-                failureReason = observation.detail();
+                String rawDetail = observation.detail();
+                failureReason = CraftFailureUserReason.extract(rawDetail).userReason() != null
+                        ? rawDetail
+                        : CraftFailureUserReason.encode(capturedObserveError, rawDetail);
                 failureCode = CraftFailureCode.UNKNOWN;
                 return ConcurrentNodeExecutor.Observation.FAILED;
             }

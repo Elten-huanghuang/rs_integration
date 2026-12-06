@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
@@ -242,7 +243,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         materials.forEach(stack -> remaining.add(stack.copy()));
         if (!validateExecutionContext(player) || materials.size() != required.size()) return false;
         if (!recoverOldContents(player)) {
-            player.sendSystemMessage(Component.translatable("rsi.wr.alchemy.error.recovery_storage"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.alchemy.error.recovery_storage"));
             return false;
         }
         if (!idle() || !canStoreFluid(player)) return false;

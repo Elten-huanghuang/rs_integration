@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerPlanTarget;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressOverlay;
@@ -331,14 +332,12 @@ public final class CraftingPlanScreen extends Screen {
         // 新数量尚未发出时，旧请求的响应不能覆盖当前输入。
         if (responseRequests.refreshScheduled()) return true;
         if (newPlan.recipeId() == null || newPlan.recipeId().isEmpty()) {
-            if (minecraft != null && minecraft.player != null) {
-                List<Component> warnings = displayWarnings(newPlan);
-                if (!warnings.isEmpty()) {
-                    minecraft.player.displayClientMessage(warnings.get(0), false);
-                }
+            List<Component> warnings = displayWarnings(newPlan);
+            if (!warnings.isEmpty()) {
+                CraftClientChat.sendError(warnings.get(0));
             }
             rollbackPendingCandidateSwitch();
-            reopenPendingCandidates(displayWarnings(newPlan));
+            reopenPendingCandidates(warnings);
             updateConfirmButton();
             return true;
         }
@@ -348,12 +347,10 @@ public final class CraftingPlanScreen extends Screen {
         if (externalRequest == null && PlanPreviewDecision.keepCurrentPlan(
                 plan, newPlan, pendingCandidateSwitch != null || pendingMaterialChoice != null)) {
             responseRequests.requireRetry();
-            if (minecraft != null && minecraft.player != null) {
-                List<Component> warnings = displayWarnings(newPlan);
-                minecraft.player.displayClientMessage(warnings.isEmpty()
-                        ? Component.translatable("rsi.plan.status_fail")
-                        : warnings.get(0), false);
-            }
+            List<Component> warnings = displayWarnings(newPlan);
+            CraftClientChat.sendError(warnings.isEmpty()
+                    ? Component.translatable("rsi.plan.status_fail")
+                    : warnings.get(0));
             rollbackPendingCandidateSwitch();
             reopenPendingCandidates(displayWarnings(newPlan));
             updateConfirmButton();

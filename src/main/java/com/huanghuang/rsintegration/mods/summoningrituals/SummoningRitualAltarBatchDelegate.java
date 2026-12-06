@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.summoningrituals;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.ModType;
@@ -122,7 +123,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
 
     private boolean fail(String detail, String messageKey) {
         validationFailure = detail;
-        if (player != null) player.sendSystemMessage(Component.translatable(messageKey));
+        if (player != null) CraftChatNotifier.sendError(player, Component.translatable(messageKey));
         return false;
     }
 
@@ -192,18 +193,18 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
         useSharedLedger(sharedLedger);
         ServerLevel level = resolveMachineLevel(player);
         if (level == null || altarPos == null || !level.isLoaded(altarPos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         BlockEntity blockEntity = level.getBlockEntity(altarPos);
         IItemHandler handler = blockEntity == null ? null : itemHandler(blockEntity);
         if (!SummoningRitualInventoryOps.valid(handler)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.summoning_rituals.error.no_item_handler"));
             return false;
         }
         if (!sameSnapshot(handler, preparedSnapshot)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendWarn(player, Component.translatable(
                     "rsi.summoning_rituals.error.inventory_changed"));
             return false;
         }
@@ -211,13 +212,13 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                 handler, catalyst, recipeInputs, preparedExecutions);
         List<PreparedMaterial> orderedMaterials = orderPreparedMaterials(materials, currentMissing, catalyst);
         if (orderedMaterials == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.summoning_rituals.error.material_reservation"));
             return false;
         }
         missingMaterials = currentMissing;
         if ((!orderedMaterials.isEmpty() || hasConflictingItems(handler)) && !hasStorageAccess()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.network_unavailable"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.network_unavailable"));
             return false;
         }
 
@@ -252,7 +253,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                         "[RSI-SummoningRituals] Altar insertion incomplete recipe={} slotRole={} remainder={}x{}",
                         recipe.getId(), spec.role(), remainder.getItem(), remainder.getCount());
                 rollbackPreparedItems(handler);
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.summoning_rituals.error.insert_failed"));
                 return false;
             }
@@ -299,7 +300,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
         List<ItemStack> preview = SummoningRitualInventoryOps.extractSlot(handler, slot, true);
         for (ItemStack stack : preview) {
             if (!insertIntoStorage(player, stack, true).isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.summoning_rituals.error.recycle_full"));
                 return false;
             }
@@ -323,7 +324,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                             altarPos, slot, restoreRemainder.getItem(), restoreRemainder.getCount());
                 }
             }
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.summoning_rituals.error.recycle_full"));
             return false;
         }
@@ -346,7 +347,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
         }
         // 完整投料即完成准备。仪式启动后原模组会关闭 ITEM_HANDLER，
         // 不能将运行中的接口关闭当成投料失败，也不能触发材料回滚。
-        player.sendSystemMessage(Component.translatable(
+        CraftChatNotifier.sendSuccess(player, Component.translatable(
                 "rsi.summoning_rituals.prepared"));
         return doneObservation();
     }

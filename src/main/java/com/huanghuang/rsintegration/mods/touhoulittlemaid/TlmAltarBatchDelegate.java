@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.touhoulittlemaid;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
@@ -114,13 +115,13 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         if (TLMReflection.altarBEClass == null || TLMReflection.blockAltarClass == null) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Touhou Little Maid"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Touhou Little Maid"));
             return false;
         }
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myDim = level.dimension();
@@ -128,12 +129,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
 
         if (!level.isLoaded(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !TLMReflection.altarBEClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.altar_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.altar_not_found"));
             return false;
         }
         this.altar = be;
@@ -153,12 +154,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         try {
             Object storageState = Reflect.getMethodOrThrow(TLMReflection.altarBEClass, "getStorageState", "getStorageState").invoke(altar);
             if (storageState == null) {
-                player.sendSystemMessage(Component.translatable("rsi.tlm.error.multiblock_incomplete"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.multiblock_incomplete"));
                 return false;
             }
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage state check failed", e);
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.multiblock_incomplete"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.multiblock_incomplete"));
             return false;
         }
 
@@ -174,7 +175,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         // Verify recipe type -- reject non-altar TLM recipes (e.g. maid crafting)
         if (this.recipe != null && TLMReflection.altarRecipeClass != null && !TLMReflection.altarRecipeClass.isInstance(this.recipe)) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] validateAndInit: recipe {} is not an AltarRecipe", recipeId);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.wrong_recipe_type_detail",
                     recipeId, "AltarRecipe", this.recipe.getClass().getSimpleName()));
             return false;
@@ -189,7 +190,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Failed to get storage positions", e);
         }
         if (storagePositions == null || storagePositions.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.multiblock_incomplete"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.multiblock_incomplete"));
             return false;
         }
 
@@ -203,7 +204,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                     new Class<?>[0]).map(l -> (List<BlockPos>) l).orElse(null);
             if (allBlockPositions != null && !allBlockPositions.isEmpty()) {
                 if (allBlockPositions.stream().anyMatch(bp -> !level.hasChunkAt(bp))) {
-                    player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
                     return false;
                 }
                 int targetY = myPos.getY() - 2;
@@ -266,7 +267,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         this.storageBlockEntities = new ArrayList<>();
         for (BlockPos p : storagePositions) {
             if (!level.hasChunkAt(p)) {
-                player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
                 return false;
             }
             BlockEntity storageBe = level.getBlockEntity(p);
@@ -282,7 +283,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
 
         // Reject if any storage handler has items -- another task may be running.
         if (!checkAllHandlersEmpty(player)) {
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.handler_not_empty"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.handler_not_empty"));
             return false;
         }
 
@@ -293,7 +294,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (current != null && current < powerCost) {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Power insufficient at bind time: have {} need {}",
                         current, powerCost);
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendWarn(player, Component.translatable(
                         "rsi.tlm.warn.insufficient_power_bind",
                         String.format("%.1f", current), String.format("%.1f", powerCost)));
                 // Don't block binding -- just warn so the player knows why it
@@ -359,7 +360,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -474,7 +475,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -670,13 +671,13 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
 
         Float current = readCurrentPower(player);
         if (current == null) {
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.no_power"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.no_power"));
             return false;
         }
 
         if (current < cost) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Insufficient power: have {} need {}", current, cost);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.tlm.error.insufficient_power",
                     String.format("%.1f", current), String.format("%.1f", cost)));
             return false;
@@ -701,7 +702,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         Float current = readCurrentPower(player);
         float cost = readPowerCost();
         if (current == null) {
-            player.sendSystemMessage(Component.translatable("rsi.tlm.error.no_power"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.no_power"));
             return false;
         }
         // Shared graph execution starts this delegate repeatedly for one
@@ -717,7 +718,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         ItemStack reserved = targetLedger.reserveExactAcrossNetworkAndInventory(
                 new ItemStack(item), needed, storageEndpoint(), player);
         if (reserved.isEmpty()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.tlm.error.insufficient_power",
                     String.format("%.1f", current), String.format("%.1f", cost)));
             return false;

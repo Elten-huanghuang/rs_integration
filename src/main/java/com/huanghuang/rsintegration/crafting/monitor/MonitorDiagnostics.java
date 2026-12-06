@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureDiagnosis;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
@@ -113,29 +114,17 @@ public record MonitorDiagnostics(Kind kind, Reason reason, int count, Set<String
     }
 
     public Component advice() {
-        String advice = switch (reason) {
-            case WAITING_MATERIALS -> "materials";
-            case MACHINE_BUSY, OPERATION_BUDGET, RESOURCE_CONFLICT -> "queue";
-            case CHUNK_UNLOADED -> "chunk";
-            case NO_BOUND_MACHINE -> "binding";
-            case NETWORK_UNAVAILABLE -> "network";
-            case INPUT_CONFLICT -> "input";
-            case SPECIAL_RESOURCE_INSUFFICIENT -> "resource";
-            case MATERIAL_EXTRACTION_FAILED -> "extraction";
-            case START_REJECTED -> "start";
-            case OUTPUT_MISSING, PRODUCTION_TARGET_UNMET -> "output";
-            case CONTRACT_INCOMPATIBLE -> "compatibility";
-            case TIMEOUT -> "timeout";
-            default -> switch (kind) {
-                case DEPENDENCIES -> "materials";
-                case RUNNING -> "running";
-                case STOPPING -> "stopping";
-                case SUCCEEDED, CANCELLED -> "finished";
-                case PREPARING -> "preparing";
-                default -> "unknown";
-            };
+        if (reason != Reason.NONE) {
+            return Component.translatable(CraftFailureDiagnosis.hintKey(reason));
+        }
+        return switch (kind) {
+            case DEPENDENCIES -> Component.translatable("rsi.monitor.advice.materials");
+            case RUNNING -> Component.translatable("rsi.monitor.advice.running");
+            case STOPPING -> Component.translatable("rsi.monitor.advice.stopping");
+            case SUCCEEDED, CANCELLED -> Component.translatable("rsi.monitor.advice.finished");
+            case PREPARING -> Component.translatable("rsi.monitor.advice.preparing");
+            default -> Component.translatable(CraftFailureDiagnosis.hintKey(Reason.UNKNOWN));
         };
-        return Component.translatable("rsi.monitor.advice." + advice);
     }
 
     public List<Component> tooltip(CraftProgressSnapshot snapshot) {

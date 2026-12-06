@@ -32,14 +32,14 @@ class MonitorDiagnosticsTest extends BootstrapTest {
         assertEquals(1, diagnostics.count());
         assertEquals(List.of(MonitorDiagnostics.Kind.ATTENTION, MonitorDiagnostics.Kind.QUEUED, MonitorDiagnostics.Kind.DEPENDENCIES),
                 diagnostics.groups().stream().map(MonitorDiagnostics.Group::kind).toList());
-        assertEquals("rsi.monitor.advice.binding", key(diagnostics.advice()));
+        assertEquals("rsi.diagnostic.hint.binding", key(diagnostics.advice()));
     }
 
     @Test void normalDependenciesAndSharedMachineQueuesAreNotClassifiedAsFailures() {
         var busy = MonitorDiagnostics.from(snapshot(Result.WAITING, List.of(
                 node(1, NodeState.READY, Reason.MACHINE_BUSY)), 1));
         assertEquals(MonitorDiagnostics.Kind.QUEUED, busy.kind());
-        assertEquals("rsi.monitor.advice.queue", key(busy.advice()));
+        assertEquals("rsi.diagnostic.hint.busy", key(busy.advice()));
         var dependencies = MonitorDiagnostics.from(snapshot(Result.RUNNING, List.of(
                 node(1, NodeState.BLOCKED, Reason.NONE),
                 node(2, NodeState.BLOCKED, Reason.WAITING_MATERIALS)), 2));
@@ -76,7 +76,7 @@ class MonitorDiagnosticsTest extends BootstrapTest {
                 Result.FAILED, Reason.NETWORK_UNAVAILABLE, 0, 10, 0, null);
         var diagnostics = MonitorDiagnostics.from(snapshot);
         assertEquals(MonitorDiagnostics.Kind.ATTENTION, diagnostics.kind());
-        assertEquals("rsi.monitor.advice.network", key(diagnostics.advice()));
+        assertEquals("rsi.diagnostic.hint.network", key(diagnostics.advice()));
         assertTrue(diagnostics.focusKeys().isEmpty());
         assertEquals("rsi.monitor.timing_unknown", key(MonitorDiagnostics.timingLabel(snapshot)));
     }

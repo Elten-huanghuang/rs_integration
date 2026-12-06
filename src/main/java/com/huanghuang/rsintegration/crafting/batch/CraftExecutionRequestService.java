@@ -7,7 +7,9 @@ import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
@@ -163,7 +165,7 @@ final class CraftExecutionRequestService {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dimension, player);
         var specs = CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                 MaterialAccess.EXTERNAL, recipe, target, endpoint, player, level, CrockPotInventory.planningSlots(level, position)));
-        if (specs == null) player.sendSystemMessage(Component.translatable("rsi.crockpot.error.food_values"));
+        if (specs == null) CraftChatNotifier.sendError(player, Component.translatable("rsi.crockpot.error.food_values"));
         return specs;
     }
 
@@ -179,7 +181,7 @@ final class CraftExecutionRequestService {
         ModType terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.plan.failure.planning_cancelled"));
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Generic] Refusing preview without material flow recipe={}", recipeId);
@@ -190,7 +192,7 @@ final class CraftExecutionRequestService {
         ItemStack recipeOutput = resolveCachedRecipeOutput(
                 recipe, player.serverLevel().registryAccess(), targetOutput);
         if (recipeOutput.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.plan.failure.planning_cancelled"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.plan.failure.planning_cancelled"));
             return true;
         }
         ResolutionStep terminalStep = terminalType == ModType.GENERIC
@@ -217,7 +219,7 @@ final class CraftExecutionRequestService {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Generic] Cannot start cached crafting graph for {}",
                     recipeId, exception);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.progress.reason.internal_error"));
             return true;
         }
@@ -255,7 +257,7 @@ final class CraftExecutionRequestService {
                             forcedOverrides, true, typedResolverBudgetMs(),
                             new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput), materialLocks);
         } catch (CraftingPlanningTimeoutException timeout) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.preparation.failed", recipeId.toString()));
             return false;
         }
@@ -274,11 +276,11 @@ final class CraftExecutionRequestService {
                 if (unresolvedIntermediate == null) {
                     unresolvedIntermediate = Component.translatable("rsi.plan.unknown_item");
                 }
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.preparation.blocked", unresolvedIntermediate));
                 return false;
             }
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.preparation.none", recipeId.toString(),
                     stillMissing == null ? Component.literal("-") : stillMissing));
             return false;
@@ -394,7 +396,7 @@ final class CraftExecutionRequestService {
         CraftForcedRecipeOverrides.Resolution forcedResolution =
                 CraftForcedRecipeOverrides.resolve(player, forcedRecipes);
         if (!forcedResolution.valid()) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.invalid_forced_recipe",
                     forcedResolution.invalidKey(), forcedResolution.invalidRecipe()));
             return;
@@ -404,21 +406,21 @@ final class CraftExecutionRequestService {
 
         Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), recipeId);
         if (recipe == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return;
         }
         if (safePreferences.excludes(recipeId)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.plan.failure.recipe_excluded"));
             return;
         }
         if (HistoryStagesCompat.isRecipeLocked(recipe, player)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_stage_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_stage_missing"));
             return;
         }
         if (recipe instanceof CraftingRecipe craftingRecipe
                 && !CraftPacketUtils.isCraftingRecipeAvailable(craftingRecipe, player)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_stage_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_stage_missing"));
             return;
         }
         ModType modType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
@@ -437,16 +439,14 @@ final class CraftExecutionRequestService {
             ItemStack validated = ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput);
             specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, targetOutput);
             if (validated.isEmpty() || specs.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.unsupported_machine", recipe.getClass().getSimpleName()));
+                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                 return;
             }
         } else if (goetyDynamic) {
             ItemStack validated = GoetyDynamicRitualRecipe.validatedOutput(recipe, targetOutput);
             specs = GoetyDynamicRitualRecipe.buildMaterials(recipe, targetOutput);
             if (validated.isEmpty() || specs.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.unsupported_machine", recipe.getClass().getSimpleName()));
+                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                 return;
             }
         } else {
@@ -460,7 +460,7 @@ final class CraftExecutionRequestService {
         if (specs == null || specs.isEmpty()) {
             // 纯类别配方可没有固定原料，选定库存端点和机器后才能求解。
             if (!CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.no_ingredients"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_ingredients"));
                 return;
             }
             specs = new ArrayList<>();
@@ -481,7 +481,7 @@ final class CraftExecutionRequestService {
         if (!partialPreparation && repeatCount > 1
                 && GoetyRecipeHandler
                 .requiresManualConfirmation(recipe)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.goety.error.manual_single_only"));
             return;
         }
@@ -496,15 +496,15 @@ final class CraftExecutionRequestService {
             String bindingTypeId = modType != null
                     ? modType.id()
                     : CraftExecutionPolicy.isSmithingRecipe(recipe) ? "smithing" : "unknown";
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.generic.error.no_bound_machine", bindingTypeId));
+            CraftChatNotifier.sendError(player,
+                    "rsi.generic.error.no_bound_machine", SharedText.machineTypeName(bindingTypeId));
             return;
         }
         if (!partialPreparation && modType != null && modType.isVirtual()) {
             ModRecipeHandler virtualHandler = ModRecipeHandlers.claimFor(recipe).winner();
             if (virtualHandler == null || virtualHandler.modType(recipe) != modType
                     || !virtualHandler.isAvailableForPlanning(recipe, player)) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.execution_context", recipeId));
                 return;
             }
@@ -523,7 +523,7 @@ final class CraftExecutionRequestService {
                         "[RSI-Storage] selected reference unavailable; refusing backend fallback backend={} id={} player={}",
                         storageReference.backendId(), storageReference.networkId(),
                         player.getGameProfile().getName());
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.network_unavailable"));
                 return;
             }
@@ -605,12 +605,12 @@ final class CraftExecutionRequestService {
         // input graph, so the requested recipe can never be executed here.
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.auto_craft_disabled"));
                 return;
             }
             if (storageEndpoint == null) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.network_unavailable"));
                 return;
             }
@@ -625,7 +625,7 @@ final class CraftExecutionRequestService {
                     CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
                     recipe, specs, preparationOutput, repeatCount);
             if (preparationSpecs.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.preparation.none", recipeId.toString(), "-"));
                 return;
             }
@@ -642,7 +642,7 @@ final class CraftExecutionRequestService {
                 player, recipeId, forcedRecipes, repeatCount, targetOutput, modType,
                 dim, pos, executionStorageReference, materialLocks, confirmedPreviewRequestId, inferMode);
         if (cachedPreview.rejected()) {
-            player.sendSystemMessage(Component.translatable(cachedPreview.rejectionKey()));
+            CraftChatNotifier.sendError(player, Component.translatable(cachedPreview.rejectionKey()));
             if (refreshQuote != null && RegisteredMaterialSources.QUOTE_CHANGED.equals(cachedPreview.rejectionKey())) {
                 refreshQuote.run();
             }
@@ -755,7 +755,7 @@ final class CraftExecutionRequestService {
                             physicalPureQueued, storageEndpoint != null,
                             forcedRecipes.size(),
                             effectiveDim, effectivePos);
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missing)));
                     return;
                 }
@@ -773,9 +773,7 @@ final class CraftExecutionRequestService {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-Craft] terminal graph composition failed recipe={} reason={}",
                             recipeId, exception.getMessage());
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.generic.error.unsupported_machine",
-                            recipe.getClass().getSimpleName()));
+                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                 }
                 return;
             }
@@ -839,7 +837,7 @@ final class CraftExecutionRequestService {
                 boolean physicalSteps = allSteps.stream().anyMatch(
                         step -> step.modType() != ModType.GENERIC);
                 if (physicalSteps && storageEndpoint == null) {
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.network_unavailable"));
                     return;
                 }
@@ -860,9 +858,7 @@ final class CraftExecutionRequestService {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-Craft] pre-resolved terminal graph composition failed recipe={} reason={}",
                             recipeId, exception.getMessage());
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.generic.error.unsupported_machine",
-                            recipe.getClass().getSimpleName()));
+                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                     return;
                 }
             }
@@ -912,7 +908,7 @@ final class CraftExecutionRequestService {
                         step -> step.modType() != ModType.GENERIC);
                 ResolutionStep terminalStep = CraftTerminalSteps.genericTerminalStep(recipeId, repeatCount);
                 if (physicalSteps && storageEndpoint == null) {
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.network_unavailable"));
                     return;
                 }
@@ -931,9 +927,7 @@ final class CraftExecutionRequestService {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-Craft] crafting terminal graph composition failed recipe={} reason={}",
                             recipeId, exception.getMessage());
-                    player.sendSystemMessage(Component.translatable(
-                            "rsi.generic.error.unsupported_machine",
-                            recipe.getClass().getSimpleName()));
+                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                     return;
                 }
             }
@@ -943,7 +937,7 @@ final class CraftExecutionRequestService {
                     RSIntegrationMod.LOGGER.warn("[RSI-Generic] Unified resolver failed for {}: planSteps={} missing={}",
                             recipeId, planSteps != null ? planSteps.size() : "null", missingCheck);
                 }
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missingCheck)));
                 return;
             }
@@ -958,8 +952,8 @@ final class CraftExecutionRequestService {
                 && (effectiveDim == null || effectivePos == null)) {
             CraftMachineBindingSupport.logBindingRejection("execute-context", player, recipe, modType,
                     effectiveDim, effectivePos);
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.generic.error.no_bound_machine", modType.id()));
+            CraftChatNotifier.sendError(player,
+                    "rsi.generic.error.no_bound_machine", SharedText.machineTypeName(modType.id()));
             return;
         }
 
@@ -1032,7 +1026,7 @@ final class CraftExecutionRequestService {
                     boolean physicalSteps = interSteps.stream().anyMatch(
                             step -> step.modType() != ModType.GENERIC);
                     if (physicalSteps && storageEndpoint == null) {
-                        player.sendSystemMessage(Component.translatable(
+                        CraftChatNotifier.sendError(player, Component.translatable(
                                 "rsi.generic.error.network_unavailable"));
                         return;
                     }
@@ -1054,9 +1048,7 @@ final class CraftExecutionRequestService {
                         RSIntegrationMod.LOGGER.warn(
                                 "[RSI-Craft] smithing terminal graph composition failed recipe={} reason={}",
                                 recipeId, exception.getMessage());
-                        player.sendSystemMessage(Component.translatable(
-                                "rsi.generic.error.unsupported_machine",
-                                recipe.getClass().getSimpleName()));
+                        CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                         return;
                     }
                 }
@@ -1065,7 +1057,7 @@ final class CraftExecutionRequestService {
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-Craft] smithing planning failed recipe={} missing={}",
                             recipeId, missing);
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.missing_materials",
                             CraftPacketUtils.formatMissingSummary(missing)));
                     return;
@@ -1076,9 +1068,7 @@ final class CraftExecutionRequestService {
         RSIntegrationMod.LOGGER.warn(
                 "[RSI-Craft] no complete graph could be resolved recipe={} modType={} repeatCount={}",
                 recipeId, modType == null ? "unknown" : modType.id(), repeatCount);
-        player.sendSystemMessage(Component.translatable(
-                "rsi.generic.error.unsupported_machine",
-                recipe.getClass().getSimpleName()));
+        CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
     }
 
     private static void logExecutionAvailability(ResourceLocation recipeId,

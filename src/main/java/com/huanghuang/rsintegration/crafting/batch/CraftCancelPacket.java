@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,10 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-/**
- * C2S: player requests cancellation of a running craft.
- * Server validates ownership, idempotency, and rate-limits.
- */
+/** 玩家请求取消正在执行的自动合成任务（服务端校验归属、幂等与冷却）。 */
 public final class CraftCancelPacket {
 
     private final UUID craftId;
@@ -46,7 +44,7 @@ public final class CraftCancelPacket {
             AsyncCraftManager mgr = AsyncCraftManager.getInstance();
             AsyncCraftChain chain = mgr.getCraft(packet.craftId);
             if (chain == null) {
-                player.sendSystemMessage(Component.translatable("rsi.async.no_chain"));
+                CraftChatNotifier.sendWarn(player, "rsi.async.no_chain");
                 return;
             }
             if (!chain.belongsTo(player.getUUID())) {
@@ -57,7 +55,6 @@ public final class CraftCancelPacket {
             if (chain.isDone()) return;
             chain.cancel("Player cancelled the craft",
                     Component.translatable("rsi.async.abort.player_cancelled"));
-            player.sendSystemMessage(Component.translatable("rsi.async.cancelled"));
         });
         ctx.get().setPacketHandled(true);
     }

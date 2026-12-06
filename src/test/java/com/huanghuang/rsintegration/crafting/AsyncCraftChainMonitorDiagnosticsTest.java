@@ -4,10 +4,15 @@ import com.huanghuang.rsintegration.crafting.batch.CraftProgressPacket;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureDiagnosis;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -63,6 +68,24 @@ class AsyncCraftChainMonitorDiagnosticsTest {
             assertEquals(Reason.WAITING_MATERIALS, waiting.reason());
             assertEquals("material admission unavailable", waiting.technicalDetail());
             assertTrue(waiting.machineLabel().contains("@0, 64, 0"));
+        }
+    }
+
+    @Test void abortPreservesLocalizedUserReasonInTerminalSnapshot() throws Throwable {
+        try (var fixture = new GraphPreparationFixture(1, 1, true)) {
+            fixture.chain.abort("Earth Heart tainting requires an empty main-inventory slot",
+                    Component.translatable("rsi.async.earth_heart.error.empty_slot_required"));
+            assertEquals("Earth Heart tainting requires an empty main-inventory slot", fixture.chain.abortReason());
+            CraftProgressSnapshot terminal = fixture.chain.nextStatusSnapshot();
+            assertEquals(CraftProgressSnapshot.Result.FAILED, terminal.result());
+            var decoded = CraftFailureUserReason.extract(terminal.technicalDetail());
+            assertNotNull(decoded.userReason());
+            assertEquals("rsi.async.earth_heart.error.empty_slot_required",
+                    ((TranslatableContents) decoded.userReason().getContents()).getKey());
+            assertEquals("Earth Heart tainting requires an empty main-inventory slot", decoded.rawTechnicalDetail());
+            CraftFailureDiagnosis diagnosis = CraftFailureDiagnosis.analyze(terminal, ItemStack.EMPTY);
+            assertEquals("rsi.async.earth_heart.error.empty_slot_required",
+                    ((TranslatableContents) diagnosis.headlineReasonText().getContents()).getKey());
         }
     }
 

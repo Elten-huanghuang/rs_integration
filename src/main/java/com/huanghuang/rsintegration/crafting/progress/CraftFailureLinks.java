@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -8,8 +9,10 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
+import javax.annotation.Nullable;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -29,13 +32,33 @@ final class CraftFailureLinks {
     }
 
     static Component message(UUID id) {
+        return message(id, CraftProgressTracker.failure(id));
+    }
+
+    static Component message(UUID id, @Nullable CraftFailureHistory.Entry entry) {
+        Component summary;
+        Component hover;
+        if (entry != null) {
+            CraftFailureDiagnosis diagnosis = CraftFailureDiagnosis.analyze(entry.snapshot(), entry.target());
+            if (!entry.target().isEmpty()) {
+                summary = Component.translatable("rsi.diagnostic.chat_failure_target",
+                        diagnosis.targetName(), diagnosis.headlineReasonText());
+                hover = Component.translatable("rsi.diagnostic.chat_hover_target", diagnosis.targetName());
+            } else {
+                summary = Component.translatable("rsi.diagnostic.chat_failure_reason",
+                        diagnosis.headlineReasonText());
+                hover = Component.translatable("rsi.diagnostic.chat_hover_generic");
+            }
+        } else {
+            summary = Component.translatable("rsi.diagnostic.chat_failure");
+            hover = Component.translatable("rsi.diagnostic.chat_hover_generic");
+        }
         Component link = Component.translatable("rsi.diagnostic.chat_link").withStyle(style -> style
                 .withColor(ChatFormatting.GREEN).withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/" + COMMAND + " " + id))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                        Component.translatable("rsi.diagnostic.chat_hover", id.toString()))));
-        return Component.translatable("rsi.diagnostic.chat_failure").withStyle(ChatFormatting.RED)
-                .append("\n").append(link);
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover)));
+        MutableComponent body = CraftChatNotifier.format(CraftChatNotifier.Level.ERROR, summary);
+        return body.append(" ").append(link);
     }
 
     static <Source> void register(CommandDispatcher<Source> dispatcher, Consumer<String> request) {

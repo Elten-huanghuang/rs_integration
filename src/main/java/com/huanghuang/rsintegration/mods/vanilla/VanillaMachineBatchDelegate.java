@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
@@ -183,7 +184,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         if (!level.hasChunkAt(pos)) return false;
@@ -205,7 +206,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             }
         }
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -252,7 +253,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             if (!brickEligibility.allowed()) {
                 RSIntegrationMod.LOGGER.debug("[RSI-BrickFurnace] Rejected recipe {} at {}: {}",
                         recipe.getId(), myPos, brickEligibility.detail());
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.brickfurnace.error.recipe_rejected", brickEligibility.detail()));
                 return false;
             }
@@ -272,12 +273,12 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
                 return true;
             }
             if (!(campfire instanceof CampfireCookingOperation.Access)) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.vanilla.error.campfire_unavailable"));
                 return false;
             }
             if (CampfireCookingOperation.freeSlot(campfire) < 0) {
-                player.sendSystemMessage(Component.translatable("rsi.vanilla.error.campfire_full"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.vanilla.error.campfire_full"));
                 return false;
             }
             this.campfireBE = campfire;
@@ -645,7 +646,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             inputTemplate = CraftPacketUtils.ensureMaterialAvailable(
                     player, myDim, myPos, input, 1, activeLedger);
             if (inputTemplate.isEmpty()) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.missing_materials",
                         CraftPacketUtils.describeIngredient(input)));
                 return false;
@@ -657,8 +658,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
 
         if (!usingSharedLedger && ledger != null && !ledger.isCommitted()) {
             if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.craft_failed", "Extraction commit failed"));
+                CraftChatNotifier.sendError(player, "rsi.async.error.commit_failed");
                 return false;
             }
         }
@@ -678,7 +678,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             removeOwnedFurnaceInput(!usingSharedLedger);
             refundLeftoverFuel();
             resetFurnaceOwnership();
-            player.sendSystemMessage(Component.translatable("rsi.vanilla.error.no_fuel"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.vanilla.error.no_fuel"));
             return false;
         }
 
@@ -705,7 +705,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             removeOwnedFurnaceInput(false);
             refundLeftoverFuel();
             resetFurnaceOwnership();
-            player.sendSystemMessage(Component.translatable("rsi.vanilla.error.no_fuel"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.vanilla.error.no_fuel"));
             return false;
         }
 
@@ -1010,7 +1010,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         ExtractionLedger activeLedger = usingSharedLedger ? sharedLedger : ledger;
         ItemStack material = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, input, 1, activeLedger);
         if (material.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials",
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                     CraftPacketUtils.describeIngredient(input)));
             return false;
         }
@@ -1018,8 +1018,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         // Commit BEFORE placing — commit failure leaves campfire untouched
         if (!usingSharedLedger && ledger != null && !ledger.isCommitted()) {
             if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-                player.sendSystemMessage(Component.translatable(
-                        "rsi.generic.error.craft_failed", "Extraction commit failed"));
+                CraftChatNotifier.sendError(player, "rsi.async.error.commit_failed");
                 return false;
             }
         }

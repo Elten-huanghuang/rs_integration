@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.cooking;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -99,7 +100,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -114,7 +115,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null || !isPotCookingRecipe(found)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -402,7 +403,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         BlockEntity be = findCookingBE();
         if (be == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-CookPot] CookingBE not found near {}", myPos);
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -415,7 +416,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         if (!hasStorageAccess() || !drainExistingContentsToNetwork(be)) return false;
 
         if (!isHeated(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
         }
@@ -425,7 +426,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         if (!matchesContainer(be, recipe)) {
             RSIntegrationMod.LOGGER.debug("[RSI-CookPot] Recipe {} does not match this pot type (index {})",
                     recipe.getId(), potIndex);
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.wrong_pot"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.wrong_pot"));
             forceChunkLoad(false);
             return false;
         }

@@ -15,6 +15,7 @@ import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.SimpleContainer;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.util.PlayerUtils;
@@ -58,7 +59,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return false;
         }
         this.myLevel = level;
@@ -69,11 +70,11 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) found = FluidContainerCatalog.resolve(level, recipeId);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;
         }
         if (HistoryStagesCompat.isRecipeLocked(found, player)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_stage_missing"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_stage_missing");
             return false;
         }
         this.recipe = found;
@@ -83,8 +84,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         this.preparedGraphExecutions = 1;
 
         if (!validateExecutionContext(player)) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.generic.error.execution_context", recipeId));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.execution_context", recipeId);
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Generic] validateAndInit OK: recipe={}", recipeId);
@@ -120,8 +120,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         if (!validateExecutionContext(player)) return false;
         this.player = player;
         this.ledger = materialAccess().newLedger();
-        // The chain may have already selected an endpoint. Only resolve the
-        // current/default endpoint when none was injected.
+        // 优先复用合成链已选定的存储端点，未注入时再解析默认端点。
         if (storageEndpoint() == null) {
             setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
                     player, myDim, myPos).orElse(null));
@@ -148,7 +147,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                 return false;
             }
 
-            // Reserve first so NBT-dependent output assembly can use actual inputs.
+            // 先预留实际材料，便于依赖 NBT 的配方按实际输入组装产物。
             List<ItemStack> templates = new ArrayList<>();
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) {
@@ -197,7 +196,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                         recipe, player.serverLevel().registryAccess()));
             }
 
-            // Do not physically consume inputs until all output preparation succeeds.
+            // 所有产物准备成功后再物理扣除材料。
             if (!validateExecutionContext(player)
                     || !ledger.commitToEndpoint(storageEndpoint(), player)) {
                 RSIntegrationMod.LOGGER.error("[RSI-Batch-Generic] Ledger commit failed");
@@ -241,8 +240,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
     private ItemStack computeResult(ServerPlayer player) {
         ItemStack indexed = ModRecipeHandlers.tryGetUncachedResultItem(recipe, player.serverLevel().registryAccess());
         if (!indexed.isEmpty()) return indexed;
-        // Vanilla smithing recipes expose a stable registry-aware result even
-        // when a third-party result cache has recorded a transient empty value.
+        // 原版锻造台配方可直接通过注册表读取稳定产物。
         if (recipe instanceof SmithingTransformRecipe smithing) {
             return smithing.getResultItem(player.serverLevel().registryAccess()).copy();
         }
@@ -252,7 +250,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         return ItemStack.EMPTY;
     }
 
-    /** Assemble vanilla three-slot and Re-Avaritia five-slot smithing recipes. */
+    /** 组装原版三格和 Re-Avaritia 五格锻造台配方。 */
     private static ItemStack assembleSmithingRecipe(
             SmithingRecipe recipe,
             List<ItemStack> materials, RegistryAccess access) {
@@ -265,8 +263,6 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         }
         return recipe.assemble(new SimpleContainer(slots), access);
     }
-
-    // ── shared-ledger path for AsyncCraftChain ───────────────────────
 
     @Override
     public MaterialPlan materialPlan() {
@@ -339,7 +335,6 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         if (!validateExecutionContext(player)) return false;
         this.player = player;
         this.ledger = sharedLedger;
-        // Shared-ledger graph dispatch owns the selected storage session.
         if (storageEndpoint() == null) {
             setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
                     player, myDim, myPos).orElse(null));
@@ -368,8 +363,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             return true;
         }
 
-        // Materials are in exact spec order, including empty shaped slots.
-        // Use them for NBT-dependent assembly and durability/reuse remainders.
+        // 按槽位顺序使用实际材料组装产物并收集耐久/容器残留。
         if (player != null) {
             if (recipe instanceof CraftingRecipe cr) {
                 if (!captureRepeatedCraftingOutputs(cr, materials, player)) return false;
@@ -428,19 +422,11 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        // Materials were already reserved and committed by the chain's
-        // preReserveStepMaterials flow — just mark as done so the chain
-        // collects the result via takeResult().
         this.craftDone = true;
         return true;
     }
 
-    /**
-     * Graph nodes that cannot be parallelized receive one material list whose
-     * per-slot counts are scaled by the node execution count. Execute the
-     * crafting recipe once per represented batch instead of assembling only
-     * the first result from the aggregated grid.
-     */
+    /** 不可并行的批量节点按实际执行次数逐次装配并累计产物与残留。 */
     private boolean captureRepeatedCraftingOutputs(
             CraftingRecipe craftingRecipe,
             List<ItemStack> materials, ServerPlayer player) {
@@ -473,10 +459,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                 operationMaterials.add(spec.isEmpty() || material == null || material.isEmpty()
                         ? ItemStack.EMPTY : material.copyWithCount(spec.count()));
             }
-            // Require a real assemble() output each iteration. If assemble()
-            // returns empty, pendingResult would still hold the computeResult
-            // template (or the previous iteration's output) — accumulating that
-            // ×N would fabricate items the recipe never produced.
+            // 每次迭代必须产出真实装配结果，避免复用上一轮或模板产物凭空造物。
             ItemStack[] consumed = operationMaterials.stream()
                     .map(stack -> stack == null ? ItemStack.EMPTY : stack.copy())
                     .toArray(ItemStack[]::new);
@@ -542,14 +525,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         return executions;
     }
 
-    /**
-     * Assemble the actual NBT-bearing output for one crafting operation and
-     * capture its remainders. Returns {@code true} if assemble() produced a
-     * non-empty result (and {@code pendingResult} was updated), {@code false}
-     * if assemble() returned empty — in which case {@code pendingResult} is
-     * left untouched. Callers that repeat operations must treat {@code false}
-     * as a failure rather than reusing the stale {@code pendingResult}.
-     */
+    /** 执行单次带 NBT 的工作台装配并收集残留物品；装配为空时返回 false。 */
     private boolean captureActualCraftingOutputs(
             CraftingRecipe craftingRecipe,
             List<ItemStack> materials, ServerPlayer player) {
@@ -628,15 +604,12 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
     @Override
     @Nullable
     public BlockPos getMachinePos() {
-        // Generic recipes execute logically and have no physical machine to observe.
         return null;
     }
 
     private void refundAll() {
         if (ledger != null && ledger.isCommitted()) {
-            // Materials were already extracted and committed.  If we computed
-            // the result (Phase 1 succeeds before Phase 3), insert the result
-            // into RS so the materials are not simply lost.
+            // 材料已扣除且产物已生成时，尽量将产物回写存储以免损失。
             if (craftDone && !pendingResult.isEmpty() && storageEndpoint() != null) {
                 var leftover = ledgerStorageInsert(pendingResult.copy());
                 if (!leftover.isEmpty() && player != null && !player.hasDisconnected() && !player.isRemoved()) {

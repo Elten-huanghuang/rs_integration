@@ -12,6 +12,6 @@ final class MachineWaitNotifier {
     void notifyWait(ServerPlayer player, @Nullable Component reason) {
         if (notified || player == null || reason == null) return;
         notified = true;
-        player.sendSystemMessage(reason);
+        CraftChatNotifier.sendWarn(player, reason);
     }
 }

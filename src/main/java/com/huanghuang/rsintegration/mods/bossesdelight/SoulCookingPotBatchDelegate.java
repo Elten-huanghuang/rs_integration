@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.bossesdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -113,7 +114,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -123,12 +124,12 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         if (!isSupportedRecipe(found)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
@@ -343,7 +344,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
         }
         if (!isHeated(be)) {
             // 没有冷源时原生不会推进，材料放进去只会停在锅里。
-            player.sendSystemMessage(Component.translatable("rsi.bossesdelight.no_cold_source"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.bossesdelight.no_cold_source"));
             return false;
         }
 

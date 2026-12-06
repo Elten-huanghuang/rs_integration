@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
-import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
-
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -15,14 +14,16 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-/** 从服务端快照整理报告，不读取玩家背包或网络库存。 */
+/**
+ * 从服务端快照整理失败报告，不读取玩家背包或网络库存。
+ * 默认输出面向玩家的简明人话视图；开启技术详情或导出诊断包时输出完整排错信息。
+ */
 @OnlyIn(Dist.CLIENT)
 public final class CraftFailureReport {
     public static final int MAX_REPORT_NODES = 32;
@@ -34,22 +35,17 @@ public final class CraftFailureReport {
         return lines(snapshot, target, CraftFailureContext.unknown(version), false);
     }
 
+    public static List<Component> technicalLines(CraftProgressSnapshot snapshot, ItemStack target,
+                                                 CraftFailureContext context) {
+        return lines(snapshot, target, context, true);
+    }
+
     public static List<Component> lines(CraftProgressSnapshot snapshot, ItemStack target,
                                         CraftFailureContext context, boolean detailed) {
+        CraftFailureDiagnosis diagnosis = CraftFailureDiagnosis.analyze(snapshot, target);
+        List<NodeProgress> nodes = diagnosis.abnormalNodes();
+        NodeProgress firstFailure = diagnosis.primaryStep();
         List<Component> lines = new ArrayList<>();
-        List<NodeProgress> nodes = snapshot.nodes().stream()
-                .filter(node -> node.state() == NodeState.FAILED || node.reason() != Reason.NONE)
-                .sorted(Comparator.comparingInt((NodeProgress node) -> node.state() == NodeState.FAILED ? 0 : 1)
-                        .thenComparingInt(NodeProgress::nodeId))
-                .toList();
-        NodeProgress firstFailure = !nodes.isEmpty() && nodes.get(0).state() == NodeState.FAILED ? nodes.get(0) : null;
-        Reason headlineReason = snapshot.reason();
-        if ((headlineReason == Reason.NONE || headlineReason == Reason.UNKNOWN) && firstFailure != null) {
-            headlineReason = firstFailure.reason();
-        }
-        var taskFinding = FailureReportFinding.from(snapshot.technicalDetail());
-        var stepFinding = firstFailure == null ? null : FailureReportFinding.from(firstFailure.technicalDetail());
-        var headlineFinding = stepFinding != null ? stepFinding : taskFinding;
 
         lines.add(Component.translatable("rsi.diagnostic.title").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
         section(lines, "server_snapshot");
@@ -59,24 +55,27 @@ public final class CraftFailureReport {
         if (snapshot.outputProgress().known()) {
             lines.add(Component.translatable("rsi.diagnostic.output_progress",
                     count(snapshot.outputProgress().completed()), count(snapshot.outputProgress().total())));
-        } else {
-            lines.add(Component.translatable("rsi.diagnostic.output_unknown"));
+        } else if (detailed) {
+            lines.add(Component.translatable("rsi.diagnostic.output_unknown").withStyle(ChatFormatting.GRAY));
         }
         if (firstFailure != null) {
             lines.add(Component.translatable("rsi.diagnostic.failure_location", firstFailure.nodeId() + 1,
                     itemName(firstFailure.displayOutput())));
         }
-        lines.add(Component.translatable("rsi.diagnostic.reason", Component.translatable(
-                headlineFinding == null ? reasonKey(headlineReason) : headlineFinding.key())));
+        lines.add(Component.translatable("rsi.diagnostic.reason", diagnosis.headlineReasonText()));
+
         section(lines, "check");
-        lines.add(Component.translatable(headlineFinding == null ? hintKey(headlineReason) : headlineFinding.hint())
-                .withStyle(ChatFormatting.YELLOW));
+        lines.add(diagnosis.adviceText().copy().withStyle(ChatFormatting.YELLOW));
 
         boolean taskDetailAtStep = nodes.stream().limit(MAX_REPORT_NODES).anyMatch(node -> repeatsTask(snapshot, node));
         section(lines, "section.steps");
-        if (firstFailure == null) lines.add(Component.translatable("rsi.diagnostic.no_step").withStyle(ChatFormatting.GRAY));
-        if (!taskDetailAtStep) addEvidence(lines, snapshot.reason(), snapshot.technicalDetail());
-        for (var node : nodes.stream().limit(MAX_REPORT_NODES).toList()) {
+        if (firstFailure == null && nodes.isEmpty()) {
+            lines.add(Component.translatable("rsi.diagnostic.no_step").withStyle(ChatFormatting.GRAY));
+        }
+        if (!taskDetailAtStep) {
+            addEvidence(lines, snapshot.reason(), snapshot.technicalDetail(), detailed);
+        }
+        for (NodeProgress node : nodes.stream().limit(MAX_REPORT_NODES).toList()) {
             lines.add(Component.empty());
             ItemStack output = node.displayOutput();
             lines.add(Component.translatable("rsi.diagnostic.step", node.nodeId() + 1,
@@ -84,46 +83,60 @@ public final class CraftFailureReport {
                     .withStyle(node.state() == NodeState.FAILED ? ChatFormatting.RED : ChatFormatting.YELLOW, ChatFormatting.BOLD));
             if (node.totalOperations() > 0) {
                 lines.add(Component.translatable("rsi.diagnostic.step_progress",
-                        count(node.completedOperations()), count(node.totalOperations())));
+                        count(node.completedOperations()), displayCount(node.totalOperations(), detailed)));
             }
-            var nodeFinding = node == firstFailure ? stepFinding : FailureReportFinding.from(node.technicalDetail());
-            if (nodeFinding != null && nodeFinding != headlineFinding) {
-                lines.add(Component.translatable("rsi.diagnostic.reason", Component.translatable(nodeFinding.key())));
-            } else if (nodeFinding == null && node.reason() != Reason.NONE && node.reason() != headlineReason) {
-                lines.add(Component.translatable("rsi.diagnostic.reason", Component.translatable(reasonKey(node.reason()))));
+            Component distinctReason = diagnosis.nodeDistinctReason(node);
+            if (distinctReason != null) {
+                lines.add(Component.translatable("rsi.diagnostic.reason", distinctReason));
             }
-            addEvidence(lines, node.reason(), node.technicalDetail());
-            lines.add(field("recipe", node.recipeId()));
+            addEvidence(lines, node.reason(), node.technicalDetail(), detailed);
             boolean generic = "generic".equals(node.modTypeId());
-            if (generic) lines.add(Component.translatable("rsi.diagnostic.integration_generic"));
-            else if (!node.modTypeId().isBlank()) lines.add(field("integration", node.modTypeId()));
-            if (!output.isEmpty()) lines.add(item("output_item", output));
-            if (node.runningOperations() > 0 || node.draining()) {
-                lines.add(Component.translatable("rsi.diagnostic.node_activity", count(node.runningOperations()),
-                        Component.translatable(node.draining() ? "rsi.diagnostic.yes" : "rsi.diagnostic.no")));
-            }
             if (!node.machineLabel().isEmpty()) {
-                lines.add(field("machine", node.machineLabel()));
+                lines.add(Component.translatable("rsi.diagnostic.machine",
+                        CraftFailureDiagnosis.machineLocation(node.machineLabel())).withStyle(ChatFormatting.GRAY));
             } else if (!generic && !node.modTypeId().isBlank()) {
                 lines.add(Component.translatable("rsi.diagnostic.machine_unknown").withStyle(ChatFormatting.GRAY));
             }
             for (var input : node.waitingInputs()) {
-                var material = input.material();
+                ItemStack material = input.material();
                 Component source = input.producerNodeId() < 0
                         ? Component.translatable("rsi.diagnostic.input_external")
                         : Component.translatable("rsi.diagnostic.input_step", input.producerNodeId() + 1);
-                lines.add(Component.translatable("rsi.diagnostic.waiting_input",
-                        itemName(material), count(input.quantity()), source,
-                        BuiltInRegistries.ITEM.getKey(material.getItem()).toString()));
+                if (detailed) {
+                    lines.add(Component.translatable("rsi.diagnostic.waiting_input",
+                            itemName(material), count(input.quantity()), source,
+                            BuiltInRegistries.ITEM.getKey(material.getItem()).toString()));
+                } else {
+                    lines.add(Component.translatable("rsi.diagnostic.waiting_input_simple",
+                            itemName(material), count(input.quantity()), source));
+                }
             }
             if (node.waitingInputsTruncated()) {
-                lines.add(Component.translatable("rsi.diagnostic.waiting_inputs_truncated"));
+                lines.add(Component.translatable("rsi.diagnostic.waiting_inputs_truncated").withStyle(ChatFormatting.GRAY));
+            }
+            if (detailed) {
+                lines.add(field("recipe", node.recipeId()));
+                if (generic) lines.add(Component.translatable("rsi.diagnostic.integration_generic").withStyle(ChatFormatting.GRAY));
+                else if (!node.modTypeId().isBlank()) lines.add(field("integration", node.modTypeId()));
+                if (!output.isEmpty()) lines.add(item("output_item", output));
+                if (node.runningOperations() > 0 || node.draining()) {
+                    lines.add(Component.translatable("rsi.diagnostic.node_activity", count(node.runningOperations()),
+                            Component.translatable(node.draining() ? "rsi.diagnostic.yes" : "rsi.diagnostic.no"))
+                            .withStyle(ChatFormatting.GRAY));
+                }
             }
         }
         if (nodes.size() > MAX_REPORT_NODES) {
             lines.add(Component.translatable("rsi.diagnostic.omitted", nodes.size() - MAX_REPORT_NODES)
                     .withStyle(ChatFormatting.YELLOW));
         }
+
+        if (!detailed) {
+            lines.add(Component.empty());
+            lines.add(Component.translatable("rsi.diagnostic.technical_hint").withStyle(ChatFormatting.GRAY));
+            return boundedLines(lines);
+        }
+
         addStatistics(lines, snapshot);
         lines.add(Component.translatable("rsi.diagnostic.inputs_unknown").withStyle(ChatFormatting.GRAY));
         section(lines, "client_observations");
@@ -135,7 +148,7 @@ public final class CraftFailureReport {
             case "graph" -> Component.translatable("rsi.diagnostic.mode_graph");
             case "flat" -> Component.translatable("rsi.diagnostic.mode_flat");
             default -> Component.translatable("rsi.diagnostic.unknown");
-        }));
+        }).withStyle(ChatFormatting.GRAY));
         lines.add(snapshot.timing().known()
                 ? Component.translatable("rsi.diagnostic.timing", count(snapshot.timing().elapsedMillis()),
                 count(snapshot.timing().sinceProgressMillis())).withStyle(ChatFormatting.GRAY)
@@ -145,12 +158,13 @@ public final class CraftFailureReport {
         if (!target.isEmpty()) lines.add(item("target_item", target));
         for (var version : context.clientVersions().entrySet()) {
             lines.add(Component.translatable("rsi.diagnostic.environment",
-                    safeText(version.getKey()), "unknown".equals(version.getValue()) ? unknown() : safeText(version.getValue())));
+                    safeText(version.getKey()), "unknown".equals(version.getValue()) ? unknown() : safeText(version.getValue()))
+                    .withStyle(ChatFormatting.GRAY));
         }
         lines.add(Component.translatable("rsi.diagnostic.environment_scope").withStyle(ChatFormatting.GRAY));
         section(lines, "section.feedback");
         lines.add(Component.translatable("rsi.diagnostic.attach_logs").withStyle(ChatFormatting.GRAY));
-        if (detailed) addNbt(lines, target, nodes);
+        addNbt(lines, target, nodes);
         return boundedLines(lines);
     }
 
@@ -165,7 +179,7 @@ public final class CraftFailureReport {
             if (node.draining()) draining++;
         }
         lines.add(Component.translatable("rsi.diagnostic.completed_steps", count(snapshot.completedNodes()),
-                count(snapshot.totalNodes())));
+                count(snapshot.totalNodes())).withStyle(ChatFormatting.GRAY));
         if (!states.isEmpty()) {
             var stateList = Component.empty();
             states.forEach((state, amount) -> {
@@ -173,17 +187,18 @@ public final class CraftFailureReport {
                 stateList.append(Component.translatable("rsi.diagnostic.state_count",
                         translatedEnum("rsi.diagnostic.step_state", state), count(amount)));
             });
-            lines.add(Component.translatable("rsi.diagnostic.states", stateList));
+            lines.add(Component.translatable("rsi.diagnostic.states", stateList).withStyle(ChatFormatting.GRAY));
         }
         lines.add(Component.translatable("rsi.diagnostic.activity", count(snapshot.nodes().size()),
-                count(snapshot.totalNodes()), count(runningOperations), count(draining)));
+                count(snapshot.totalNodes()), count(runningOperations), count(draining)).withStyle(ChatFormatting.GRAY));
     }
 
     private static Component item(String key, ItemStack stack) {
         return Component.translatable("rsi.diagnostic." + key,
                 stack.isEmpty() ? unknown() : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
                 Component.translatable(stack.isEmpty() ? "rsi.diagnostic.unknown"
-                        : stack.hasTag() ? "rsi.diagnostic.nbt_present" : "rsi.diagnostic.nbt_absent"));
+                        : stack.hasTag() ? "rsi.diagnostic.nbt_present" : "rsi.diagnostic.nbt_absent"))
+                .withStyle(ChatFormatting.GRAY);
     }
 
     private static String itemName(ItemStack stack) {
@@ -200,11 +215,19 @@ public final class CraftFailureReport {
         return String.format(Locale.ROOT, "%,d", value);
     }
 
+    /** 玩家简明视图下将触发 int 饱和上限的需求次数转成易懂文案，技术视图保留原始精确值。 */
+    private static Object displayCount(long value, boolean detailed) {
+        if (!detailed && value >= Integer.MAX_VALUE) {
+            return Component.translatable("rsi.diagnostic.count_saturated", count(Integer.MAX_VALUE));
+        }
+        return count(value);
+    }
+
     private static Component translatedEnum(String prefix, Enum<?> value) {
         return Component.translatable(prefix + "." + value.name().toLowerCase(Locale.ROOT));
     }
 
-    private static void addNbt(List<Component> lines, ItemStack target, List<CraftProgressSnapshot.NodeProgress> nodes) {
+    private static void addNbt(List<Component> lines, ItemStack target, List<NodeProgress> nodes) {
         section(lines, "section.nbt");
         lines.add(Component.translatable("rsi.diagnostic.nbt_scope").withStyle(ChatFormatting.GRAY));
         int entries = 0;
@@ -263,64 +286,48 @@ public final class CraftFailureReport {
 
     private static boolean repeatsTask(CraftProgressSnapshot snapshot, NodeProgress node) {
         if (node.reason() != snapshot.reason()) return false;
-        String detail = node.technicalDetail();
-        return detail.equals(snapshot.technicalDetail())
-                || ("Graph step " + (node.nodeId() + 1) + " failed: " + detail).equals(snapshot.technicalDetail())
-                || ("Graph node " + node.nodeId() + " failed: " + detail).equals(snapshot.technicalDetail());
+        String detail = CraftFailureUserReason.extract(node.technicalDetail()).rawTechnicalDetail();
+        String taskDetail = CraftFailureUserReason.extract(snapshot.technicalDetail()).rawTechnicalDetail();
+        return detail.equals(taskDetail)
+                || ("Graph step " + (node.nodeId() + 1) + " failed: " + detail).equals(taskDetail)
+                || ("Graph node " + node.nodeId() + " failed: " + detail).equals(taskDetail);
     }
 
-    private static String reasonKey(Reason reason) {
-        return switch (reason) {
-            case WAITING_MATERIALS -> "rsi.diagnostic.material_availability";
-            case MATERIAL_EXTRACTION_FAILED -> "rsi.diagnostic.material_preparation";
-            case START_REJECTED -> "rsi.diagnostic.finding.launch_not_confirmed";
-            case CONTRACT_INCOMPATIBLE -> "rsi.diagnostic.compatibility_unconfirmed";
-            case INTERNAL_ERROR -> "rsi.diagnostic.execution_error";
-            case NONE, UNKNOWN -> "rsi.progress.reason.failed_unspecified";
-            default -> reason.translationKey();
-        };
-    }
-
-    private static void addEvidence(List<Component> lines, Reason reason, String detail) {
+    private static void addEvidence(List<Component> lines, Reason reason, String detail, boolean detailed) {
+        String rawDetail = CraftFailureUserReason.extract(detail).rawTechnicalDetail();
         var materialCheck = reason == Reason.WAITING_MATERIALS
-                ? BatchMaterialDiagnostic.read(detail) : Optional.<BatchMaterialDiagnostic>empty();
+                ? BatchMaterialDiagnostic.read(rawDetail) : Optional.<BatchMaterialDiagnostic>empty();
         if (materialCheck.isPresent()) {
             var check = materialCheck.get();
             lines.add(Component.translatable("rsi.diagnostic.batch_material_check",
-                    count(check.requestedCrafts()), count(check.availableCrafts())));
+                    displayCount(check.requestedCrafts(), detailed), displayCount(check.availableCrafts(), detailed)));
             if (check.candidateIngredient() != null) {
-                lines.add(Component.translatable("rsi.diagnostic.batch_material_candidate",
-                        materialName(check.candidateIngredient()), check.candidateIngredient()));
+                if (detailed) {
+                    lines.add(Component.translatable("rsi.diagnostic.batch_material_candidate",
+                            materialName(check.candidateIngredient()), check.candidateIngredient()));
+                } else {
+                    lines.add(Component.translatable("rsi.diagnostic.batch_material_candidate_simple",
+                            materialName(check.candidateIngredient())));
+                }
             }
         } else {
-            var legacyCounts = FailureReportFinding.legacyBatchCounts(detail);
+            var legacyCounts = FailureReportFinding.legacyBatchCounts(rawDetail);
             if (legacyCounts != null) {
                 lines.add(Component.translatable("rsi.diagnostic.legacy_batch_counts",
-                        count(legacyCounts.requestedCrafts()), count(legacyCounts.availableCrafts())));
+                        displayCount(legacyCounts.requestedCrafts(), detailed),
+                        displayCount(legacyCounts.availableCrafts(), detailed)));
             }
-            if (detail != null && !detail.isBlank()) lines.add(field("technical", detail));
+            if (detailed && !rawDetail.isBlank()) {
+                lines.add(field("technical", rawDetail));
+            }
         }
-        if (reason != Reason.NONE) lines.add(field("reason_code", reason.name()));
+        if (detailed && reason != Reason.NONE) {
+            lines.add(field("reason_code", reason.name()));
+        }
     }
 
     public static String hintKey(Reason reason) {
-        String hint = switch (reason) {
-            case WAITING_MATERIALS, MATERIAL_EXTRACTION_FAILED -> "materials";
-            case MACHINE_BUSY, RESOURCE_CONFLICT, OPERATION_BUDGET -> "busy";
-            case CHUNK_UNLOADED -> "chunk";
-            case CONTRACT_INCOMPATIBLE -> "compatibility";
-            case START_REJECTED -> "start_unconfirmed";
-            case INPUT_CONFLICT -> "input";
-            case OUTPUT_MISSING -> "output";
-            case PRODUCTION_TARGET_UNMET -> "production_target";
-            case TIMEOUT -> "timeout";
-            case NETWORK_UNAVAILABLE -> "network";
-            case NO_BOUND_MACHINE -> "binding";
-            case SPECIAL_RESOURCE_INSUFFICIENT -> "resource";
-            case PLAYER_CANCELLED, PLAYER_OFFLINE, SERVER_STOP -> "stopped";
-            default -> "unknown";
-        };
-        return "rsi.diagnostic.hint." + hint.toLowerCase(Locale.ROOT);
+        return CraftFailureDiagnosis.hintKey(reason);
     }
 
     private static Component field(String name, String value) {

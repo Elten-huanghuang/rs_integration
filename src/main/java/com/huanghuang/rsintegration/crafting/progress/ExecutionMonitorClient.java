@@ -71,7 +71,7 @@ public final class ExecutionMonitorClient {
         } else if (packet.result().messageKey != null) {
             var message = Component.translatable(packet.result().messageKey);
             if (source instanceof PlanningTasksScreen tasks) tasks.showMonitorNotice(message);
-            else if (minecraft.player != null) minecraft.player.displayClientMessage(message, false);
+            else CraftClientChat.sendWarn(message);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import com.huanghuang.rsintegration.feature.goety.client.GoetyRsiClient;
 import com.huanghuang.rsintegration.feature.goety.integration.BrewMaterialPlan;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
@@ -66,10 +67,10 @@ final class PlanResponseClientPacketHandler {
             if (mc.player != null) {
                 Component message = firstDiagnosticMessage(plan)
                         .orElseGet(() -> plan.modWarnings().isEmpty()
-                                ? Component.translatable("rsi.generic.error.craft_failed")
+                                ? Component.translatable("rsi.generic.error.craft_failed_generic")
                                 : plan.modWarnings().get(0));
                 if (!isDuplicateMessage(message)) {
-                    mc.player.displayClientMessage(message, false);
+                    CraftClientChat.sendError(message);
                 }
             }
             return;
@@ -212,9 +213,7 @@ final class PlanResponseClientPacketHandler {
         Component targetName = plan.targetResult().isEmpty()
                 ? Component.literal(plan.targetName())
                 : plan.targetResult().getHoverName();
-        if (mc.player != null) {
-            mc.player.displayClientMessage(PlanBackgroundClient.readyMessage(targetName, requestId), false);
-        }
+        CraftClientChat.sendRaw(PlanBackgroundClient.readyMessage(targetName, requestId));
         RSIntegrationMod.LOGGER.debug(
                 "[RSI-PlanPkt] cached background plan: request={} recipe={}",
                 requestId, plan.recipeId());

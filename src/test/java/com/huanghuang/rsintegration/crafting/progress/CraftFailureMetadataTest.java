@@ -50,6 +50,8 @@ class CraftFailureMetadataTest extends BootstrapTest {
         assertSame(entry, CraftProgressTracker.failure(snapshot.craftId()));
         assertEquals(0, entry.target().getDamageValue());
         assertEquals(first, text(CraftFailureReport.lines(entry.snapshot(), entry.target(), entry.context(), false)));
+        assertFalse(entry.context().clientVersions().containsKey("generic"));
+        assertFalse(entry.context().clientVersions().containsKey("integration_api"));
         assertThrows(UnsupportedOperationException.class, () -> entry.context().clientVersions().put("forge", "changed"));
     }
 
@@ -72,7 +74,7 @@ class CraftFailureMetadataTest extends BootstrapTest {
         var failed = node(0, NodeState.FAILED, Reason.OUTPUT_MISSING, new ItemStack(Items.DIAMOND, 3), 2, true);
         var blocked = node(1, NodeState.BLOCKED, Reason.WAITING_MATERIALS, ItemStack.EMPTY, 0, false);
         var snapshot = failure(List.of(failed, blocked));
-        var lines = CraftFailureReport.lines(snapshot, new ItemStack(Items.STONE_SWORD), "1.4.2");
+        var lines = CraftFailureReport.technicalLines(snapshot, new ItemStack(Items.STONE_SWORD), CraftFailureContext.unknown("1.4.2"));
         String text = text(lines);
         assertTrue(text.contains("minecraft:stone_sword"));
         assertTrue(text.contains("minecraft:diamond"));
@@ -87,7 +89,7 @@ class CraftFailureMetadataTest extends BootstrapTest {
         assertNotNull(args(lines, "inputs_unknown"));
         assertNotNull(args(lines, "environment_scope"));
         assertEquals(Component.translatable("rsi.diagnostic.unknown").getString(), args(lines, "received")[0]);
-        var absent = CraftFailureReport.lines(failure(List.of()), ItemStack.EMPTY, "1.4.2");
+        var absent = CraftFailureReport.technicalLines(failure(List.of()), ItemStack.EMPTY, CraftFailureContext.unknown("1.4.2"));
         assertNotNull(args(absent, "output_unknown"));
         assertFalse(text(absent).contains("rsi.diagnostic.target_item"));
         CraftProgressTracker.onProgress(snapshot);
@@ -172,11 +174,15 @@ class CraftFailureMetadataTest extends BootstrapTest {
     void newDiagnosticKeysHaveEnglishAndChineseTranslations() throws Exception {
         for (String language : List.of("en_us", "zh_cn")) {
             var json = JsonParser.parseString(Files.readString(Path.of("src/main/resources/assets/rs_integration/lang/" + language + ".json"))).getAsJsonObject();
-            for (String name : List.of("chat_failure", "chat_link", "chat_hover", "link_expired", "unknown",
+            assertTrue(json.has("rsi.chat.prefix"), language + ": rsi.chat.prefix");
+            assertTrue(json.has("rsi.generic.error.craft_failed_generic"), language + ": craft_failed_generic");
+            for (String name : List.of("chat_failure", "chat_failure_target", "chat_failure_reason",
+                    "chat_link", "chat_hover", "chat_hover_target", "chat_hover_generic", "link_expired", "unknown",
                     "client_observations", "received", "environment", "environment_scope", "server_snapshot", "sequence", "mode",
                     "times_unknown", "timing", "target_item", "output_item", "output_progress", "output_unknown",
-                    "waiting_input", "input_external", "input_step", "waiting_inputs_truncated", "material_availability",
-                    "material_preparation", "batch_material_check", "batch_material_candidate",
+                    "waiting_input", "waiting_input_simple", "input_external", "input_step", "waiting_inputs_truncated",
+                    "material_availability", "material_preparation", "batch_material_check",
+                    "batch_material_candidate", "batch_material_candidate_simple", "technical_hint",
                     "failure_location", "section.feedback", "step_progress", "completed_steps", "state_count",
                     "nbt_present", "nbt_absent", "states", "activity", "mode_graph", "mode_flat", "reason_code",
                     "node_activity", "inputs_unknown", "detailed", "nbt_scope", "nbt_entry", "nbt_omitted", "nbt_none")) {

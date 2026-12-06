@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -355,7 +356,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         ItemStack material = CraftPacketUtils.ensureMaterialAvailable(
                 player, dimension, pos, input, 1, activeLedger);
         if (material.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials",
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                     CraftPacketUtils.describeIngredient(input)));
             return false;
         }
@@ -448,7 +449,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         int cycles = batchProfile().processingCycles(operations);
         if (!factoryMode && !ensureFuel(cycles)) {
             if (player != null) {
-                player.sendSystemMessage(Component.translatable("rsi.ironfurnaces.error.no_fuel"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.ironfurnaces.error.no_fuel"));
             }
             return false;
         }
@@ -478,7 +479,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         int operations = Math.min(queuedOperations, physicalBatchCapacity());
         if (!factoryMode && !ensureFuel(batchProfile().processingCycles(operations))) {
             if (player != null) {
-                player.sendSystemMessage(Component.translatable("rsi.ironfurnaces.error.no_fuel"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.ironfurnaces.error.no_fuel"));
             }
             return false;
         }

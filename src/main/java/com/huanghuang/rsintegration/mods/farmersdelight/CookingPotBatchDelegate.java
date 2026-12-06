@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -83,7 +84,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -94,11 +95,11 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) found = CosmopolitanTisaneRecipeResolver.resolve(recipeId);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         if (!isSupportedRecipe(found)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -462,7 +463,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         ItemStack requiredContainer = getRequiredContainer(recipe, myLevel.registryAccess());
         if (goetyDelightCookingPot && !GoetyDelightCookingPotSupport.matchesNativeChoice(
                 be, recipe, materials, !requiredContainer.isEmpty())) {
-            player.sendSystemMessage(Component.translatable("rsi.goetydelight.recipe_conflict"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.goetydelight.recipe_conflict"));
             return false;
         }
         ItemStack selectedScroll = ItemStack.EMPTY;
@@ -477,7 +478,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                 selectedScroll = materials.get(scrollIndex);
                 if (selectedScroll.getCount() != 1 || !school.equals(FarmersSpellPotSupport.schoolOf(selectedScroll))
                         || !spellPot.rsi$scrollInventory().isItemValid(0, selectedScroll)) {
-                    player.sendSystemMessage(Component.translatable("rsi.farmers_spell.scroll_required", school.toString()));
+                    CraftChatNotifier.sendWarn(player, Component.translatable("rsi.farmers_spell.scroll_required", school.toString()));
                     return false;
                 }
                 materials = new ArrayList<>(materials);
@@ -488,11 +489,11 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
             }
             boolean needsContainer = !requiredContainer.isEmpty();
             if (!FarmersSpellPotSupport.matchesNativeChoice(myLevel, recipe, materials, selectedScroll, needsContainer)) {
-                player.sendSystemMessage(Component.translatable("rsi.farmers_spell.recipe_conflict"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.farmers_spell.recipe_conflict"));
                 return false;
             }
             if (!FarmersSpellPotSupport.hasHeat(be, myLevel, myPos, selectedScroll)) {
-                player.sendSystemMessage(Component.translatable("rsi.farmersdelight.no_heat"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersdelight.no_heat"));
                 return false;
             }
             if (!prepareScrollSlot(selectedScroll)) return false;
@@ -999,7 +1000,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         if (requirement == null) return true;
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-CookingPot] Missing cooking requirement at {}: {}",
                 myPos, requirement);
-        player.sendSystemMessage(requirement);
+        CraftChatNotifier.sendError(player, requirement);
         return false;
     }
 

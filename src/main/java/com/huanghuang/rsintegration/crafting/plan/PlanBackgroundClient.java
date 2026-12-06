@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
@@ -232,7 +234,8 @@ public final class PlanBackgroundClient {
                         .withHoverEvent(new HoverEvent(
                                 HoverEvent.Action.SHOW_TEXT,
                                 Component.translatable("rsi.plan.background.open_hover"))));
-        return Component.translatable("rsi.plan.background.ready", targetName)
+        return CraftChatNotifier.format(CraftChatNotifier.Level.SUCCESS,
+                        Component.translatable("rsi.plan.background.ready", targetName.copy().withStyle(ChatFormatting.WHITE)))
                 .append(Component.literal(" "))
                 .append(open);
     }
@@ -261,7 +264,7 @@ public final class PlanBackgroundClient {
         if (command == null) return false;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || !ClientCommandHandler.runCommand(command)) {
-            minecraft.gui.getChat().addMessage(Component.translatable("rsi.plan.background.expired"));
+            CraftClientChat.sendWarn("rsi.plan.background.expired");
         }
         return true;
     }

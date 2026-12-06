@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -345,29 +346,29 @@ public final class FaRitualHelper {
 
             boolean ok = true;
             if (reqAureal > 0 && curAureal < reqAureal) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.fa.error.insufficient_aureal", reqAureal, curAureal));
                 ok = false;
             }
             if (reqSouls > 0 && curSouls < reqSouls) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.fa.error.insufficient_souls", reqSouls, curSouls));
                 ok = false;
             }
             if (reqBlood > 0 && curBlood < reqBlood) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.fa.error.insufficient_blood", reqBlood, curBlood));
                 ok = false;
             }
             if (reqExp > 0 && curExp < reqExp) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.fa.error.insufficient_experience", reqExp, curExp));
                 ok = false;
             }
             return ok;
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.error("[RSI-FA] Essence check failed", e);
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.essence_check_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.essence_check_failed"));
             return false;
         }
     }

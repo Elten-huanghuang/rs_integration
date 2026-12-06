@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -11,8 +14,12 @@ import com.huanghuang.rsintegration.crafting.batch.RepeatedOperationPlan;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OperationId;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -259,6 +267,58 @@ class ParallelCraftGroupSchedulingTest extends BootstrapTest {
 
         assertEquals(0, delegate.preparationReleases);
         assertEquals(1, delegate.failureCleanups);
+    }
+
+    @Test
+    void initialWorkerStartRejectionPreservesCapturedMachineErrorWithoutDuplicateChat() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        ServerLevel level = Mockito.mock(ServerLevel.class);
+        Mockito.when(player.serverLevel()).thenReturn(level);
+        Mockito.when(level.getGameTime()).thenReturn(100L);
+
+        IBatchDelegate rejectingChild = new RejectingFuelDelegate();
+        AltarBindingRegistry.BoundMachine machine = new AltarBindingRegistry.BoundMachine(
+                new ResourceLocation("minecraft", "overworld"),
+                new BlockPos(1, 64, 2),
+                ModType.CUSTOM_GUI,
+                "cooking_pot");
+        ParallelCraftGroup group = new ParallelCraftGroup(
+                List.of(machine), ModType.CUSTOM_GUI,
+                new ResourceLocation("farmersdelight", "cooking/fried_rice"),
+                player, 1, false, null, null, 1, ignored -> rejectingChild, rejectingChild);
+
+        // 即使外层也包了 captureErrors 且 ParallelCraftGroup.start() 返回 true 进入收尾，子机器的具体报错仍须保留。
+        try (var outer = CraftChatNotifier.captureErrors()) {
+            assertTrue(group.start(OperationStartContext.delegateExtracted(player, ExtractionLedger.external())));
+        }
+        Mockito.verify(player, Mockito.never()).sendSystemMessage(Mockito.any(Component.class));
+
+        MachineOperation.CraftObservation observation = group.observe(level);
+        assertEquals(MachineOperation.CraftPhase.FAILED, observation.phase());
+        var decoded = CraftFailureUserReason.extract(observation.detail());
+        assertTrue(decoded.userReason() != null, observation.detail());
+        assertEquals("rsi.ironfurnaces.error.no_fuel",
+                ((TranslatableContents) decoded.userReason().getContents()).getKey());
+        assertTrue(decoded.rawTechnicalDetail().contains("worker start failed"), decoded.rawTechnicalDetail());
+    }
+
+    private static final class RejectingFuelDelegate implements IBatchDelegate, MachineOperation {
+        @Override public MachineOperation machineOperation() { return this; }
+        @Override public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
+                                                 ResourceLocation dim, BlockPos pos) { return true; }
+        @Override public boolean start(OperationStartContext context) {
+            CraftChatNotifier.sendError(context.player(), "rsi.ironfurnaces.error.no_fuel");
+            return false;
+        }
+        @Override public CraftObservation observe(ServerLevel level) {
+            return new CraftObservation(CraftPhase.WORKING);
+        }
+        @Override public OperationOutputSource outputSource() {
+            return OperationOutputSource.single(player -> ItemStack.EMPTY, outputContract());
+        }
+        @Override public void recover(ServerPlayer player, String reason) {}
+        @Override public void cleanup(ServerPlayer player) {}
+        @Override public BlockPos getMachinePos() { return new BlockPos(1, 64, 2); }
     }
 
     private static final class TrackingDelegate implements IBatchDelegate, MachineOperation {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import java.lang.reflect.Field;
@@ -47,13 +48,13 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         if (!MalumReflection.isAvailable()) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Malum"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Malum"));
             return false;
         }
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -63,7 +64,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -73,13 +74,13 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
 
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !MalumReflection.runicWorkbenchBEClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.malum.error.not_runic_workbench"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.not_runic_workbench"));
             return false;
         }
 
         this.itemHandler = resolveHandler(be);
         if (itemHandler == null) {
-            player.sendSystemMessage(Component.translatable("rsi.malum.error.inventory_error"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.inventory_error"));
             return false;
         }
 

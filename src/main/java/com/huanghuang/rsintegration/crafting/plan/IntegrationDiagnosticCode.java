@@ -7,7 +7,7 @@ public enum IntegrationDiagnosticCode {
     RECIPE_STAGE_MISSING("rsi.generic.error.recipe_stage_missing"),
     NO_BOUND_MACHINE("rsi.plan.failure.no_bound_machine"),
     SMITHING_BASE_REQUIRED("rsi.generic.error.fa_open_smithing"),
-    UNSUPPORTED_RECIPE("rsi.generic.error.unsupported_machine"),
+    UNSUPPORTED_RECIPE("rsi.generic.error.unsupported_recipe"),
     AUTO_CRAFT_DISABLED("rsi.generic.error.auto_craft_disabled"),
     FOOD_VALUES_UNAVAILABLE("rsi.crockpot.error.food_values"),
     NO_INGREDIENTS("rsi.generic.error.no_ingredients"),

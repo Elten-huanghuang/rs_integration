@@ -46,6 +46,10 @@ public enum SharedText {
         return "rsi.batch.mod." + typeId;
     }
 
+    public static MutableComponent machineTypeName(String typeId) {
+        return Component.translatableWithFallback(machineTypeKey(typeId), typeId);
+    }
+
     public static MutableComponent dimensionName(ResourceLocation dimension) {
         return Component.translatableWithFallback(dimension.toLanguageKey("dimension"), dimension.toString());
     }

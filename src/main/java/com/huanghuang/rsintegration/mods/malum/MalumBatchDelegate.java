@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import java.lang.reflect.Field;
@@ -79,7 +80,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         if (!MalumReflection.isAvailable()) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Malum"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Malum"));
             return false;
         }
 
@@ -99,7 +100,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myDim = level.dimension();
@@ -108,19 +109,19 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
 
         if (!level.isLoaded(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !MalumReflection.spiritAltarBEClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.malum.error.altar_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.altar_not_found"));
             return false;
         }
         this.altar = be;
 
         Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (foundRecipe == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = foundRecipe;
@@ -139,7 +140,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         this.invExtras = getField(altar, "extrasInventory");
         this.invSpirit = getField(altar, "spiritInventory");
         if (invMain == null || invExtras == null || invSpirit == null) {
-            player.sendSystemMessage(Component.translatable("rsi.malum.error.inventory_error"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.inventory_error"));
             return false;
         }
         try {
@@ -240,7 +241,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && myLevel != null && myLevel.isLoaded(myPos)) {
             BlockEntity current = myLevel.getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -369,7 +370,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         Object recipeObj = getField(altar, "recipe");
         if (recipeObj == null) {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.machine_mismatch"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
             recoverFromAltar();
             return false;
         }
@@ -627,7 +628,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         if (myPos != null && myLevel != null && myLevel.isLoaded(myPos)) {
             BlockEntity current = myLevel.getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -762,7 +763,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         Object recipeObj = getField(altar, "recipe");
         if (recipeObj == null) {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.machine_mismatch"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
             clearPedestals();
             try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             if (spirits != null) {

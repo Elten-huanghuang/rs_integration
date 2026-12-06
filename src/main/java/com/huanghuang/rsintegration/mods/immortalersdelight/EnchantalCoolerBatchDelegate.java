@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -102,7 +103,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -112,7 +113,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -358,7 +359,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (storageEndpoint() == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.network_unavailable"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.network_unavailable"));
             return false;
         }
 
@@ -398,7 +399,7 @@ public final class EnchantalCoolerBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (!ensureFuel(be, itemHandler, operations)) {
-            player.sendSystemMessage(Component.translatable("rsi.cooler.no_fuel"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.cooler.no_fuel"));
             return rollbackRejectedStart(itemHandler, be);
         }
 

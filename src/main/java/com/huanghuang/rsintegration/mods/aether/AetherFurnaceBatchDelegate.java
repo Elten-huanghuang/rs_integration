@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.aether;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import java.util.Arrays;
@@ -226,7 +227,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -236,7 +237,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = found;
@@ -248,7 +249,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
         // Validate recipe-machine type match
         if (be != null && !validateMachineForRecipe(be, found)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.aether.error.machine_type_mismatch",
                     found.getClass().getSimpleName(),
                     be.getClass().getSimpleName()));

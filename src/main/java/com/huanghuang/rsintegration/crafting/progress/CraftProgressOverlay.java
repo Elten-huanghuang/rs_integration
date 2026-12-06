@@ -226,37 +226,7 @@ public final class CraftProgressOverlay {
     }
 
     static Component detail(CraftProgressSnapshot snapshot) {
-        CraftProgressSnapshot.Reason reason = snapshot.reason();
-        if (snapshot.result() == CraftProgressSnapshot.Result.FAILED
-                && (reason == CraftProgressSnapshot.Reason.NONE || reason == CraftProgressSnapshot.Reason.UNKNOWN)) {
-            for (CraftProgressSnapshot.NodeProgress node : snapshot.nodes()) {
-                if (node.state() == CraftProgressSnapshot.NodeState.FAILED
-                        && node.reason() != CraftProgressSnapshot.Reason.NONE
-                        && node.reason() != CraftProgressSnapshot.Reason.UNKNOWN) {
-                    return Component.translatable(node.reason().translationKey());
-                }
-            }
-            return Component.translatable("rsi.progress.reason.failed_unspecified");
-        }
-        if (reason == CraftProgressSnapshot.Reason.NONE) {
-            for (CraftProgressSnapshot.NodeProgress node : snapshot.nodes()) {
-                if (node.reason() != CraftProgressSnapshot.Reason.NONE) {
-                    reason = node.reason();
-                    break;
-                }
-            }
-        }
-        if (reason != CraftProgressSnapshot.Reason.NONE) {
-            return Component.translatable(reason.translationKey());
-        }
-        return Component.translatable(switch (snapshot.result()) {
-            case FAILED -> "rsi.progress.reason.failed_unspecified";
-            case CANCELLED -> "rsi.progress.reason.player_cancelled";
-            case SUCCEEDED -> "rsi.progress.status.succeeded";
-            case STOPPING -> "rsi.progress.status.stopping";
-            case WAITING -> "rsi.progress.reason.waiting_materials";
-            case RUNNING -> "rsi.progress.reason.none";
-        });
+        return CraftFailureDiagnosis.progressDetail(snapshot);
     }
 
     static int progressPercent(CraftProgressSnapshot snapshot) {

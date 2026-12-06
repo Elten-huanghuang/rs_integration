@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.mixin.minecraft.CraftFailureReportClickMixin;
 import com.mojang.brigadier.CommandDispatcher;
@@ -100,7 +101,8 @@ class PlanBackgroundCommandTest extends BootstrapTest {
              var commands = mockStatic(ClientCommandHandler.class)) {
             game.when(Minecraft::getInstance).thenReturn(minecraft);
             assertTrue(PlanBackgroundClient.handleClick(runCommand("/rsi_plan open 46")));
-            verify(chat).addMessage(Component.translatable("rsi.plan.background.expired"));
+            verify(chat).addMessage(CraftChatNotifier.format(
+                    CraftChatNotifier.Level.WARN, "rsi.plan.background.expired"));
             verifyNoInteractions(minecraft.player);
         }
     }

@@ -41,7 +41,9 @@ enum FailureReportFinding {
 
     static FailureReportFinding from(String detail) {
         if (detail == null || detail.isBlank()) return null;
-        String body = GRAPH_PREFIX.matcher(detail).replaceFirst("");
+        String raw = CraftFailureUserReason.extract(detail).rawTechnicalDetail();
+        if (raw.isBlank()) return null;
+        String body = GRAPH_PREFIX.matcher(raw).replaceFirst("");
         for (var finding : values()) {
             if (finding.detail.matcher(body).matches()) return finding;
         }

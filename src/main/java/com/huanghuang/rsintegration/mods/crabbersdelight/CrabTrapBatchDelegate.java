@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.crabbersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -52,7 +53,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -63,7 +64,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !CrabbersDelightReflection.crabTrapBEClass.isInstance(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Not a CrabTrapBlockEntity at {}", pos);
-            player.sendSystemMessage(Component.translatable("rsi.crabtrap.error.not_crab_trap"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.crabtrap.error.not_crab_trap"));
             return false;
         }
 
@@ -76,7 +77,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
             if (found instanceof CrabTrapLootWrapper cbw2) {
                 this.wrapper = cbw2;
             } else {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found",
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found",
                         recipeId.toString()));
                 return false;
             }
@@ -164,7 +165,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
         if (!remainder.isEmpty()) {
             RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Failed to insert bait: {}",
                     remainder.getHoverName().getString());
-            player.sendSystemMessage(Component.translatable("rsi.crabtrap.error.bait_insert_failed"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.crabtrap.error.bait_insert_failed"));
             forceChunkLoad(false);
             return false;
         }

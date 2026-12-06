@@ -13,7 +13,10 @@ import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.ModVersionDelegateRegistry;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
+import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
@@ -842,55 +845,60 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 return false;
             }
             boolean accepted;
-            if (sharedMaterialMode) {
-                if (delegate instanceof AbstractBatchDelegate abstractDelegate) {
-                    abstractDelegate.useSharedLedger(sharedLedger);
-                }
-                List<ReservedMaterial> batchMaterials = countedMaterials == null
-                        ? aggregateOperationMaterials(claimedOperations)
-                        : countedMaterials.batchMaterials(worker.id, operationId, claimedOperations.size());
-                InputBufferPlan inputBuffer = delegate.supportsInputBuffer()
-                        ? delegate.inputBufferPlan(claimedOperations.size())
-                        : InputBufferPlan.none();
-                OperationStartContext startContext = OperationStartContext.chainReserved(
-                        player, sharedLedger, operationPlan, batchMaterials, inputBuffer);
-                OperationStartContext identifiedContext = attachOperationIdentity(
-                        startContext, worker.operationSession);
-                OperationExecutionKernel.StartAction start = () -> {
-                    worker.startAttempted = true;
-                    if (countedMaterials != null && !worker.reusableDispatched) {
-                        for (var entry : countedMaterials.mixedReusableStock(worker.id).entrySet()) {
-                            if (!delegate.acceptReusableStock(entry.getKey(), entry.getValue(), sharedLedger)) return false;
-                        }
+            Component capturedStartError;
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+                if (sharedMaterialMode) {
+                    if (delegate instanceof AbstractBatchDelegate abstractDelegate) {
+                        abstractDelegate.useSharedLedger(sharedLedger);
                     }
-                    worker.reusableDispatched = true;
-                    return worker.operation.start(identifiedContext);
-                };
-                accepted = worker.operationSession != null
-                        ? worker.operationSession.tryStart(start) : start.start();
-            } else {
-                OperationStartContext startContext = OperationStartContext.delegateExtracted(
-                        player, sharedLedger != null ? sharedLedger : delegateExtractedLedger);
-                OperationStartContext identifiedContext = attachOperationIdentity(
-                        startContext, worker.operationSession);
-                OperationExecutionKernel.StartAction start = () -> {
-                    worker.startAttempted = true;
-                    worker.reusableDispatched = true;
-                    return worker.operation.start(identifiedContext);
-                };
-                accepted = worker.operationSession != null
-                        ? worker.operationSession.tryStart(start) : start.start();
+                    List<ReservedMaterial> batchMaterials = countedMaterials == null
+                            ? aggregateOperationMaterials(claimedOperations)
+                            : countedMaterials.batchMaterials(worker.id, operationId, claimedOperations.size());
+                    InputBufferPlan inputBuffer = delegate.supportsInputBuffer()
+                            ? delegate.inputBufferPlan(claimedOperations.size())
+                            : InputBufferPlan.none();
+                    OperationStartContext startContext = OperationStartContext.chainReserved(
+                            player, sharedLedger, operationPlan, batchMaterials, inputBuffer);
+                    OperationStartContext identifiedContext = attachOperationIdentity(
+                            startContext, worker.operationSession);
+                    OperationExecutionKernel.StartAction start = () -> {
+                        worker.startAttempted = true;
+                        if (countedMaterials != null && !worker.reusableDispatched) {
+                            for (var entry : countedMaterials.mixedReusableStock(worker.id).entrySet()) {
+                                if (!delegate.acceptReusableStock(entry.getKey(), entry.getValue(), sharedLedger)) return false;
+                            }
+                        }
+                        worker.reusableDispatched = true;
+                        return worker.operation.start(identifiedContext);
+                    };
+                    accepted = worker.operationSession != null
+                            ? worker.operationSession.tryStart(start) : start.start();
+                } else {
+                    OperationStartContext startContext = OperationStartContext.delegateExtracted(
+                            player, sharedLedger != null ? sharedLedger : delegateExtractedLedger);
+                    OperationStartContext identifiedContext = attachOperationIdentity(
+                            startContext, worker.operationSession);
+                    OperationExecutionKernel.StartAction start = () -> {
+                        worker.startAttempted = true;
+                        worker.reusableDispatched = true;
+                        return worker.operation.start(identifiedContext);
+                    };
+                    accepted = worker.operationSession != null
+                            ? worker.operationSession.tryStart(start) : start.start();
+                }
+                capturedStartError = capture.firstError();
             }
             if (!accepted) {
                 String failureDetail = delegate.lastStartFailureDetail();
                 boolean safeToReturn = sharedMaterialMode && worker.reusableDispatched
                         && operationPlan.reusableEntries().isEmpty()
                         && delegate.machineOperation().rejectedStartLeavesInputsUntouched();
+                String rawFailure = "worker start failed at " + worker.machine.pos()
+                        + (failureDetail == null
+                        || failureDetail.isBlank()
+                        ? "" : ": " + failureDetail);
                 handleFailedStart(worker,
-                        "worker start failed at " + worker.machine.pos()
-                                + (failureDetail == null
-                                || failureDetail.isBlank()
-                                ? "" : ": " + failureDetail), safeToReturn);
+                        CraftFailureUserReason.encode(capturedStartError, rawFailure), safeToReturn);
                 return false;
             }
             // Deferred-output machines only learn the concrete item while
@@ -1748,15 +1756,21 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         }
         try {
             configureDelegate(delegate, machine);
-            IBatchDelegate.PreparationResult result = PreparationMessageScope.prepare(
-                    delegate, player, recipeId, machine.dim(), machine.pos());
+            IBatchDelegate.PreparationResult result;
+            Component capturedPrepError;
+            try (CraftChatNotifier.ErrorCaptureScope capture = CraftChatNotifier.captureErrors()) {
+                result = PreparationMessageScope.prepare(
+                        delegate, player, recipeId, machine.dim(), machine.pos());
+                capturedPrepError = capture.firstError();
+            }
             if (result.state() == IBatchDelegate.PreparationState.RETRY) {
                 releasePreparationQuietly(delegate, machine);
                 return ChildPreparation.retry(result.detail());
             }
             if (result.state() == IBatchDelegate.PreparationState.FATAL) {
                 releasePreparationQuietly(delegate, machine);
-                return ChildPreparation.fatal(result.detail());
+                Component userError = result.userMessage() != null ? result.userMessage() : capturedPrepError;
+                return ChildPreparation.fatal(CraftFailureUserReason.encode(userError, result.detail()));
             }
             configureDelegate(delegate, machine);
             return ChildPreparation.ready(delegate);

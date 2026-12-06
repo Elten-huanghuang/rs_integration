@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
 import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
@@ -198,7 +199,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myDim = level.dimension();
@@ -206,7 +207,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         this.player = player;
 
         if (!level.isLoaded(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return false;
         }
         BlockEntity blockEntity = level.getBlockEntity(pos);
@@ -234,7 +235,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
 
         Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (foundRecipe == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = foundRecipe;
@@ -359,7 +360,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // isMachineCrafting() scans for "startCraft"/"active" which can be
         // stuck true on iterators even when idle (parent BlockEntityBase).
         if (machineType != MachineType.ARCANE_ITERATOR && isMachineCrafting()) {
-            player.sendSystemMessage(Component.translatable("rsi.wr.error.machine_busy"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
             return false;
         }
 
@@ -376,7 +377,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 // from another running task, causing item duping.
                 for (int i = 0; i < size; i++) {
                     if (!getContainerItem(be, i).isEmpty()) {
-                        player.sendSystemMessage(Component.translatable("rsi.wr.error.machine_busy"));
+                        CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
                         return false;
                     }
                 }
@@ -389,7 +390,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 // flips to false, which would block the next craft if we only
                 // checked wissenInCraft alone.
                 if (isIteratorCraftRunning()) {
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.machine_busy"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
                     return false;
                 }
                 try {
@@ -432,7 +433,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 // Only check input slots (0..slots-2), skip probable output slot
                 for (int i = 0; i < slots - 1; i++) {
                     if (!handler.getStackInSlot(i).isEmpty()) {
-                        player.sendSystemMessage(Component.translatable(
+                        CraftChatNotifier.sendError(player, Component.translatable(
                                 "rsi.wr.error.workbench_not_empty", i));
                         return false;
                     }
@@ -509,13 +510,13 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (be instanceof CrystalBlockEntityAccessor accessor) {
                 if (accessor.rsi$isRitualStarted()) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 1/6] startRitual is true — ritual already running");
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.ritual_already_running"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
                     return false;
                 }
             } else {
                 Field f = Reflect.findField(be.getClass(), "startRitual").orElse(null);
                 if (f != null && f.getBoolean(be)) {
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.ritual_already_running"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
                     return false;
                 }
             }
@@ -531,7 +532,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 int cd = cooldown;
                 if (cd > 0) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 2/6] cooldown={} — still cooling down", cd);
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.crystal_cooldown"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_cooldown"));
                     return false;
                 }
             }
@@ -546,14 +547,14 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             Object crystalItem = Reflect.getMethodOrThrow(be.getClass(), "getCrystalItem", "getCrystalItem").invoke(be);
             if (crystalItem == null || ((ItemStack) crystalItem).isEmpty()) {
                 RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 3/6] getCrystalItem() returned null/empty — no crystal in block at {}", myPos);
-                player.sendSystemMessage(Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
                 return false;
             }
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 3/6] crystal item present: {}",
                     ((ItemStack) crystalItem).getHoverName().getString());
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 3/6] Failed to read crystal item from CrystalBlockEntity", e);
-            player.sendSystemMessage(Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
             return false;
         }
 
@@ -562,18 +563,18 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         BlockEntity belowBE = level.getBlockEntity(below);
         if (belowBE == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is null (no BE)", below);
-            player.sendSystemMessage(Component.translatable("rsi.wr.error.runic_pedestal_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
         if (WRReflection.runicPedestalBEClass == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] WRReflection.runicPedestalBEClass is null (not loaded)");
-            player.sendSystemMessage(Component.translatable("rsi.wr.error.runic_pedestal_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
         if (!WRReflection.runicPedestalBEClass.isInstance(belowBE)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is {} (expected RunicPedestalBlockEntity)",
                     below, belowBE.getClass().getName());
-            player.sendSystemMessage(Component.translatable("rsi.wr.error.runic_pedestal_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 4/6] runic pedestal present at {}", below);
@@ -585,7 +586,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (hasPlate != null) {
                 if (!(boolean) hasPlate.invoke(belowBE)) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 5/6] hasRunicPlate() returned false");
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.no_runic_plate"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.no_runic_plate"));
                     return false;
                 }
             }
@@ -602,7 +603,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 Object ritual = getRitual.invoke(belowBE);
                 if (ritual == null) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 6/6] getCrystalRitual() returned null");
-                    player.sendSystemMessage(Component.translatable("rsi.wr.error.ritual_id_mismatch"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
                     return false;
                 }
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual class={}", ritual.getClass().getName());
@@ -616,7 +617,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     if (!"wizards_reborn:crystal_infusion".equals(id)) {
                         RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] [step 6/6] Ritual type mismatch: expected crystal_infusion, got '{}'",
                                 id);
-                        player.sendSystemMessage(Component.translatable("rsi.wr.error.ritual_id_mismatch"));
+                        CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
                         return false;
                     }
                 } else {
@@ -689,7 +690,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -810,7 +811,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Batch-WR] Arcane Iterator start rejected for {}: insufficient pedestals (have {}, need {})",
                     recipe.getId(), pedestals.size(), ingredients.size());
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.wr.error.pedestals_insufficient", ingredients.size(), pedestals.size()));
             return false;
         }
@@ -1266,7 +1267,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -1310,13 +1311,13 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (totalSlots <= 0) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
                     be.getClass().getName());
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             return false;
         }
         if (materials.size() > totalSlots) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Not enough slots: need {}, have {}",
                     materials.size(), totalSlots);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.wr.error.slots_insufficient", materials.size(), totalSlots));
             return false;
         }
@@ -1329,7 +1330,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             ItemStack existing = getContainerItem(be, i);
             if (!existing.isEmpty()) {
                 if (ItemStack.isSameItemSameTags(stack, existing)) continue;
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.wr.error.slot_occupied", i, existing.getDisplayName().getString()));
                 return false;
             }
@@ -1596,7 +1597,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     // Wissen run out, supplyNextIteratorLevel returns false →
                     // gracefully stop and collect the level achieved so far.
                     if (iteratorTargetLevel >= 2) {
-                        player.sendSystemMessage(Component.translatable(
+                        CraftChatNotifier.sendInfo(player, Component.translatable(
                                 "rsi.wr.info.iterator_leveling",
                                 iteratorCompletedRuns, iteratorTargetLevel));
                     }
@@ -2249,7 +2250,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (current < cost) {
             insufficientWissenCurrent = current;
             insufficientWissenRequired = cost;
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.wr.error.insufficient_wissen",
                     String.format("%,d", current), String.format("%,d", cost)));
             return false;
@@ -2263,7 +2264,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (xpNeeded > 0 && player.experienceLevel < xpNeeded) {
                 insufficientXpCurrent = player.experienceLevel;
                 insufficientXpRequired = xpNeeded;
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.wr.error.insufficient_xp",
                         player.experienceLevel, xpNeeded));
                 return false;

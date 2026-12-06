@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
@@ -93,12 +94,12 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, @NotNull BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null || !RECIPE_CLASS.equals(found.getClass().getName())) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
@@ -310,7 +311,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         long availableUses = toolStock.stream().mapToLong(stack ->
                 (long) CuttingBoardToolSemantics.remainingDurability(stack) * stack.getCount()).sum();
         if (availableUses < executions) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.farmersdelight.cutting_board.tool_durability_insufficient",
                     toolTemplate.getHoverName(), availableUses, executions));
             return rejectStart("cutting board: tool durability " + availableUses
@@ -347,7 +348,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
             pendingResults.addAll(stagedResults);
             craftDone = true;
             if (toolBroke) {
-                player.sendSystemMessage(Component.translatable(
+                CraftChatNotifier.sendWarn(player, Component.translatable(
                         "rsi.farmersdelight.cutting_board.tool_broke", toolName));
             }
             return true;

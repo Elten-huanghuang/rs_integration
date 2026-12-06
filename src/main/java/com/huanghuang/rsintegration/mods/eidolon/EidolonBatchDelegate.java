@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.eidolon;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
@@ -127,7 +128,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myDim = level.dimension();
@@ -142,7 +143,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (foundRecipe == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = foundRecipe;
@@ -183,7 +184,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 currentRitual = f.get(be);
             } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
             if (currentRitual != null) {
-                player.sendSystemMessage(Component.translatable("rsi.eidolon.error.ritual_busy"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.ritual_busy"));
                 return false;
             }
             boolean burning = false;
@@ -193,7 +194,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 burning = f.getBoolean(be);
             } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Eidolon] reflection probe failed", e); }
             if (burning) {
-                player.sendSystemMessage(Component.translatable("rsi.eidolon.error.ritual_busy"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.ritual_busy"));
                 return false;
             }
             this.isRitual = true;
@@ -210,7 +211,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
         // Crucible mode
         if (EidolonReflection.crucibleTileEntityClass == null || EidolonReflection.crucibleRecipeClass == null) {
-            player.sendSystemMessage(Component.translatable("rsi.batch.error.mod_missing", "Eidolon"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Eidolon"));
             return false;
         }
         if (!EidolonReflection.crucibleRecipeClass.isInstance(foundRecipe)) {
@@ -219,7 +220,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             return false;
         }
         if (be == null || !EidolonReflection.crucibleTileEntityClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.eidolon.error.crucible_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.crucible_not_found"));
             return false;
         }
         this.isRitual = false;
@@ -258,7 +259,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         }
 
         if (!stepsEmpty) {
-            player.sendSystemMessage(Component.translatable("rsi.eidolon.warn.steps_not_empty"));
+            CraftChatNotifier.sendWarn(player, Component.translatable("rsi.eidolon.warn.steps_not_empty"));
             return false;
         }
 
@@ -293,7 +294,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -604,7 +605,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (materials.isEmpty() || !canStartRitual(level)) return false;
         if (!hasRequiredRitualHealth(level, player)) return false;
         if (!prepareRitualStructure(level, materials)) {
-            player.sendSystemMessage(Component.translatable("rsi.eidolon.error.ritual_structure_mismatch"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.eidolon.error.ritual_structure_mismatch"));
             return false;
         }
         return placeReagentAndStartRitual(level, materials.get(0), player);
@@ -733,7 +734,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 available += nearbyPlayer.getHealth();
             }
             if (available >= required) return true;
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.eidolon.error.insufficient_ritual_health", required, available));
             return false;
         } catch (Exception e) {
@@ -972,7 +973,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
             BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
-                player.sendSystemMessage(Component.translatable("rsi.error.machine_missing"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
                 if (ledger != null && ledger.isCommitted()) {
                     ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 }
@@ -1284,7 +1285,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         if (required <= 0) return true;
         if (EidolonWaterSupply.ensureWater(materialAccess(), crucible, required, storageEndpoint(), player)) return true;
         int current = readCurrentWaterAmount();
-        player.sendSystemMessage(Component.translatable(
+        CraftChatNotifier.sendError(player, Component.translatable(
                 "rsi.eidolon.error.insufficient_water", current, required));
         return false;
     }

@@ -18,6 +18,8 @@ import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.api.ISmithingRecipeAccessor;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.gui.BlockGuiRegistry;
@@ -662,7 +664,8 @@ public final class OpenBoundMachineGuiPacket {
         List<AltarBindingRegistry.BoundMachine> machines =
                 AltarBindingRegistry.getBoundMachinesForType(player, smithing);
         if (machines.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.no_bound_machine", "smithing"));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.no_bound_machine",
+                    SharedText.machineTypeName("smithing"));
             return;
         }
 

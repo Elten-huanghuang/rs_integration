@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -93,7 +94,7 @@ public final class FaCraftPacket {
                 tryCraft(player, packet.ritualId, packet.dim, packet.pos);
             } catch (Exception | LinkageError e) {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] Ritual craft failed for {}:", packet.ritualId, e);
-                player.sendSystemMessage(Component.translatable("rsi.fa.error.craft_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
             }
         });
         context.setPacketHandled(true);
@@ -105,13 +106,13 @@ public final class FaCraftPacket {
                                   ResourceLocation dim, BlockPos pos) {
         ServerLevel level = resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return;
         }
 
         Object ritual = getRitualById(ritualId, level);
         if (ritual == null) {
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.ritual_not_found", ritualId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.ritual_not_found", ritualId.toString()));
             return;
         }
 
@@ -119,22 +120,22 @@ public final class FaCraftPacket {
         if (dim != null) {
             ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, dim);
             if (!AltarBindingRegistry.isBound(key, pos, player)) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.not_bound"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.not_bound"));
                 return;
             }
         }
 
         if (!level.hasChunkAt(pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.chunk_unloaded"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
             return;
         }
         if (!ProtectionChecker.canInteract(player, level, pos)) {
-            player.sendSystemMessage(Component.translatable("rsi.error.protection_denied"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.protection_denied"));
             return;
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !FAReflection.hephaestusForgeBEClass.isInstance(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.forge_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.forge_not_found"));
             return;
         }
 
@@ -152,7 +153,7 @@ public final class FaCraftPacket {
         int forgeTier = FaRitualHelper.getForgeTier(state, be);
         int requiredTier = FaRitualHelper.getRitualRequiredTier(ritual);
         if (forgeTier < requiredTier) {
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.tier_insufficient", requiredTier, forgeTier));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.tier_insufficient", requiredTier, forgeTier));
             return;
         }
 
@@ -162,7 +163,7 @@ public final class FaCraftPacket {
             if (result != null && FAReflection.upgradeTierResultClass.isInstance(result)) {
                 int upgradeReqTier = FaRitualHelper.readUpgradeRequiredTier(result);
                 if (upgradeReqTier >= 0 && forgeTier != upgradeReqTier) {
-                    player.sendSystemMessage(Component.translatable(
+                    CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.fa.error.tier_exact_required", upgradeReqTier, forgeTier));
                     return;
                 }
@@ -174,13 +175,13 @@ public final class FaCraftPacket {
         // Check ritual manager active
         Object ritualManager = FaRitualHelper.invoke(be, "getRitualManager");
         if (ritualManager == null) {
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.ritual_manager"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.ritual_manager"));
             return;
         }
         try {
             Boolean active = (Boolean) Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "isRitualActive", "isRitualActive").invoke(ritualManager);
             if (Boolean.TRUE.equals(active)) {
-                player.sendSystemMessage(Component.translatable("rsi.fa.warn.ritual_active"));
+                CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
                 return;
             }
         } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
@@ -211,7 +212,7 @@ public final class FaCraftPacket {
                             }
                         }
                         if (!found) {
-                            player.sendSystemMessage(Component.translatable(
+                            CraftChatNotifier.sendError(player, Component.translatable(
                                     "rsi.fa.error.missing_enhancer", reqDef.toString()));
                             return;
                         }
@@ -220,7 +221,7 @@ public final class FaCraftPacket {
             }
         } catch (Exception e) {
             RSIntegrationMod.LOGGER.error("[RSI-FA] Enhancer check failed", e);
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.fa.error.enhancer_check_failed", e.toString()));
             return;
         }
@@ -228,7 +229,7 @@ public final class FaCraftPacket {
         // Gather needed items
         List<ItemStack> needed = collectNeededItems(ritual);
         if (needed.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.no_materials_required"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_materials_required"));
             return;
         }
 
@@ -248,7 +249,7 @@ public final class FaCraftPacket {
             List<ResourceLocation> autoSteps = CraftingResolver.resolveStepsForStacks(needed, allAvailable, level, missing);
 
             if (!missing.isEmpty()) {
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missing)));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missing)));
                 return;
             }
 
@@ -260,7 +261,7 @@ public final class FaCraftPacket {
                             new ResourceLocation("minecraft:crafting")));
                 }
                 if (!CraftPacketUtils.executeCraftingSteps(player, wrapped, endpoint)) {
-                    player.sendSystemMessage(Component.translatable("rsi.generic.error.auto_craft_failed"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
                     return;
                 }
             }
@@ -269,7 +270,7 @@ public final class FaCraftPacket {
         // Find pedestals
         List<Object> pedestals = FaRitualHelper.findPedestals(pos, level);
         if (pedestals == null) {
-            player.sendSystemMessage(SharedText.RITUAL_PEDESTALS_NOT_FOUND.text());
+            CraftChatNotifier.sendError(player, SharedText.RITUAL_PEDESTALS_NOT_FOUND.text());
             return;
         }
 
@@ -296,7 +297,7 @@ public final class FaCraftPacket {
             totalSlotsNeeded += amt;
         }
         if (totalSlotsNeeded > emptyPedestals.size()) {
-            player.sendSystemMessage(Component.translatable("rsi.fa.error.pedestals_insufficient", totalSlotsNeeded, emptyPedestals.size()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.pedestals_insufficient", totalSlotsNeeded, emptyPedestals.size()));
             return;
         }
 
@@ -311,7 +312,7 @@ public final class FaCraftPacket {
             if (mainIng != null && !mainIng.isEmpty()) {
                 mainTemplate = ensureMaterialAvailable(player, altarDim, pos, mainIng, 1, ledger);
                 if (mainTemplate.isEmpty()) {
-                    player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials",
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftPacketUtils.describeIngredient(mainIng)));
                     return;
                 }
@@ -324,7 +325,7 @@ public final class FaCraftPacket {
                 if (ing == null) continue;
                 ItemStack t = ensureMaterialAvailable(player, altarDim, pos, ing, amt, ledger);
                 if (t.isEmpty()) {
-                    player.sendSystemMessage(Component.translatable("rsi.generic.error.missing_materials",
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftPacketUtils.describeIngredient(ing)));
                     return;
                 }
@@ -354,7 +355,7 @@ public final class FaCraftPacket {
             } catch (Exception e) {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] Placement failed for ritual {}:", ritualId, e);
                 rollbackAll(player, be, filledPedestals, endpoint);
-                player.sendSystemMessage(Component.translatable("rsi.generic.error.prepare_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.prepare_failed"));
                 return;
             }
 
@@ -385,7 +386,7 @@ public final class FaCraftPacket {
             final CraftStorageEndpoint starterEndpoint = starterResult.sourceEndpoint();
             if (starterStack.isEmpty()) {
                 RSIntegrationMod.LOGGER.debug("[RSI-FA] tryCraft: no usable RitualStarterItem in inventory or RS");
-                player.sendSystemMessage(Component.translatable("rsi.fa.error.missing_starter_item"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.missing_starter_item"));
                 rollbackAll(player, be, filledPedestals, endpoint);
                 return;
             }
@@ -395,7 +396,7 @@ public final class FaCraftPacket {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] Ledger commit failed for ritual {}", ritualId);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
-                player.sendSystemMessage(Component.translatable("rsi.fa.error.craft_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
                 return;
             }
 
@@ -417,7 +418,7 @@ public final class FaCraftPacket {
                     RSIntegrationMod.LOGGER.debug("[RSI-FA] tryStartRitual: ritual rejected by forge");
                     rollbackAll(player, be, filledPedestals, endpoint);
                     if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
-                    player.sendSystemMessage(Component.translatable("rsi.fa.warn.ritual_rejected"));
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.warn.ritual_rejected"));
                     return;
                 }
             } catch (InvocationTargetException e) {
@@ -425,7 +426,7 @@ public final class FaCraftPacket {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] tryStartRitual failed — forge rejected", root);
                 rollbackAll(player, be, filledPedestals, endpoint);
                 if (starterEndpoint != null) FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
-                player.sendSystemMessage(Component.translatable("rsi.fa.error.craft_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
                 return;
             } catch (Exception e) {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] Failed to start ritual {}:", ritualId, e);
@@ -433,7 +434,7 @@ public final class FaCraftPacket {
                 if (starterEndpoint != null) {
                     FaRitualHelper.returnStarterToSource(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
                 }
-                player.sendSystemMessage(Component.translatable("rsi.fa.error.craft_failed"));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.craft_failed"));
                 return;
             }
 

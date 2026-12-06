@@ -32,10 +32,7 @@ final class CraftFailureMessages {
         if (containsPlanningTimeout(failure)) {
             return Component.translatable("rsi.plan.failure.planning_timeout");
         }
-        String detail = failure.getMessage();
-        if (detail == null || detail.isBlank()) detail = failure.getClass().getSimpleName();
-        return Component.translatable(
-                "rsi.generic.error.craft_failed", recipeId + " - " + detail);
+        return Component.translatable("rsi.generic.error.craft_failed_generic");
     }
 
     static Component pureMissingSummary(

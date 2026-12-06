@@ -28,8 +28,7 @@ public final class CraftFailureClientCommands {
     }
 
     public static void notifyFailure(UUID id) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) minecraft.gui.getChat().addMessage(CraftFailureLinks.message(id));
+        CraftClientChat.sendRaw(CraftFailureLinks.message(id));
     }
 
     public static boolean handleClick(Style style) {
@@ -40,7 +39,7 @@ public final class CraftFailureClientCommands {
     }
 
     private static void expired() {
-        Minecraft.getInstance().gui.getChat().addMessage(Component.translatable("rsi.diagnostic.link_expired"));
+        CraftClientChat.sendWarn("rsi.diagnostic.link_expired");
     }
 
     @SubscribeEvent

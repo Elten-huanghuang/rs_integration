@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
@@ -86,9 +87,7 @@ final class CraftPlanResultDispatcher {
 
             @Override
             public void notice(Component message) {
-                if (player != null && !player.hasDisconnected() && !player.isRemoved()) {
-                    player.sendSystemMessage(message);
-                }
+                CraftChatNotifier.sendWarn(player, message);
             }
         };
     }

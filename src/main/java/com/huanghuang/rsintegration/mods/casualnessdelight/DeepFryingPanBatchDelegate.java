@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.casualnessdelight;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -80,7 +81,7 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.player = player;
@@ -89,7 +90,7 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         this.myPos = pos;
         this.recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (!isSupportedRecipe(recipe)) {
-            player.sendSystemMessage(Component.translatable(
+            CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
@@ -233,7 +234,7 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         IngredientSpec spec = recipeSlots() == null ? null : recipeSlots().get(0);
         if (spec == null || !spec.ingredient().test(input)) return false;
         if (!isHeated(be)) {
-            player.sendSystemMessage(Component.translatable("rsi.casualness_delight.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.casualness_delight.no_heat"));
             return false;
         }
 

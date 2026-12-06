@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.steamer;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
@@ -74,7 +75,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
         if (level == null) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.dim_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
         }
         this.myLevel = level;
@@ -88,7 +89,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (!(found instanceof AbstractCookingRecipe)) {
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
         this.recipe = (AbstractCookingRecipe) found;
@@ -344,7 +345,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         BlockEntity be = findPotBase();
         if (be == null) {
             RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Pot base not found at myPos={}", myPos);
-            player.sendSystemMessage(Component.translatable("rsi.generic.error.machine_not_found"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
         }
@@ -353,7 +354,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
 
         if (!isHeated(be)) {
             RSIntegrationMod.LOGGER.debug("[RSI-Steamer] Not heated at {}", potPos());
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.no_heat"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
             forceChunkLoad(false);
             return false;
         }
@@ -368,7 +369,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         List<OwnedRack> racks = structureRacks(be);
         if (racks.isEmpty()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Steamer] No racks at potBase={}", potBasePos);
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.rack_invalid"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.rack_invalid"));
             forceChunkLoad(false);
             return false;
         }
@@ -376,7 +377,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         // Verify lid is present
         if (!hasLid(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Steamer] Lid not found above potBase={}", potBasePos);
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.lid_missing"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.lid_missing"));
             forceChunkLoad(false);
             return false;
         }
@@ -399,7 +400,7 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
 
         if (!inserted) {
             RSIntegrationMod.LOGGER.debug("[RSI-Steamer] Racks full at {}", potBasePos);
-            player.sendSystemMessage(Component.translatable("rsi.youkaishomecoming.steamer_full"));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.steamer_full"));
             // 已铺进去的部分必须摘回来，否则会留成锅里的"残渣"。
             detachRecoveredInputs(be, placed);
             forceChunkLoad(false);
