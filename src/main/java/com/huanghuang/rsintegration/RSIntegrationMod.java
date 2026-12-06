@@ -119,14 +119,12 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
-import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackScreen;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import com.huanghuang.rsintegration.network.packet.JeiNetworkInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
-import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 import com.huanghuang.rsintegration.client.input.WorldPickClient;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;
 import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
@@ -147,12 +145,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
             // Anvil (JEI-only, opens remote GUI)
-import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.inventory.MenuType;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMenus;
-import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.ForgeMod;
@@ -172,7 +167,6 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.config.ModConfig;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -254,8 +248,20 @@ public final class RSIntegrationMod {
         return verboseLogging && LOGGER.isDebugEnabled();
     }
 
-    public static final IEventBus MOD_BUS =
-            FMLJavaModLoadingContext.get().getModEventBus();
+    private static volatile IEventBus modBus;
+
+    /** 按需获取当前模组事件总线，避免仅访问 RSIntegrationMod.LOGGER 时触发 Forge 加载上下文初始化。 */
+    public static IEventBus modBus() {
+        IEventBus bus = modBus;
+        if (bus != null) return bus;
+        FMLJavaModLoadingContext context = FMLJavaModLoadingContext.get();
+        if (context == null) {
+            throw new IllegalStateException("Mod event bus is unavailable outside Forge mod loading");
+        }
+        bus = context.getModEventBus();
+        modBus = bus;
+        return bus;
+    }
 
     private record ModuleEntry(String modId, ForgeConfigSpec.BooleanValue configFlag,
                                Supplier<IModIntegration> supplier) {}
@@ -340,17 +346,18 @@ public final class RSIntegrationMod {
     );
 
     public RSIntegrationMod() {
+        IEventBus bus = modBus();
         if (ModList.get().isLoaded(ModIds.FARMERSRESPITE)) {
             // 原模组热可可配方引用 Forge 的可选牛奶流体，须在注册事件前启用。
             ForgeMod.enableMilkFluid();
         }
         RSIIntegrationServices.initialize();
         if (ModList.get().isLoaded(ModIds.GOETY)) {
-            com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature.initialize(MOD_BUS);
+            com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature.initialize(bus);
         }
         RSIntegrationConfig.register();
         RSStorageConfig.register();
-        MOD_BUS.addListener((ModConfigEvent.Loading e) -> {
+        bus.addListener((ModConfigEvent.Loading e) -> {
             RSIntegrationConfig.migratePlanningHudLayout(e.getConfig());
             if (e.getConfig().getSpec() == RSIntegrationConfig.COMMON_SPEC) {
                 migrateCommonConfig(e.getConfig());
@@ -361,7 +368,7 @@ public final class RSIntegrationMod {
                 CraftRequestCoordinator.reloadPlanningConfig();
             }
         });
-        MOD_BUS.addListener((ModConfigEvent.Reloading e) -> {
+        bus.addListener((ModConfigEvent.Reloading e) -> {
             if (e.getConfig().getSpec() == RSIntegrationConfig.COMMON_SPEC) {
                 refreshConfigCache();
                 if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
@@ -379,18 +386,18 @@ public final class RSIntegrationMod {
                 MOD_ID, (level, ticketHelper) -> {});
         // Registry contents cannot depend on a config that is loaded after mod construction.
         if (ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) {
-            SophisticatedBackpacksItems.init(MOD_BUS);
+            SophisticatedBackpacksItems.init(bus);
         }
-        ModItems.init(MOD_BUS);
-        ExperienceFluids.register(MOD_BUS);
+        ModItems.init(bus);
+        ExperienceFluids.register(bus);
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
-            RSOptionalBootstrap.registerBlocks(MOD_BUS);
-            RSOptionalBootstrap.registerItems(MOD_BUS);
+            RSOptionalBootstrap.registerBlocks(bus);
+            RSOptionalBootstrap.registerItems(bus);
             RSOptionalBootstrap.registerBindings();
-            RsMonitorMenus.register(MOD_BUS);
+            RsMonitorMenus.register(bus);
         }
         if (ModList.get().isLoaded("beyonddimensions")) {
-            ModItems.registerOptionalBeyondDimensions(MOD_BUS,
+            ModItems.registerOptionalBeyondDimensions(bus,
                     BDResonanceDiskItem::new);
         }
 
@@ -420,10 +427,11 @@ public final class RSIntegrationMod {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> StorageClientBootstrap::register);
         }
-        MOD_BUS.addListener(this::onClientSetup);
-        MOD_BUS.addListener(this::onLoadComplete);
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                () -> ClientEventBootstrap::registerClientSetup);
+        bus.addListener(this::onLoadComplete);
 
-        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onCommonSetup);
+        bus.addListener(this::onCommonSetup);
         MinecraftForge.EVENT_BUS.addListener(
                 (ServerStoppingEvent event) -> {
                     ExternalOperationRecoveryService.serverStopping(
@@ -1072,22 +1080,6 @@ public final class RSIntegrationMod {
                 RSIIntegrationServices.recipeRegistrations().size(),
                 RSIIntegrationServices.machineRegistrations().size());
         ExternalIntegrationRuntime.initialize();
-    }
-
-    private void onClientSetup(final FMLClientSetupEvent event) {
-        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
-            event.enqueueWork(RsMonitorNavigationClient::registerScreen);
-        }
-        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
-            MenuScreens.register(
-                    (MenuType) ModItems.RESONANCE_BACKPACK.get(),
-                    ResonanceBackpackScreen::new);
-        }
-        // 超越维度 0.8 起终端改用页面系统，机器中心要注册成侧边栏页签。
-        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
-            MachineHubPage.install();
-        }
     }
 
     private static boolean enabled(ForgeConfigSpec.BooleanValue config, String modId) {

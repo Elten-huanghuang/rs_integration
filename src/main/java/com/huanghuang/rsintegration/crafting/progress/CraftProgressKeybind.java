@@ -36,7 +36,7 @@ public final class CraftProgressKeybind {
                 GLFW.GLFW_KEY_P,
                 "key.categories.rsi"
         );
-        RSIntegrationMod.MOD_BUS.addListener(
+        RSIntegrationMod.modBus().addListener(
                 (RegisterKeyMappingsEvent event) -> event.register(TOGGLE_PROGRESS));
         MinecraftForge.EVENT_BUS.register(CraftProgressKeybind.class);
     }

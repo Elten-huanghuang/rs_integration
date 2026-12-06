@@ -132,7 +132,7 @@ public final class RSIKeyBindings {
                     InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_SPACE, "key.categories.rsi");
         }
 
-        RSIntegrationMod.MOD_BUS.addListener(
+        RSIntegrationMod.modBus().addListener(
                 (RegisterKeyMappingsEvent e) -> {
                     e.register(KEY_CLEAR_SEARCH);
                     e.register(KEY_MOD_FILTER);

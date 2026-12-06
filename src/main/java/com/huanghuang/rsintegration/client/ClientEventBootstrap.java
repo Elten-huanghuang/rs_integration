@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.client;
 
+import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
@@ -9,15 +10,21 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressOverlay;
 import com.huanghuang.rsintegration.client.storage.DiskTooltipBackground;
 import com.huanghuang.rsintegration.client.storage.EquipmentTooltipClient;
+import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackScreen;
+import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 import com.huanghuang.rsintegration.mods.aetherworks.client.AetherworksClientSetup;
 import com.huanghuang.rsintegration.mods.distantworlds.client.DistantWorldsClientSetup;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestJeiRuntime;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureClientCommands;
@@ -34,9 +41,30 @@ import com.huanghuang.rsintegration.feature.transmutation.client.TransmutationTa
 public final class ClientEventBootstrap {
     private ClientEventBootstrap() {}
 
+    public static void registerClientSetup() {
+        RSIntegrationMod.modBus().addListener(ClientEventBootstrap::onClientSetup);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void onClientSetup(FMLClientSetupEvent event) {
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+            event.enqueueWork(RsMonitorNavigationClient::registerScreen);
+        }
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
+                || ModList.get().isLoaded("beyonddimensions")) {
+            MenuScreens.register(
+                    (MenuType) ModItems.RESONANCE_BACKPACK.get(),
+                    ResonanceBackpackScreen::new);
+        }
+        // 超越维度 0.8 起终端改用页面系统，机器中心要注册成侧边栏页签。
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
+            MachineHubPage.install();
+        }
+    }
+
     public static void register() {
-        RSIntegrationMod.MOD_BUS.addListener(AetherworksClientSetup::onRegisterOverlays);
-        RSIntegrationMod.MOD_BUS.addListener(DistantWorldsClientSetup::onRegisterOverlays);
+        RSIntegrationMod.modBus().addListener(AetherworksClientSetup::onRegisterOverlays);
+        RSIntegrationMod.modBus().addListener(DistantWorldsClientSetup::onRegisterOverlays);
         CraftProgressKeybind.register();
 
         MinecraftForge.EVENT_BUS.register(CraftProgressOverlay.class);

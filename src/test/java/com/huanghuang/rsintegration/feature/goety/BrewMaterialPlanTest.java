@@ -53,7 +53,7 @@ class BrewMaterialPlanTest extends BootstrapTest {
         when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
         try (MockedStatic<FMLJavaModLoadingContext> loading = mockStatic(FMLJavaModLoadingContext.class)) {
             loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            RSIntegrationMod.MOD_BUS.getClass();
+            RSIntegrationMod.modBus().getClass();
         }
     }
 

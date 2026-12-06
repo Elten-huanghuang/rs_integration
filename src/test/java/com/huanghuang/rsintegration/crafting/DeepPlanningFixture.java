@@ -83,7 +83,7 @@ public final class DeepPlanningFixture implements AutoCloseable {
         when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
         try (var loading = mockStatic(FMLJavaModLoadingContext.class)) {
             loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            RSIntegrationMod.MOD_BUS.getClass();
+            RSIntegrationMod.modBus().getClass();
         }
     }
 

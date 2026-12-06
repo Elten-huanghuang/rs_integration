@@ -67,7 +67,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
         try (MockedStatic<FMLJavaModLoadingContext> loading =
                      mockStatic(FMLJavaModLoadingContext.class)) {
             loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            RSIntegrationMod.MOD_BUS.getClass();
+            RSIntegrationMod.modBus().getClass();
         }
         EreAlchemyRSModule.INSTANCE.registerModType();
     }

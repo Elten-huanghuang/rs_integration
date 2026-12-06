@@ -139,7 +139,7 @@ public final class RSSidePanelClient {
                 "key.categories.rsi"
         );
 
-        MOD_BUS.addListener(
+        modBus().addListener(
                 (RegisterKeyMappingsEvent e) -> e.register(KEY_TOGGLE_PANEL));
     }
 

@@ -140,7 +140,7 @@ public final class ContainerTransferClient {
                 "key.categories.rsi"
         );
 
-        RSIntegrationMod.MOD_BUS.addListener(
+        RSIntegrationMod.modBus().addListener(
                 (RegisterKeyMappingsEvent event) -> {
             event.register(KEY_STORE_ALL);
             event.register(KEY_TOGGLE_MODE);
