@@ -94,6 +94,8 @@ Requires JDK 17. The repository includes the mod JARs in `libs/` needed to compi
 .\gradlew.bat jarJar verifyReleaseJar --no-daemon
 ```
 
+If ForgeGradle reports an HTTPS handshake failure for the Minecraft dependency metadata followed by missing Brigadier, JOML, or LWJGL classes, retry with `.\gradlew.bat jarJar verifyReleaseJar --no-daemon --offline`. Offline mode requires a Gradle cache populated by a successful online build.
+
 `compileJava` does not run tests. `.\gradlew.bat test` requires additional local test mods; `-PskipMissingTestDependencies=true` skips only the Dungeons Delight compatibility test when its JAR is absent.
 
 Run `.\gradlew.bat fastTest` during development to check core planning, execution, storage, and protocol behavior. It uses the same local test dependencies as `test`. Run `.\gradlew.bat check` before release for the full standard test suite and build checks.
