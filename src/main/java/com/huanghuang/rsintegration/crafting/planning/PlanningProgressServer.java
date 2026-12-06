@@ -1,9 +1,5 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
-
-
-import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.CraftRequestCoordinator;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -76,26 +72,14 @@ public final class PlanningProgressServer {
         send(player, snapshot);
     }
 
-    public static void tick(MinecraftServer server) {
-        tick(server, null);
-    }
-
-    public static void tick(MinecraftServer server,
-                            BiConsumer<UUID, Long> finalizingTimeoutHandler) {
+    public static void tick(MinecraftServer server, BiConsumer<ServerPlayer, Long> onFinalizingTimeout) {
         long now = System.nanoTime();
         for (Map.Entry<PlanningRequestKey, Active> entry : ACTIVE.entrySet()) {
             Active active = entry.getValue();
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey().playerId());
             if (player == null || player.hasDisconnected() || player.isRemoved()) continue;
             if (active.finalizingTimedOut(now)) {
-                active.update(PlanningProgressSnapshot.State.TIMED_OUT,
-                        PlanningProgressSnapshot.Phase.FINALIZING,
-                        Component.translatable("rsi.plan.failure.finalizing_timeout"));
-                send(player, active.snapshot());
-                ACTIVE.remove(entry.getKey(), active);
-                if (finalizingTimeoutHandler != null) {
-                    finalizingTimeoutHandler.accept(entry.getKey().playerId(), active.generation);
-                }
+                onFinalizingTimeout.accept(player, active.generation);
                 continue;
             }
             if (now - active.lastSentNanos < PUBLISH_INTERVAL_NANOS
@@ -108,17 +92,6 @@ public final class PlanningProgressServer {
 
     public static void remove(UUID playerId) {
         if (playerId != null) ACTIVE.keySet().removeIf(key -> key.playerId().equals(playerId));
-    }
-
-    /** 请求号只对发送玩家生效；旧取消包不能取消新预览。 */
-    public static long generationForRequest(UUID playerId, long requestId) {
-        if (requestId <= 0L) return 0L;
-        for (var entry : ACTIVE.entrySet()) {
-            if (entry.getKey().playerId().equals(playerId) && entry.getValue().requestId == requestId) {
-                return entry.getValue().generation;
-            }
-        }
-        return 0L;
     }
 
     public static void cancelled(ServerPlayer player, long generation) {
@@ -134,13 +107,8 @@ public final class PlanningProgressServer {
                                PlanningProgressSnapshot.State state,
                                PlanningProgressSnapshot.Phase phase, Component detail) {
         if (player == null) return;
-        PlanningRequestKey key = new PlanningRequestKey(player.getUUID(), generation);
-        CraftRequestCoordinator.finishPlanning(player.getUUID(), generation);
-        Active active = ACTIVE.get(key);
-        if (active == null || active.generation != generation) return;
-        active.update(state, phase, detail);
-        send(player, active.snapshot());
-        ACTIVE.remove(key, active);
+        Active active = ACTIVE.remove(new PlanningRequestKey(player.getUUID(), generation));
+        if (active != null) send(player, active.snapshot(state, phase, detail));
     }
 
     private static void update(UUID playerId, long generation,
@@ -168,7 +136,7 @@ public final class PlanningProgressServer {
 
     private static void send(ServerPlayer player, PlanningProgressSnapshot snapshot) {
         if (player == null || player.hasDisconnected() || player.isRemoved()) return;
-        BatchCraftNetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+        NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                 new PlanningProgressPacket(snapshot));
     }
 

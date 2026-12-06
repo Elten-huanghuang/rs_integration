@@ -19,7 +19,15 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.endpoint.SessionCraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressServer;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.PlanCache;
+import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -32,6 +40,7 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -39,9 +48,13 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
@@ -53,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
@@ -339,12 +353,13 @@ class CraftingBatchConsolidatedTest1 {
                 enqueueTyped(typedQueue, otherPlayerId, other, admitted);
 
                 CraftRequestCoordinator.cancelPlanning(player, 1L);
+                CraftRequestCoordinator.cancelPlanning(player, 1L);
 
                 assertFalse(requests.isCurrent(playerId, cancelled));
                 assertTrue(requests.isCurrent(playerId, retained));
                 assertTrue(requests.isCurrent(otherPlayerId, other));
-                assertEquals(0L, PlanningProgressServer.generationForRequest(playerId, 1L));
-                assertEquals(other, PlanningProgressServer.generationForRequest(otherPlayerId, 1L));
+                assertEquals(0L, requests.generationForRequest(playerId, 1L));
+                assertEquals(other, requests.generationForRequest(otherPlayerId, 1L));
                 assertSame(retainedWarmUp, CraftRequestQueues.pollWarmUp());
                 assertSame(otherWarmUp, CraftRequestQueues.pollWarmUp());
                 assertSame(warmUpExecution, CraftRequestQueues.pollWarmUp());
@@ -356,6 +371,86 @@ class CraftingBatchConsolidatedTest1 {
             } finally {
                 CraftRequestCoordinator.onPlayerLogout(playerId);
                 CraftRequestCoordinator.onPlayerLogout(otherPlayerId);
+            }
+        }
+
+        @Test
+        void timedOutPreviewDropsLateResultsAndReleasesOnlyItsQueueEntries() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            UUID playerId = UUID.randomUUID();
+            when(player.getUUID()).thenReturn(playerId);
+            when(player.hasDisconnected()).thenReturn(true);
+            MinecraftServer server = mock(MinecraftServer.class);
+            PlayerList players = mock(PlayerList.class);
+            ServerLevel level = mock(ServerLevel.class);
+            when(server.getPlayerList()).thenReturn(players);
+            when(players.getPlayer(playerId)).thenReturn(player);
+            when(server.overworld()).thenReturn(level);
+
+            ResourceLocation recipeId = new ResourceLocation("test", "timed_out_plan");
+            var requests = CraftPlanningRuntime.planRequests();
+            var typed = CraftPlanningRuntime.typedPreviewRequests();
+            var admitted = new ArrayList<Long>();
+            Consumer<ServerPlayer> action = ignored -> fail("超时的目录队列项不应运行");
+            long old = CraftRequestCoordinator.beginPreview(player, 1L, recipeId);
+            long current = CraftRequestCoordinator.beginPreview(player, 2L, recipeId);
+            var late = CraftPlanResultDispatcher.networkSink(player, 1L, old);
+
+            try (var recipes = mockStatic(RecipeIndex.class);
+                 var publisher = mockStatic(PlanResponsePublisher.class)) {
+                assertTrue(CraftRequestQueues.offerWarmUp(new DeferredCraftRequestQueue.Entry<>(
+                        playerId, true, old, action, System.nanoTime() - CraftRequestQueues.CATALOG_TIMEOUT_NANOS)));
+                var retained = new DeferredCraftRequestQueue.Entry<>(playerId, true, current, action);
+                assertTrue(CraftRequestQueues.offerWarmUp(retained));
+                enqueueTyped(typed, playerId, old, admitted);
+                enqueueTyped(typed, playerId, current, admitted);
+
+                CraftRequestCoordinator.tickWarmUpRequests(server);
+                late.success(mock(PlanResponse.class), null);
+                late.cancelled(Component.empty());
+                publisher.verifyNoInteractions();
+                assertFalse(requests.isCurrent(playerId, old));
+                assertTrue(requests.isCurrent(playerId, current));
+                assertSame(retained, CraftRequestQueues.pollWarmUp());
+                assertNull(CraftRequestQueues.pollWarmUp());
+                typed.run(2, System.nanoTime(), -1L, request -> true);
+                assertEquals(List.of(current), admitted);
+            } finally {
+                CraftRequestCoordinator.onPlayerLogout(playerId);
+            }
+        }
+
+        @Test
+        void responseIsPublishedOnceAndItsLeaseSurvivesUntilThePreviewIsClosed() {
+            ServerPlayer player = mock(ServerPlayer.class);
+            UUID playerId = UUID.randomUUID();
+            when(player.getUUID()).thenReturn(playerId);
+            when(player.hasDisconnected()).thenReturn(true);
+            ResourceLocation recipeId = new ResourceLocation("test", "confirmed_preview");
+            long requestId = 11L;
+            long generation = CraftRequestCoordinator.beginPreview(player, requestId, recipeId);
+            var key = new PlanCache.Key(playerId, recipeId, Map.of(), 1, "");
+            var snapshot = PlanningSnapshotFactory.capture(playerId, generation, recipeId, Map.of(),
+                    Map.of(), new ImmutableRecipeGraph(Map.of()), "", "", false);
+            var plan = mock(PlanResponse.class);
+            when(plan.outcome()).thenReturn(PlanOutcome.READY);
+
+            try (var publisher = mockStatic(PlanResponsePublisher.class)) {
+                CraftPlanningRuntime.planCache().put(key, plan, snapshot, System.nanoTime());
+                CraftPlanResultDispatcher.networkSink(player, requestId, generation).success(plan, snapshot);
+                CraftPlanResultDispatcher.networkSink(player, requestId, generation).error(
+                        PlanOutcome.RUNTIME_UNAVAILABLE,
+                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.INTERNAL_ERROR));
+                publisher.verify(() -> PlanResponsePublisher.send(player, plan, requestId, generation,
+                        snapshot.preferences().materialSources()), times(1));
+                publisher.verifyNoMoreInteractions();
+                assertFalse(CraftPlanningRuntime.planRequests().isCurrent(playerId, generation));
+                assertNotNull(CraftPlanningRuntime.planCache().peekForRequest(key, requestId));
+
+                CraftRequestCoordinator.cancelPlanning(player, requestId);
+                assertNull(CraftPlanningRuntime.planCache().peekForRequest(key, requestId));
+            } finally {
+                CraftRequestCoordinator.onPlayerLogout(playerId);
             }
         }
 

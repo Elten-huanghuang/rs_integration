@@ -17,8 +17,10 @@ import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorScopePacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorCancelPacket;
 import java.util.Optional;
+import java.util.function.Supplier;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePagePacket;
@@ -37,6 +39,15 @@ public final class BatchCraftNetworkHandler {
     private static boolean registered;
 
     private BatchCraftNetworkHandler() {}
+
+    private static void handlePlanningCancel(PlanningCancelPacket packet, Supplier<NetworkEvent.Context> supplier) {
+        NetworkEvent.Context context = supplier.get();
+        context.enqueueWork(() -> {
+            var player = context.getSender();
+            if (player != null) CraftRequestCoordinator.cancelPlanning(player, packet.requestId());
+        });
+        context.setPacketHandled(true);
+    }
 
     public static void register() {
         if (registered) return;
@@ -77,7 +88,7 @@ public final class BatchCraftNetworkHandler {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLANNING_CANCEL, PlanningCancelPacket.class,
                 PlanningCancelPacket::encode, PlanningCancelPacket::decode,
-                PlanningCancelPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+                BatchCraftNetworkHandler::handlePlanningCancel, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.CRAFT_PROGRESS_DELTA, CraftProgressDeltaPacket.class,
                 CraftProgressDeltaPacket::encode, CraftProgressDeltaPacket::decode,
                 CraftProgressDeltaPacket::handle,

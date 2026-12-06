@@ -113,12 +113,31 @@ class PlanRequestServiceTest {
     }
 
     @Test
+    void replacingTheServiceCannotReuseAGenerationForTheSamePlayer() {
+        UUID player = UUID.randomUUID();
+        long old;
+        try (var service = new PlanRequestService(1)) {
+            old = service.begin(player, 10L);
+        }
+        try (var service = new PlanRequestService(1)) {
+            long current = service.begin(player, 10L);
+            assertTrue(current > old);
+            assertFalse(service.complete(player, old));
+            assertEquals(current, service.generationForRequest(player, 10L));
+        }
+    }
+
+    @Test
     void independentGenerationsAreCancelledIndividuallyAndForgetClearsAll() {
         try (PlanRequestService service = new PlanRequestService(1)) {
             UUID player = UUID.randomUUID();
-            long first = service.begin(player);
+            long first = service.begin(player, 10L);
             assertTrue(service.isCurrent(player, first));
-            long second = service.begin(player);
+            long second = service.begin(player, 11L);
+            assertEquals(10L, service.requestIdForGeneration(player, first));
+            assertEquals(first, service.generationForRequest(player, 10L));
+            assertEquals(second, service.generationForRequest(player, 11L));
+            assertEquals(0L, service.generationForRequest(UUID.randomUUID(), 10L));
             assertTrue(service.isCurrent(player, first));
             assertTrue(service.isCurrent(player, second));
             assertTrue(service.cancel(player, first));

@@ -9,8 +9,6 @@ import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.UUID;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,17 +23,6 @@ class PlanningProgressTest {
     void clear() {
         PlanningProgressTracker.clear();
         PlanningProgressServer.clear();
-    }
-
-    @Test
-    void cancelLookupIsScopedToPlayerAndRequestRatherThanLatestTask() {
-        var player = UUID.randomUUID();
-        PlanningProgressServer.begin(player, 10L, 1L, RECIPE);
-        PlanningProgressServer.begin(player, 11L, 2L, RECIPE);
-        assertEquals(1L, PlanningProgressServer.generationForRequest(player, 10L));
-        assertEquals(2L, PlanningProgressServer.generationForRequest(player, 11L));
-        assertEquals(0L, PlanningProgressServer.generationForRequest(UUID.randomUUID(), 10L));
-        assertEquals(0L, PlanningProgressServer.generationForRequest(player, 12L));
     }
 
     @Test

@@ -13,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
 import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.planning.TypedPreviewAdmissionQueue;
-import com.huanghuang.rsintegration.crafting.PreviewRateLimiter;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.RSGridMatrixNormalizer;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -49,16 +48,22 @@ public final class CraftRequestCoordinator {
                    MachineSelectionMode machineSelectionMode, Map<String, ItemStack> materialLocks,
                    PlanningPreferences planningPreferences) {}
 
-    static long beginPreview(ServerPlayer player, long requestId, ResourceLocation recipeId) {
-        long generation = CraftPlanningRuntime.planRequests().begin(player.getUUID());
+    static synchronized long beginPreview(ServerPlayer player, long requestId, ResourceLocation recipeId) {
+        long generation = CraftPlanningRuntime.planRequests().begin(player.getUUID(), requestId);
         if (generation != 0L) {
             PlanningProgressServer.begin(player.getUUID(), requestId, generation, recipeId);
         }
         return generation;
     }
 
-    static void accept(ServerPlayer player, Request request, long previewGeneration,
-                       boolean preparationRequest) {
+    static void accept(ServerPlayer player, Request request, boolean preparationRequest) {
+        if (player.hasDisconnected() || player.isRemoved()) return;
+        long previewGeneration = request.preview ? beginPreview(player, request.requestId, request.recipeId) : 0L;
+        if (request.preview && previewGeneration == 0L) {
+            PlanningProgressServer.failDirect(player, request.requestId, request.recipeId,
+                    Component.translatable("rsi.plan.failure.planner_busy"));
+            return;
+        }
         Consumer<ServerPlayer> action = readyPlayer ->
                 executeRequest(readyPlayer, request, previewGeneration, preparationRequest);
         if (warmUpReady(player.serverLevel())) {
@@ -68,7 +73,7 @@ public final class CraftRequestCoordinator {
         if (RecipeIndex.generationBuildFailed()) {
             Component message = Component.translatable("rsi.plan.failure.catalog_unavailable");
             CraftChatNotifier.sendError(player, message);
-            PlanningProgressServer.fail(player, previewGeneration, message);
+            failPreview(player, previewGeneration, message);
             return;
         }
         boolean queued = CraftRequestQueues.offerWarmUp(
@@ -77,7 +82,7 @@ public final class CraftRequestCoordinator {
         if (!queued) {
             Component message = Component.translatable("rsi.plan.failure.planner_busy");
             CraftChatNotifier.sendWarn(player, message);
-            PlanningProgressServer.fail(player, previewGeneration, message);
+            failPreview(player, previewGeneration, message);
             return;
         }
         if (request.preview) {
@@ -129,7 +134,7 @@ public final class CraftRequestCoordinator {
             try {
                 Component message = CraftFailureMessages.build(e, request.recipeId);
                 CraftChatNotifier.sendError(player, message);
-                if (request.preview) PlanningProgressServer.fail(player, previewGeneration, message);
+                if (request.preview) failPreview(player, previewGeneration, message);
             } catch (Exception ex) {
                 RSIntegrationMod.LOGGER.error(
                         "[RSI-Generic] Failed to send error message to player", ex);
@@ -238,7 +243,8 @@ public final class CraftRequestCoordinator {
 
     /** 在完整配方索引就绪后，每个服务端 tick 至多放行一条有效的延迟请求。 */
     public static void tickWarmUpRequests(MinecraftServer server) {
-        PlanningProgressServer.tick(server, CraftRequestCoordinator::cancelTimedOutPlanning);
+        PlanningProgressServer.tick(server, (player, generation) -> failPreview(player, generation,
+                Component.translatable("rsi.plan.failure.finalizing_timeout")));
         // 动态配方变化只在服务端 tick 检查，避免首次请求在网络线程同步重建索引。
         RecipeIndex.refreshDynamicRuntimeIfNeeded(server.overworld());
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredWarmUp(System.nanoTime()));
@@ -256,7 +262,7 @@ public final class CraftRequestCoordinator {
                     Component message = Component.translatable("rsi.plan.failure.catalog_unavailable");
                     CraftChatNotifier.sendError(player, message);
                     if (request.preview()) {
-                        PlanningProgressServer.fail(player, request.generation(), message);
+                        failPreview(player, request.generation(), message);
                     }
                 }
             }
@@ -296,29 +302,51 @@ public final class CraftRequestCoordinator {
         Component message = Component.translatable("rsi.plan.failure.catalog_wait_timeout");
         CraftChatNotifier.sendError(player, message);
         if (request.preview()) {
-            PlanningProgressServer.fail(player, request.generation(), message);
-            cancelTimedOutPlanning(request.playerId(), request.generation());
+            failPreview(player, request.generation(), message);
         }
     }
 
-    private static void cancelTimedOutPlanning(UUID playerId, long generation) {
-        PlanRequestService requests = CraftPlanningRuntime.planRequests();
-        requests.cancel(playerId, generation);
+    static void cancelPlanning(ServerPlayer player, long requestId) {
+        if (requestId <= 0L) return;
+        UUID playerId = player.getUUID();
+        long generation = CraftPlanningRuntime.planRequests().generationForRequest(playerId, requestId);
+        boolean cancelled = closePreview(playerId, generation, true);
+        // 客户端也可以关闭已经发布的预览，此时没有需要取消的后台任务。
+        discardPreview(playerId, requestId);
+        if (cancelled) PlanningProgressServer.cancelled(player, generation);
     }
 
-    public static void cancelPlanning(ServerPlayer player, long requestId) {
+    static boolean finishPreview(ServerPlayer player, long generation) {
+        if (!closePreview(player.getUUID(), generation, false)) return false;
+        PlanningProgressServer.succeed(player, generation);
+        return true;
+    }
+
+    static boolean failPreview(ServerPlayer player, long generation, Component message) {
         UUID playerId = player.getUUID();
-        CraftPlanningRuntime.planCache().discardPreview(playerId, requestId);
-        PreviewInventorySyncManager.discardPreview(playerId, requestId);
-        long generation = PlanningProgressServer.generationForRequest(playerId, requestId);
-        if (generation == 0L || !CraftPlanningRuntime.planRequests().cancel(playerId, generation)) return;
+        long requestId = CraftPlanningRuntime.planRequests().requestIdForGeneration(playerId, generation);
+        if (!closePreview(playerId, generation, true)) return false;
+        discardPreview(playerId, requestId);
+        PlanningProgressServer.fail(player, generation, message);
+        return true;
+    }
+
+    private static boolean closePreview(UUID playerId, long generation, boolean cancelWork) {
+        if (generation == 0L) return false;
+        PlanRequestService requests = CraftPlanningRuntime.planRequests();
+        // 先释放代数。取消后台任务可能立刻触发回调，回调不得再发布结果。
+        if (!(cancelWork ? requests.cancel(playerId, generation) : requests.complete(playerId, generation))) {
+            return false;
+        }
         CraftPlanningRuntime.typedPreviewRequests().remove(playerId, generation);
         CraftRequestQueues.cancelPreview(playerId, generation);
-        PlanningProgressServer.cancelled(player, generation);
+        return true;
     }
 
-    public static void finishPlanning(UUID playerId, long generation) {
-        CraftPlanningRuntime.planRequests().complete(playerId, generation);
+    private static void discardPreview(UUID playerId, long requestId) {
+        if (requestId <= 0L) return;
+        CraftPlanningRuntime.planCache().discardPreview(playerId, requestId);
+        PreviewInventorySyncManager.discardPreview(playerId, requestId);
     }
 
     public static void tickTypedPreviewRequests(MinecraftServer server, boolean hasTime) {
@@ -354,7 +382,6 @@ public final class CraftRequestCoordinator {
     }
 
     public static void onPlayerLogout(UUID playerId) {
-        CraftPlanResultDispatcher.clear(playerId);
         CraftRequestQueues.removePlayer(playerId);
         CraftPlanningRuntime.removePlayer(playerId);
         PlanningProgressServer.remove(playerId);
@@ -362,7 +389,6 @@ public final class CraftRequestCoordinator {
 
     /** 服务器关闭时取消所有预览规划任务。 */
     public static synchronized void cancelAllPlanning() {
-        CraftPlanResultDispatcher.clear(null);
         CraftPlanningRuntime.shutdown();
         CraftRequestQueues.clear();
         PlanningProgressServer.clear();
@@ -371,7 +397,6 @@ public final class CraftRequestCoordinator {
 
     /** 重载配置后替换规划执行器以应用最新资源上限。 */
     public static synchronized void reloadPlanningConfig() {
-        CraftPlanResultDispatcher.clear(null);
         MaterialVariantPreferences.refresh();
         CraftPlanningRuntime.reload();
         PlanningProgressServer.clear();

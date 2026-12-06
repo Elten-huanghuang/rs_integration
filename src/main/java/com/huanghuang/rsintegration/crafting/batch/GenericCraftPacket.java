@@ -373,14 +373,6 @@ public final class GenericCraftPacket {
             context.setPacketHandled(true);
             return;
         }
-        final long previewGeneration = packet.preview
-                ? CraftRequestCoordinator.beginPreview(player, packet.requestId, packet.recipeId) : 0L;
-        if (packet.preview && previewGeneration == 0L) {
-            context.enqueueWork(() -> PlanningProgressServer.failDirect(player, packet.requestId,
-                    packet.recipeId, Component.translatable("rsi.plan.failure.planner_busy")));
-            context.setPacketHandled(true);
-            return;
-        }
         CraftRequestCoordinator.Request request = new CraftRequestCoordinator.Request(
                 packet.recipeId, packet.preview, packet.forcedRecipes, packet.dim, packet.pos,
                 packet.repeatCount, packet.inferMode, packet.baseItem, packet.targetOutput,
@@ -389,9 +381,7 @@ public final class GenericCraftPacket {
                 packet.materialLocks, packet.planningPreferences);
         RSIntegrationMod.debug("[RSI-Generic] handle() enqueueWork: recipeId={} preview={}",
                 packet.recipeId, packet.preview);
-        context.enqueueWork(() -> {
-            CraftRequestCoordinator.accept(player, request, previewGeneration, preparationRequest);
-        });
+        context.enqueueWork(() -> CraftRequestCoordinator.accept(player, request, preparationRequest));
         context.setPacketHandled(true);
     }
 }

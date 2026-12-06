@@ -14,8 +14,9 @@ import java.util.function.Predicate;
 
 /** Owns preview request generations, cancellation and background pure-plan dispatch. */
 public final class PlanRequestService implements AutoCloseable {
-    private final ConcurrentHashMap<PlanningRequestKey, Boolean> requests = new ConcurrentHashMap<>();
-    private final AtomicLong nextGeneration = new AtomicLong();
+    // 配置重载会替换服务实例；旧回调的代数不能与新请求重合。
+    private static final AtomicLong NEXT_GENERATION = new AtomicLong();
+    private final ConcurrentHashMap<PlanningRequestKey, Long> requests = new ConcurrentHashMap<>();
     private final int capacity;
     private final AsyncPlanningCoordinator coordinator;
     private final AsyncPurePlanningService purePlanning;
@@ -67,10 +68,29 @@ public final class PlanRequestService implements AutoCloseable {
         this.pureTimeoutMs = Math.max(1, pureTimeoutMs);
     }
 
-    public synchronized long begin(UUID playerId) {
+    public long begin(UUID playerId) {
+        return begin(playerId, 0L);
+    }
+
+    public synchronized long begin(UUID playerId, long requestId) {
         if (requests.size() >= capacity) return 0L;
-        long generation = nextGeneration.incrementAndGet();
-        requests.put(new PlanningRequestKey(playerId, generation), Boolean.TRUE);
+        long generation = NEXT_GENERATION.incrementAndGet();
+        requests.put(new PlanningRequestKey(playerId, generation), requestId);
+        return generation;
+    }
+
+    public long requestIdForGeneration(UUID playerId, long generation) {
+        return requests.getOrDefault(new PlanningRequestKey(playerId, generation), 0L);
+    }
+
+    public long generationForRequest(UUID playerId, long requestId) {
+        if (requestId <= 0L) return 0L;
+        long generation = 0L;
+        for (var entry : requests.entrySet()) {
+            if (entry.getValue() == requestId && entry.getKey().playerId().equals(playerId)) {
+                generation = Math.max(generation, entry.getKey().generation());
+            }
+        }
         return generation;
     }
 
@@ -143,13 +163,13 @@ public final class PlanRequestService implements AutoCloseable {
 
 
     public void forget(UUID playerId) {
-        coordinator.cancel(playerId);
         requests.keySet().removeIf(key -> key.playerId().equals(playerId));
+        coordinator.cancel(playerId);
     }
 
     public void cancelAll() {
-        coordinator.cancelAll();
         requests.clear();
+        coordinator.cancelAll();
     }
 
     @Override
