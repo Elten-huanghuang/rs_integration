@@ -1430,41 +1430,6 @@ public final class CraftPacketUtils {
         return List.copyOf(endpoints);
     }
 
-    /** 为需要燃烧燃料的机器估算燃料消耗并加入材料需求。 */
-    public static void addFuelToMaterials(Map<Item, Long> itemAvailable,
-                                           Map<Item, Ingredient> itemSource,
-                                           Map<Item, Long> neededCounts,
-                                           long requiredBurnUnits) {
-        if (requiredBurnUnits <= 0L) return;
-        Item bestFuel = null;
-        int bestBurnTime = 0;
-        long bestCoverage = -1L;
-        for (var entry : itemAvailable.entrySet()) {
-            try {
-                int burnTime = ForgeHooks.getBurnTime(
-                        new ItemStack(entry.getKey()), null);
-                long coverage = SaturatingLongMath.multiply(
-                        Math.max(0L, entry.getValue()), Math.max(0, burnTime));
-                if (burnTime > 0 && coverage > bestCoverage) {
-                    bestCoverage = coverage;
-                    bestBurnTime = burnTime;
-                    bestFuel = entry.getKey();
-                }
-            } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] Fuel detection failed", e);
-            }
-        }
-        if (bestFuel == null) {
-            bestFuel = Items.COAL;
-            bestBurnTime = Math.max(1, ForgeHooks.getBurnTime(
-                    new ItemStack(bestFuel), null));
-        }
-        long fuelNeeded = InputConsumption.fuel(1L).requiredPhysicalAmount(
-                requiredBurnUnits, 1L, Math.max(1, bestBurnTime));
-        neededCounts.merge(bestFuel, fuelNeeded, SaturatingLongMath::signedAdd);
-        itemSource.putIfAbsent(bestFuel, Ingredient.of(bestFuel));
-    }
-
     /** 估算一次或多次配方操作需要消耗多少燃烧值。 */
     public static long estimatedFuelBurnUnits(@Nullable Recipe<?> recipe, int executions) {
         int perOperation = fuelBurnUnitsPerOperation(recipe);

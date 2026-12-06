@@ -9,14 +9,12 @@ import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MachineSlotExtraction;
 import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
 import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
-import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.sihenzhang.crockpot.block.entity.CrockPotBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -25,10 +23,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -38,7 +33,6 @@ import org.jetbrains.annotations.NotNull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Arrays;
 import static com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory.getBlockPotLevel;
 import static com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory.getItemHandler;
@@ -410,39 +404,6 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
     // ── 合成预览提示 ────────────────────────────────────────────
 
-    public static void addFuelIfNeeded(@Nullable String recipeModTypeId,
-                                       Map<Item, Long> itemAvailable,
-                                       Map<Item, Ingredient> itemSource,
-                                       Map<Item, Long> neededCounts,
-                                       long requiredBurnUnits) {
-        if (!"crockpot".equals(recipeModTypeId)) return;
-
-        // 预览的燃料优先顺序与执行时一致。
-        Item preferred = null;
-        for (String id : RSIntegrationConfig.CROCKPOT_FUEL_PRIORITY.get()) {
-            ResourceLocation rl = ResourceLocation.tryParse(id);
-            if (rl == null) continue;
-            Item item = ForgeRegistries.ITEMS.getValue(rl);
-            if (item != null && item != Items.AIR && itemAvailable.getOrDefault(item, 0L) > 0
-                    && ForgeHooks.getBurnTime(new ItemStack(item), null) > 0) {
-                preferred = item;
-                break;
-            }
-        }
-        if (preferred != null) {
-            int burnTime = Math.max(1,
-                    ForgeHooks.getBurnTime(new ItemStack(preferred), null));
-            int fuelNeeded = (int) Math.min(Integer.MAX_VALUE,
-                    InputConsumption.fuel(1L).requiredPhysicalAmount(
-                            requiredBurnUnits, 1L, burnTime));
-            neededCounts.merge(preferred, (long) fuelNeeded, SaturatingLongMath::signedAdd);
-            itemSource.putIfAbsent(preferred, Ingredient.of(preferred));
-            return;
-        }
-        CraftPacketUtils.addFuelToMaterials(
-                itemAvailable, itemSource, neededCounts, requiredBurnUnits);
-    }
-
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
                                                 @Nullable ResourceLocation dim,
                                                 @Nullable BlockPos pos) {
@@ -527,9 +488,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
         int burnTime = Math.max(1, ForgeHooks.getBurnTime(fuelType, null));
         long requiredBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, 1);
-        int required = (int) Math.min(Integer.MAX_VALUE,
-                InputConsumption.fuel(1L).requiredPhysicalAmount(
-                        requiredBurnUnits, 1L, burnTime));
+        int required = FuelMath.requiredItems(requiredBurnUnits, burnTime, Integer.MAX_VALUE);
         int missing = Math.max(0, required - current.getCount());
         if (missing <= 0) return isFuel(current);
         room = Math.min(room, missing);
@@ -554,18 +513,15 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     }
 
     private ItemStack selectFuelFromStorage() {
-        List<ItemStack> candidates = new ArrayList<>();
         var endpoint = storageEndpoint();
         if (endpoint == null) return ItemStack.EMPTY;
         var snapshot = materialAccess().snapshot(player, endpoint).snapshot().orElse(null);
         if (snapshot == null) return ItemStack.EMPTY;
+        List<CrockPotFuelPolicy.Candidate> candidates = new ArrayList<>(snapshot.items().size());
         for (var entry : snapshot.items()) {
-            candidates.add(entry.stack());
+            candidates.add(new CrockPotFuelPolicy.Candidate(entry.stack(), entry.amount()));
         }
-        ItemStack selected = CrockPotFuelPolicy.select(
-                candidates, RSIntegrationConfig.CROCKPOT_FUEL_PRIORITY.get(),
-                stack -> ForgeHooks.getBurnTime(stack, null));
-        return selected != null ? selected : ItemStack.EMPTY;
+        return CrockPotFuelPolicy.select(candidates);
     }
 
     private List<ItemStack> clearMachineSlotsAndRefund(@Nullable BlockEntity be) {

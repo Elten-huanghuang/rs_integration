@@ -68,8 +68,8 @@ import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.mods.aether.AetherFurnaceBatchDelegate;
 import com.huanghuang.rsintegration.mods.arsnouveau.ArsDynamicApparatusRecipe;
-import com.huanghuang.rsintegration.mods.crockpot.CrockPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
+import com.huanghuang.rsintegration.mods.crockpot.CrockPotFuelPolicy;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.embers.EmbersPlanInfo;
@@ -2441,13 +2441,7 @@ final class CraftPlanningApplicationService {
                     SaturatingLongMath::signedAdd);
         }
 
-        // 只有已加载 CrockPot 的烹饪配方才可引用其执行器，避免 JVM 解析缺失的模组类型。
         String recipeModTypeId = recipeModType != null ? recipeModType.id() : null;
-        if (ModIds.CROCKPOT.equals(recipeModTypeId) && ModList.get().isLoaded(ModIds.CROCKPOT)) {
-            long requiredFuelBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount);
-            CrockPotBatchDelegate.addFuelIfNeeded(
-                    recipeModTypeId, itemAvailable, itemSource, neededCounts, requiredFuelBurnUnits);
-        }
         AetherFurnaceBatchDelegate.addFuelIfNeeded(
                 recipeModTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
 
@@ -2525,6 +2519,12 @@ final class CraftPlanningApplicationService {
                 }
             }
             blockingPrerequisiteFailure |= check.blocked();
+        }
+        // 只有旧材料账单读取额外燃料需求；图和直配账单以各自的分配为准。
+        if (planGraphView == null && !directTerminalPlan && ModIds.CROCKPOT.equals(recipeModTypeId)
+                && ModList.get().isLoaded(ModIds.CROCKPOT)) {
+            CrockPotFuelPolicy.addPreviewMaterials(available, itemSource, neededCounts,
+                    CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount));
         }
         PlanMaterialBill.Result materialBill = PlanMaterialBill.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,
