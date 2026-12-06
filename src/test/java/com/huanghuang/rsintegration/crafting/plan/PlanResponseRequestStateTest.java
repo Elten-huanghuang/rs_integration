@@ -19,6 +19,24 @@ class PlanResponseRequestStateTest {
     private static final String PITCHER_PLANT = "the_long_travail:spring_game/pitcher_plant";
 
     @Test
+    void retypingTheSameQuantityPostponesTheRefreshAndSendsOnlyTheLatestRevision() {
+        var state = new PlanResponseRequestState(10L, POPPY);
+        var refresh = new PlanPreviewRefresh(state, 1);
+        refresh.beginPreview(11L, DANDELION, 1);
+        assertTrue(refresh.countChanged(2));
+        assertEquals(11L, refresh.schedule(true));
+        for (int i = 0; i < 12; i++) assertFalse(refresh.tick(true, true));
+        refresh.postponeInput();
+        for (int i = 0; i < 11; i++) assertFalse(refresh.tick(true, false));
+        assertTrue(refresh.tick(true, false));
+
+        refresh.beginPreview(12L, DANDELION, 2);
+        assertFalse(refresh.tick(true, false));
+        assertFalse(state.accept(11L, DANDELION));
+        assertTrue(state.accept(12L, DANDELION));
+    }
+
+    @Test
     void cancelDropsTheDisplayedAndPendingPreviewWithoutSendingADebouncedRefresh() {
         var state = new PlanResponseRequestState(10L, POPPY);
         state.beginPreview(11L, DANDELION);

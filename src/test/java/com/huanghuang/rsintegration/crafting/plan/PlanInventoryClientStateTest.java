@@ -11,8 +11,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.initial;
 import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.plan;
@@ -20,6 +22,45 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 class PlanInventoryClientStateTest extends BootstrapTest {
+    @Test
+    void closingThePageCancelsTheWatchOnceAndRejectsLaterUpdates() {
+        var sent = new ArrayList<PlanInventoryWatchPacket>();
+        var watch = new PlanInventoryWatch(() -> 11L, sent::add);
+        var preview = source();
+        watch.tick(preview, 10L, false);
+        assertTrue(sent.isEmpty());
+        watch.tick(preview, 10L, true);
+        watch.tick(preview, 10L, true);
+        assertNotNull(watch.accept(new PlanInventoryUpdatePacket(10, 11, 1, true,
+                PreviewInventoryModel.Status.UNAVAILABLE, 0, 1, List.of())));
+
+        watch.close();
+        watch.close();
+
+        assertEquals(List.of(new PlanInventoryWatchPacket(10, 11, true),
+                new PlanInventoryWatchPacket(10, 11, false)), sent);
+        assertNull(watch.accept(packet(10, 11, 2, false, 0, 1)));
+        assertNull(watch.status());
+    }
+
+    @Test
+    void resyncClosesTheOldWatchBeforeOpeningANewOneAndIgnoresOldPackets() {
+        var sent = new ArrayList<PlanInventoryWatchPacket>();
+        var watch = new PlanInventoryWatch(new AtomicLong(10)::incrementAndGet, sent::add);
+        var preview = source();
+        watch.tick(preview, 10L, true);
+        assertNull(watch.accept(packet(10, 11, 2, false, 0, 1)));
+
+        watch.tick(preview, 10L, true);
+
+        assertEquals(List.of(new PlanInventoryWatchPacket(10, 11, true),
+                new PlanInventoryWatchPacket(10, 11, false),
+                new PlanInventoryWatchPacket(10, 12, true)), sent);
+        assertNull(watch.accept(packet(10, 11, 1, true, 0, 1)));
+        assertNotNull(watch.accept(new PlanInventoryUpdatePacket(10, 12, 1, true,
+                PreviewInventoryModel.Status.UNAVAILABLE, 0, 1, List.of())));
+    }
+
     @Test
     void temporaryDisconnectRetainsThePlanAndDoesNotRequestAnotherSearch() {
         var original = source();

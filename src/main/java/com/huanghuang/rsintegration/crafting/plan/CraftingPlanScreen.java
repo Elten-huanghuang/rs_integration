@@ -82,15 +82,17 @@ public final class CraftingPlanScreen extends Screen {
     private boolean publishPlanExtensions = true;
     private List<String> extensionSummaries = List.of();
 
-    private PlanInventoryClientState inventoryState;
+    private final PlanInventoryWatch inventoryWatch = new PlanInventoryWatch(
+            PlanningRequestIds::next, packet -> BatchCraftNetworkHandler.CHANNEL.sendToServer(packet));
     private final Map<IngredientKey, List<PlanTreeNode>> inventoryNodes = new HashMap<>();
 
     /** 材料包不进入 updatePlan：不重建树、控件或滚动位置。 */
     public void updateInventory(PlanInventoryUpdatePacket packet) {
-        if (inventoryState == null || !inventoryState.accept(packet)) return;
+        var inventoryState = inventoryWatch.accept(packet);
+        if (inventoryState == null) return;
         if (inventoryState.status() == PreviewInventoryModel.Status.QUOTE_CHANGED
                 && externalRequest == null && !responseRequests.waitingForPreview()) {
-            stopInventoryWatch();
+            inventoryWatch.close();
             refreshPlan();
             return;
         }
@@ -114,22 +116,6 @@ public final class CraftingPlanScreen extends Screen {
         updateConfirmButton();
     }
 
-    private void watchInventory() {
-        if (externalRequest != null || !plan.supportsLiveInventory() || responseRequests.waitingForPreview()) return;
-        if (inventoryState != null && inventoryState.needsResync()) stopInventoryWatch();
-        if (inventoryState != null) return;
-        inventoryState = new PlanInventoryClientState(responseRequests.activeRequestId(), PlanningRequestIds.next(), plan);
-        BatchCraftNetworkHandler.CHANNEL.sendToServer(new PlanInventoryWatchPacket(
-                inventoryState.requestId, inventoryState.watchId, true));
-    }
-
-    private void stopInventoryWatch() {
-        if (inventoryState == null) return;
-        BatchCraftNetworkHandler.CHANNEL.sendToServer(new PlanInventoryWatchPacket(
-                inventoryState.requestId, inventoryState.watchId, false));
-        inventoryState = null;
-    }
-
     private static final Path PLAN_PREFS_PATH =
             ClientPlanningPreferences.preferencesPath();
 
@@ -138,14 +124,12 @@ public final class CraftingPlanScreen extends Screen {
     private PlanResponse executionPreview;
     private int currentRepeat = 1;
     private final PlanResponseRequestState responseRequests;
+    private final PlanPreviewRefresh previewRefresh;
     private int selectedMachineIndex = -1;
     private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
     @Nullable
     private EditBox repeatCountBox;
     private boolean updatingRepeatCountBox;
-    private int planRefreshTick = -1;
-    private int lastRefreshCount = 1;
-    private int ticksOpen;
     private long previewStartedAt;
     @Nullable private Component previewFeedback;
     private Color previewFeedbackColor = Color.MUTED;
@@ -252,7 +236,7 @@ public final class CraftingPlanScreen extends Screen {
         this.returnToParent = returnToParent;
         this.responseRequests = new PlanResponseRequestState(requestId, plan.recipeId());
         this.currentRepeat = clampRepeatCount(plan.repeatCount());
-        this.lastRefreshCount = currentRepeat;
+        this.previewRefresh = new PlanPreviewRefresh(responseRequests, currentRepeat);
         this.outputDestination = hasStorageBackend()
                 ? CraftingPlanPreferences.loadOutputDestination(PLAN_PREFS_PATH)
                 : OutputDestination.PLAYER_INVENTORY;
@@ -282,7 +266,7 @@ public final class CraftingPlanScreen extends Screen {
     @Override
     public void onClose() {
         preserveLatestPreview();
-        stopInventoryWatch();
+        inventoryWatch.close();
         if (responseRequests.pending()) {
             PlanBackgroundClient.detach(responseRequests.activeRequestId());
         }
@@ -291,8 +275,8 @@ public final class CraftingPlanScreen extends Screen {
 
     private void cancelPlan() {
         responseRequests.cancel(PlanBackgroundClient::cancelPlan);
-        planRefreshTick = -1;
-        stopInventoryWatch();
+        previewRefresh.clear();
+        inventoryWatch.close();
         JeiCraftingPlanContext.INSTANCE.clear();
         closeScreen();
     }
@@ -309,7 +293,7 @@ public final class CraftingPlanScreen extends Screen {
     public void removed() {
         preserveLatestPreview();
         if (responseRequests.pending()) PlanBackgroundClient.detach(responseRequests.activeRequestId());
-        stopInventoryWatch();
+        inventoryWatch.close();
         planExtensions.newPlan();
         publishPlanExtensions = true;
         treeMouseGesture.cancel();
@@ -368,7 +352,7 @@ public final class CraftingPlanScreen extends Screen {
     }
 
     public void updatePlan(PlanResponse newPlan) {
-        stopInventoryWatch();
+        inventoryWatch.close();
         planExtensions.newPlan();
         publishPlanExtensions = true;
         MachineCandidateView previous = selectedMachineCandidate();
@@ -376,7 +360,7 @@ public final class CraftingPlanScreen extends Screen {
         this.plan = newPlan;
         this.executionPreview = newPlan;
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
-        this.lastRefreshCount = currentRepeat;
+        previewRefresh.rememberCount(currentRepeat);
         JeiCraftingPlanContext.INSTANCE.activate(newPlan);
         // 网络切换或断开时也必须清除旧引用。
         this.storageReference = newPlan.storageReference();
@@ -579,7 +563,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private PlanConfirmationAction inventoryConfirmationAction() {
         return PlanConfirmationAction.forPlan(executionPreview,
-                inventoryState == null ? null : inventoryState.status());
+                inventoryWatch.status());
     }
 
     private void updateConfirmButton() {
@@ -675,12 +659,10 @@ public final class CraftingPlanScreen extends Screen {
             long parsed = Long.parseLong(value);
             if (parsed < 1L) return;
             int normalized = clampRepeatCount(parsed);
-            boolean unchangedWhileScheduled = normalized == currentRepeat && responseRequests.refreshScheduled();
+            boolean unchanged = normalized == currentRepeat;
             setRepeatCount(normalized, parsed != normalized);
             // 清空重打成相同数量时也顺延停顿计时，避免旧时间戳立即触发或丢失。
-            if (unchangedWhileScheduled) {
-                planRefreshTick = ticksOpen + PlanQuantityControls.INPUT_DEBOUNCE_TICKS;
-            }
+            if (unchanged) previewRefresh.postponeInput();
         } catch (NumberFormatException ignored) {
             setRepeatCount(repeatCountLimit(), true);
         }
@@ -696,7 +678,7 @@ public final class CraftingPlanScreen extends Screen {
             repeatCountBox.setValue(Integer.toString(normalized));
             updatingRepeatCountBox = false;
         }
-        if (changed) requestPlanRefresh();
+        if (changed && previewRefresh.countChanged(normalized)) schedulePlanRefresh();
     }
 
     private void applyRepeatCountOffset(int offset) {
@@ -733,12 +715,7 @@ public final class CraftingPlanScreen extends Screen {
         commitRepeatCountInput();
         repeatCountBox.setFocused(false);
         setFocused(null);
-        if (!responseRequests.refreshScheduled()) return;
-        if (flushImmediately) {
-            refreshPlan();
-        } else {
-            planRefreshTick = PlanQuantityControls.shortenRefreshTick(planRefreshTick, ticksOpen);
-        }
+        if (previewRefresh.inputCommitted(flushImmediately)) refreshPlan();
     }
 
     private boolean isRepeatCountInputIncomplete() {
@@ -768,7 +745,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void toggleMaterialSource(Source source) {
         materialSources = materialSources.toggle(source);
-        stopInventoryWatch();
+        inventoryWatch.close();
         if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
         }
@@ -789,8 +766,8 @@ public final class CraftingPlanScreen extends Screen {
         StorageNetworkDescriptor next = storageNetworks.get((current + 1) % storageNetworks.size());
         storageReference = next.reference();
         RSIntegrationMod.debug("[RSI-Plan] selected storage target {}", storageReference);
-        lastRefreshCount = -1;
-        requestPlanRefresh();
+        previewRefresh.rememberCount(currentRepeat);
+        schedulePlanRefresh();
     }
 
     private void onConfirm() {
@@ -857,10 +834,8 @@ public final class CraftingPlanScreen extends Screen {
         if (preview) {
             previewStartedAt = System.currentTimeMillis();
             previewFeedback = null;
-            planRefreshTick = -1;
-            lastRefreshCount = repeatCount;
             long previousRequest = responseRequests.activeRequestId();
-            long supersededRequestId = responseRequests.beginPreview(requestId, rid.toString());
+            long supersededRequestId = previewRefresh.beginPreview(requestId, rid.toString(), repeatCount);
             planExtensions.invalidate();
             if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
             PlanBackgroundClient.replaceRevision(previousRequest, requestId);
@@ -1047,16 +1022,9 @@ public final class CraftingPlanScreen extends Screen {
                 new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), recipeId, plan.baseItem()));
     }
 
-    private void requestPlanRefresh() {
-        if (currentRepeat == lastRefreshCount) return;
-        lastRefreshCount = currentRepeat;
-        schedulePlanRefresh();
-    }
-
     private void schedulePlanRefresh() {
         boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
-        planRefreshTick = ticksOpen + PlanQuantityControls.debounceTicks(inputFocused);
-        long supersededRequestId = responseRequests.scheduleRefresh();
+        long supersededRequestId = previewRefresh.schedule(inputFocused);
         if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
         planExtensions.invalidate();
         updateConfirmButton();
@@ -1073,14 +1041,13 @@ public final class CraftingPlanScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        watchInventory();
+        inventoryWatch.tick(plan, responseRequests.activeRequestId(),
+                externalRequest == null && !responseRequests.waitingForPreview());
         if (repeatCountBox != null) repeatCountBox.tick();
         if (workspaceSearch != null) workspaceSearch.tick();
         if (detailsPanel != null) detailsPanel.tick();
-        ticksOpen++;
         boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
-        if (PlanQuantityControls.shouldFlushRefresh(
-                planRefreshTick, ticksOpen, inputFocused, isRepeatCountInputIncomplete())) {
+        if (previewRefresh.tick(inputFocused, isRepeatCountInputIncomplete())) {
             refreshPlan();
         }
         long requestId = responseRequests.activeRequestId();
@@ -1412,6 +1379,7 @@ public final class CraftingPlanScreen extends Screen {
         String statusText;
         Color statusColor;
         String statusDetail;
+        var inventoryStatus = inventoryWatch.status();
         if (responseRequests.pending() || responseRequests.refreshScheduled()) {
             boolean waitingDebounce = responseRequests.refreshScheduled();
             statusText = workspaceText(waitingDebounce ? "status_replan" : "status_recalc").getString();
@@ -1434,11 +1402,11 @@ public final class CraftingPlanScreen extends Screen {
             statusText = workspaceText("status_draft").getString();
             statusColor = Color.WARNING;
             statusDetail = workspaceText("calculation_incomplete").getString();
-        } else if (inventoryState != null && (inventoryState.status() == PreviewInventoryModel.Status.REPLAN
-                || inventoryState.status() == PreviewInventoryModel.Status.EXPIRED)) {
+        } else if (inventoryStatus == PreviewInventoryModel.Status.REPLAN
+                || inventoryStatus == PreviewInventoryModel.Status.EXPIRED) {
             statusText = workspaceText("status_replan").getString();
             statusColor = Color.WARNING;
-            statusDetail = I18n.get("rsi.plan.inventory." + inventoryState.status().name().toLowerCase(Locale.ROOT));
+            statusDetail = I18n.get("rsi.plan.inventory." + inventoryStatus.name().toLowerCase(Locale.ROOT));
         } else if (plan.executionBlocked()) {
             statusText = workspaceText("status_blocked").getString();
             statusColor = Color.ERROR;
