@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.RecipeCandidatePickerModel.Bounds;
 import com.huanghuang.rsintegration.crafting.plan.RecipeCandidatePickerModel.Candidate;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
@@ -164,7 +164,7 @@ public final class RecipeCandidatePanel {
         if (node == null) return;
         this.node = node;
         this.boundMachines = Set.copyOf(machines);
-        ResourceLocation preference = CraftingResolver.preferenceKey(node.key.stack(1));
+        ResourceLocation preference = PlanningPreferences.preferenceKey(node.key.stack(1));
         this.preferenceKey = preference == null ? null : preference.toString();
         CraftingPlanPreferences.Snapshot preferences =
                 CraftingPlanPreferences.load(preferencesPath);

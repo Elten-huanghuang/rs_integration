@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 
@@ -22,8 +24,6 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -196,7 +196,7 @@ public final class CraftPacketUtils {
 
     /** 使用虚拟库存传递中间产物执行合成步骤，最后原子提交账本。 */
     public static boolean executeCraftingSteps(@Nonnull ServerPlayer player,
-                                               @Nonnull List<CraftingResolver.ResolutionStep> steps,
+                                               @Nonnull List<ResolutionStep> steps,
                                                @Nullable CraftStorageEndpoint endpoint) {
         ResourceLocation primaryRecipe = steps.isEmpty() ? new ResourceLocation("rsintegration", "empty_chain")
                 : steps.get(0).recipeId();

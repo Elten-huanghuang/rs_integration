@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -109,7 +109,7 @@ public final class TerminalGraphComposer {
     }
 
     public static CraftPlanGraph compose(CraftPlanGraph base,
-                                         CraftingResolver.ResolutionStep terminalStep,
+                                         ResolutionStep terminalStep,
                                          List<TerminalOutput> terminalOutputs) {
         return compose(base, terminalStep, terminalOutputs, false);
     }
@@ -119,12 +119,12 @@ public final class TerminalGraphComposer {
      * 执行时仍由委托重新校验机器库存，不能凭空视作完成合成。
      */
     public static CraftPlanGraph composePreparation(
-            CraftPlanGraph base, CraftingResolver.ResolutionStep terminalStep) {
+            CraftPlanGraph base, ResolutionStep terminalStep) {
         return compose(base, terminalStep, List.of(), true);
     }
 
     private static CraftPlanGraph compose(CraftPlanGraph base,
-                                          CraftingResolver.ResolutionStep terminalStep,
+                                          ResolutionStep terminalStep,
                                           List<TerminalOutput> terminalOutputs,
                                           boolean preparationOnly) {
         Objects.requireNonNull(base, "base");

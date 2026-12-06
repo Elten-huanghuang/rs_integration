@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -35,12 +36,12 @@ public final class FtbQuestSubmissionPlanner {
                                             CraftStorageEndpoint endpoint) {
         var level = player.serverLevel();
         var file = ServerQuestFile.INSTANCE;
-        Map<CraftingResolver.StackKey, Long> available =
+        Map<StackKey, Long> available =
                 MaterialSources.listAllAvailable(player, endpoint);
         List<IngredientSpec> specs = new ArrayList<>();
         List<ItemStack> displays = new ArrayList<>();
         List<String> overflow = new ArrayList<>();
-        Set<CraftingResolver.StackKey> filterProbes = null;
+        Set<StackKey> filterProbes = null;
         for (QuestItemRequirement requirement : snapshot.requirements()) {
             if (!(file.getTask(requirement.taskId()) instanceof ItemTask task)) {
                 throw new IllegalStateException("FTB item task no longer exists: " + requirement.taskId());
@@ -53,14 +54,14 @@ public final class FtbQuestSubmissionPlanner {
             if (ItemMatchingSystem.INSTANCE.isItemFilter(configured)) {
                 if (filterProbes == null) {
                     // 只读服务端已有的产物索引，不触发创造模式标签页或重新遍历配方。
-                    Set<CraftingResolver.StackKey> probes = new LinkedHashSet<>(available.keySet());
+                    Set<StackKey> probes = new LinkedHashSet<>(available.keySet());
                     for (Item item : RecipeIndex.get(level).keySet()) {
-                        probes.add(new CraftingResolver.StackKey(item, null));
+                        probes.add(new StackKey(item, null));
                     }
                     for (var output : ImmutableRecipeGraphProjector.capture(level).recipesByOutput().keySet()) {
                         if (!output.isItem() || output.runtimeNbt()) continue;
                         BuiltInRegistries.ITEM.getOptional(output.itemId()).ifPresent(item ->
-                                probes.add(new CraftingResolver.StackKey(item, output.nbt())));
+                                probes.add(new StackKey(item, output.nbt())));
                     }
                     filterProbes = probes;
                 }

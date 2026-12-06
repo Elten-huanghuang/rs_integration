@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import com.huanghuang.rsintegration.crafting.CompatibilityProfile.Phase;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -72,8 +74,8 @@ final class ResolutionContext {
     final Map<Item, List<RecipeIndex.Entry>> index;
     Set<ResourceLocation> excludedRecipes = Set.of();
     final Map<Item, List<RecipeIndex.ReusableCatalystRoute>> reusableCatalystRoutes;
-    final Map<CraftingResolver.StackKey, Long> counts;
-    final List<CraftingResolver.ResolutionStep> steps;
+    final Map<StackKey, Long> counts;
+    final List<ResolutionStep> steps;
     final RecipeCycleGuard recipeCycles;
     final Deque<Set<Item>> activeConversionFamilies = new ArrayDeque<>();
     final Deque<List<ScaledIngredientSpec>> pendingInputs = new ArrayDeque<>();
@@ -131,7 +133,7 @@ final class ResolutionContext {
     // Inverted index: Item → pre-cached stacks, built once from initial inventory.
     // Eliminates the O(N) scan of all 546+ inventory types inside countMatching.
     private final Map<Item, List<CachedStack>> inventoryIndex = new HashMap<>();
-    private final Map<CraftingResolver.StackKey, CachedStack> stacksByKey = new HashMap<>();
+    private final Map<StackKey, CachedStack> stacksByKey = new HashMap<>();
     // 同一请求会多次经过共享配方；只缓存不依赖搜索中模拟库存的配方数据。
     private final Map<RecipeIndex.Entry, List<IngredientSpec>> declaredRecursiveInputs = new HashMap<>();
     private final Map<RecipeIndex.Entry, FixedScoreDemands> scoreGroups = new IdentityHashMap<>();
@@ -141,7 +143,7 @@ final class ResolutionContext {
     boolean reuseScoreClaims = true;
     @Nullable CompatibilityProfile profile;
     private final Map<Recipe<?>, List<RecipeOutputSpec>> declaredRecipeOutputs = new IdentityHashMap<>();
-    final Map<RecipeIndex.Entry, Set<CraftingResolver.StackKey>> candidateCycleInputs = new HashMap<>();
+    final Map<RecipeIndex.Entry, Set<StackKey>> candidateCycleInputs = new HashMap<>();
     @Nullable private Map<RecipeIndex.Entry, String> candidateRouteChecks;
     @Nullable private Map<Item, CandidateEngine.CandidatePool> candidatePools;
     private final Map<Recipe<?>, ItemStack> sliceDeclaredResults = new IdentityHashMap<>();
@@ -318,7 +320,7 @@ final class ResolutionContext {
 
     ResolutionContext(Level level,
                       Map<Item, List<RecipeIndex.Entry>> index,
-                      Map<CraftingResolver.StackKey, ? extends Number> keyedCounts,
+                      Map<StackKey, ? extends Number> keyedCounts,
                       @Nullable Map<ResourceLocation, ResourceLocation> preferredRecipes,
                       boolean bestEffort,
                       @Nullable List<String> missingOut) {
@@ -328,7 +330,7 @@ final class ResolutionContext {
 
     ResolutionContext(Level level,
                       Map<Item, List<RecipeIndex.Entry>> index,
-                      Map<CraftingResolver.StackKey, ? extends Number> keyedCounts,
+                      Map<StackKey, ? extends Number> keyedCounts,
                       @Nullable Map<ResourceLocation, ResourceLocation> preferredRecipes,
                       boolean bestEffort,
                       @Nullable List<String> missingOut,
@@ -340,7 +342,7 @@ final class ResolutionContext {
 
     ResolutionContext(Level level,
                       Map<Item, List<RecipeIndex.Entry>> index,
-                      Map<CraftingResolver.StackKey, ? extends Number> keyedCounts,
+                      Map<StackKey, ? extends Number> keyedCounts,
                       @Nullable Map<ResourceLocation, ResourceLocation> preferredRecipes,
                       @Nullable ServerPlayer player,
                       @Nullable CraftStorageEndpoint storageEndpoint,
@@ -352,7 +354,7 @@ final class ResolutionContext {
 
     ResolutionContext(Level level,
                       Map<Item, List<RecipeIndex.Entry>> index,
-                      Map<CraftingResolver.StackKey, ? extends Number> keyedCounts,
+                      Map<StackKey, ? extends Number> keyedCounts,
                       @Nullable Map<ResourceLocation, ResourceLocation> preferredRecipes,
                       @Nullable Map<ResourceLocation, ResourceLocation> forcedRecipes,
                       @Nullable ServerPlayer player,
@@ -365,7 +367,7 @@ final class ResolutionContext {
 
     ResolutionContext(Level level,
                       Map<Item, List<RecipeIndex.Entry>> index,
-                      Map<CraftingResolver.StackKey, ? extends Number> keyedCounts,
+                      Map<StackKey, ? extends Number> keyedCounts,
                       @Nullable Map<ResourceLocation, ResourceLocation> preferredRecipes,
                       @Nullable Map<ResourceLocation, ResourceLocation> forcedRecipes,
                       @Nullable ServerPlayer player,
@@ -392,7 +394,7 @@ final class ResolutionContext {
         this.bestEffort = bestEffort;
         this.missingOut = missingOut;
         this.diagLog = diagnosticsRequested() ? new ArrayList<>() : null;
-        for (Map.Entry<CraftingResolver.StackKey, ? extends Number> entry : keyedCounts.entrySet()) {
+        for (Map.Entry<StackKey, ? extends Number> entry : keyedCounts.entrySet()) {
             long amount = entry.getValue() == null ? 0L : entry.getValue().longValue();
             if (amount > 0L) {
                 counts.put(entry.getKey(), amount);
@@ -410,7 +412,7 @@ final class ResolutionContext {
     }
 
     private static boolean hasStackPreferenceKey(@Nullable Map<ResourceLocation, ResourceLocation> recipes) {
-        return recipes != null && recipes.keySet().stream().anyMatch(CraftingResolver::isStackPreferenceKey);
+        return recipes != null && recipes.keySet().stream().anyMatch(PlanningPreferences::isStackPreferenceKey);
     }
 
     ResolutionContext withMaterialLocks(@Nullable Map<String, ItemStack> locks) {
@@ -504,7 +506,7 @@ final class ResolutionContext {
         if (recipes == null) return null;
         // 只有偏好表包含精确变体时才序列化 NBT 并计算哈希。
         if (usesTags && stack.hasTag()) {
-            ResourceLocation exactKey = CraftingResolver.preferenceKey(stack);
+            ResourceLocation exactKey = PlanningPreferences.preferenceKey(stack);
             ResourceLocation exact = exactKey == null ? null : recipes.get(exactKey);
             if (exact != null) return exact;
         }
@@ -751,7 +753,7 @@ final class ResolutionContext {
     }
 
     /** 只调整尚未分配、且没有旧事务会恢复的初始库存。中间产物或已结算供料须重新取快照。 */
-    boolean reduceUnusedInitial(CraftingResolver.StackKey key, long previous, long current) {
+    boolean reduceUnusedInitial(StackKey key, long previous, long current) {
         if (current < 0 || current >= previous || counts.getOrDefault(key, 0L) != previous) return false;
         var lots = suppliesByMaterial.get(new MaterialKey(key.item(), key.tag()));
         if (lots == null || lots.size() != 1) return false;
@@ -766,7 +768,7 @@ final class ResolutionContext {
 
     void addProduced(ItemStack stack, long amount, MaterialSource.ProducerOutput source) {
         if (stack.isEmpty() || amount <= 0L) return;
-        addCount(CraftingResolver.StackKey.of(stack, true), amount);
+        addCount(StackKey.of(stack, true), amount);
         addSupply(newSupply(MaterialKey.of(stack), source, amount));
     }
 
@@ -789,10 +791,10 @@ final class ResolutionContext {
     }
 
     private void addCount(ItemStack stack) {
-        addCount(CraftingResolver.StackKey.of(stack, true), stack.getCount());
+        addCount(StackKey.of(stack, true), stack.getCount());
     }
 
-    private void addCount(CraftingResolver.StackKey key, long amount) {
+    private void addCount(StackKey key, long amount) {
         if (amount <= 0L) return;
         if (!undoCheckpoints.isEmpty()) undoStack.push(new UndoEntry(key, counts.get(key)));
         Long prev = counts.get(key);
@@ -803,7 +805,7 @@ final class ResolutionContext {
     void add(Item item, int count) {
         if (count <= 0) return;
         ItemStack stack = new ItemStack(item);
-        addCount(CraftingResolver.StackKey.of(stack, true), count);
+        addCount(StackKey.of(stack, true), count);
     }
 
     NodeId allocateNodeId() {
@@ -825,7 +827,7 @@ final class ResolutionContext {
         graphUnresolved.add(new UnresolvedDemand(consumer, ingredient, quantity, hint));
     }
 
-    private void indexStack(CraftingResolver.StackKey key) {
+    private void indexStack(StackKey key) {
         CachedStack existing = stacksByKey.get(key);
         if (existing != null) {
             existing.inventoryOrder = nextInventoryOrder++;
@@ -894,7 +896,7 @@ final class ResolutionContext {
         extensionBudget = stock.budget();
     }
 
-    private Iterable<CraftingResolver.StackKey> extensionKeys(Ingredient ingredient) {
+    private Iterable<StackKey> extensionKeys(Ingredient ingredient) {
         var types = IngredientMatcher.itemTypesForMatching(ingredient);
         if (types == null) return extensionStock.variants();
         return () -> types.stream().flatMap(item -> extensionStock.variants(item).stream())
@@ -903,7 +905,7 @@ final class ResolutionContext {
 
     private long takeExtension(Ingredient ingredient, long needed, @Nullable List<SupplySlice> slices) {
         long remaining = needed;
-        for (CraftingResolver.StackKey key : extensionKeys(ingredient)) {
+        for (StackKey key : extensionKeys(ingredient)) {
             if (remaining == 0) break;
             if (!matches(ingredient, key)) continue;
             remaining -= takeExtension(key, remaining, slices);
@@ -911,7 +913,7 @@ final class ResolutionContext {
         return needed - remaining;
     }
 
-    private long takeExtension(CraftingResolver.StackKey key, long needed, @Nullable List<SupplySlice> slices) {
+    private long takeExtension(StackKey key, long needed, @Nullable List<SupplySlice> slices) {
         long taken = 0;
         for (var share : extensionBudget.take(key, needed)) {
             taken += share.count();
@@ -924,7 +926,7 @@ final class ResolutionContext {
     }
 
     /** 计数与消费共用候选范围；只索引物品身份，数量和真实谓词每次重验。 */
-    private Iterable<CraftingResolver.StackKey> candidateKeys(Ingredient ingredient) {
+    private Iterable<StackKey> candidateKeys(Ingredient ingredient) {
         Set<Item> items = IngredientMatcher.itemTypesForMatching(ingredient);
         if (items == null) return counts.keySet();
         // 物品集合和 indexStack 已分别去重；不把回滚后数量为零的旧变体交给消费排序。
@@ -952,7 +954,7 @@ final class ResolutionContext {
         long damagePerUse = Math.max(1L, spec.consumption().unitsPerOperation());
         record DurabilityCandidate(long count, long usesPerItem) {}
         List<DurabilityCandidate> candidates = new ArrayList<>();
-        for (Map.Entry<CraftingResolver.StackKey, Long> entry : counts.entrySet()) {
+        for (Map.Entry<StackKey, Long> entry : counts.entrySet()) {
             long count = entry.getValue() == null ? 0L : entry.getValue();
             if (count <= 0L || !matches(spec.ingredient(), entry.getKey())) continue;
             CachedStack cached = stacksByKey.get(entry.getKey());
@@ -993,7 +995,7 @@ final class ResolutionContext {
     /** 按真正分配的工具剩余耐久扣减需求，多个工具可以接力完成这一槽。 */
     DurabilitySupply takeDurabilityTools(Ingredient ingredient, long uses, long damagePerUse) {
         if (forcedRecipeFor(ingredient) != null) return new DurabilitySupply(List.of(), uses);
-        record Tool(CraftingResolver.StackKey key, long capacity) {}
+        record Tool(StackKey key, long capacity) {}
         List<Tool> tools = new ArrayList<>();
         for (var key : sortedMatchingKeys(ingredient)) {
             if (!matches(ingredient, key)) continue;
@@ -1066,9 +1068,9 @@ final class ResolutionContext {
             Ingredient ingredient, long needed, boolean producedOnly) {
         long remaining = needed;
         List<SupplySlice> slices = new ArrayList<>();
-        List<CraftingResolver.StackKey> sortedKeys = sortedMatchingKeys(ingredient);
+        List<StackKey> sortedKeys = sortedMatchingKeys(ingredient);
         long start = profileStart();
-        for (CraftingResolver.StackKey key : sortedKeys) {
+        for (StackKey key : sortedKeys) {
             if (remaining <= 0) break;
             long available = counts.getOrDefault(key, 0L);
             if (available <= 0 || !matches(ingredient, key)) continue;
@@ -1088,7 +1090,7 @@ final class ResolutionContext {
             remaining -= takeExtension(ingredient, remaining, slices);
             for (int index = first; index < slices.size(); index++) {
                 var slice = slices.get(index);
-                addRemainder(CraftingResolver.StackKey.of(slice.material().toStack(1), true), slice.quantity());
+                addRemainder(StackKey.of(slice.material().toStack(1), true), slice.quantity());
             }
         }
         var result = new SupplyConsumption(List.copyOf(slices), needed, needed - remaining);
@@ -1100,7 +1102,7 @@ final class ResolutionContext {
         long remaining = needed;
         var keys = sortedMatchingKeys(ingredient);
         long start = profileStart();
-        for (CraftingResolver.StackKey key : keys) {
+        for (StackKey key : keys) {
             if (remaining <= 0) break;
             long available = counts.getOrDefault(key, 0L);
             if (available <= 0 || !matches(ingredient, key)) continue;
@@ -1113,9 +1115,9 @@ final class ResolutionContext {
         return remaining <= 0;
     }
 
-    private List<CraftingResolver.StackKey> sortedMatchingKeys(Ingredient ingredient) {
+    private List<StackKey> sortedMatchingKeys(Ingredient ingredient) {
         long start = profileStart();
-        List<CraftingResolver.StackKey> sortedKeys = new ArrayList<>();
+        List<StackKey> sortedKeys = new ArrayList<>();
         candidateKeys(ingredient).forEach(sortedKeys::add);
         profileEnd(Phase.COLLECT, start);
         if (skipTrivialSort && sortedKeys.size() <= 1) {
@@ -1125,13 +1127,13 @@ final class ResolutionContext {
         start = profileStart();
         if (GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient)) {
             sortedKeys.sort(Comparator
-                    .comparingInt((CraftingResolver.StackKey key) ->
+                    .comparingInt((StackKey key) ->
                             GoetySoulTotemCrafting.storedSouls(key.toStack()))
                     .reversed()
                     .thenComparing(key -> key.tag() == null ? "" : key.tag()));
         } else if (SpellScrollSelection.acceptsAnyScroll(ingredient)) {
             sortedKeys.sort(Comparator
-                    .comparingInt((CraftingResolver.StackKey key) ->
+                    .comparingInt((StackKey key) ->
                             SpellScrollSelection.rarity(key.toStack()))
                     .thenComparingInt(key ->
                             SpellScrollSelection.level(key.toStack()))
@@ -1146,9 +1148,9 @@ final class ResolutionContext {
                     || Arrays.stream(ingredient.getItems())
                             .noneMatch(template -> !template.isEmpty() && !template.hasTag());
             sortedKeys.sort(Comparator
-                    .comparingInt((CraftingResolver.StackKey key) ->
+                    .comparingInt((StackKey key) ->
                             preferences.rank(key.item()))
-                    .thenComparing((CraftingResolver.StackKey k) -> k.tag() != null)
+                    .thenComparing((StackKey k) -> k.tag() != null)
                     .thenComparing(k -> {
                         var rl = ForgeRegistries.ITEMS.getKey(k.item());
                         return rl != null ? rl.toString() : "";
@@ -1160,7 +1162,7 @@ final class ResolutionContext {
         return sortedKeys;
     }
 
-    private boolean matches(Ingredient ingredient, CraftingResolver.StackKey key) {
+    private boolean matches(Ingredient ingredient, StackKey key) {
         CachedStack cached = stacksByKey.get(key);
         return cached != null
                 ? IngredientMatcher.test(ingredient, IngredientMatcher.hasCompleteItemList(ingredient)
@@ -1188,20 +1190,20 @@ final class ResolutionContext {
         return needed - remaining;
     }
 
-    private void addRemainder(CraftingResolver.StackKey key, long count) {
+    private void addRemainder(StackKey key, long count) {
         try {
             CachedStack cached = stacksByKey.get(key);
             ItemStack source = cached != null ? cached.stack : key.toStack();
             ItemStack remainder = source.getCraftingRemainingItem();
             if (!remainder.isEmpty()) {
-                addCount(CraftingResolver.StackKey.of(remainder, true), count);
+                addCount(StackKey.of(remainder, true), count);
             }
         } catch (Exception ignored) {
             // Defensive against broken remainder implementations.
         }
     }
 
-    private void decrement(CraftingResolver.StackKey key, long amount) {
+    private void decrement(StackKey key, long amount) {
         if (!undoCheckpoints.isEmpty()) undoStack.push(new UndoEntry(key, counts.get(key)));
         long current = counts.getOrDefault(key, 0L);
         long newCount = current - amount;
@@ -1277,12 +1279,12 @@ final class ResolutionContext {
      *  during candidate scoring.  The ItemStack is created once at index
      *  build time and reused for every ingredient.test() call. */
     private static class CachedStack {
-        final CraftingResolver.StackKey key;
+        final StackKey key;
         final ItemStack stack;
         final MaterialKey material;
         long inventoryOrder;
 
-        CachedStack(CraftingResolver.StackKey key) {
+        CachedStack(StackKey key) {
             this.key = key;
             this.stack = new ItemStack(key.item());
             if (key.tag() != null) {
@@ -1295,9 +1297,9 @@ final class ResolutionContext {
     }
 
     private static final class UndoEntry {
-        final CraftingResolver.StackKey key;
+        final StackKey key;
         @Nullable final Long oldValue;
-        UndoEntry(CraftingResolver.StackKey key, Long oldValue) {
+        UndoEntry(StackKey key, Long oldValue) {
             this.key = key;
             this.oldValue = oldValue;
         }

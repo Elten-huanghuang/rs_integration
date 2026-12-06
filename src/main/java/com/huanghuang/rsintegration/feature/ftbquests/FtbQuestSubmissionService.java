@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import java.util.Map;
 import java.util.Set;
 
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
@@ -103,7 +103,7 @@ public final class FtbQuestSubmissionService {
             return;
         }
 
-        List<CraftingResolver.ResolutionStep> steps = projectSteps(plan);
+        List<ResolutionStep> steps = projectSteps(plan);
         if (steps.isEmpty()) {
             if (FtbQuestSubmissionExecutor.submit(player, questId, endpoint)) {
                 continueIfNeeded(player, questId, endpoint, remaining);
@@ -146,8 +146,8 @@ public final class FtbQuestSubmissionService {
         }
     }
 
-    private static List<CraftingResolver.ResolutionStep> projectSteps(QuestSubmissionPlan plan) {
-        List<CraftingResolver.ResolutionStep> steps = new ArrayList<>();
+    private static List<ResolutionStep> projectSteps(QuestSubmissionPlan plan) {
+        List<ResolutionStep> steps = new ArrayList<>();
         var nodes = plan.graph().nodesById();
         for (var nodeId : plan.graph().topologicalOrder()) {
             var node = nodes.get(nodeId);

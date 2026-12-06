@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 
 import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge;
@@ -94,7 +95,7 @@ final class FlatCraftExecutor {
 
     private FlatCraftExecutor() {}
 
-    static boolean execute(List<CraftingResolver.ResolutionStep> vanillaSteps,
+    static boolean execute(List<ResolutionStep> vanillaSteps,
                            ServerPlayer online, List<ItemStack> workingInventory,
                            ExtractionLedger executionLedger, boolean allowPhysicalFallback,
                            Context context) {
@@ -103,7 +104,7 @@ final class FlatCraftExecutor {
     }
 
     static ExecutionResult executeDetailed(
-            List<CraftingResolver.ResolutionStep> vanillaSteps,
+            List<ResolutionStep> vanillaSteps,
             ServerPlayer online, List<ItemStack> workingInventory,
             ExtractionLedger executionLedger, boolean allowPhysicalFallback,
             Context context) {
@@ -115,7 +116,7 @@ final class FlatCraftExecutor {
                 "executeVanillaStepsInline: {} vanilla steps"), vanillaSteps.size());
         context.host().logVirtualInventory("before batch");
 
-        for (CraftingResolver.ResolutionStep step : vanillaSteps) {
+        for (ResolutionStep step : vanillaSteps) {
             ResourceLocation stepId = step.recipeId();
             int executions = step.executions();
             Recipe<?> recipe = recipeManager.byKey(stepId).orElse(null);

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
@@ -116,9 +116,9 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
         ItemStack selected = taggedChestplate("selected");
         CompoundTag otherTag = new CompoundTag();
         otherTag.putString("rsi_test_variant", "other");
-        Map<CraftingResolver.StackKey, Integer> available = Map.of(
-                new CraftingResolver.StackKey(selected.getItem(), selected.getTag().toString()), 1,
-                new CraftingResolver.StackKey(Items.DIAMOND_CHESTPLATE, otherTag.toString()), 0);
+        Map<StackKey, Integer> available = Map.of(
+                new StackKey(selected.getItem(), selected.getTag().toString()), 1,
+                new StackKey(Items.DIAMOND_CHESTPLATE, otherTag.toString()), 0);
 
         ItemStack actual = SmithingRecipeHandler.selectAvailableBase(recipe, available, 1);
         List<IngredientSpec> exact = SmithingRecipeHandler.requireExactBase(

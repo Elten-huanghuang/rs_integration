@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
@@ -26,13 +27,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MaterialMatcherTest extends BootstrapTest {
     @Test
     void normalizesLegacyIntegerQuantitiesAtStorageBoundary() {
-        var key = new CraftingResolver.StackKey(Items.DIAMOND, null);
-        var other = new CraftingResolver.StackKey(Items.GOLD_INGOT, null);
+        var key = new StackKey(Items.DIAMOND, null);
+        var other = new StackKey(Items.GOLD_INGOT, null);
         var legacy = new HashMap<Object, Object>();
         legacy.put(key, Integer.valueOf(3));
         legacy.put(other, Long.valueOf(5L));
 
-        Map<CraftingResolver.StackKey, Long> normalized = MaterialSources.toLongCounts(legacy);
+        Map<StackKey, Long> normalized = MaterialSources.toLongCounts(legacy);
 
         assertEquals(Long.valueOf(3L), normalized.get(key));
         assertEquals(Long.valueOf(5L), normalized.get(other));

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -284,10 +286,10 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
             Class<?> preparedType = Arrays.stream(AsyncCraftChain.class.getDeclaredClasses())
                     .filter(type -> type.getSimpleName().equals("PreparedGraphNode")).findFirst().orElseThrow();
             Constructor<?> constructor = preparedType.getDeclaredConstructor(
-                    CraftingResolver.ResolutionStep.class, IBatchDelegate.class, List.class,
+                    ResolutionStep.class, IBatchDelegate.class, List.class,
                     int.class, boolean.class);
             constructor.setAccessible(true);
-            Object prepared = constructor.newInstance(new CraftingResolver.ResolutionStep(
+            Object prepared = constructor.newInstance(new ResolutionStep(
                             RECIPE, ModType.CUSTOM_GUI, new ResourceLocation("test", "machine")),
                     delegate, List.of(new BoundMachine(new ResourceLocation("test", "dimension"),
                             BlockPos.ZERO, ModType.CUSTOM_GUI, null)), 1, false);
@@ -359,10 +361,10 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
         assertEquals(amounts(expected), amounts(actual));
     }
 
-    private static Map<CraftingResolver.StackKey, Integer> amounts(List<ItemStack> stacks) {
-        Map<CraftingResolver.StackKey, Integer> amounts = new LinkedHashMap<>();
+    private static Map<StackKey, Integer> amounts(List<ItemStack> stacks) {
+        Map<StackKey, Integer> amounts = new LinkedHashMap<>();
         for (ItemStack stack : stacks) {
-            if (!stack.isEmpty()) amounts.merge(CraftingResolver.StackKey.of(stack, true),
+            if (!stack.isEmpty()) amounts.merge(StackKey.of(stack, true),
                     stack.getCount(), Integer::sum);
         }
         return amounts;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
@@ -172,9 +173,9 @@ class AsyncCraftChainMachineDedupTest extends BootstrapTest {
         IngredientSpec catalyst = new IngredientSpec(
                 Ingredient.of(Items.BUCKET), 1, InputConsumption.catalyst());
         var twoBuckets = java.util.Map.of(
-                CraftingResolver.StackKey.of(new ItemStack(Items.BUCKET, 2), true), 2);
+                StackKey.of(new ItemStack(Items.BUCKET, 2), true), 2);
         var oneBucket = java.util.Map.of(
-                CraftingResolver.StackKey.of(new ItemStack(Items.BUCKET), true), 1);
+                StackKey.of(new ItemStack(Items.BUCKET), true), 1);
 
         assertEquals(2, AsyncCraftChain.reusableWorkerCapacity(
                 List.of(catalyst), twoBuckets));

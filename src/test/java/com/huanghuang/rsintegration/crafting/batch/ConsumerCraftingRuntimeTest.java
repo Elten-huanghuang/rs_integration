@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.consumer.ConsumerOutputDestination;
 import com.huanghuang.rsintegration.api.consumer.ConsumerOutputResult;
@@ -9,8 +11,6 @@ import com.huanghuang.rsintegration.api.consumer.ConsumerRequestAmount;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.recipe.OutputKind;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -255,7 +255,7 @@ class ConsumerCraftingRuntimeTest extends BootstrapTest {
     @Test
     void typedTerminalTargetsRealOutputQuantityWithoutPrefillingAttempts() {
         Recipe<?> recipe = mock(Recipe.class);
-        CraftingResolver.ResolutionStep step =
+        ResolutionStep step =
                 ConsumerCraftingRuntime.typedTerminalStep(
                         resource("typed_terminal"),
                         recipe,
@@ -277,7 +277,7 @@ class ConsumerCraftingRuntimeTest extends BootstrapTest {
                 IntegrationResourceKey.fluid(
                         new FluidStack(Fluids.WATER, 1));
         Recipe<?> recipe = mock(Recipe.class);
-        CraftingResolver.ResolutionStep step =
+        ResolutionStep step =
                 ConsumerCraftingRuntime.typedTerminalStep(
                         resource("fluid_terminal"),
                         recipe,

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.CraftTerminalSteps;
@@ -126,7 +127,7 @@ class SummoningRitualGraphDispatchTest extends BootstrapTest {
         Recipe<?> recipe = mock(Recipe.class);
         when(recipe.getId()).thenReturn(new ResourceLocation("test", "summoning_graph"));
         when(recipes.byKey(recipe.getId())).thenAnswer(call -> Optional.of(recipe));
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(recipe.getId(),
+        ResolutionStep step = new ResolutionStep(recipe.getId(),
                 type, recipe.getId(), List.of(), List.of(), false, executions);
         SummoningRitualAltarBatchDelegate delegate = new SummoningRitualAltarBatchDelegate();
         set(delegate, "altarPos", BlockPos.ZERO);

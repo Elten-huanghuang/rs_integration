@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -339,7 +340,7 @@ class CandidateEngineTest extends BootstrapTest {
                 ModType.GENERIC, new ResourceLocation("minecraft:smithing"))));
         ItemStack inherited = CandidateEngine.findStockedSmithingOutput(ironRecipe,
                 stack -> IngredientMatcher.test(demand, stack),
-                Map.of(new CraftingResolver.StackKey(actual.getItem(), actual.getTag().toString()), 1),
+                Map.of(new StackKey(actual.getItem(), actual.getTag().toString()), 1),
                 index, net.minecraft.core.RegistryAccess.EMPTY, new java.util.HashSet<>(), () -> false);
         assertTrue(inherited.is(Items.IRON_SWORD));
         assertEquals(actual.getTag(), inherited.getTag());

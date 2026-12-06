@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.ModType;
@@ -18,7 +19,6 @@ import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.SimpleContainer;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import java.util.Comparator;
 import java.util.function.Predicate;
 import java.util.Map;
@@ -79,7 +79,7 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
     }
 
     public static ItemStack selectAvailableBase(SmithingTransformRecipe recipe,
-                                                Map<CraftingResolver.StackKey, ? extends Number> available,
+                                                Map<StackKey, ? extends Number> available,
                                                 int needed) {
         return available.entrySet().stream()
                 .filter(entry -> entry.getValue().longValue() >= needed)

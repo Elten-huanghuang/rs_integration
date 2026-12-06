@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -48,11 +49,11 @@ class AsyncCraftChainProductionTest extends BootstrapTest {
 
     @Test
     void earthHeartTaintStepIsRecognizedBeforeGenericRejection() {
-        CraftingResolver.ResolutionStep taint = mock(CraftingResolver.ResolutionStep.class);
+        ResolutionStep taint = mock(ResolutionStep.class);
         when(taint.recipeId()).thenReturn(CraftingResolver.TAINT_EARTH_HEART_STEP);
         assertTrue(AsyncCraftChain.isEarthHeartTaintStep(taint));
 
-        CraftingResolver.ResolutionStep generic = mock(CraftingResolver.ResolutionStep.class);
+        ResolutionStep generic = mock(ResolutionStep.class);
         when(generic.recipeId()).thenReturn(new ResourceLocation("minecraft", "stick"));
         assertFalse(AsyncCraftChain.isEarthHeartTaintStep(generic));
     }

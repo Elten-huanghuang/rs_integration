@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -140,10 +140,10 @@ class MaterialSourcesFreshSnapshotTest extends BootstrapTest {
         try (var mods = mockStatic(ModList.class)) {
             mods.when(ModList::get).thenReturn(modList);
             assertEquals(0L, MaterialSources.listAllAvailable(player, endpoint)
-                    .getOrDefault(CraftingResolver.StackKey.of(
+                    .getOrDefault(StackKey.of(
                             new ItemStack(Items.BRICK), true), 0L));
             assertEquals(2L, MaterialSources.listAllAvailableFresh(player, endpoint)
-                    .getOrDefault(CraftingResolver.StackKey.of(
+                    .getOrDefault(StackKey.of(
                             new ItemStack(Items.BRICK), true), 0L));
         }
     }

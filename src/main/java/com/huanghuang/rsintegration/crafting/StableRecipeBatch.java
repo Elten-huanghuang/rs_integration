@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger.BatchStock;
@@ -41,20 +43,20 @@ final class StableRecipeBatch {
 
     private StableRecipeBatch() {}
 
-    static boolean isEligible(ServerLevel level, CraftingResolver.ResolutionStep step,
+    static boolean isEligible(ServerLevel level, ResolutionStep step,
                               @Nullable ItemStack targetOutput,
                               Map<String, ItemStack> materialLocks) {
         return analyze(level, step, targetOutput, materialLocks) != null;
     }
 
-    static Outcome tryExecute(ServerLevel level, CraftingResolver.ResolutionStep step,
+    static Outcome tryExecute(ServerLevel level, ResolutionStep step,
                               ServerPlayer player, List<ItemStack> workingInventory,
                               ExtractionLedger ledger, FlatCraftExecutor.Context context) {
         return tryExecuteDetailed(level, step, player, workingInventory, ledger, context).outcome();
     }
 
     static Result tryExecuteDetailed(
-            ServerLevel level, CraftingResolver.ResolutionStep step,
+            ServerLevel level, ResolutionStep step,
             ServerPlayer player, List<ItemStack> workingInventory,
             ExtractionLedger ledger, FlatCraftExecutor.Context context) {
         if (ledger.hasPreferredResonanceReservations()) {
@@ -146,7 +148,7 @@ final class StableRecipeBatch {
     }
 
     @Nullable
-    private static BatchPlan analyze(ServerLevel level, CraftingResolver.ResolutionStep step,
+    private static BatchPlan analyze(ServerLevel level, ResolutionStep step,
                                      @Nullable ItemStack targetOutput,
                                      Map<String, ItemStack> materialLocks) {
         if (step.modType() != ModType.GENERIC) return null;
@@ -231,15 +233,15 @@ final class StableRecipeBatch {
     private static List<Requirement> resolveChunkRequirements(
             BatchPlan plan, long crafts, List<ItemStack> workingInventory,
             ExtractionLedger ledger, ServerPlayer player) {
-        LinkedHashMap<CraftingResolver.StackKey, Requirement> selected = new LinkedHashMap<>();
-        Map<CraftingResolver.StackKey, Long> assigned = new LinkedHashMap<>();
+        LinkedHashMap<StackKey, Requirement> selected = new LinkedHashMap<>();
+        Map<StackKey, Long> assigned = new LinkedHashMap<>();
         for (SlotRequirement slot : plan.slots()) {
             long remaining = slot.perCraft() * crafts;
-            Map<CraftingResolver.StackKey, BatchStock> available =
+            Map<StackKey, BatchStock> available =
                     matchingAvailable(slot.spec().ingredient(), workingInventory, ledger, player);
-            for (Map.Entry<CraftingResolver.StackKey, BatchStock> entry : available.entrySet()) {
+            for (Map.Entry<StackKey, BatchStock> entry : available.entrySet()) {
                 if (remaining <= 0) break;
-                CraftingResolver.StackKey key = entry.getKey();
+                StackKey key = entry.getKey();
                 BatchStock candidate = entry.getValue();
                 long alreadyAssigned = assigned.getOrDefault(key, 0L);
                 long take = Math.min(remaining, Math.max(0L, candidate.count() - alreadyAssigned));
@@ -399,10 +401,10 @@ final class StableRecipeBatch {
         return low;
     }
 
-    private static Map<CraftingResolver.StackKey, BatchStock> matchingAvailable(
+    private static Map<StackKey, BatchStock> matchingAvailable(
             Ingredient ingredient, List<ItemStack> workingInventory,
             ExtractionLedger ledger, ServerPlayer player) {
-        Map<CraftingResolver.StackKey, BatchStock> available = new LinkedHashMap<>();
+        Map<StackKey, BatchStock> available = new LinkedHashMap<>();
         for (ItemStack stack : workingInventory) {
             if (matchesWorkingStack(ingredient, stack)) {
                 mergeAvailable(available, stack, stack.getCount());
@@ -419,9 +421,9 @@ final class StableRecipeBatch {
         return stack != null && !stack.isEmpty() && IngredientMatcher.test(ingredient, stack);
     }
 
-    private static void mergeAvailable(Map<CraftingResolver.StackKey, BatchStock> available,
+    private static void mergeAvailable(Map<StackKey, BatchStock> available,
                                        ItemStack template, long count) {
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+        StackKey key = StackKey.of(template, true);
         BatchStock existing = available.get(key);
         available.put(key, existing == null
                 ? new BatchStock(template.copyWithCount(1), count)
@@ -429,7 +431,7 @@ final class StableRecipeBatch {
     }
 
     private static void logBatch(FlatCraftExecutor.Context context,
-                                 CraftingResolver.ResolutionStep step,
+                                 ResolutionStep step,
                                  String outcome, long requested,
                                  Availability availability) {
         String message = context.logContext().format(
@@ -440,12 +442,12 @@ final class StableRecipeBatch {
 
     private static long consumeFromWorkingInventory(List<ItemStack> inventory,
                                                    ItemStack template, long needed) {
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+        StackKey key = StackKey.of(template, true);
         long consumed = 0L;
         var iterator = inventory.iterator();
         while (iterator.hasNext() && consumed < needed) {
             ItemStack stack = iterator.next();
-            if (stack.isEmpty() || !CraftingResolver.StackKey.of(stack, true).equals(key)) continue;
+            if (stack.isEmpty() || !StackKey.of(stack, true).equals(key)) continue;
             int take = (int) Math.min(needed - consumed, stack.getCount());
             stack.shrink(take);
             consumed += take;

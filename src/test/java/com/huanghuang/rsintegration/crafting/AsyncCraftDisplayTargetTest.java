@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -68,7 +69,7 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
     @Test
     void missingClickedTargetFallsBackToTerminalRecipeResult() throws Exception {
         MinecraftServer server = server();
-        CraftingResolver.ResolutionStep step = step(ModType.GENERIC, null, null);
+        ResolutionStep step = step(ModType.GENERIC, null, null);
         Recipe<?> recipe = mock(Recipe.class);
         RecipeManager recipes = server.getRecipeManager();
         doReturn(Optional.of(recipe)).when(recipes).byKey(step.recipeId());
@@ -88,7 +89,7 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
         MinecraftServer server = server();
         ModType type = mock(ModType.class);
         when(type.id()).thenReturn("irons_spellbooks_alchemist_cauldron");
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(
+        ResolutionStep step = new ResolutionStep(
                 new ResourceLocation("rs_integration", "irons_spellbooks/alchemist/test"),
                 type, new ResourceLocation("test", "machine"));
         IronSpellBooksRecipe recipe = mock(IronSpellBooksRecipe.class);
@@ -121,7 +122,7 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
 
     @Test
     void productionTargetPreservesRequestedMaterialInsteadOfDefaultOutput() {
-        CraftingResolver.ResolutionStep step = step(ModType.GENERIC,
+        ResolutionStep step = step(ModType.GENERIC,
                 new ItemStack(Items.IRON_INGOT), ProductionTarget.of(new ItemStack(Items.EGG), 250));
         AsyncCraftChain chain = chain(server(), List.of(step));
         assertTrue(chain.displayTarget().is(Items.EGG));
@@ -228,13 +229,13 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
         return server;
     }
 
-    private static AsyncCraftChain chain(MinecraftServer server, List<CraftingResolver.ResolutionStep> steps) {
+    private static AsyncCraftChain chain(MinecraftServer server, List<ResolutionStep> steps) {
         return new AsyncCraftChain(UUID.randomUUID(), server, null, steps.isEmpty() ? TestCraftGraphs.empty() : TestCraftGraphs.terminal(steps.get(0)));
     }
 
-    private static CraftingResolver.ResolutionStep step(ModType type, ItemStack syntheticOutput,
+    private static ResolutionStep step(ModType type, ItemStack syntheticOutput,
                                                        ProductionTarget target) {
-        return new CraftingResolver.ResolutionStep(new ResourceLocation("test", "terminal"), type,
+        return new ResolutionStep(new ResourceLocation("test", "terminal"), type,
                 new ResourceLocation("test", "machine"), List.of(), List.of(), false,
                 1, null, syntheticOutput, target);
     }

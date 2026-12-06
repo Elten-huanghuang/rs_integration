@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -294,8 +294,8 @@ class TerminalGraphComposerTest extends BootstrapTest {
                 MaterialKey.of(stack), stack.getCount(), OutputKind.PRIMARY));
     }
 
-    private static CraftingResolver.ResolutionStep step(String path, int executions) {
-        return new CraftingResolver.ResolutionStep(new ResourceLocation("test", path),
+    private static ResolutionStep step(String path, int executions) {
+        return new ResolutionStep(new ResourceLocation("test", path),
                 ModType.GENERIC, new ResourceLocation("test", "type"),
                 List.of(), List.of(), false, executions);
     }

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.world.item.ItemStack;
@@ -20,12 +21,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class InventoryCandidateLookupTest extends BootstrapTest {
     @Test
     void multiItemQueriesPreserveInventoryOrderAndDistinctNbtVariants() {
-        var first = new CraftingResolver.StackKey(Items.GOLD_INGOT, "{variant:1}");
-        var second = new CraftingResolver.StackKey(Items.IRON_INGOT, null);
-        var third = new CraftingResolver.StackKey(Items.GOLD_INGOT, "{variant:2}");
-        Map<CraftingResolver.StackKey, Integer> stock = new LinkedHashMap<>();
+        var first = new StackKey(Items.GOLD_INGOT, "{variant:1}");
+        var second = new StackKey(Items.IRON_INGOT, null);
+        var third = new StackKey(Items.GOLD_INGOT, "{variant:2}");
+        Map<StackKey, Integer> stock = new LinkedHashMap<>();
         stock.put(first, 1);
-        stock.put(new CraftingResolver.StackKey(Items.STICK, null), 50);
+        stock.put(new StackKey(Items.STICK, null), 50);
         stock.put(second, 2);
         stock.put(third, 3);
         var lookup = new InventoryCandidateLookup(stock);
@@ -39,13 +40,13 @@ class InventoryCandidateLookupTest extends BootstrapTest {
     void nbtModesOnlyNarrowItemsAndLeaveStateCheckingToMatcher() throws Exception {
         ItemStack required = new ItemStack(Items.WOODEN_SWORD);
         required.setTag(TagParser.parseTag("{Unbreakable:1}"));
-        var fresh = new CraftingResolver.StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b,Damage:0}");
-        var modified = new CraftingResolver.StackKey(Items.WOODEN_SWORD,
+        var fresh = new StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b,Damage:0}");
+        var modified = new StackKey(Items.WOODEN_SWORD,
                 "{Unbreakable:1b,Damage:0,RepairCost:8}");
-        var damaged = new CraftingResolver.StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b,Damage:9}");
-        var stock = new LinkedHashMap<CraftingResolver.StackKey, Integer>();
+        var damaged = new StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b,Damage:9}");
+        var stock = new LinkedHashMap<StackKey, Integer>();
         for (var key : List.of(fresh, modified, damaged)) stock.put(key, 1);
-        stock.put(new CraftingResolver.StackKey(Items.STONE, null), 64);
+        stock.put(new StackKey(Items.STONE, null), 64);
         var lookup = new InventoryCandidateLookup(stock);
         for (Ingredient ingredient : List.of(Ingredient.of(required), StrictNBTIngredient.of(required),
                 PartialNBTIngredient.of(Items.WOODEN_SWORD, required.getTag()))) {
@@ -60,8 +61,8 @@ class InventoryCandidateLookupTest extends BootstrapTest {
 
     @Test
     void customIngredientWithIncompleteTaglessDisplayUsesFullStock() {
-        var iron = new CraftingResolver.StackKey(Items.IRON_INGOT, null);
-        var gold = new CraftingResolver.StackKey(Items.GOLD_INGOT, null);
+        var iron = new StackKey(Items.IRON_INGOT, null);
+        var gold = new StackKey(Items.GOLD_INGOT, null);
         var stock = Map.of(iron, 1, gold, 2);
         Ingredient custom = new Ingredient(Stream.of(new Ingredient.ItemValue(new ItemStack(Items.IRON_INGOT)))) {
             @Override
@@ -82,15 +83,15 @@ class InventoryCandidateLookupTest extends BootstrapTest {
             }
         };
         assertFalse(IngredientMatcher.hasCompleteItemList(custom));
-        var stock = Map.of(new CraftingResolver.StackKey(Items.GOLD_INGOT, null), 1);
+        var stock = Map.of(new StackKey(Items.GOLD_INGOT, null), 1);
         assertEquals(stock.keySet(), new InventoryCandidateLookup(stock).keysFor(custom));
     }
 
     @Test
     void nextQuerySeesNewKeysAndQuantitiesWithoutCrossRequestCache() {
-        var stock = new LinkedHashMap<CraftingResolver.StackKey, Integer>();
-        var first = new CraftingResolver.StackKey(Items.IRON_INGOT, "{variant:1}");
-        var second = new CraftingResolver.StackKey(Items.IRON_INGOT, "{variant:2}");
+        var stock = new LinkedHashMap<StackKey, Integer>();
+        var first = new StackKey(Items.IRON_INGOT, "{variant:1}");
+        var second = new StackKey(Items.IRON_INGOT, "{variant:2}");
         stock.put(first, 1);
         assertEquals(List.of(first), new ArrayList<>(new InventoryCandidateLookup(stock)
                 .keysFor(Ingredient.of(Items.IRON_INGOT))));
@@ -103,7 +104,7 @@ class InventoryCandidateLookupTest extends BootstrapTest {
 
     @Test
     void disabledIndexReturnsCompleteInventory() {
-        var stock = Map.of(new CraftingResolver.StackKey(Items.GOLD_INGOT, null), 1);
+        var stock = Map.of(new StackKey(Items.GOLD_INGOT, null), 1);
         assertTrue(new InventoryCandidateLookup(stock).keysFor(Ingredient.of(Items.IRON_INGOT)).isEmpty());
         assertEquals(stock.keySet(), new InventoryCandidateLookup(stock, false)
                 .keysFor(Ingredient.of(Items.IRON_INGOT)));

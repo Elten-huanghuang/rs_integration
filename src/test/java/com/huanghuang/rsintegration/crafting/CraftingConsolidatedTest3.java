@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -288,8 +289,8 @@ class CraftingConsolidatedTest3 {
 
             MaterialKey firstMaterial = MaterialKey.of(first);
             MaterialKey secondMaterial = MaterialKey.of(second);
-            CraftingResolver.StackKey firstStack = CraftingResolver.StackKey.of(first, true);
-            CraftingResolver.StackKey secondStack = CraftingResolver.StackKey.of(second, true);
+            StackKey firstStack = StackKey.of(first, true);
+            StackKey secondStack = StackKey.of(second, true);
             IngredientKey firstIngredient = IngredientKey.of(first);
             IngredientKey secondIngredient = IngredientKey.of(second);
             ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(Items.DIAMOND);
@@ -316,8 +317,8 @@ class CraftingConsolidatedTest3 {
             assertNotNull(plainKey.tag());
             assertNotNull(pristineKey.tag());
             assertEquals(
-                    CraftingResolver.StackKey.of(plain, true),
-                    CraftingResolver.StackKey.of(pristine, true));
+                    StackKey.of(plain, true),
+                    StackKey.of(pristine, true));
         }
 
         @Test

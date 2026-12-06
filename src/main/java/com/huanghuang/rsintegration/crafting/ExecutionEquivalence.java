@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -17,9 +18,9 @@ public final class ExecutionEquivalence {
     private ExecutionEquivalence() {}
 
     /** Projects the authoritative graph order into a diagnostic flat shape. */
-    public static List<CraftingResolver.ResolutionStep> projectFlatSteps(CraftPlanGraph graph) {
+    public static List<ResolutionStep> projectFlatSteps(CraftPlanGraph graph) {
         Map<NodeId, CraftNode> nodes = graph.nodesById();
-        List<CraftingResolver.ResolutionStep> projected = new ArrayList<>(
+        List<ResolutionStep> projected = new ArrayList<>(
                 graph.topologicalOrder().size());
         for (NodeId nodeId : graph.topologicalOrder()) {
             CraftNode node = nodes.get(nodeId);
@@ -30,12 +31,12 @@ public final class ExecutionEquivalence {
     }
 
     /** Projects one authoritative graph node without relying on list position or node id. */
-    public static CraftingResolver.ResolutionStep projectStep(CraftNode node) {
+    public static ResolutionStep projectStep(CraftNode node) {
         ModType modType = ModType.findById(node.modTypeId());
         if (modType == null) {
             throw new IllegalArgumentException("unknown graph mod type " + node.modTypeId());
         }
-        return new CraftingResolver.ResolutionStep(node.recipeId(), modType,
+        return new ResolutionStep(node.recipeId(), modType,
                 node.recipeTypeId(), node.alternativeIds(), node.alternativeModTypeIds(),
                 node.inferMode(), node.executions(), node.syntheticInput(), node.syntheticOutput(),
                 node.outputs().stream().filter(output -> output.kind() == OutputKind.PRIMARY)
@@ -48,7 +49,7 @@ public final class ExecutionEquivalence {
     }
 
     public static Report compare(CraftPlanGraph graph,
-                                  List<CraftingResolver.ResolutionStep> flatSteps) {
+                                  List<ResolutionStep> flatSteps) {
         Map<NodeId, CraftNode> nodes = graph.nodesById();
         List<Mismatch> mismatches = new ArrayList<>();
         List<NodeId> order = graph.topologicalOrder();
@@ -59,7 +60,7 @@ public final class ExecutionEquivalence {
         int count = Math.min(order.size(), flatSteps.size());
         for (int i = 0; i < count; i++) {
             CraftNode node = nodes.get(order.get(i));
-            CraftingResolver.ResolutionStep step = flatSteps.get(i);
+            ResolutionStep step = flatSteps.get(i);
             if (!node.recipeId().equals(step.recipeId())) {
                 mismatches.add(new Mismatch(i, "recipe " + node.recipeId() + " != " + step.recipeId()));
             }

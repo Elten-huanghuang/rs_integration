@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
@@ -505,8 +505,8 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 CompoundTag actual = required.copy();
                 actual.putString("owner", "test");
                 if (!matchingStock) actual.putInt("level", 1);
-                Map<CraftingResolver.StackKey, Long> stock = Map.of(
-                        new CraftingResolver.StackKey(Items.EMERALD, actual.toString()), (long) repeats / 4);
+                Map<StackKey, Long> stock = Map.of(
+                        new StackKey(Items.EMERALD, actual.toString()), (long) repeats / 4);
                 PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, targetId,
                         stock, Map.of(), new ImmutableRecipeGraph(nodes), "storage", "machines", false);
                 CompletableFuture<AsyncPurePlanningService.RoutedPlan> answer = new CompletableFuture<>();

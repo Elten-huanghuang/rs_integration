@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
@@ -158,7 +159,7 @@ class AsyncPlanningCoordinatorTest extends BootstrapTest {
 
     @Test
     void snapshotCopiesMutableInputsAndCapturesRevision() {
-        Map<com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey, Long> items =
+        Map<StackKey, Long> items =
                 new java.util.HashMap<>();
         PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(UUID.randomUUID(), 1,
                 new ResourceLocation("test", "recipe"), items, new java.util.HashMap<>(),

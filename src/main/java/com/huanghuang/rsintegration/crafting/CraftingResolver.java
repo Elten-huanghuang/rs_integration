@@ -28,6 +28,8 @@ import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -55,7 +57,6 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Locale;
 import java.util.UUID;
@@ -69,7 +70,6 @@ import com.huanghuang.rsintegration.crafting.PreviewMaterialProfile.Stage;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
 
 public final class CraftingResolver {
 
@@ -89,21 +89,6 @@ public final class CraftingResolver {
             return output.copy();
         }
     }
-    /** Stable preference key that preserves NBT identity while remaining wire-compatible. */
-    public static ResourceLocation preferenceKey(ItemStack stack) {
-        ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (itemId == null || !stack.hasTag()) return itemId;
-        String identity = itemId + "|" + stack.getTag();
-        UUID hash = UUID.nameUUIDFromBytes(
-                identity.getBytes(StandardCharsets.UTF_8));
-        return new ResourceLocation("rs_integration", "stack/" + hash.toString().replace("-", ""));
-    }
-
-    public static boolean isStackPreferenceKey(ResourceLocation key) {
-        return key != null && "rs_integration".equals(key.getNamespace())
-                && key.getPath().startsWith("stack/");
-    }
-
     /** Synthetic async step: let Enigmatic Legacy taint an Earth Heart in the
      * player's inventory, then return that exact instance to the chain. */
     public static final ResourceLocation TAINT_EARTH_HEART_STEP =
@@ -163,46 +148,6 @@ public final class CraftingResolver {
 
     public static List<ResolutionStep> resolveStepsForIngredientsWithTypes(
             List<Ingredient> needed,
-            List<ItemStack> available,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut) {
-        ResolutionContext ctx = new ResolutionContext(level,
-                RecipeIndex.get(level),
-                available,
-                buildPreferredRecipes(level),
-                player,
-                storageEndpoint);
-
-        return resolveIngredientRoots(needed, ctx, missingOut);
-    }
-
-    public static List<ResolutionStep> resolveStepsForIngredientsWithTypes(
-            List<Ingredient> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut) {
-        return resolveStepsForIngredientsWithTypes(needed, availableKeyed, level,
-                player, storageEndpoint, missingOut, null);
-    }
-
-    public static List<ResolutionStep> resolveStepsForIngredientsWithTypes(
-            List<Ingredient> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides) {
-        return resolveStepsForIngredientsWithTypes(needed, availableKeyed, level,
-                player, storageEndpoint, missingOut, forcedOverrides, false);
-    }
-
-    public static List<ResolutionStep> resolveStepsForIngredientsWithTypes(
-            List<Ingredient> needed,
             Map<StackKey, ? extends Number> availableKeyed,
             Level level,
             @Nullable ServerPlayer player,
@@ -221,12 +166,6 @@ public final class CraftingResolver {
                 bestEffort,
                 missingOut);
 
-        return resolveIngredientRoots(needed, ctx, missingOut);
-    }
-
-    private static List<ResolutionStep> resolveIngredientRoots(
-            List<Ingredient> needed, ResolutionContext ctx,
-            @Nullable List<String> missingOut) {
         EdgeTracker edges = new EdgeTracker();
         for (Ingredient ingredient : needed) {
             if (ingredient.isEmpty()) continue;
@@ -251,7 +190,7 @@ public final class CraftingResolver {
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
             boolean bestEffort) {
         return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, false, -1, null, Map.of());
+                missingOut, forcedOverrides, bestEffort, -1);
     }
 
     public static CraftPlanGraph resolveGraphForSpecsWithTypes(
@@ -265,33 +204,7 @@ public final class CraftingResolver {
             boolean bestEffort,
             int timeoutMs) {
         return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, false, timeoutMs, null, Map.of());
-    }
-
-    public static CraftPlanGraph resolveGraphForSpecsWithTypes(
-            List<IngredientSpec> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort,
-            int timeoutMs,
-            ActiveRootRecipe activeRoot) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, false, timeoutMs, activeRoot, Map.of());
-    }
-
-    public static CraftPlanGraph resolveGraphForSpecsWithTypes(
-            List<IngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed,
-            Level level, @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, false, timeoutMs, activeRoot, materialLocks);
+                missingOut, forcedOverrides, bestEffort, timeoutMs, null, Map.of(), PlanningPreferences.empty());
     }
 
     public static CraftPlanGraph resolveGraphForSpecsWithTypes(
@@ -304,7 +217,7 @@ public final class CraftingResolver {
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
         return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player,
                 storageEndpoint, missingOut, forcedOverrides, bestEffort, false, timeoutMs,
-                activeRoot, materialLocks, preferences.excludedRecipes(), preferences);
+                activeRoot, materialLocks, preferences);
     }
 
     public static CraftPlanGraph resolveGraphForScaledSpecsWithTypes(
@@ -356,7 +269,7 @@ public final class CraftingResolver {
             @Nullable StockSnapshot capturedStock) {
         return resolveGraphForRootSpecs(rootSpecs(needed), availableKeyed, level, player,
                 storageEndpoint, missingOut, forcedOverrides, bestEffort, singleVariantRoots,
-                timeoutMs, activeRoot, materialLocks, preferences.excludedRecipes(), preferences, capturedStock);
+                timeoutMs, activeRoot, materialLocks, preferences, capturedStock);
     }
 
     public static CraftPlanGraph resolveMachineGraphForScaledSpecsWithTypes(
@@ -463,80 +376,10 @@ public final class CraftingResolver {
             @Nullable CraftStorageEndpoint storageEndpoint,
             @Nullable List<String> missingOut,
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, true, -1, null, Map.of());
-    }
-
-    public static CraftPlanGraph resolveMachineGraphForSpecsWithTypes(
-            List<IngredientSpec> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
             boolean bestEffort,
             int timeoutMs) {
         return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, true, timeoutMs, null, Map.of());
-    }
-
-    public static CraftPlanGraph resolveMachineGraphForSpecsWithTypes(
-            List<IngredientSpec> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort,
-            int timeoutMs,
-            ActiveRootRecipe activeRoot) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, true, timeoutMs, activeRoot, Map.of());
-    }
-
-    public static CraftPlanGraph resolveMachineGraphForSpecsWithTypes(
-            List<IngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed,
-            Level level, @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, true, timeoutMs, activeRoot, materialLocks);
-    }
-
-    public static CraftPlanGraph resolveMachineGraphForSpecsWithTypes(
-            List<IngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed,
-            Level level, @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player,
-                storageEndpoint, missingOut, forcedOverrides, bestEffort, true, timeoutMs,
-                activeRoot, materialLocks, preferences.excludedRecipes(), preferences);
-    }
-
-    private static CraftPlanGraph resolveGraphForSpecsWithTypes(
-            List<IngredientSpec> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort,
-            boolean singleVariantRoots,
-            int timeoutMs,
-            @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player, storageEndpoint,
-                missingOut, forcedOverrides, bestEffort, singleVariantRoots, timeoutMs,
-                activeRoot, materialLocks, Set.of());
+                missingOut, forcedOverrides, bestEffort, true, timeoutMs, null, Map.of(), PlanningPreferences.empty());
     }
 
     /** 补做原料沿用同一规划器，并排除当前等待中的生产步骤以阻断跨轮次循环。 */
@@ -552,29 +395,15 @@ public final class CraftingResolver {
 
     private static CraftPlanGraph resolveGraphForSpecsWithTypes(
             List<IngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed, Level level,
-            @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint storageEndpoint, @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides, boolean bestEffort,
-            boolean singleVariantRoots, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks, Set<ResourceLocation> excludedRecipes) {
-        return resolveGraphForSpecsWithTypes(needed, availableKeyed, level, player,
-                storageEndpoint, missingOut, forcedOverrides, bestEffort, singleVariantRoots,
-                timeoutMs, activeRoot, materialLocks, excludedRecipes,
-                PlanningPreferences.empty());
-    }
-
-    private static CraftPlanGraph resolveGraphForSpecsWithTypes(
-            List<IngredientSpec> needed, Map<StackKey, ? extends Number> availableKeyed, Level level,
             @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint storageEndpoint,
             @Nullable List<String> missingOut,
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides, boolean bestEffort,
             boolean singleVariantRoots, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks, Set<ResourceLocation> excludedRecipes,
-            PlanningPreferences preferences) {
-        List<RootSpec> roots = ingredientRootSpecs(needed);
-        return resolveGraphForRootSpecs(roots, availableKeyed, level, player,
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
+        return resolveGraphForRootSpecs(ingredientRootSpecs(needed), availableKeyed, level, player,
                 storageEndpoint, missingOut, forcedOverrides, bestEffort,
                 singleVariantRoots, timeoutMs, activeRoot, materialLocks,
-                excludedRecipes, preferences, null);
+                preferences, null);
     }
 
     private static List<RootSpec> rootSpecs(List<ScaledIngredientSpec> needed) {
@@ -605,8 +434,8 @@ public final class CraftingResolver {
             @Nullable List<String> missingOut,
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides, boolean bestEffort,
             boolean singleVariantRoots, int timeoutMs, @Nullable ActiveRootRecipe activeRoot,
-            Map<String, ItemStack> materialLocks, Set<ResourceLocation> excludedRecipes,
-            PlanningPreferences preferences, @Nullable StockSnapshot capturedStock) {
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences,
+            @Nullable StockSnapshot capturedStock) {
         var extensionStock = capturedStock;
         if (extensionStock == null) {
             extensionStock = player == null || needed.isEmpty() ? StockSnapshot.EMPTY
@@ -615,7 +444,7 @@ public final class CraftingResolver {
         }
         return startRootResolution(needed, availableKeyed, level, player, storageEndpoint, missingOut,
                 forcedOverrides, bestEffort, singleVariantRoots, timeoutMs, activeRoot,
-                materialLocks, excludedRecipes, preferences, false, extensionStock, null).finishSynchronously();
+                materialLocks, preferences.excludedRecipes(), preferences, false, extensionStock, null).finishSynchronously();
     }
 
     public static StockSnapshot captureRevalidationStock(
@@ -1158,7 +987,7 @@ public final class CraftingResolver {
                 buildPreferredRecipes(level)).genericCandidatesOnly();
 
         EdgeTracker edges = new EdgeTracker();
-        List<IngredientSpec> rootsToResolve = new ArrayList<>(coalesceRootSpecs(needed));
+        List<IngredientSpec> rootsToResolve = new ArrayList<>(StepExecutor.coalesceSpecsForGraph(needed));
         rootsToResolve.sort(StepExecutor.resolutionComparator());
         for (IngredientSpec spec : rootsToResolve) {
             if (spec.isEmpty()) continue;
@@ -2025,10 +1854,6 @@ public final class CraftingResolver {
         return List.copyOf(ordered);
     }
 
-    static List<IngredientSpec> coalesceRootSpecs(List<IngredientSpec> specs) {
-        return StepExecutor.coalesceSpecsForGraph(specs);
-    }
-
     static boolean recordBestEffortUnresolved(ResolutionContext ctx,
                                               @Nullable InputPortId consumer,
                                               Ingredient ingredient,
@@ -2072,10 +1897,6 @@ public final class CraftingResolver {
             }
         }
         if (consumedOut != null) consumedOut.addAll(consumption.slices());
-    }
-
-    private static Set<StackKey> getRecipeInputKeys(Recipe<?> recipe) {
-        return getRecipeInputKeys(recipe, null);
     }
 
     private static Set<StackKey> getRecipeInputKeys(RecipeIndex.Entry entry, ResolutionContext ctx) {
@@ -2415,87 +2236,6 @@ public final class CraftingResolver {
         return false;
     }
 
-    public record ResolutionStep(
-            ResourceLocation recipeId,
-            ModType modType,
-            @Nullable ResourceLocation recipeTypeId,
-            List<ResourceLocation> alternativeIds,
-            List<String> alternativeModTypes,
-            boolean inferMode,
-            int executions,
-            @Nullable ItemStack syntheticInput,
-            @Nullable ItemStack syntheticOutput,
-            @Nullable ProductionTarget productionTarget,
-            List<MagicResourceCost> magicCosts
-    ) {
-        public ResolutionStep {
-            alternativeIds = List.copyOf(alternativeIds);
-            alternativeModTypes = List.copyOf(alternativeModTypes);
-            if (executions < 1) executions = 1;
-            syntheticInput = syntheticInput == null ? null : syntheticInput.copyWithCount(1);
-            syntheticOutput = syntheticOutput == null ? null : syntheticOutput.copyWithCount(1);
-            magicCosts = MagicResourceCost.merge(magicCosts);
-        }
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              List<ResourceLocation> alternativeIds,
-                              List<String> alternativeModTypes,
-                              boolean inferMode, int executions,
-                              @Nullable ItemStack syntheticInput, @Nullable ItemStack syntheticOutput,
-                              @Nullable ProductionTarget productionTarget) {
-            this(recipeId, modType, recipeTypeId, alternativeIds, alternativeModTypes,
-                    inferMode, executions, syntheticInput, syntheticOutput, productionTarget, List.of());
-        }
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              List<ResourceLocation> alternativeIds,
-                              List<String> alternativeModTypes,
-                              boolean inferMode, int executions,
-                              @Nullable ItemStack syntheticInput, @Nullable ItemStack syntheticOutput) {
-            this(recipeId, modType, recipeTypeId, alternativeIds, alternativeModTypes,
-                    inferMode, executions, syntheticInput, syntheticOutput, null);
-        }
-        /** Backward-compatible: explicit executions. */
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              List<ResourceLocation> alternativeIds,
-                              List<String> alternativeModTypes,
-                              boolean inferMode, int executions) {
-            this(recipeId, modType, recipeTypeId, alternativeIds, alternativeModTypes,
-                    inferMode, executions, null, null);
-        }
-        /** Backward-compatible: single execution. */
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              List<ResourceLocation> alternativeIds,
-                              List<String> alternativeModTypes,
-                              boolean inferMode) {
-            this(recipeId, modType, recipeTypeId, alternativeIds, alternativeModTypes, inferMode, 1, null, null);
-        }
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId) {
-            this(recipeId, modType, recipeTypeId, List.of(), List.of(), false, 1, null, null);
-        }
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              boolean inferMode) {
-            this(recipeId, modType, recipeTypeId, List.of(), List.of(), inferMode, 1, null, null);
-        }
-        public ResolutionStep(ResourceLocation recipeId, ModType modType,
-                              @Nullable ResourceLocation recipeTypeId,
-                              List<ResourceLocation> alternativeIds,
-                              List<String> alternativeModTypes) {
-            this(recipeId, modType, recipeTypeId, alternativeIds, alternativeModTypes, false, 1, null, null);
-        }
-
-        public ResolutionStep withExecutions(int updatedExecutions) {
-            if (updatedExecutions == executions) return this;
-            return new ResolutionStep(recipeId, modType, recipeTypeId,
-                    alternativeIds, alternativeModTypes, inferMode, updatedExecutions,
-                    syntheticInput, syntheticOutput, productionTarget, magicCosts);
-        }
-    }
-
     public record TraceEntry(ResourceLocation recipeId, ModType modType, int score,
                               boolean skipped, String reason) {}
 
@@ -2681,28 +2421,6 @@ public final class CraftingResolver {
             return Ingredient.of(new ItemStack(stack.getItem()));
         }
         return Ingredient.of(stack);
-    }
-
-    public record StackKey(Item item, @Nullable String tag) {
-        public StackKey {
-            tag = CanonicalNbt.normalizeSnbt(tag);
-        }
-
-        public static StackKey of(ItemStack stack, boolean includeNbt) {
-            Item item = stack.getItem();
-            String tag = includeNbt ? CanonicalNbt.exactSnbt(stack.getTag()) : null;
-            return new StackKey(item, tag);
-        }
-
-        public ItemStack toStack() {
-            ItemStack stack = new ItemStack(item);
-            if (tag != null) {
-                try {
-                    stack.setTag(TagParser.parseTag(tag));
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] NBT parse failed", e); }
-            }
-            return stack;
-        }
     }
 
     /** Tracks directed conversion edges (StackKey → StackKey) with transactional undo/redo.

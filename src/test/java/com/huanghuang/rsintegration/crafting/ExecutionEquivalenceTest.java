@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.graph.AllocationId;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
@@ -39,7 +40,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
         CraftPlanGraph graph = new CraftPlanGraph(1, List.of(), List.of(), List.of(), List.of(), List.of());
         assertTrue(ExecutionEquivalence.compare(graph, List.of()).equivalent());
         assertFalse(ExecutionEquivalence.compare(graph, List.of(
-                new CraftingResolver.ResolutionStep(
+                new ResolutionStep(
                         new ResourceLocation("test", "extra"),
                         ModType.GENERIC,
                         new ResourceLocation("minecraft", "crafting")))
@@ -57,7 +58,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                 List.of(new RootDemand(Ingredient.of(Items.OAK_PLANKS), 1, 0, new ItemStack(Items.OAK_PLANKS),
                         List.of(new RootAllocation(new MaterialSource.InitialPool(output), output, 1)))),
                 List.of(), List.of(nodeId));
-        CraftingResolver.ResolutionStep flat = new CraftingResolver.ResolutionStep(node.recipeId(),
+        ResolutionStep flat = new ResolutionStep(node.recipeId(),
                 ModType.GENERIC, node.recipeTypeId(), List.of(), List.of(), false, 3);
         assertTrue(ExecutionEquivalence.compare(graph, List.of(flat)).equivalent());
     }
@@ -79,7 +80,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
         // Mirrors a graph whose node ids and execution counts do not match a
         // compatibility step list's positions.
         List<CraftNode> compatibilityOrder = List.of(twoExecutions, fourExecutions);
-        CraftingResolver.ResolutionStep selected = ExecutionEquivalence.projectStep(
+        ResolutionStep selected = ExecutionEquivalence.projectStep(
                 compatibilityOrder.get(1));
 
         assertEquals(fourExecutions.recipeId(), selected.recipeId());
@@ -117,7 +118,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                         new ItemStack(Items.NETHER_STAR), List.of())),
                 List.of(), List.of(producerId, taintId));
 
-        List<CraftingResolver.ResolutionStep> projected =
+        List<ResolutionStep> projected =
                 ExecutionEquivalence.projectFlatSteps(graph);
 
         assertEquals(producer.recipeId(), projected.get(0).recipeId());
@@ -132,7 +133,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                 List.of(new RootDemand(Ingredient.of(Items.IRON_INGOT), 4, 0,
                         new ItemStack(Items.IRON_INGOT), List.of(new RootAllocation(
                         new MaterialSource.InitialPool(input), input, 4)))), List.of(), List.of());
-        CraftingResolver.ResolutionStep terminal = new CraftingResolver.ResolutionStep(
+        ResolutionStep terminal = new ResolutionStep(
                 new ResourceLocation("test", "compressed_iron"),
                 ModType.GENERIC, new ResourceLocation("test", "press"),
                 List.of(), List.of(), false, 4, null, null,
@@ -166,7 +167,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                         new ItemStack(Items.STICK), List.of(new RootAllocation(
                         new MaterialSource.InitialPool(rootMaterial), rootMaterial, 1)))),
                 List.of(), List.of(nodeId));
-        CraftingResolver.ResolutionStep differentType = new CraftingResolver.ResolutionStep(
+        ResolutionStep differentType = new ResolutionStep(
                 node.recipeId(), ModType.GENERIC,
                 new ResourceLocation("test", "type_b"),
                 node.alternativeIds(), node.alternativeModTypeIds(), true, 2,
@@ -216,8 +217,8 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                 List.of(),
                 List.of(nodeId)
         );
-        CraftingResolver.ResolutionStep wrongTarget =
-                new CraftingResolver.ResolutionStep(
+        ResolutionStep wrongTarget =
+                new ResolutionStep(
                         node.recipeId(),
                         ModType.GENERIC,
                         node.recipeTypeId(),
@@ -231,8 +232,8 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                                 new ItemStack(Items.GOLD_INGOT), 1),
                         node.magicCosts()
                 );
-        CraftingResolver.ResolutionStep wrongMagic =
-                new CraftingResolver.ResolutionStep(
+        ResolutionStep wrongMagic =
+                new ResolutionStep(
                         node.recipeId(),
                         ModType.GENERIC,
                         node.recipeTypeId(),

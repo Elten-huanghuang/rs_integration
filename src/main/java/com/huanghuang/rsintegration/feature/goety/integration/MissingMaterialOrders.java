@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.feature.goety.integration;
 import com.huanghuang.rsintegration.api.*;
 import com.huanghuang.rsintegration.api.consumer.*;
 import com.huanghuang.rsintegration.api.storage.StorageLink;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
@@ -138,7 +138,7 @@ public final class MissingMaterialOrders {
             for (var candidate : page.candidates()) for (var target : currentNeed.alternatives()) {
                 var output = IntegrationResourceKey.item(target);
                 if (!candidate.declaredOutputs().contains(output)) continue;
-                var exactKey = CraftingResolver.preferenceKey(target);
+                var exactKey = PlanningPreferences.preferenceKey(target);
                 var preferred = exactKey == null ? null : preferences.forcedRecipes().get(exactKey.toString());
                 if (preferred == null) {
                     preferred = preferences.forcedRecipes().get(ForgeRegistries.ITEMS.getKey(target.getItem()).toString());

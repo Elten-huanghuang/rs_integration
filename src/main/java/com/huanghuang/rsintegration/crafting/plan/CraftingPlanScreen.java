@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerPlanTarget;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
@@ -810,8 +809,7 @@ public final class CraftingPlanScreen extends Screen {
     private Map<String, String> exportForcedSelections() {
         Map<String, String> forced = new LinkedHashMap<>();
         for (Map.Entry<IngredientKey, ResourceLocation> entry : selectedPath.exportSelections().entrySet()) {
-            ResourceLocation preferenceKey = CraftingResolver
-                    .preferenceKey(entry.getKey().stack(1));
+            ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(entry.getKey().stack(1));
             if (preferenceKey == null) continue;
             forced.put(preferenceKey.toString(),
                     entry.getValue().toString());
@@ -2297,8 +2295,7 @@ public final class CraftingPlanScreen extends Screen {
     private void selectTreeBranch(PlanTreeNode node, @Nullable ResourceLocation recipeId) {
         if (node == null || !RecipeCandidateRules.canSelect(node, recipeId)) return;
 
-        ResourceLocation preferenceKey = CraftingResolver
-                .preferenceKey(node.key.stack(1));
+        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
         boolean isTarget = node.depth == 0;
         pendingCandidateSwitch = new PendingCandidateSwitch(
                 node.key, selectedPath.snapshotBranch(node.key), recipeCandidatePanel.draftPreferences());
@@ -2329,8 +2326,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void recipeExclusionChanged(PlanTreeNode node) {
         if (node == null) return;
-        ResourceLocation preferenceKey = CraftingResolver
-                .preferenceKey(node.key.stack(1));
+        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
         ResourceLocation currentRecipe = node.step == null ? null : node.step.recipeId();
         pendingCandidateSwitch = new PendingCandidateSwitch(
                 node.key, selectedPath.snapshotBranch(node.key),
@@ -2384,7 +2380,7 @@ public final class CraftingPlanScreen extends Screen {
 
     private void forgetRecipePreference(PlanTreeNode node) {
         if (node == null) return;
-        ResourceLocation preferenceKey = CraftingResolver.preferenceKey(node.key.stack(1));
+        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
         pendingCandidateSwitch = new PendingCandidateSwitch(
                 node.key, selectedPath.snapshotBranch(node.key),
                 recipeCandidatePanel.draftPreferences());
@@ -2442,7 +2438,7 @@ public final class CraftingPlanScreen extends Screen {
         if (node == null || node.containsCycle()) return false;
         if (node.step != null) return true;
         return node.depth > 0
-                && CraftingResolver.preferenceKey(node.key.stack(1)) != null;
+                && PlanningPreferences.preferenceKey(node.key.stack(1)) != null;
     }
 
     private void selectMaterial(PlanTreeNode node, ItemStack option) {

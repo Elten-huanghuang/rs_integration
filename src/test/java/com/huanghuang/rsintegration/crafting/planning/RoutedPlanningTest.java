@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
@@ -203,7 +203,7 @@ class RoutedPlanningTest extends BootstrapTest {
                 List.of(new IngredientRef(List.of(wood), 1)));
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1, 1, id("forced"),
                 Map.of(new StackKey(Items.OAK_LOG, null), 1L),
-                Map.of(ForcedRecipeGraphProjector.preferenceKey(planks), id("forced")),
+                Map.of(PlanningPreferences.preferenceKey(planks), id("forced")),
                 new ImmutableRecipeGraph(Map.of(planks, List.of(cheap, forced))),
                 "network", "binding", false);
 

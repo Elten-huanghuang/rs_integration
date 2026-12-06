@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -424,7 +425,7 @@ final class CandidateEngine {
     static ItemStack findStockedSmithingOutput(
             SmithingTransformRecipe recipe,
             Predicate<ItemStack> accepts,
-            Map<CraftingResolver.StackKey, ? extends Number> available,
+            Map<StackKey, ? extends Number> available,
             Map<Item, List<RecipeIndex.Entry>> index, RegistryAccess access,
             Set<ResourceLocation> visited, BooleanSupplier timedOut) {
         return findStockedSmithingOutput(recipe, accepts, new InventoryCandidateLookup(available),

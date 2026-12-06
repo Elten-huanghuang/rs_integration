@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import java.lang.reflect.Field;
@@ -17,7 +19,6 @@ import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
@@ -255,9 +256,9 @@ public final class FaCraftPacket {
 
             if (!autoSteps.isEmpty() && endpoint != null) {
                 player.displayClientMessage(Component.translatable("rsi.generic.info.auto_crafting", autoSteps.size()), true);
-                List<CraftingResolver.ResolutionStep> wrapped = new ArrayList<>();
+                List<ResolutionStep> wrapped = new ArrayList<>();
                 for (ResourceLocation id : autoSteps) {
-                    wrapped.add(new CraftingResolver.ResolutionStep(id, ModType.GENERIC,
+                    wrapped.add(new ResolutionStep(id, ModType.GENERIC,
                             new ResourceLocation("minecraft:crafting")));
                 }
                 if (!CraftPacketUtils.executeCraftingSteps(player, wrapped, endpoint)) {

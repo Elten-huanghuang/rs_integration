@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -173,10 +174,10 @@ class CuttingBoardIntermediateSelectionTest extends BootstrapTest {
                             new ResourceLocation("farmersdelight", "cutting"))),
                     Items.IRON_PICKAXE, List.of(new RecipeIndex.Entry(
                             pickaxeRecipe, ModType.GENERIC, new ResourceLocation("minecraft", "crafting")))));
-            var available = Map.of(CraftingResolver.StackKey.of(tool, true), toolCount,
-                    new CraftingResolver.StackKey(Items.AMETHYST_BLOCK, null), 1000L,
-                    new CraftingResolver.StackKey(Items.AMETHYST_SHARD, null), existingShards,
-                    new CraftingResolver.StackKey(Items.IRON_INGOT, null), 1000L);
+            var available = Map.of(StackKey.of(tool, true), toolCount,
+                    new StackKey(Items.AMETHYST_BLOCK, null), 1000L,
+                    new StackKey(Items.AMETHYST_SHARD, null), existingShards,
+                    new StackKey(Items.IRON_INGOT, null), 1000L);
             CraftPlanGraph graph = terminal ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
                     List.of(new ScaledIngredientSpec(tools, 64L, InputConsumption.durability(1))),
                     available, level, player, null, missing, Map.of(), false, 10_000,

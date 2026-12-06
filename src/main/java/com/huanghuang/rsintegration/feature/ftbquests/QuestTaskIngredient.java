@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;

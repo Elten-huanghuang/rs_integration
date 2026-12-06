@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
@@ -118,7 +119,7 @@ class FluidContainerFlatExecutorTest extends BootstrapTest {
     }
 
     private boolean execute(FluidContainerRecipe recipe, int executions, List<ItemStack> inventory) {
-        var step = new CraftingResolver.ResolutionStep(recipe.getId(), ModType.FLUID_CONTAINER,
+        var step = new ResolutionStep(recipe.getId(), ModType.FLUID_CONTAINER,
                 FluidContainerRecipe.TYPE_ID, List.of(), List.of(), false, executions);
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
         return FlatCraftExecutor.execute(List.of(step), mock(ServerPlayer.class), inventory,

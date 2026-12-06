@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.InputPortId;
@@ -186,7 +187,7 @@ class ResolutionContextSupplyTest extends BootstrapTest {
     void forcedRecipeLookupPrefersExactTaggedOutputVariant() {
         ItemStack enchantedBook = new ItemStack(Items.ENCHANTED_BOOK);
         enchantedBook.getOrCreateTag().putString("test_enchantment", "minecraft:infinity");
-        ResourceLocation exactKey = CraftingResolver.preferenceKey(enchantedBook);
+        ResourceLocation exactKey = PlanningPreferences.preferenceKey(enchantedBook);
         ResourceLocation exactRecipe = new ResourceLocation("enigmaticlegacy", "enchantment_transposing");
         ResourceLocation itemRecipe = new ResourceLocation("goety", "enchant/infinity");
         ResolutionContext context = new ResolutionContext(null, Map.of(), List.of(), null,

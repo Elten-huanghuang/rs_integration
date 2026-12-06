@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -74,7 +75,7 @@ final class GraphPreparationFixture implements AutoCloseable {
     final List<Integer> probes = new ArrayList<>();
     final List<TrackingDelegate> delegates = new ArrayList<>();
     final AsyncCraftChain chain;
-    final CraftingResolver.ResolutionStep step;
+    final ResolutionStep step;
     IntFunction<IBatchDelegate.PreparationResult> resultAt =
             index -> IBatchDelegate.PreparationResult.ready();
     private final boolean tracking;
@@ -122,15 +123,15 @@ final class GraphPreparationFixture implements AutoCloseable {
             machines.add(new BoundMachine(Level.OVERWORLD.location(),
                     new BlockPos(i, 64, 0), type, "test_machine"));
         }
-        step = new CraftingResolver.ResolutionStep(RECIPE, type, null,
+        step = new ResolutionStep(RECIPE, type, null,
                 List.of(), List.of(), false, executions);
         chain = new AsyncCraftChain(UUID.randomUUID(), server, null, TestCraftGraphs.terminal(step));
         Method method = AsyncCraftChain.class.getDeclaredMethod("prepareGraphNode",
-                NodeId.class, CraftingResolver.ResolutionStep.class, ServerPlayer.class);
+                NodeId.class, ResolutionStep.class, ServerPlayer.class);
         method.setAccessible(true);
         prepare = MethodHandles.lookup().unreflect(method).bindTo(chain).asType(
                 MethodType.methodType(Object.class, NodeId.class,
-                        CraftingResolver.ResolutionStep.class, ServerPlayer.class));
+                        ResolutionStep.class, ServerPlayer.class));
         Method preparedMethod = method.getReturnType().getDeclaredMethod("prepared");
         preparedMethod.setAccessible(true);
         prepared = MethodHandles.lookup().unreflect(preparedMethod).asType(

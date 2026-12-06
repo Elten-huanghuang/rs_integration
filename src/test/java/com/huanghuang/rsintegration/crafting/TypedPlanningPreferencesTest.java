@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
@@ -78,7 +79,7 @@ class TypedPlanningPreferencesTest extends BootstrapTest {
     void stockOnlyBestEffortCountsPartialSupplyExactlyOnce(int needed) {
         Ingredient ingredient = Ingredient.of(Items.DIAMOND);
         ResolutionContext context = new ResolutionContext(null, Map.of(),
-                Map.of(new CraftingResolver.StackKey(Items.DIAMOND, null), 1L), null,
+                Map.of(new StackKey(Items.DIAMOND, null), 1L), null,
                 true, null, Long.MAX_VALUE, false).withPreferences(new PlanningPreferences(
                 Map.of("minecraft:diamond", RecipeChoice.NoRecipe.INSTANCE), Map.of(), Set.of()));
         NodeId node = new NodeId(0);
@@ -157,7 +158,7 @@ class TypedPlanningPreferencesTest extends BootstrapTest {
         var item = new ResourceLocation("minecraft", "diamond");
         var fallback = new ResourceLocation("test", "item_route");
         var exact = new ResourceLocation("test", "tagged_route");
-        var variants = Map.of(item, fallback, CraftingResolver.preferenceKey(tagged), exact);
+        var variants = Map.of(item, fallback, PlanningPreferences.preferenceKey(tagged), exact);
         var context = new ResolutionContext(null, Map.of(), List.of(), variants, variants);
 
         assertEquals(exact, context.preferredRecipeFor(tagged));

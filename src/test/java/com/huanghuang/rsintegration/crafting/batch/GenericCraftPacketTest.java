@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
@@ -6,10 +8,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -869,8 +868,8 @@ class GenericCraftPacketTest extends BootstrapTest {
     void marketRepeatAvailabilityUsesArithmeticInsteadOfExpandedIngredients() {
         MarketRecipeWrapper market = new MarketRecipeWrapper(UUID.randomUUID(),
                 new ItemStack(Items.TOTEM_OF_UNDYING), new ItemStack(Items.EMERALD, 32));
-        Map<CraftingResolver.StackKey, Integer> available = Map.of(
-                new CraftingResolver.StackKey(Items.EMERALD, null), 2048);
+        Map<StackKey, Integer> available = Map.of(
+                new StackKey(Items.EMERALD, null), 2048);
 
         var exact = CraftMarketPlanService.tradeAvailability(market, available, 64);
         var shortage = CraftMarketPlanService.tradeAvailability(market, available, 65);
@@ -931,14 +930,14 @@ class GenericCraftPacketTest extends BootstrapTest {
 
     @Test
     void pureCraftingOperationCountSaturates() {
-        List<CraftingResolver.ResolutionStep> steps = List.of(
+        List<ResolutionStep> steps = List.of(
                 genericStep("first", Integer.MAX_VALUE), genericStep("second", 1));
 
         assertEquals(Integer.MAX_VALUE, CraftTerminalSteps.totalExecutions(steps));
     }
 
-    private static CraftingResolver.ResolutionStep genericStep(String path, int executions) {
-        return new CraftingResolver.ResolutionStep(
+    private static ResolutionStep genericStep(String path, int executions) {
+        return new ResolutionStep(
                 new ResourceLocation("test", path), ModType.GENERIC,
                 new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, executions);
@@ -1441,7 +1440,7 @@ class GenericCraftPacketTest extends BootstrapTest {
     void backgroundSmithingPlanRetainsGenericSmithingTerminalSemantics() {
         ResourceLocation recipeId = new ResourceLocation("test", "background_smithing");
 
-        CraftingResolver.ResolutionStep step =
+        ResolutionStep step =
                 CraftTerminalSteps.backgroundPhysicalTerminalStep(
                         recipeId, ModType.byId("smithing"), true, 4);
 
@@ -1486,7 +1485,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                 new ItemStack(Items.EMERALD),
                 net.minecraft.core.NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.REDSTONE)));
         ResourceLocation craftingType = new ResourceLocation("minecraft", "crafting");
-        var step = new CraftingResolver.ResolutionStep(crafting.getId(), ModType.GENERIC,
+        var step = new ResolutionStep(crafting.getId(), ModType.GENERIC,
                 craftingType, List.of(), List.of(), false, 1, null, null);
         Map<net.minecraft.world.item.Item, List<RecipeIndex.Entry>> index = Map.of(
                 Items.EMERALD, List.of(
@@ -1558,7 +1557,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                         2));
         DirectMaterialAllocator.Result allocation = DirectMaterialAllocator.allocateScaled(
                 specs,
-                Map.of(new CraftingResolver.StackKey(Items.DIAMOND, null), 2L));
+                Map.of(new StackKey(Items.DIAMOND, null), 2L));
 
         CraftPlanGraph graph = CraftIngredientPlanMath.directTerminalInputGraph(
                 specs, allocation);
@@ -1585,7 +1584,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                         1));
         DirectMaterialAllocator.Result allocation = DirectMaterialAllocator.allocateScaled(
                 specs,
-                Map.of(new CraftingResolver.StackKey(Items.COAL, null), 1L));
+                Map.of(new StackKey(Items.COAL, null), 1L));
         CraftPlanGraph inputGraph = CraftIngredientPlanMath.directTerminalInputGraph(
                 specs, allocation);
         ResolutionStep terminal = new ResolutionStep(
@@ -1642,8 +1641,8 @@ class GenericCraftPacketTest extends BootstrapTest {
                 new ImmutableRecipeGraph.MaterialRef(
                         new ResourceLocation("minecraft", "diamond_sword"), "")),
                 1, ImmutableRecipeGraph.NbtMatchMode.ANY);
-        Map<CraftingResolver.StackKey, Integer> available = Map.of(
-                new CraftingResolver.StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 1);
+        Map<StackKey, Integer> available = Map.of(
+                new StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 1);
 
         assertFalse(CraftPlanDecisionRules.hasPureNbtMismatch(List.of(demand), available));
     }
@@ -1656,9 +1655,9 @@ class GenericCraftPacketTest extends BootstrapTest {
                 2, ImmutableRecipeGraph.NbtMatchMode.EXACT);
 
         assertTrue(CraftPlanDecisionRules.hasPureNbtMismatch(List.of(demand), Map.of(
-                new CraftingResolver.StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 2)));
+                new StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 2)));
         assertFalse(CraftPlanDecisionRules.hasPureNbtMismatch(List.of(demand), Map.of(
-                new CraftingResolver.StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 1)));
+                new StackKey(Items.DIAMOND_SWORD, "{Damage:7}"), 1)));
     }
 
     @Test

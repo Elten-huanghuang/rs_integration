@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.common.collect.ForwardingMap;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
 import com.mojang.logging.LogUtils;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -359,7 +359,7 @@ public final class AsyncPurePlanningService {
             }
             // 终端指定的是实际执行的复制配方，不能被同产物的其他生产者替换。
             selectedRecipes = new LinkedHashMap<>(forcedRecipes);
-            selectedRecipes.put(ForcedRecipeGraphProjector.preferenceKey(target.output()), target.recipeId());
+            selectedRecipes.put(PlanningPreferences.preferenceKey(target.output()), target.recipeId());
         }
         PureRecipePlanner.Result result = PureRecipePlanner.resolve(
                 graph, stock, SelfAmplifyingRecipePolicy.planningRoots(target, repeatCount, existingOutputCount),

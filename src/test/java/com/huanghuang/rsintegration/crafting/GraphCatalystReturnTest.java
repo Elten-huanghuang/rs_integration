@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -302,9 +303,9 @@ class GraphCatalystReturnTest extends BootstrapTest {
         var admission = admissions.tryAdmitClaimed(new NodeAdmissionCoordinator.Candidate(node, requests));
         assertNotNull(admission);
         Method begin = AsyncCraftChain.class.getDeclaredMethod("beginGraphVanillaJob", NodeId.class,
-                CraftingResolver.ResolutionStep.class, NodeAdmissionCoordinator.Admission.class, int.class, ServerPlayer.class);
+                ResolutionStep.class, NodeAdmissionCoordinator.Admission.class, int.class, ServerPlayer.class);
         begin.setAccessible(true);
-        var step = new CraftingResolver.ResolutionStep(RECIPE, ModType.GENERIC,
+        var step = new ResolutionStep(RECIPE, ModType.GENERIC,
                 new ResourceLocation("minecraft", "crafting"), List.of(), List.of(), false, executions);
         Object job = begin.invoke(chain, node, step, admission, executions, fixture.player);
         assertNotNull(job);
@@ -514,7 +515,7 @@ class GraphCatalystReturnTest extends BootstrapTest {
         }
 
         FlatCraftExecutor.Status execute(int executions) {
-            var step = new CraftingResolver.ResolutionStep(RECIPE, ModType.GENERIC,
+            var step = new ResolutionStep(RECIPE, ModType.GENERIC,
                     new ResourceLocation("minecraft", "crafting"), List.of(), List.of(), false, executions);
             try (var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS);
                  ExtractionLedger ledger = ExtractionLedger.external()) {

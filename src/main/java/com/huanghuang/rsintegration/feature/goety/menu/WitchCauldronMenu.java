@@ -13,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.consumer.ConsumerPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
@@ -334,7 +333,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         });
         // 已确认的整批树决定实际分支，逐项下单不能悄悄改选第一条可用配方。
         for (var node : preview.graph().nodes()) {
-            var key = CraftingResolver.preferenceKey(node.primaryOutput());
+            var key = PlanningPreferences.preferenceKey(node.primaryOutput());
             if (key != null) forced.put(key.toString(), node.recipeId());
         }
         var locks = new LinkedHashMap<String, IntegrationResourceKey>();

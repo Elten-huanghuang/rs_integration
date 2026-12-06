@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.summoningrituals;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.almostreliable.summoningrituals.recipe.AltarRecipe;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;

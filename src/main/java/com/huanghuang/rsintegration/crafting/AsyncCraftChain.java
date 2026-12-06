@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -20,7 +22,6 @@ import com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
@@ -332,7 +333,7 @@ public final class AsyncCraftChain {
      */
     private static final class GraphVanillaJob {
         private final NodeId nodeId;
-        private final CraftingResolver.ResolutionStep step;
+        private final ResolutionStep step;
         private final NodeAdmissionCoordinator.Admission admission;
         private final ExtractionLedger nodeLedger;
         private final ExtractionLedger executionLedger;
@@ -343,7 +344,7 @@ public final class AsyncCraftChain {
 
         private GraphVanillaJob(
                 NodeId nodeId,
-                CraftingResolver.ResolutionStep step,
+                ResolutionStep step,
                 NodeAdmissionCoordinator.Admission admission,
                 ExtractionLedger nodeLedger,
                 ExtractionLedger executionLedger,
@@ -938,7 +939,7 @@ public final class AsyncCraftChain {
                 break;
             }
 
-            CraftingResolver.ResolutionStep step = graphStep(vanillaNode);
+            ResolutionStep step = graphStep(vanillaNode);
             int executions = Math.max(1, step.executions());
             ServerLevel overworld = server.overworld();
             boolean stableBatchEligible = overworld != null
@@ -979,7 +980,7 @@ public final class AsyncCraftChain {
     @Nullable
     private GraphVanillaJob beginGraphVanillaJob(
             NodeId nodeId,
-            CraftingResolver.ResolutionStep step,
+            ResolutionStep step,
             NodeAdmissionCoordinator.Admission admission,
             int executions,
             ServerPlayer online
@@ -1085,7 +1086,7 @@ public final class AsyncCraftChain {
 
     private boolean executeGraphVanillaSlice(
             GraphVanillaJob job, int executions, ServerPlayer online) {
-        CraftingResolver.ResolutionStep slice = job.step.withExecutions(executions);
+        ResolutionStep slice = job.step.withExecutions(executions);
         OperationExecutionKernel.StartAction run = () -> {
             var result = executeVanillaStepsInlineDetailed(
                     List.of(slice), online, job.inventory, job.executionLedger, false,
@@ -1407,13 +1408,13 @@ public final class AsyncCraftChain {
     }
 
     private boolean isVanillaGraphNode(NodeId nodeId) {
-        CraftingResolver.ResolutionStep step = graphStep(nodeId);
+        ResolutionStep step = graphStep(nodeId);
         return !productionAttempts.containsKey(nodeId) && step.modType() == ModType.GENERIC
                 && !step.recipeId().equals(CraftingResolver.TAINT_EARTH_HEART_STEP);
     }
 
     private boolean isConcurrentGraphNode(NodeId nodeId) {
-        CraftingResolver.ResolutionStep step = graphStep(nodeId);
+        ResolutionStep step = graphStep(nodeId);
         // 大地之心污染虽然不是 GENERIC 普通批处理，但也不能交给
         // settleReadyVanillaNodes 的批处理路径；把它交给图执行器，
         // 由 startAdmittedGraphNode 的同步污染分支处理。
@@ -1431,7 +1432,7 @@ public final class AsyncCraftChain {
      * reach this oracle.
      */
     private boolean isNodeExclusive(NodeId nodeId) {
-        CraftingResolver.ResolutionStep step = graphStep(nodeId);
+        ResolutionStep step = graphStep(nodeId);
         if (step.recipeId().equals(CraftingResolver.TAINT_EARTH_HEART_STEP)) return true;
         IBatchDelegate probe = createStepDelegate(step, null,
                 EreAlchemyDelegateMode.shouldUseInference(graphNodes.get(nodeId)));
@@ -1452,7 +1453,7 @@ public final class AsyncCraftChain {
     }
 
     private GraphConcurrencyPolicy.Decision concurrencyDecision(
-            CraftingResolver.ResolutionStep step, IBatchDelegate delegate) {
+            ResolutionStep step, IBatchDelegate delegate) {
         Recipe<?> recipe = server.overworld().getRecipeManager()
                 .byKey(step.recipeId()).orElse(null);
         String recipeClass = recipe == null ? "" : recipe.getClass().getName();
@@ -1530,7 +1531,7 @@ public final class AsyncCraftChain {
         }
     }
 
-    private record PreparedGraphNode(CraftingResolver.ResolutionStep step,
+    private record PreparedGraphNode(ResolutionStep step,
                                      IBatchDelegate delegate,
                                      List<BoundMachine> machines,
                                      int operationCost,
@@ -1562,7 +1563,7 @@ public final class AsyncCraftChain {
             graphFailureCodes.put(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE);
             return ConcurrentNodeExecutor.StartResult.failed();
         }
-        CraftingResolver.ResolutionStep step = graphStep(nodeId);
+        ResolutionStep step = graphStep(nodeId);
 
         // Earth Heart 是同步步骤，但它的 modType 是 GENERIC；必须在通用节点
         // 拒绝逻辑之前识别，否则图执行器会把它当成“同步 generic 节点”直接失败，
@@ -1838,7 +1839,7 @@ public final class AsyncCraftChain {
     }
 
     private PreparationResult prepareGraphNode(NodeId nodeId,
-                                               CraftingResolver.ResolutionStep step,
+                                               ResolutionStep step,
                                                ServerPlayer online) {
         List<BoundMachine> machines = MachineDispatchPlanner.deduplicate(
                 AltarBindingRegistry.getBoundMachinesForRecipe(
@@ -2129,9 +2130,9 @@ public final class AsyncCraftChain {
     }
 
     static int reusableWorkerCapacity(List<IngredientSpec> specs,
-                                      Map<CraftingResolver.StackKey, ? extends Number> supplied) {
+                                      Map<StackKey, ? extends Number> supplied) {
         if (specs == null || specs.isEmpty()) return 1;
-        Map<CraftingResolver.StackKey, Long> available = new LinkedHashMap<>();
+        Map<StackKey, Long> available = new LinkedHashMap<>();
         supplied.forEach((key, count) -> {
             if (key != null && count != null && count.longValue() > 0L) {
                 available.put(key, count.longValue());
@@ -2145,7 +2146,7 @@ public final class AsyncCraftChain {
             if (!spec.consumption().reusableWithinWorkerBatch()) continue;
             found = true;
             long matching = 0L;
-            for (Map.Entry<CraftingResolver.StackKey, Long> entry : available.entrySet()) {
+            for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
                 if (IngredientMatcher.test(spec.ingredient(), entry.getKey())) {
                     matching = MaterialSources.saturatedAdd(matching, entry.getValue());
                 }
@@ -2159,7 +2160,7 @@ public final class AsyncCraftChain {
     /** 单机、多机、虚拟配方和补做使用同一个执行组，区别只在材料归属与依赖调度。 */
     private ParallelCraftGroup createExecutionGroup(PreparedGraphNode prepared,
                                                      NodeId nodeId, ServerPlayer online) {
-        CraftingResolver.ResolutionStep step = prepared.step();
+        ResolutionStep step = prepared.step();
         var capability = concurrencyDecision(step, prepared.delegate()).capabilities();
         // 同一组后续操作继续使用已经预留的材料布局，不能因首轮写入密码缓存而换代理。
         boolean useInference = ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
@@ -2881,12 +2882,12 @@ public final class AsyncCraftChain {
      * 大地之心污染是同步步骤，但它的配方 id 被建模为 GENERIC；图执行器必须
      * 在拒绝 GENERIC 节点之前先识别它，否则该步骤永远不会真正执行。
      */
-    static boolean isEarthHeartTaintStep(CraftingResolver.ResolutionStep step) {
+    static boolean isEarthHeartTaintStep(ResolutionStep step) {
         return step != null
                 && CraftingResolver.TAINT_EARTH_HEART_STEP.equals(step.recipeId());
     }
 
-    private CraftingResolver.ResolutionStep graphStep(NodeId nodeId) {
+    private ResolutionStep graphStep(NodeId nodeId) {
         CraftNode node = graphNodes.get(nodeId);
         if (node == null) throw new IllegalArgumentException("Unknown graph node " + nodeId);
         return ExecutionEquivalence.projectStep(node);
@@ -3349,7 +3350,7 @@ public final class AsyncCraftChain {
     }
 
     private FlatCraftExecutor.ExecutionResult executeVanillaStepsInlineDetailed(
-            List<CraftingResolver.ResolutionStep> vanillaSteps,
+            List<ResolutionStep> vanillaSteps,
             ServerPlayer online, List<ItemStack> workingInventory,
             ExtractionLedger executionLedger, boolean allowPhysicalFallback,
             @Nullable CraftingCatalystState catalystState, @Nullable ResourceLocation terminalRecipe) {
@@ -3409,7 +3410,7 @@ public final class AsyncCraftChain {
     }
 
     /** 失败提示优先显示产物本地化名称，无法解析时才回退到配方 ID。 */
-    static Component stepFailureTarget(CraftingResolver.ResolutionStep step,
+    static Component stepFailureTarget(ResolutionStep step,
                                        ServerPlayer player) {
         ItemStack output = step.syntheticOutput();
         if ((output == null || output.isEmpty()) && step.productionTarget() != null) {
@@ -4269,7 +4270,7 @@ public final class AsyncCraftChain {
 
     //  delegate factory
 
-    private IBatchDelegate createStepDelegate(CraftingResolver.ResolutionStep step,
+    private IBatchDelegate createStepDelegate(ResolutionStep step,
                                                @Nullable ModType machineType, boolean useInference) {
         if (machineType == null || machineType == step.modType()) {
             return bindMaterials(useInference

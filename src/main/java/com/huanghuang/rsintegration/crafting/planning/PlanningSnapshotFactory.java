@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Map;

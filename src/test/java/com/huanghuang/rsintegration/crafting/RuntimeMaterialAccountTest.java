@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
@@ -236,7 +237,7 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
     void admissionReservesOnlyTheConfirmedSourceEvenWhenAnEarlierOfferCanCoverEverything() {
         var earlier = ResourceLocation.parse("test:a_emc");
         var quoted = ResourceLocation.parse("test:z_free");
-        var iron = CraftingResolver.StackKey.of(IRON.toStack(1), true);
+        var iron = StackKey.of(IRON.toStack(1), true);
         var free = new RegisteredMaterialSources.Pool(quoted, quoted);
         var paid = new RegisteredMaterialSources.Pool(earlier, earlier);
         var offers = new RegisteredMaterialSources.StockSnapshot(Map.of(paid, BigInteger.TEN), Map.of(iron, List.of(
@@ -343,7 +344,7 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
             account = account();
         }
         assertEquals(MaterialSourceSelection.ALL, MaterialSourceSelection.current());
-        assertEquals(7L, account.available(player).get(CraftingResolver.StackKey.of(IRON.toStack(1), true)));
+        assertEquals(7L, account.available(player).get(StackKey.of(IRON.toStack(1), true)));
         try (var inventoryUpdates = mockStatic(PlayerUtils.class)) {
             assertFalse(acquire(account, IRON, 10), "后续 tick 不能回退到已禁用的网络取料");
             assertTrue(acquire(account, IRON, 3));
@@ -842,7 +843,7 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
         assertEquals(2L, endpoint.snapshot(player, Set.of(Items.IRON_INGOT))
                 .snapshot().orElseThrow().countExact(ironKey));
         assertEquals(4L, first.access.available(player, endpoint)
-                .get(CraftingResolver.StackKey.of(IRON.toStack(1), true)));
+                .get(StackKey.of(IRON.toStack(1), true)));
         CraftStorageEndpoint sameNetwork = () -> session;
         assertEquals(4L, first.access.snapshot(player, sameNetwork).snapshot().orElseThrow().countExact(ironKey));
         assertEquals(3L, second.access.snapshot(player, sameNetwork).snapshot().orElseThrow().countExact(ironKey));

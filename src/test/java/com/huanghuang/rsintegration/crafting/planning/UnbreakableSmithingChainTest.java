@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -165,10 +166,10 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
                                 input.count(), input.nbtMatchMode(), input.role())).toList(),
                         node.modTypeId(), node.recipeTypeId())).toList()));
         var mapped = new ImmutableRecipeGraph(recipes);
-        var available = Map.of(new com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey(
+        var available = Map.of(new StackKey(
                         start == 0 ? Items.WOODEN_SWORD : Items.STONE_SWORD, MODIFIED), 1L,
-                new com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey(Items.PAPER, null), 6L,
-                new com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey(Items.IRON_INGOT, null), 6L);
+                new StackKey(Items.PAPER, null), 6L,
+                new StackKey(Items.IRON_INGOT, null), 6L);
         var snapshot = new PlanningSnapshot(java.util.UUID.randomUUID(), 1, 1, FINAL_RECIPE,
                 available, Map.of(), mapped, "network", "binding", false);
         var stock = ImmutableRecipeGraphProjector.projectAvailability(available);

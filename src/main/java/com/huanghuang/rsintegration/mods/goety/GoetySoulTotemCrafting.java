@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.goety;
 
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -156,10 +156,10 @@ public final class GoetySoulTotemCrafting {
     }
 
     public static int maxAvailableSouls(
-            Map<CraftingResolver.StackKey, Long> available) {
+            Map<StackKey, Long> available) {
         int max = 0;
         if (available == null) return max;
-        for (Map.Entry<CraftingResolver.StackKey, Long> entry : available.entrySet()) {
+        for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
             if (entry.getValue() <= 0) continue;
             max = Math.max(max, storedSouls(entry.getKey().toStack()));
         }

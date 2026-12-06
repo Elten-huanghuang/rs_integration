@@ -1,20 +1,22 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** 服务端规划使用的不可变持久偏好快照。 */
 public record PlanningPreferences(
@@ -118,11 +120,34 @@ public record PlanningPreferences(
                 && materialSources.equals(MaterialSourceSelection.ALL);
     }
 
+    /** 偏好键沿用已保存及网络传输的格式，带 NBT 的物品优先匹配具体变体。 */
+    @Nullable
+    public static ResourceLocation preferenceKey(ItemStack stack) {
+        ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return itemId == null || !stack.hasTag() ? itemId : taggedPreferenceKey(itemId, stack.getTag().toString());
+    }
+
+    public static ResourceLocation preferenceKey(MaterialRef output) {
+        return output.nbt().isEmpty()
+                ? output.itemId() : taggedPreferenceKey(output.itemId(), output.nbt());
+    }
+
+    private static ResourceLocation taggedPreferenceKey(ResourceLocation itemId, String nbt) {
+        String identity = itemId + "|" + nbt;
+        UUID hash = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+        return new ResourceLocation("rs_integration", "stack/" + hash.toString().replace("-", ""));
+    }
+
+    public static boolean isStackPreferenceKey(ResourceLocation key) {
+        return key != null && "rs_integration".equals(key.getNamespace())
+                && key.getPath().startsWith("stack/");
+    }
+
     @Nullable
     public RecipeChoice choiceFor(ItemStack output) {
         if (recipeChoices.isEmpty() || output == null || output.isEmpty()) return null;
         if (output.hasTag()) {
-            ResourceLocation exact = CraftingResolver.preferenceKey(output);
+            ResourceLocation exact = preferenceKey(output);
             RecipeChoice choice = exact == null ? null : recipeChoices.get(exact.toString());
             if (choice != null) return choice;
         }
@@ -131,10 +156,10 @@ public record PlanningPreferences(
     }
 
     @Nullable
-    public RecipeChoice choiceFor(ImmutableRecipeGraph.MaterialRef output) {
+    public RecipeChoice choiceFor(MaterialRef output) {
         if (output == null) return null;
         RecipeChoice exact = recipeChoices.get(
-                ForcedRecipeGraphProjector.preferenceKey(output).toString());
+                preferenceKey(output).toString());
         return exact != null ? exact : recipeChoices.get(output.itemId().toString());
     }
 
@@ -142,7 +167,7 @@ public record PlanningPreferences(
         return choiceFor(output) == RecipeChoice.NoRecipe.INSTANCE;
     }
 
-    public boolean isNoRecipe(ImmutableRecipeGraph.MaterialRef output) {
+    public boolean isNoRecipe(MaterialRef output) {
         return choiceFor(output) == RecipeChoice.NoRecipe.INSTANCE;
     }
 
@@ -153,7 +178,7 @@ public record PlanningPreferences(
     }
 
     @Nullable
-    public ResourceLocation preferredRecipe(ImmutableRecipeGraph.MaterialRef output) {
+    public ResourceLocation preferredRecipe(MaterialRef output) {
         RecipeChoice choice = choiceFor(output);
         return choice instanceof RecipeChoice.Normal normal ? normal.recipeId() : null;
     }

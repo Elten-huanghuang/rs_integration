@@ -1595,7 +1595,7 @@ class PureRecipePlannerTest extends BootstrapTest {
         var roots = List.of(ingredient(target, 8));
         var forced = PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256,
                 Long.MAX_VALUE, System::nanoTime, Set.of(),
-                Map.of(ForcedRecipeGraphProjector.preferenceKey(target), scarce.recipeId()),
+                Map.of(PlanningPreferences.preferenceKey(target), scarce.recipeId()),
                 PlanningPreferences.empty(), false, true);
         var excluded = PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256,
                 Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
@@ -19,7 +20,7 @@ final class TestCraftGraphs {
         return new CraftPlanGraph(1, List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
-    static CraftPlanGraph terminal(CraftingResolver.ResolutionStep step) {
+    static CraftPlanGraph terminal(ResolutionStep step) {
         NodeId id = new NodeId(0);
         List<OutputDeclaration> outputs = List.of();
         List<RootDemand> roots = List.of();

@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
@@ -143,7 +143,7 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
 
         assertEquals(CURRENT, selected.get());
         assertNull(CraftingPlanPreferences.load(preferences).recipeChoices()
-                .get(CraftingResolver.preferenceKey(node.key.stack(1)).toString()));
+                .get(PlanningPreferences.preferenceKey(node.key.stack(1)).toString()));
     }
 
     @Test
@@ -175,7 +175,7 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
                 IngredientKey.of(
                         new ItemStack(Items.DIAMOND)),
                 new ItemStack(Items.DIAMOND), 1, 1, step);
-        String preferenceKey = CraftingResolver.preferenceKey(node.key.stack(1)).toString();
+        String preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1)).toString();
 
         panel.open(node, Set.of());
         panel.selectNoRecipe();
@@ -212,7 +212,7 @@ class RecipeCandidatePanelPreviewTest extends BootstrapTest {
         PlanTreeNode leaf = new PlanTreeNode(
                 IngredientKey.of(new ItemStack(Items.DIAMOND)),
                 new ItemStack(Items.DIAMOND), 1, 1, null);
-        String preferenceKey = CraftingResolver.preferenceKey(leaf.key.stack(1)).toString();
+        String preferenceKey = PlanningPreferences.preferenceKey(leaf.key.stack(1)).toString();
 
         panel.open(leaf, Set.of());
 

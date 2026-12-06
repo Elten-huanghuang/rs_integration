@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -14,35 +15,35 @@ import java.util.Map;
 import java.util.Set;
 
 final class InventoryCandidateLookup {
-    private final Map<CraftingResolver.StackKey, ? extends Number> available;
+    private final Map<StackKey, ? extends Number> available;
     private final boolean useIndex;
     private Map<Item, List<OrderedKey>> byItem;
 
-    InventoryCandidateLookup(Map<CraftingResolver.StackKey, ? extends Number> supplied) {
+    InventoryCandidateLookup(Map<StackKey, ? extends Number> supplied) {
         this(supplied, true);
     }
 
-    InventoryCandidateLookup(Map<CraftingResolver.StackKey, ? extends Number> supplied,
+    InventoryCandidateLookup(Map<StackKey, ? extends Number> supplied,
                              boolean useIndex) {
         this.available = supplied;
         this.useIndex = useIndex;
     }
 
-    Collection<CraftingResolver.StackKey> allKeys() {
+    Collection<StackKey> allKeys() {
         return available.keySet();
     }
 
-    long count(CraftingResolver.StackKey key) {
+    long count(StackKey key) {
         Object count = ((Map<?, ?>) available).getOrDefault(key, null);
         return count instanceof Number number ? number.longValue() : 0L;
     }
 
-    Collection<CraftingResolver.StackKey> keysFor(Ingredient ingredient) {
+    Collection<StackKey> keysFor(Ingredient ingredient) {
         if (!useIndex || !IngredientMatcher.hasCompleteItemList(ingredient)) return allKeys();
         if (byItem == null) {
             byItem = new HashMap<>();
             int ordinal = 0;
-            for (CraftingResolver.StackKey key : available.keySet()) {
+            for (StackKey key : available.keySet()) {
                 byItem.computeIfAbsent(key.item(), ignored -> new ArrayList<>())
                         .add(new OrderedKey(key, ordinal++));
             }
@@ -57,5 +58,5 @@ final class InventoryCandidateLookup {
         return selected.stream().map(OrderedKey::key).toList();
     }
 
-    private record OrderedKey(CraftingResolver.StackKey key, int ordinal) {}
+    private record OrderedKey(StackKey key, int ordinal) {}
 }

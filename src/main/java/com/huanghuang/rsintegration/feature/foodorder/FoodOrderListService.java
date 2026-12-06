@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -249,7 +249,7 @@ public final class FoodOrderListService {
 
     private static FoodOrderEntry evaluateFood(ServerPlayer player, Item food,
                                                List<RecipeIndex.Entry> recipes,
-                                               Map<CraftingResolver.StackKey, Long> available,
+                                               Map<StackKey, Long> available,
                                                int maxRecipes, long deadline) {
         FoodOrderKind kind = FoodOrderKind.NORECIPE;
         ResourceLocation chosenRecipe = null;
@@ -292,7 +292,7 @@ public final class FoodOrderListService {
 
     private static Evaluation evaluate(ServerPlayer player,
                                        RecipeIndex.Entry entry, ItemStack target,
-                                       Map<CraftingResolver.StackKey, Long> available) {
+                                       Map<StackKey, Long> available) {
         Recipe<?> recipe = entry.recipe();
         if (recipe == null) {
             return new Evaluation(FoodOrderKind.NORECIPE, List.of());
@@ -356,7 +356,7 @@ public final class FoodOrderListService {
     private static final class BuildState {
         private final FoodOrderListProgress progress;
         private Map<Item, List<RecipeIndex.Entry>> index;
-        private Map<CraftingResolver.StackKey, Long> available;
+        private Map<StackKey, Long> available;
         private Component sources;
 
         private BuildState(FoodOrderListProgress progress, Component sources) {

@@ -91,7 +91,7 @@ class ForcedRecipeGraphProjectorTest {
         RecipeNode second = recipe("forced_nbt_second", output, 1, ingredient(input, 1));
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(output, List.of(first, second)));
         Map<ResourceLocation, ResourceLocation> forced =
-                Map.of(ForcedRecipeGraphProjector.preferenceKey(output), second.recipeId());
+                Map.of(PlanningPreferences.preferenceKey(output), second.recipeId());
 
         ImmutableRecipeGraph projected = ForcedRecipeGraphProjector.apply(graph, forced);
 
@@ -106,8 +106,8 @@ class ForcedRecipeGraphProjectorTest {
         MaterialRef tagged = new MaterialRef(plain.itemId(), "{variant:2}");
         MaterialRef otherTagged = new MaterialRef(plain.itemId(), "{variant:3}");
         Map<ResourceLocation, ResourceLocation> forced = new LinkedHashMap<>();
-        forced.put(ForcedRecipeGraphProjector.preferenceKey(otherTagged), id("wrong_recipe"));
-        forced.put(ForcedRecipeGraphProjector.preferenceKey(tagged), id("tagged_recipe"));
+        forced.put(PlanningPreferences.preferenceKey(otherTagged), id("wrong_recipe"));
+        forced.put(PlanningPreferences.preferenceKey(tagged), id("tagged_recipe"));
 
         assertNull(ForcedRecipeGraphProjector.forcedRecipeFor(plain, forced));
         assertEquals(id("tagged_recipe"),

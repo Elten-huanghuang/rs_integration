@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
@@ -92,7 +93,7 @@ public final class IngredientMatcher {
                 || SlashBladeRecipeHandler.matchesMaterialKey(ingredient, actual);
     }
 
-    public static boolean test(Ingredient ingredient, CraftingResolver.StackKey actual) {
+    public static boolean test(Ingredient ingredient, StackKey actual) {
         Objects.requireNonNull(actual, "actual");
         return test(ingredient, new MaterialKey(actual.item(), actual.tag()));
     }

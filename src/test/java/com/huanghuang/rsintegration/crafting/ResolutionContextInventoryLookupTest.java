@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
@@ -199,8 +200,8 @@ class ResolutionContextInventoryLookupTest extends BootstrapTest {
         ItemStack second = first.copy();
         second.getTag().putInt("variant", 2);
         var context = new ResolutionContext(null, Map.of(), Map.of(
-                CraftingResolver.StackKey.of(first, true), Long.MAX_VALUE - 2,
-                CraftingResolver.StackKey.of(second, true), 10L), null, false, null);
+                StackKey.of(first, true), Long.MAX_VALUE - 2,
+                StackKey.of(second, true), 10L), null, false, null);
         assertEquals(Long.MAX_VALUE, context.countMatching(Ingredient.of(first, first.copy(), second)));
         assertEquals(Long.MAX_VALUE - 2, context.countMatching(StrictNBTIngredient.of(first)));
     }

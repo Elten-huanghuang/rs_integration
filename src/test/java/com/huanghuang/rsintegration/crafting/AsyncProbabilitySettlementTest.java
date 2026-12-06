@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -124,8 +125,8 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
 
             CraftPlanGraph graph = CraftingResolver.resolveMachineGraphForSpecsWithTypes(
                     List.of(new IngredientSpec(Ingredient.of(Items.GOLD_NUGGET), 1)),
-                    Map.of(new CraftingResolver.StackKey(Items.PAPER, null), 1L,
-                            new CraftingResolver.StackKey(Items.IRON_SWORD, null), 1L),
+                    Map.of(new StackKey(Items.PAPER, null), 1L,
+                            new StackKey(Items.IRON_SWORD, null), 1L),
                     level, null, null, missing, null, false, 10_000);
 
             assertTrue(missing.isEmpty(), missing.toString());
@@ -277,7 +278,7 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         var accountField = AsyncCraftChain.class.getDeclaredField("materialAccount");
         accountField.setAccessible(true);
         accountField.set(chain, account);
-        when(account.heldMaterials()).thenReturn(Map.of(CraftingResolver.StackKey.of(paper.toStack(1), true), 1L));
+        when(account.heldMaterials()).thenReturn(Map.of(StackKey.of(paper.toStack(1), true), 1L));
         when(account.ensure(anyMap(), anyList(), anyMap(), eq(player))).thenReturn(true);
         scheduler.claim(id);
         assertEquals(ConcurrentNodeExecutor.CompletionStatus.RETRY, attempt(chain, player, admissions, id,
@@ -443,7 +444,7 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         f.chain.virtualInventory().add(f.paper.toStack(1));
         var held = new AtomicInteger();
         when(f.account.heldMaterials()).thenAnswer(call -> held.get() == 0 ? Map.of()
-                : Map.of(CraftingResolver.StackKey.of(f.paper.toStack(1), true), (long) held.get()));
+                : Map.of(StackKey.of(f.paper.toStack(1), true), (long) held.get()));
         doAnswer(call -> { held.addAndGet(call.getArgument(0, ItemStack.class).getCount()); return null; })
                 .when(f.account).add(any(ItemStack.class));
         when(f.account.ensure(anyMap(), anyList(), anyMap(), eq(f.player))).thenAnswer(call ->

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -93,8 +94,8 @@ public final class ExtractionLedger implements AutoCloseable {
         return materialSources.backpacks() ? findAllBackpackInventories(player) : List.of();
     }
     private final Map<Integer, Entry> entriesById = new HashMap<>();
-    private final Map<CraftingResolver.StackKey, Long> pendingNet = new HashMap<>();
-    private final Map<CraftingResolver.StackKey, Long> pendingInv = new HashMap<>();
+    private final Map<StackKey, Long> pendingNet = new HashMap<>();
+    private final Map<StackKey, Long> pendingInv = new HashMap<>();
     private final Map<ResonanceReservationKey, Long> pendingResonance = new HashMap<>();
     private final List<Ingredient> preferredResonanceIngredients = new ArrayList<>();
     private final List<UncertainMaterialTransfer> uncertainMaterialTransfers = new ArrayList<>();
@@ -213,7 +214,7 @@ public final class ExtractionLedger implements AutoCloseable {
 
     @Nullable
     private static Map<MaterialKey, Long> selectAccountMaterials(
-            Map<CraftingResolver.StackKey, Long> available, Ingredient ingredient,
+            Map<StackKey, Long> available, Ingredient ingredient,
             @Nullable ItemStack exact, int count) {
         Map<MaterialKey, Long> selected = new LinkedHashMap<>();
         int remaining = count;
@@ -312,7 +313,7 @@ public final class ExtractionLedger implements AutoCloseable {
         if (materialAccount != null) {
             if (!canUseAccount(player, null)) return new BatchAvailability(0L, false, "任务材料来源不符或不可用");
             long amount = materialAccount.available(player).getOrDefault(
-                    CraftingResolver.StackKey.of(template, true), 0L);
+                    StackKey.of(template, true), 0L);
             return new BatchAvailability(amount, materialAccount.usable(), "task account");
         }
         long available = countExactAvailableInInventoryLong(player, template);
@@ -325,7 +326,7 @@ public final class ExtractionLedger implements AutoCloseable {
             StorageSnapshot loaded = snapshot.snapshot().orElseThrow();
             long stored = loaded.countExact(storageEndpoint.session().itemKey(template));
             long pending = pendingNet.getOrDefault(
-                    CraftingResolver.StackKey.of(template, true), 0L);
+                    StackKey.of(template, true), 0L);
             available = saturatedAdd(available, Math.max(0L, stored - pending));
         }
         return new BatchAvailability(available, true, "success");
@@ -353,8 +354,8 @@ public final class ExtractionLedger implements AutoCloseable {
             });
             return new BatchMatch(materialAccount.usable(), List.copyOf(available), "task account");
         }
-        Map<CraftingResolver.StackKey, ItemStack> matches = new LinkedHashMap<>();
-        Map<CraftingResolver.StackKey, Long> counts = new LinkedHashMap<>();
+        Map<StackKey, ItemStack> matches = new LinkedHashMap<>();
+        Map<StackKey, Long> counts = new LinkedHashMap<>();
         collectMatchingInventory(selectedMainInventory(player), ingredient, matches, counts);
         collectMatchingInventory(selectedOffhand(player), ingredient, matches, counts);
         try {
@@ -390,8 +391,8 @@ public final class ExtractionLedger implements AutoCloseable {
 
     private static void collectMatchingInventory(
             Iterable<ItemStack> stacks, Ingredient ingredient,
-            Map<CraftingResolver.StackKey, ItemStack> matches,
-            Map<CraftingResolver.StackKey, Long> counts) {
+            Map<StackKey, ItemStack> matches,
+            Map<StackKey, Long> counts) {
         for (ItemStack stack : stacks) {
             collectMatchingStack(stack, ingredient, matches, counts);
         }
@@ -399,15 +400,15 @@ public final class ExtractionLedger implements AutoCloseable {
 
     private static void collectMatchingStack(
             ItemStack stack, Ingredient ingredient,
-            Map<CraftingResolver.StackKey, ItemStack> matches,
-            Map<CraftingResolver.StackKey, Long> counts) {
+            Map<StackKey, ItemStack> matches,
+            Map<StackKey, Long> counts) {
         collectMatchingStack(stack, ingredient, matches, counts, 0L);
     }
 
     private static void collectMatchingStack(
             ItemStack stack, Ingredient ingredient,
-            Map<CraftingResolver.StackKey, ItemStack> matches,
-            Map<CraftingResolver.StackKey, Long> counts, long alreadyPending) {
+            Map<StackKey, ItemStack> matches,
+            Map<StackKey, Long> counts, long alreadyPending) {
         if (stack == null || stack.isEmpty()) return;
         boolean accepted;
         try {
@@ -418,15 +419,15 @@ public final class ExtractionLedger implements AutoCloseable {
         if (!accepted) return;
         long amount = Math.max(0L, stack.getCount() - alreadyPending);
         if (amount <= 0L) return;
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(stack, true);
+        StackKey key = StackKey.of(stack, true);
         matches.putIfAbsent(key, stack.copyWithCount(1));
         counts.merge(key, amount, ExtractionLedger::saturatedAdd);
     }
 
     private void collectMatchingStored(
             StoredItem stored, Ingredient ingredient,
-            Map<CraftingResolver.StackKey, ItemStack> matches,
-            Map<CraftingResolver.StackKey, Long> counts) {
+            Map<StackKey, ItemStack> matches,
+            Map<StackKey, Long> counts) {
         ItemStack display = stored.stack();
         if (display == null || display.isEmpty()) return;
         boolean accepted;
@@ -436,7 +437,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return;
         }
         if (!accepted) return;
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(display, true);
+        StackKey key = StackKey.of(display, true);
         long amount = Math.max(0L, stored.amount()
                 - pendingNet.getOrDefault(key, 0L));
         if (amount <= 0L) return;
@@ -608,14 +609,14 @@ public final class ExtractionLedger implements AutoCloseable {
             CraftStorageEndpoint endpoint, Ingredient ingredient, ServerPlayer player) {
         StorageSnapshot snapshot = reservationSnapshot(endpoint, player);
         if (snapshot == null) return 0;
-        Map<CraftingResolver.StackKey, Long> available = new LinkedHashMap<>();
+        Map<StackKey, Long> available = new LinkedHashMap<>();
         for (StoredItem stored : snapshot.match(ingredient).items()) {
-            CraftingResolver.StackKey key =
-                    CraftingResolver.StackKey.of(stored.stack(), true);
+            StackKey key =
+                    StackKey.of(stored.stack(), true);
             available.merge(key, stored.amount(), ExtractionLedger::saturatedAdd);
         }
         long total = 0L;
-        for (Map.Entry<CraftingResolver.StackKey, Long> entry : available.entrySet()) {
+        for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
             long unreserved = Math.max(0L,
                     entry.getValue() - pendingNet.getOrDefault(entry.getKey(), 0L));
             total = saturatedAdd(total, unreserved);
@@ -693,7 +694,7 @@ public final class ExtractionLedger implements AutoCloseable {
         if (total - nativeCount != quoted) {
             if (!sources.isEmpty()) return quoteChanged();
             if (extensionContext != null && !RegisteredMaterialSources.capture(extensionContext).budget()
-                    .take(CraftingResolver.StackKey.of(template, true), total - nativeCount).isEmpty()) {
+                    .take(StackKey.of(template, true), total - nativeCount).isEmpty()) {
                 return quoteChanged();
             }
             plannedMaterialShortage = new PlannedMaterialShortage(MaterialKey.of(template), total,
@@ -712,7 +713,7 @@ public final class ExtractionLedger implements AutoCloseable {
         if (extensionContext == null) return quoteChanged();
         if (extensionBudget == null) extensionBudget = RegisteredMaterialSources.capture(extensionContext).budget();
         if (state == State.IDLE) transition(State.RESERVING);
-        var key = CraftingResolver.StackKey.of(template, true);
+        var key = StackKey.of(template, true);
         Ingredient ingredient = Ingredient.of(template);
         for (var source : sources.entrySet()) {
             if (!extensionBudget.retain(new RegisteredMaterialSources.Share(source.getKey(), key, source.getValue()))) {
@@ -770,7 +771,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 Ingredient.of(template.copyWithCount(1)), template, count, endpoint, player);
         if (!resonance.isEmpty()) return resonance;
         var snapshot = reservationSnapshot(endpoint, player);
-        CraftingResolver.StackKey pendingKey = CraftingResolver.StackKey.of(template, true);
+        StackKey pendingKey = StackKey.of(template, true);
         long available = snapshot == null ? 0L
                 : snapshot.countExact(endpoint.session().itemKey(template));
         available -= pendingNet.getOrDefault(pendingKey, 0L);
@@ -839,16 +840,16 @@ public final class ExtractionLedger implements AutoCloseable {
 
     static EndpointReservation reserveEndpointMatches(
             List<StoredItem> matches, int count,
-            Map<CraftingResolver.StackKey, Long> pending) {
+            Map<StackKey, Long> pending) {
         if (count <= 0) return EndpointReservation.EMPTY;
         ItemStack template = ItemStack.EMPTY;
-        Map<CraftingResolver.StackKey, Long> allocations = new LinkedHashMap<>();
-        Map<CraftingResolver.StackKey, Long> seenAmounts = new HashMap<>();
+        Map<StackKey, Long> allocations = new LinkedHashMap<>();
+        Map<StackKey, Long> seenAmounts = new HashMap<>();
         int remaining = count;
         for (var stored : matches) {
             if (remaining <= 0) break;
             ItemStack stack = stored.stack();
-            CraftingResolver.StackKey key = CraftingResolver.StackKey.of(stack, true);
+            StackKey key = StackKey.of(stack, true);
             // 后端中多个物品键可能对应同一个合成键；从累计库存中只扣一次已有预留。
             long available = seenAmounts.merge(key, stored.amount(), ExtractionLedger::saturatedAdd);
             long unreserved = Math.max(0L,
@@ -868,7 +869,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     record EndpointReservation(ItemStack template,
-                               Map<CraftingResolver.StackKey, Long> allocations) {
+                               Map<StackKey, Long> allocations) {
         private static final EndpointReservation EMPTY =
                 new EndpointReservation(ItemStack.EMPTY, Map.of());
     }
@@ -886,7 +887,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 if (!exactTemplate.isEmpty()
                         && !MaterialMatcher.sameRuntimeFragment(exactTemplate, stack)) continue;
                 ResonanceReservationKey key = new ResonanceReservationKey(
-                        view.backendId(), stored.slot(), CraftingResolver.StackKey.of(stack, true));
+                        view.backendId(), stored.slot(), StackKey.of(stack, true));
                 long available = stack.getCount() - pendingResonance.getOrDefault(key, 0L);
                 if (available < count) continue;
                 ItemStack reserved = stack.copyWithCount(count);
@@ -927,8 +928,8 @@ public final class ExtractionLedger implements AutoCloseable {
         }
 
 
-        LinkedHashMap<CraftingResolver.StackKey, ItemStack> inventoryTemplates = new LinkedHashMap<>();
-        LinkedHashMap<CraftingResolver.StackKey, Long> inventoryCounts = new LinkedHashMap<>();
+        LinkedHashMap<StackKey, ItemStack> inventoryTemplates = new LinkedHashMap<>();
+        LinkedHashMap<StackKey, Long> inventoryCounts = new LinkedHashMap<>();
         List<ItemStack> inventory = selectedMainInventory(player);
         if (includeBackpacks) {
             inventory = new ArrayList<>(inventory);
@@ -944,8 +945,8 @@ public final class ExtractionLedger implements AutoCloseable {
         collectMatchingAvailability(inventory, ingredient, pendingInv,
                 inventoryTemplates, inventoryCounts);
 
-        LinkedHashMap<CraftingResolver.StackKey, ItemStack> networkTemplates = new LinkedHashMap<>();
-        LinkedHashMap<CraftingResolver.StackKey, Long> networkCounts = new LinkedHashMap<>();
+        LinkedHashMap<StackKey, ItemStack> networkTemplates = new LinkedHashMap<>();
+        LinkedHashMap<StackKey, Long> networkCounts = new LinkedHashMap<>();
         CraftStorageEndpoint selected = endpoint != null ? endpoint : storageEndpoint;
         if (selected != null) {
             List<ItemStack> stored = endpointEntries(selected, player);
@@ -994,12 +995,12 @@ public final class ExtractionLedger implements AutoCloseable {
 
     private static void collectMatchingAvailability(
             Collection<ItemStack> stacks, Ingredient ingredient,
-            Map<CraftingResolver.StackKey, Long> pending,
-            LinkedHashMap<CraftingResolver.StackKey, ItemStack> templates,
-            LinkedHashMap<CraftingResolver.StackKey, Long> counts) {
+            Map<StackKey, Long> pending,
+            LinkedHashMap<StackKey, ItemStack> templates,
+            LinkedHashMap<StackKey, Long> counts) {
         for (ItemStack stack : stacks) {
             if (stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
-            CraftingResolver.StackKey key = CraftingResolver.StackKey.of(stack, true);
+            StackKey key = StackKey.of(stack, true);
             templates.putIfAbsent(key, stack.copyWithCount(1));
             counts.merge(key, (long) stack.getCount(), ExtractionLedger::saturatedAdd);
         }
@@ -1009,9 +1010,9 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private int reserveCandidates(
-            LinkedHashMap<CraftingResolver.StackKey, ItemStack> templates,
-            LinkedHashMap<CraftingResolver.StackKey, Long> counts,
-            Map<CraftingResolver.StackKey, Long> pending, Ingredient ingredient,
+            LinkedHashMap<StackKey, ItemStack> templates,
+            LinkedHashMap<StackKey, Long> counts,
+            Map<StackKey, Long> pending, Ingredient ingredient,
             int needed, Source source, @Nullable CraftStorageEndpoint sourceEndpoint) {
         int remaining = needed;
         for (var candidate : counts.entrySet()) {
@@ -1171,7 +1172,7 @@ public final class ExtractionLedger implements AutoCloseable {
         if (extensionBudget != null) {
             // 材料源回调可能在预留后改变实物库存，按精确物品变体重新检查一次。
             clearReservationSnapshot();
-            Set<CraftingResolver.StackKey> checked = new HashSet<>();
+            Set<StackKey> checked = new HashSet<>();
             for (Entry entry : entries) {
                 if (entry.extensionShare == null || !checked.add(entry.extensionShare.key())) continue;
                 var network = countExactAvailableInEndpoint(selected, entry.template, player);
@@ -1600,7 +1601,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private record ResonanceReservationKey(
-            String backendId, int slot, CraftingResolver.StackKey stackKey) {}
+            String backendId, int slot, StackKey stackKey) {}
 
     private static final AtomicInteger entryIdSeq = new AtomicInteger();
 
@@ -1618,7 +1619,7 @@ public final class ExtractionLedger implements AutoCloseable {
         @Nullable final ResonanceStorageView resonanceView;
         final int resonanceSlot;
         @Nullable final ResonanceReservationKey resonanceKey;
-        final Map<CraftingResolver.StackKey, Long> pendingNetworkAllocation = new HashMap<>();
+        final Map<StackKey, Long> pendingNetworkAllocation = new HashMap<>();
         List<ItemStack> extracted = List.of();
         boolean accountHeld;
         @Nullable RegisteredMaterialSources.Share extensionShare;
@@ -1765,7 +1766,7 @@ public final class ExtractionLedger implements AutoCloseable {
         int remaining = entry.count;
         for (ItemStack stack : extraction.items()) {
             if (stack.isEmpty()) continue;
-            if (!entry.extensionShare.key().equals(CraftingResolver.StackKey.of(stack, true))
+            if (!entry.extensionShare.key().equals(StackKey.of(stack, true))
                     || stack.getCount() > remaining) {
                 recovery.add(stack);
                 continue;
@@ -1834,7 +1835,7 @@ public final class ExtractionLedger implements AutoCloseable {
             StorageSnapshotResult result = reservationSnapshotResult(selected, player);
             if (result.successful()) {
                 long stored = result.snapshot().orElseThrow().countExact(selected.session().itemKey(template));
-                long pending = pendingNet.getOrDefault(CraftingResolver.StackKey.of(template, true), 0L);
+                long pending = pendingNet.getOrDefault(StackKey.of(template, true), 0L);
                 long available = saturatedAdd(Math.max(0L, stored - pending),
                         countExactAvailableInPreferredResonance(template, selected, player));
                 return new BatchAvailability(available, true, "");
@@ -1857,7 +1858,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 ItemStack stack = stored.stack();
                 if (stack.isEmpty() || !MaterialMatcher.sameRuntimeFragment(template, stack)) continue;
                 ResonanceReservationKey key = new ResonanceReservationKey(
-                        view.backendId(), stored.slot(), CraftingResolver.StackKey.of(stack, true));
+                        view.backendId(), stored.slot(), StackKey.of(stack, true));
                 available += Math.max(0,
                         stack.getCount() - pendingResonance.getOrDefault(key, 0L));
                 if (available >= Integer.MAX_VALUE) return Integer.MAX_VALUE;
@@ -1867,7 +1868,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private long countExactAvailableInInventory(ServerPlayer player, ItemStack template) {
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+        StackKey key = StackKey.of(template, true);
         long available = countExact(selectedMainInventory(player), template);
         for (IItemHandler backpack : selectedBackpackInventories(player)) {
             for (int slot = 0; slot < backpack.getSlots(); slot++) {
@@ -1879,7 +1880,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private long countExactAvailableInInventoryLong(ServerPlayer player, ItemStack template) {
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+        StackKey key = StackKey.of(template, true);
         long available = 0L;
         for (ItemStack stack : selectedMainInventory(player)) {
             if (!stack.isEmpty() && MaterialMatcher.sameRuntimeFragment(template, stack)) {
@@ -1903,7 +1904,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private boolean reserveExactInventoryAvailability(ServerPlayer player, ItemStack template, int needed) {
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+        StackKey key = StackKey.of(template, true);
         long available = countExactAvailableInInventory(player, template);
         if (available < needed) return false;
         pendingInv.merge(key, (long) needed, ExtractionLedger::saturatedAdd);
@@ -1917,7 +1918,7 @@ public final class ExtractionLedger implements AutoCloseable {
             var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
             if (!network.snapshotReadable()) return network.detail();
             long inventory = countExactAvailableInInventory(player, template);
-            CraftingResolver.StackKey key = CraftingResolver.StackKey.of(template, true);
+            StackKey key = StackKey.of(template, true);
             return "network=" + network.available() + ", inventory=" + inventory
                     + ", pendingNetwork=" + pendingNet.getOrDefault(key, 0L)
                     + ", pendingInventory=" + pendingInv.getOrDefault(key, 0L);
@@ -1948,12 +1949,12 @@ public final class ExtractionLedger implements AutoCloseable {
             for (ItemStack stored : stacks) {
                 if (!IngredientMatcher.test(ingredient, stored)) continue;
                 long available = stored.getCount()
-                        - pendingNet.getOrDefault(CraftingResolver.StackKey.of(stored, true), 0L);
+                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
                 if (available <= 0) continue;
                 if (available >= needed) {
                     ItemStack template = stored.copy();
                     template.setCount(1);
-                    pendingNet.merge(CraftingResolver.StackKey.of(stored, true),
+                    pendingNet.merge(StackKey.of(stored, true),
                             (long) needed, ExtractionLedger::saturatedAdd);
                     return template;
                 }
@@ -1969,7 +1970,7 @@ public final class ExtractionLedger implements AutoCloseable {
             for (ItemStack stored : stacks) {
                 if (!IngredientMatcher.test(ingredient, stored)) continue;
                 long available = stored.getCount()
-                        - pendingNet.getOrDefault(CraftingResolver.StackKey.of(stored, true), 0L);
+                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
                 if (available <= 0) continue;
 
                 if (!stored.hasTag()) {
@@ -2007,11 +2008,11 @@ public final class ExtractionLedger implements AutoCloseable {
                 if (remaining <= 0) break;
                 if (!IngredientMatcher.test(ingredient, stored)) continue;
                 long available = stored.getCount()
-                        - pendingNet.getOrDefault(CraftingResolver.StackKey.of(stored, true), 0L);
+                        - pendingNet.getOrDefault(StackKey.of(stored, true), 0L);
                 if (available <= 0) continue;
                 if (pass1Sufficient && stored.hasTag()) continue;
                 int contrib = (int) Math.min(remaining, available);
-                pendingNet.merge(CraftingResolver.StackKey.of(stored, true),
+                pendingNet.merge(StackKey.of(stored, true),
                         (long) contrib, ExtractionLedger::saturatedAdd);
                 remaining -= contrib;
             }
@@ -2028,7 +2029,7 @@ public final class ExtractionLedger implements AutoCloseable {
             for (ItemStack stack : selectedMainInventory(player)) {
                 if (!IngredientMatcher.test(ingredient, stack)) continue;
                 long available = stack.getCount()
-                        - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                        - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                 if (available >= needed && (best.isEmpty()
                         || GoetySoulTotemCrafting.storedSouls(stack)
                         > GoetySoulTotemCrafting.storedSouls(best))) {
@@ -2041,7 +2042,7 @@ public final class ExtractionLedger implements AutoCloseable {
                     if (!IngredientMatcher.test(ingredient, stack)
                             || !InventoryProtectionPolicy.mayUseFromBackpack(stack, ingredient)) continue;
                     long available = stack.getCount()
-                            - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                            - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                     if (available >= needed && (best.isEmpty()
                             || GoetySoulTotemCrafting.storedSouls(stack)
                             > GoetySoulTotemCrafting.storedSouls(best))) {
@@ -2050,7 +2051,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 }
             }
             if (best.isEmpty()) return ItemStack.EMPTY;
-            CraftingResolver.StackKey key = CraftingResolver.StackKey.of(best, true);
+            StackKey key = StackKey.of(best, true);
             pendingInv.merge(key, (long) needed, ExtractionLedger::saturatedAdd);
             return best.copyWithCount(1);
         }
@@ -2058,13 +2059,13 @@ public final class ExtractionLedger implements AutoCloseable {
         for (ItemStack stack : selectedMainInventory(player)) {
             if (!IngredientMatcher.test(ingredient, stack)) continue;
             long available = stack.getCount()
-                    - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                    - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
             if (available <= 0) continue;
 
             if (!stack.hasTag() && available >= needed) {
                 ItemStack template = stack.copy();
                 template.setCount(1);
-                pendingInv.merge(CraftingResolver.StackKey.of(stack, true), (long) needed, ExtractionLedger::saturatedAdd);
+                pendingInv.merge(StackKey.of(stack, true), (long) needed, ExtractionLedger::saturatedAdd);
                 return template;
             }
         }
@@ -2076,12 +2077,12 @@ public final class ExtractionLedger implements AutoCloseable {
                 if (stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
                 if (!InventoryProtectionPolicy.mayUseFromBackpack(stack, ingredient)) continue;
                 long available = stack.getCount()
-                        - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                        - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                 if (available <= 0) continue;
                 if (!stack.hasTag() && available >= needed) {
                     ItemStack template = stack.copy();
                     template.setCount(1);
-                    pendingInv.merge(CraftingResolver.StackKey.of(stack, true), (long) needed, ExtractionLedger::saturatedAdd);
+                    pendingInv.merge(StackKey.of(stack, true), (long) needed, ExtractionLedger::saturatedAdd);
                     return template;
                 }
             }
@@ -2095,7 +2096,7 @@ public final class ExtractionLedger implements AutoCloseable {
         for (ItemStack stack : selectedMainInventory(player)) {
             if (!IngredientMatcher.test(ingredient, stack)) continue;
             long available = stack.getCount()
-                    - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                    - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
             if (available <= 0) continue;
 
             if (!stack.hasTag()) {
@@ -2120,7 +2121,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 if (stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
                 if (!InventoryProtectionPolicy.mayUseFromBackpack(stack, ingredient)) continue;
                 long available = stack.getCount()
-                        - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                        - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                 if (available <= 0) continue;
                 if (!stack.hasTag()) {
                     pass1Total += available;
@@ -2154,11 +2155,11 @@ public final class ExtractionLedger implements AutoCloseable {
             if (remaining <= 0) break;
             if (!IngredientMatcher.test(ingredient, stack)) continue;
             long available = stack.getCount()
-                    - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                    - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
             if (available <= 0) continue;
             if (pass1Sufficient && stack.hasTag()) continue;
             int contrib = (int) Math.min(remaining, available);
-            pendingInv.merge(CraftingResolver.StackKey.of(stack, true), (long) contrib, ExtractionLedger::saturatedAdd);
+            pendingInv.merge(StackKey.of(stack, true), (long) contrib, ExtractionLedger::saturatedAdd);
             remaining -= contrib;
         }
         // Distribute remaining across backpack contents
@@ -2170,11 +2171,11 @@ public final class ExtractionLedger implements AutoCloseable {
                 if (stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
                 if (!InventoryProtectionPolicy.mayUseFromBackpack(stack, ingredient)) continue;
                 long available = stack.getCount()
-                        - pendingInv.getOrDefault(CraftingResolver.StackKey.of(stack, true), 0L);
+                        - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                 if (available <= 0) continue;
                 if (pass1Sufficient && stack.hasTag()) continue;
                 int contrib = (int) Math.min(remaining, available);
-                pendingInv.merge(CraftingResolver.StackKey.of(stack, true), (long) contrib, ExtractionLedger::saturatedAdd);
+                pendingInv.merge(StackKey.of(stack, true), (long) contrib, ExtractionLedger::saturatedAdd);
                 remaining -= contrib;
             }
         }
@@ -2671,8 +2672,8 @@ public final class ExtractionLedger implements AutoCloseable {
             }
             return;
         }
-        CraftingResolver.StackKey key = CraftingResolver.StackKey.of(entry.template, true);
-        Map<CraftingResolver.StackKey, Long> pending =
+        StackKey key = StackKey.of(entry.template, true);
+        Map<StackKey, Long> pending =
                 entry.source == Source.PLAYER_INVENTORY ? pendingInv : pendingNet;
         pending.computeIfPresent(key, (ignored, reserved) -> {
             long remaining = reserved - entry.count;

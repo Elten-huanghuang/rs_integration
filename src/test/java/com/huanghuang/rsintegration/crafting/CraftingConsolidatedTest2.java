@@ -18,6 +18,8 @@ import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import java.lang.reflect.Field;
@@ -497,16 +499,19 @@ class CraftingConsolidatedTest2 {
             ItemStack other = new ItemStack(Items.DIAMOND);
             other.getOrCreateTag().putString("gem", "apotheosis:core/samurai");
 
-            ResourceLocation firstKey = CraftingResolver.preferenceKey(first);
-            assertEquals(firstKey, CraftingResolver.preferenceKey(same));
-            assertNotEquals(firstKey, CraftingResolver.preferenceKey(other));
-            assertTrue(CraftingResolver.isStackPreferenceKey(firstKey));
+            ResourceLocation firstKey = new ResourceLocation("rs_integration", "stack/336c58049a6236a99917a0fe124d86ac");
+            assertEquals(firstKey, PlanningPreferences.preferenceKey(first));
+            assertEquals(firstKey, PlanningPreferences.preferenceKey(new MaterialRef(
+                    new ResourceLocation("minecraft", "diamond"), "{gem:\"apotheosis:core/warlord\"}")));
+            assertEquals(firstKey, PlanningPreferences.preferenceKey(same));
+            assertNotEquals(firstKey, PlanningPreferences.preferenceKey(other));
+            assertTrue(PlanningPreferences.isStackPreferenceKey(firstKey));
         }
 
         @Test
         void untaggedStacksKeepLegacyItemKey() {
             assertEquals(new ResourceLocation("minecraft", "diamond"),
-                    CraftingResolver.preferenceKey(new ItemStack(Items.DIAMOND)));
+                    PlanningPreferences.preferenceKey(new ItemStack(Items.DIAMOND)));
         }
 
         @Test

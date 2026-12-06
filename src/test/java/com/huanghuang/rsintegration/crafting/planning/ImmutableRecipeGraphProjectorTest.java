@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
@@ -275,8 +276,8 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
 
     @Test
     void taggedAvailabilityIsNotDuplicatedAsTaglessStock() {
-        com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey tagged =
-                new com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey(
+        StackKey tagged =
+                new StackKey(
                         Items.DIAMOND_SWORD, "{level:1}");
 
         java.util.Map<MaterialRef, Long> projected =

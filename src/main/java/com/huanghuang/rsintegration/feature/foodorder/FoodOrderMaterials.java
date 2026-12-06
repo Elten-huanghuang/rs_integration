@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import net.minecraft.network.chat.Component;

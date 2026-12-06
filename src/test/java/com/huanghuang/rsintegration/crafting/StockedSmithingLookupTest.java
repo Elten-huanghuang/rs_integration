@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
@@ -39,10 +40,10 @@ class StockedSmithingLookupTest extends BootstrapTest {
         }
         var stock = new CountingStock();
         for (int variant = 0; variant < 2000; variant++) {
-            stock.put(new CraftingResolver.StackKey(Items.COBBLESTONE, "{variant:" + variant + "}"), 64);
+            stock.put(new StackKey(Items.COBBLESTONE, "{variant:" + variant + "}"), 64);
         }
         String tag = "{Unbreakable:1b,RepairCost:8,Damage:0,itemModifier:\"celestial_forge:vicious\"}";
-        var seed = new CraftingResolver.StackKey(chain[startFromStone ? 1 : 0], tag);
+        var seed = new StackKey(chain[startFromStone ? 1 : 0], tag);
         stock.put(seed, 1);
         Ingredient demand = PartialNBTIngredient.of(Items.NETHERITE_SWORD,
                 TagParser.parseTag("{Unbreakable:1}"));
@@ -64,7 +65,7 @@ class StockedSmithingLookupTest extends BootstrapTest {
     void damagedSeedIsRejectedByBothPaths() throws Exception {
         var target = recipe("damaged", Ingredient.of(Items.WOODEN_SWORD), Items.STONE_SWORD);
         var demand = PartialNBTIngredient.of(Items.STONE_SWORD, TagParser.parseTag("{Unbreakable:1}"));
-        var stock = Map.of(new CraftingResolver.StackKey(Items.WOODEN_SWORD,
+        var stock = Map.of(new StackKey(Items.WOODEN_SWORD,
                 "{Unbreakable:1b,Damage:7}"), 1);
         for (boolean indexed : List.of(false, true)) {
             assertTrue(resolve(target, demand, new InventoryCandidateLookup(stock, indexed), Map.of()).isEmpty());
@@ -80,7 +81,7 @@ class StockedSmithingLookupTest extends BootstrapTest {
             }
         };
         var target = recipe("custom_base", custom, Items.STONE_SWORD);
-        var stock = Map.of(new CraftingResolver.StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b}"), 1);
+        var stock = Map.of(new StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b}"), 1);
         assertTrue(resolve(target, Ingredient.of(Items.STONE_SWORD),
                 new InventoryCandidateLookup(stock), Map.of()).is(Items.STONE_SWORD));
     }
@@ -95,7 +96,7 @@ class StockedSmithingLookupTest extends BootstrapTest {
                 return stack.is(Items.WOODEN_SWORD);
             }
         };
-        var stock = Map.of(new CraftingResolver.StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b}"), 1);
+        var stock = Map.of(new StackKey(Items.WOODEN_SWORD, "{Unbreakable:1b}"), 1);
         assertTrue(resolve(target, Ingredient.of(Items.STONE_SWORD),
                 new InventoryCandidateLookup(stock), Map.of()).is(Items.STONE_SWORD));
     }
@@ -103,9 +104,9 @@ class StockedSmithingLookupTest extends BootstrapTest {
     @Test
     void multiBaseRecipeSelectsSamePhysicalVariantInInventoryOrder() {
         var target = recipe("ordered", Ingredient.of(Items.WOODEN_SWORD, Items.STONE_SWORD), Items.IRON_SWORD);
-        var stock = new LinkedHashMap<CraftingResolver.StackKey, Integer>();
-        stock.put(new CraftingResolver.StackKey(Items.STONE_SWORD, "{variant:2}"), 1);
-        stock.put(new CraftingResolver.StackKey(Items.WOODEN_SWORD, "{variant:1}"), 1);
+        var stock = new LinkedHashMap<StackKey, Integer>();
+        stock.put(new StackKey(Items.STONE_SWORD, "{variant:2}"), 1);
+        stock.put(new StackKey(Items.WOODEN_SWORD, "{variant:1}"), 1);
         for (boolean indexed : List.of(false, true)) {
             var output = resolve(target, Ingredient.of(Items.IRON_SWORD),
                     new InventoryCandidateLookup(stock, indexed), Map.of());
@@ -116,7 +117,7 @@ class StockedSmithingLookupTest extends BootstrapTest {
     @Test
     void failedOrCancelledQueryDoesNotPoisonNextQuery() {
         var target = recipe("cancel", Ingredient.of(Items.WOODEN_SWORD), Items.STONE_SWORD);
-        var stock = Map.of(new CraftingResolver.StackKey(Items.WOODEN_SWORD, null), 1);
+        var stock = Map.of(new StackKey(Items.WOODEN_SWORD, null), 1);
         var cancelled = new AtomicBoolean(true);
         assertTrue(CandidateEngine.findStockedSmithingOutput(target, stack -> true, stock,
                 Map.of(), RegistryAccess.EMPTY, new HashSet<>(), cancelled::get).isEmpty());
@@ -139,7 +140,7 @@ class StockedSmithingLookupTest extends BootstrapTest {
                 Ingredient.of(Items.IRON_INGOT), new ItemStack(output));
     }
 
-    private static final class CountingStock extends LinkedHashMap<CraftingResolver.StackKey, Integer> {
+    private static final class CountingStock extends LinkedHashMap<StackKey, Integer> {
         private int countReads;
 
         @Override

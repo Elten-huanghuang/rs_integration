@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -258,7 +259,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
         Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
         Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10_000);
+        ResolutionStep step = vanillaStep(recipeId, 10_000);
         Map<String, ItemStack> locks = Map.of(
                 MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
         ItemStack target = new ItemStack(Items.OAK_PLANKS);
@@ -292,7 +293,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
         Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
         Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10_000);
+        ResolutionStep step = vanillaStep(recipeId, 10_000);
         Map<String, ItemStack> locks = Map.of(
                 MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
@@ -321,7 +322,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
         Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
         Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, 10);
+        ResolutionStep step = vanillaStep(recipeId, 10);
         Map<String, ItemStack> locks = Map.of(
                 MaterialLocks.key(recipeId, logs), new ItemStack(Items.BIRCH_LOG));
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
@@ -346,10 +347,10 @@ class StableRecipeBatchTest extends BootstrapTest {
         ShapedRecipe first = compressionRecipe(tier1, Items.COBBLESTONE, Items.STONE);
         ShapedRecipe second = compressionRecipe(tier2, Items.STONE, Items.DEEPSLATE);
         Fixture fixture = fixture(Map.of(tier1, first, tier2, second));
-        CraftingResolver.ResolutionStep firstStep = new CraftingResolver.ResolutionStep(
+        ResolutionStep firstStep = new ResolutionStep(
                 tier1, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 81);
-        CraftingResolver.ResolutionStep secondStep = new CraftingResolver.ResolutionStep(
+        ResolutionStep secondStep = new ResolutionStep(
                 tier2, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 9);
         ItemStack target = new ItemStack(Items.DEEPSLATE);
@@ -383,10 +384,10 @@ class StableRecipeBatchTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("test", "mixed_graph_generic_node");
         ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
         Fixture fixture = fixture(Map.of(recipeId, recipe));
-        CraftingResolver.ResolutionStep genericStep = new CraftingResolver.ResolutionStep(
+        ResolutionStep genericStep = new ResolutionStep(
                 recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 27);
-        CraftingResolver.ResolutionStep machineStep = new CraftingResolver.ResolutionStep(
+        ResolutionStep machineStep = new ResolutionStep(
                 new ResourceLocation("test", "machine_terminal"),
                 ModType.FLUID_CONTAINER,
                 new ResourceLocation("test", "machine"),
@@ -532,7 +533,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         ResourceLocation recipeId = new ResourceLocation("test", "executor_compression");
         ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
         Fixture fixture = fixture(Map.of(recipeId, recipe));
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(
+        ResolutionStep step = new ResolutionStep(
                 recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 1000);
         List<ItemStack> inventory = new ArrayList<>(
@@ -562,7 +563,7 @@ class StableRecipeBatchTest extends BootstrapTest {
         when(session.snapshotItems(fixture.player()))
                 .thenReturn(StorageSnapshotResult.failure(StorageSnapshotStatus.UNAVAILABLE));
         CraftStorageEndpoint endpoint = () -> session;
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(
+        ResolutionStep step = new ResolutionStep(
                 recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, 1024);
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
@@ -705,7 +706,7 @@ class StableRecipeBatchTest extends BootstrapTest {
     private static StableRecipeBatch.Result executeDetailed(
             Fixture fixture, ResourceLocation recipeId, int executions,
             List<ItemStack> inventory, ExtractionLedger ledger) {
-        CraftingResolver.ResolutionStep step = vanillaStep(recipeId, executions);
+        ResolutionStep step = vanillaStep(recipeId, executions);
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
                 fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
@@ -714,8 +715,8 @@ class StableRecipeBatchTest extends BootstrapTest {
                 fixture.level(), step, fixture.player(), inventory, ledger, context);
     }
 
-    private static CraftingResolver.ResolutionStep vanillaStep(ResourceLocation recipeId, int executions) {
-        return new CraftingResolver.ResolutionStep(
+    private static ResolutionStep vanillaStep(ResourceLocation recipeId, int executions) {
+        return new ResolutionStep(
                 recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
                 List.of(), List.of(), false, executions);
     }

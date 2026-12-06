@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.blamejared.crafttweaker.api.ingredient.transform.type.TransformDamage;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressPacket;
@@ -119,7 +120,7 @@ class CraftingConsolidatedTest1 {
         void failureChatUsesTheLocalizedProductNameInsteadOfRecipeId() {
             ItemStack output = new ItemStack(Items.STONE);
             output.setHoverName(Component.literal("本地化产物"));
-            CraftingResolver.ResolutionStep step = mock(CraftingResolver.ResolutionStep.class);
+            ResolutionStep step = mock(ResolutionStep.class);
             when(step.syntheticOutput()).thenReturn(output);
 
             Component target = AsyncCraftChain.stepFailureTarget(step, mock(ServerPlayer.class));

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -154,7 +155,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         var recipe = fixedRecipe("fixed_single_step", Items.IRON_BLOCK, Items.IRON_INGOT, Items.IRON_INGOT);
         var roots = List.of(new ScaledIngredientSpec(Ingredient.of(Items.IRON_BLOCK), 2, InputConsumption.consumed()));
-        var key = new CraftingResolver.StackKey(Items.IRON_INGOT, null);
+        var key = new StackKey(Items.IRON_INGOT, null);
         try (var recipes = mockStatic(RecipeIndex.class)) {
             recipes.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(Items.IRON_BLOCK, List.of(gridEntry(recipe))));
             recipes.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
@@ -197,7 +198,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
         var projected = new ImmutableRecipeGraph(Map.of(projectedTarget.output(), List.of(projectedTarget),
                 projectedNormal.output(), List.of(projectedNormal),
                 projectedIntermediate.output(), List.of(projectedIntermediate)));
-        var stockKey = new CraftingResolver.StackKey(Items.RAW_IRON, null);
+        var stockKey = new StackKey(Items.RAW_IRON, null);
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, target.getId(), Map.of(stockKey, 1L),
                 Map.of(), projected, "network", "binding", false);
         var routing = AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(), 512, Set.of(),
@@ -300,7 +301,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
         var grid = new ShapelessRecipe(ResourceLocation.parse("test:assemble"), "", CraftingBookCategory.MISC,
                 new ItemStack(Items.IRON_BLOCK), NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT)));
         var root = ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.IRON_BLOCK), 1), 1);
-        var raw = new CraftingResolver.StackKey(Items.RAW_IRON, null);
+        var raw = new StackKey(Items.RAW_IRON, null);
         var available = Map.of(raw, 1L);
         var index = Map.of(
                 Items.IRON_INGOT, List.of(new RecipeIndex.Entry(smelt, furnace, ResourceLocation.parse("minecraft:smelting"), false)),
@@ -336,7 +337,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
     @Test
     void lostUnusedStockRollsBackCandidateAndReplansAgainstReducedPool() {
         try (var fixture = new DeepPlanningFixture(4, 2, true)) {
-            var stick = new CraftingResolver.StackKey(Items.STICK, null);
+            var stick = new StackKey(Items.STICK, null);
             boolean[] corrected = {false};
             var job = fixture.hybrid(new ArrayList<>(), (branch, callback) -> callback.accept(branch.solve()),
                     (keys, adjust) -> {

@@ -5,14 +5,12 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 将玩家在计划树中选择的配方投影成纯规划图。
@@ -33,14 +31,14 @@ public final class ForcedRecipeGraphProjector {
                 new LinkedHashMap<>(graph.recipesByOutput());
         Map<ResourceLocation, List<MaterialRef>> outputsByPreference = new LinkedHashMap<>();
         for (MaterialRef output : graph.recipesByOutput().keySet()) {
-            outputsByPreference.computeIfAbsent(preferenceKey(output),
+            outputsByPreference.computeIfAbsent(PlanningPreferences.preferenceKey(output),
                     ignored -> new ArrayList<>()).add(output);
         }
         Set<ResourceLocation> inputPreferences = new HashSet<>();
         for (RecipeNode recipe : graph.recipesById().values()) {
             for (var input : recipe.inputs()) {
                 for (MaterialRef alternative : input.alternatives()) {
-                    inputPreferences.add(preferenceKey(alternative));
+                    inputPreferences.add(PlanningPreferences.preferenceKey(alternative));
                 }
             }
         }
@@ -58,7 +56,7 @@ public final class ForcedRecipeGraphProjector {
 
             RecipeNode forcedNode = graph.recipesById().get(forced.getValue());
             if (forcedNode == null
-                    || !preferenceKey(forcedNode.output()).equals(preferenceKey)) {
+                    || !PlanningPreferences.preferenceKey(forcedNode.output()).equals(preferenceKey)) {
                 return null;
             }
 
@@ -89,18 +87,6 @@ public final class ForcedRecipeGraphProjector {
     @Nullable
     public static ResourceLocation forcedRecipeFor(
             MaterialRef output, Map<ResourceLocation, ResourceLocation> forcedRecipes) {
-        return forcedRecipes.get(preferenceKey(output));
-    }
-
-    public static ResourceLocation preferenceKey(MaterialRef output) {
-        return output.nbt().isEmpty()
-                ? output.itemId() : stackPreferenceKey(output.itemId(), output.nbt());
-    }
-
-    private static ResourceLocation stackPreferenceKey(ResourceLocation itemId, String nbt) {
-        String identity = itemId + "|" + nbt;
-        UUID hash = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
-        return new ResourceLocation("rs_integration",
-                "stack/" + hash.toString().replace("-", ""));
+        return forcedRecipes.get(PlanningPreferences.preferenceKey(output));
     }
 }

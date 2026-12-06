@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import java.util.stream.Collectors;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
@@ -104,7 +106,7 @@ final class StepExecutor {
                     graphNodeId, graphOutputs, ctx);
         }
 
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(recipe.getId(), ModType.GENERIC,
+        ResolutionStep step = new ResolutionStep(recipe.getId(), ModType.GENERIC,
                 new ResourceLocation("minecraft:crafting"), altIds, altModTypes, false, batches);
         ctx.steps.add(step);
         ctx.addGraphNode(toGraphNode(graphNodeId, step, graphInputs, graphOutputs));
@@ -321,7 +323,7 @@ final class StepExecutor {
 
         // batches already represents the physical executions needed for the
         // complete resolver demand; callers must not apply repeatCount again.
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(entry.recipe().getId(), entry.modType(),
+        ResolutionStep step = new ResolutionStep(entry.recipe().getId(), entry.modType(),
                 entry.recipeTypeId(), altIds, altModTypes, false, batches, null, plannedBladeOutput,
                 targeted ? ProductionTarget.of(plannedPrimary, mulCount(plannedPrimary.getCount(), batches)) : null);
         ctx.steps.add(step);
@@ -602,7 +604,7 @@ final class StepExecutor {
                 .map(item -> item.copyWithCount(1))
                 .collect(Collectors.collectingAndThen(
                         Collectors.toMap(
-                                item -> CraftingResolver.StackKey.of(item, item.hasTag()),
+                                item -> StackKey.of(item, item.hasTag()),
                                 item -> item,
                                 (first, ignored) -> first,
                                 LinkedHashMap::new),
@@ -823,7 +825,7 @@ final class StepExecutor {
         ctx.addProduced(planned, new MaterialSource.ProducerOutput(port));
     }
 
-    static CraftNode toGraphNode(NodeId nodeId, CraftingResolver.ResolutionStep step,
+    static CraftNode toGraphNode(NodeId nodeId, ResolutionStep step,
                                          List<InputDemand> inputs, List<OutputDeclaration> outputs) {
         return new CraftNode(nodeId, step.recipeId(), step.modType().id(), step.recipeTypeId(),
                 step.executions(), step.alternativeIds(), step.alternativeModTypes(), step.inferMode(),

@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting.plan.server;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryWatchPacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
-import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;

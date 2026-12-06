@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.command;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 
@@ -489,7 +491,7 @@ public final class DebugCommand {
         var network = noInventory ? null : RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         CraftStorageEndpoint endpoint = network == null
                 ? null : CraftStorageEndpoints.fromResolvedNetwork(network);
-        Map<CraftingResolver.StackKey, Long> available = noInventory
+        Map<StackKey, Long> available = noInventory
                 ? Map.of()
                 : MaterialSources.listAllAvailable(player, endpoint);
         List<CraftingResolver.TraceEntry> diag = CraftingResolver.traceCandidates(
@@ -563,7 +565,7 @@ public final class DebugCommand {
 
         // Resolution — reuses network & available from candidate trace above
         List<String> missingOut = new ArrayList<>();
-        List<CraftingResolver.ResolutionStep> steps = CraftingResolver.resolveStepsForIngredientsWithTypes(
+        List<ResolutionStep> steps = CraftingResolver.resolveStepsForIngredientsWithTypes(
                 List.of(ingredient), available, player.serverLevel(), player,
                 endpoint, missingOut,
                 null, true);

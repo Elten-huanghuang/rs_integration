@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,7 +32,7 @@ final class CraftForcedRecipeOverrides {
             ResourceLocation itemKey = ResourceLocation.tryParse(entry.getKey());
             ResourceLocation forcedId = ResourceLocation.tryParse(entry.getValue());
             boolean validKey = itemKey != null
-                    && (CraftingResolver.isStackPreferenceKey(itemKey)
+                    && (PlanningPreferences.isStackPreferenceKey(itemKey)
                     || BuiltInRegistries.ITEM.containsKey(itemKey));
             if (!validKey || forcedId == null
                     || CraftRecipeResolver.resolve(

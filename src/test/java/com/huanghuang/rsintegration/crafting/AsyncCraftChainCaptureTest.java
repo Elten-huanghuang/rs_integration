@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.api.execution.CancelReason;
 import com.huanghuang.rsintegration.api.execution.RecursiveCraftSucceededEvent;
 
@@ -331,7 +332,7 @@ class AsyncCraftChainCaptureTest extends BootstrapTest {
         var source = mock(OperationOutputSource.class);
         when(source.collectFinal(player)).thenReturn(OperationOutputSource.Handoff.physical(List.of(), null));
         when(delegate.outputSource()).thenReturn(source);
-        CraftingResolver.ResolutionStep step = new CraftingResolver.ResolutionStep(
+        ResolutionStep step = new ResolutionStep(
                 new ResourceLocation("test", "batch"), ModType.GENERIC,
                 new ResourceLocation("test", "batch"), List.of(), List.of(), false, 3);
         AsyncCraftChain chain = new AsyncCraftChain(owner, server, endpoint, TestCraftGraphs.terminal(step));

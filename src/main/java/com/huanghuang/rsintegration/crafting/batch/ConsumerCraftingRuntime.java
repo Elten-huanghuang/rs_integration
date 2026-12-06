@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
@@ -63,7 +65,6 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
-import com.huanghuang.rsintegration.crafting.planning.ForcedRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -1402,7 +1403,7 @@ public final class ConsumerCraftingRuntime {
                     ))
             );
         }
-        CraftingResolver.ResolutionStep terminalStep =
+        ResolutionStep terminalStep =
                 typedTerminalStep(
                         key.recipeId(),
                         recipe,
@@ -1514,7 +1515,7 @@ public final class ConsumerCraftingRuntime {
     @Nullable
     static List<IngredientSpec> typedPlanningIngredients(
             Recipe<?> recipe, ModRecipeHandler handler, ServerPlayer player, ItemStack target,
-            Map<CraftingResolver.StackKey, Long> available) {
+            Map<StackKey, Long> available) {
         if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
             return CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                     recipe, target, available, player.serverLevel(), CrockPotRecipeHandler.INPUT_SLOT_COUNT));
@@ -1524,7 +1525,7 @@ public final class ConsumerCraftingRuntime {
                 : handler.getPlanningIngredients(recipe, player, declared);
     }
 
-    static CraftingResolver.ResolutionStep typedTerminalStep(
+    static ResolutionStep typedTerminalStep(
             ResourceLocation recipeId,
             Recipe<?> recipe,
             ModType type,
@@ -1545,7 +1546,7 @@ public final class ConsumerCraftingRuntime {
         );
     }
 
-    static CraftingResolver.ResolutionStep typedTerminalStep(
+    static ResolutionStep typedTerminalStep(
             ResourceLocation recipeId,
             Recipe<?> recipe,
             ModType type,
@@ -1563,7 +1564,7 @@ public final class ConsumerCraftingRuntime {
                 ? ProductionTarget.of(
                         targetResource, requestedUnits)
                 : null;
-        return new CraftingResolver.ResolutionStep(
+        return new ResolutionStep(
                 recipeId,
                 type,
                 recipeTypeId,
@@ -1939,7 +1940,7 @@ public final class ConsumerCraftingRuntime {
             endpoint = context.endpoint();
         }
 
-        Map<CraftingResolver.StackKey, Long> available =
+        Map<StackKey, Long> available =
                 MaterialSources.listAllAvailable(player, endpoint);
         Map<MaterialRef, Long> availableResources =
                 new LinkedHashMap<>(ImmutableRecipeGraphProjector
@@ -2408,7 +2409,7 @@ public final class ConsumerCraftingRuntime {
     private record Capture(
             UUID playerId,
             long revision,
-            Map<CraftingResolver.StackKey, Long> available,
+            Map<StackKey, Long> available,
             Map<MaterialRef, Long> availableResources,
             ImmutableRecipeGraph graph,
             Set<ResourceLocation> blockedOutputIds,

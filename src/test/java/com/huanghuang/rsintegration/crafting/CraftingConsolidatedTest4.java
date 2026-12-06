@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -78,7 +80,7 @@ class CraftingConsolidatedTest4 {
             assertNotNull(target);
             assertEquals(750, target.quantity());
             assertEquals(material, target.material());
-            assertNull(new CraftingResolver.ResolutionStep(node.recipeId(), ModType.GENERIC,
+            assertNull(new ResolutionStep(node.recipeId(), ModType.GENERIC,
                     node.recipeTypeId()).productionTarget());
         }
     }
@@ -120,15 +122,15 @@ class CraftingConsolidatedTest4 {
             assertTrue(guard.containsOutput(ingot));
             assertFalse(guard.containsOutput(new ItemStack(Items.IRON_NUGGET)));
             assertTrue(guard.containsAnyOutput(Set.of(
-                    CraftingResolver.StackKey.of(ingot, false))));
+                    StackKey.of(ingot, false))));
             assertFalse(guard.containsAnyOutput(Set.of(
-                    CraftingResolver.StackKey.of(new ItemStack(Items.IRON_NUGGET), false))));
+                    StackKey.of(new ItemStack(Items.IRON_NUGGET), false))));
 
             guard.leave(terminal, ingot);
             assertFalse(guard.containsBranch(terminal, ingot));
             assertFalse(guard.containsOutput(ingot));
             assertFalse(guard.containsAnyOutput(Set.of(
-                    CraftingResolver.StackKey.of(ingot, false))));
+                    StackKey.of(ingot, false))));
         }
 
         @Test
@@ -277,7 +279,7 @@ class CraftingConsolidatedTest4 {
             try (var routes = mockStatic(RecipeIndex.class)) {
                 routes.when(() -> RecipeIndex.reusableCatalystRoutes(any())).thenReturn(Map.of());
                 ResolutionContext context = new ResolutionContext(level, Map.of(),
-                        Map.of(CraftingResolver.StackKey.of(worn, true), 1L), null, false, null);
+                        Map.of(StackKey.of(worn, true), 1L), null, false, null);
 
                 assertEquals(1L, context.requiredDurabilityItems(spec, 2L));
                 assertEquals(2L, context.requiredDurabilityItems(spec, 127L));
@@ -292,8 +294,8 @@ class CraftingConsolidatedTest4 {
                     ingredient, 1, InputConsumption.durability(1));
             ItemStack worn = new ItemStack(Items.IRON_PICKAXE);
             worn.setDamageValue(worn.getMaxDamage() - 2);
-            CraftingResolver.StackKey wornKey =
-                    CraftingResolver.StackKey.of(worn, true);
+            StackKey wornKey =
+                    StackKey.of(worn, true);
 
             Level level = mock(Level.class);
             when(level.registryAccess())
@@ -316,7 +318,7 @@ class CraftingConsolidatedTest4 {
 
         @Test
         void missingIngredientSpecsDoNotFailWhileApplyingMaterialLocks() {
-            Map<CraftingResolver.StackKey, Number> counts = Map.of();
+            Map<StackKey, Number> counts = Map.of();
             ResolutionContext context = new ResolutionContext(
                     null, Map.of(), counts, null, false, null);
             context.withMaterialLocks(Map.of(

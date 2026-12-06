@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -99,7 +100,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
     private CraftPlanGraph allocationBaseline;
     private static boolean initialized;
     private final Map<MaterialRef, ItemStack> aliases = new HashMap<>();
-    private final Map<CraftingResolver.StackKey, MaterialRef> materialsByAlias = new HashMap<>();
+    private final Map<StackKey, MaterialRef> materialsByAlias = new HashMap<>();
     private final Map<ResourceLocation, List<MaterialRef>> aliasesById = new HashMap<>();
     private final Map<Item, List<RecipeIndex.Entry>> index = new HashMap<>();
     private final Map<ResourceLocation, ModType> routes = new HashMap<>();
@@ -149,7 +150,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
     }
 
     private ResourceLocation profileMaterialId(ItemStack stack) {
-        var material = materialsByAlias.get(CraftingResolver.StackKey.of(stack, true));
+        var material = materialsByAlias.get(StackKey.of(stack, true));
         return material == null ? BuiltInRegistries.ITEM.getKey(stack.getItem()) : material.itemId();
     }
 
@@ -185,7 +186,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                 // 标签复用原版物品注册表，但不会让不同模组材料共享库存。
                 stack.getOrCreateTag().putString("rsi_replay", group + ":" + variant);
                 aliases.put(material, stack);
-                materialsByAlias.put(CraftingResolver.StackKey.of(stack, true), material);
+                materialsByAlias.put(StackKey.of(stack, true), material);
             }
             aliasesById.put(id, variants);
         }
@@ -249,10 +250,10 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
         when(server.getLevel(any())).thenReturn(estimateLevel);
         when(estimateLevel.isLoaded(any())).thenReturn(true);
         when(estimateLevel.getRecipeManager()).thenReturn(manager);
-        Map<CraftingResolver.StackKey, Long> available = new LinkedHashMap<>();
+        Map<StackKey, Long> available = new LinkedHashMap<>();
         stock.forEach((material, amount) -> {
             ItemStack item = aliases.get(material);
-            if (item != null) available.put(CraftingResolver.StackKey.of(item, true), amount);
+            if (item != null) available.put(StackKey.of(item, true), amount);
         });
         Map<ResourceLocation, ResourceLocation> overrides = new HashMap<>();
         forced.forEach((material, recipe) -> {
@@ -325,7 +326,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
     }
 
     private void measureTimeout(Level level, ServerPlayer player,
-                                Map<CraftingResolver.StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
+                                Map<StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
                                 List<ScaledIngredientSpec> needed, RecipeNode target) {
         ItemStack output = aliases.get(target.output());
         var job = CraftingResolver.startTypedPreview(needed, stock, level, player, null, new ArrayList<>(),
@@ -352,7 +353,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
     }
 
     private void verifyDraft(String label, PlanGraphView graph, RecipeNode target,
-                             Map<CraftingResolver.StackKey, Long> stock, IntegrationDiagnosticCode diagnostic, long longest) {
+                             Map<StackKey, Long> stock, IntegrationDiagnosticCode diagnostic, long longest) {
         var response = PlanResponse.incomplete(target.recipeId(), aliases.get(target.output()), 1, null,
                 null, null, null, null, graph, stock, IntegrationDiagnostic.error(diagnostic));
         var transfer = PackReplayPages.roundTrip(response);
@@ -378,13 +379,13 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
     }
 
     private void measure(String label, int run, Level level, ServerPlayer player,
-                         Map<CraftingResolver.StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
+                         Map<StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
                          List<ScaledIngredientSpec> needed, RecipeNode target) {
         measure(label, run, level, player, stock, forced, needed, target, ACTIVE_BUDGET_MS);
     }
 
     private void measure(String label, int run, Level level, ServerPlayer player,
-                         Map<CraftingResolver.StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
+                         Map<StackKey, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
                          List<ScaledIngredientSpec> needed, RecipeNode target, int activeBudgetMs) {
         counts.clear();
         latestCallbacks = 0;
@@ -434,9 +435,9 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
         int draftNodes = 0;
         List<String> unresolvedSlots = new ArrayList<>();
         Map<ResourceLocation, Long> unresolvedMaterials = new HashMap<>();
-        Map<CraftingResolver.StackKey, Long> shortageSupply = new HashMap<>();
+        Map<StackKey, Long> shortageSupply = new HashMap<>();
         boolean replayDisplayedBill = RESTOCK && !hybrid && run == 0 && label.equals("saved_disks");
-        Map<CraftingResolver.StackKey, Long> displayedShortages = new LinkedHashMap<>();
+        Map<StackKey, Long> displayedShortages = new LinkedHashMap<>();
         String firstMissing = "-";
         int unresolvedEdges = 0;
         try {
@@ -497,7 +498,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
             }
             unresolvedEdges = result.unresolvedDemands().size();
             for (var demand : result.unresolvedDemands()) {
-                var key = CraftingResolver.StackKey.of(demand.displayHint(), true);
+                var key = StackKey.of(demand.displayHint(), true);
                 MaterialRef material = materialsByAlias.get(key);
                 if (material != null) {
                     ResourceLocation id = material.itemId();
@@ -558,7 +559,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                 if (replayDisplayedBill) {
                     decoded.materials().forEach((material, row) -> {
                         if (row.missingCount() == 0) return;
-                        var key = CraftingResolver.StackKey.of(material.stack(1), true);
+                        var key = StackKey.of(material.stack(1), true);
                         var original = materialsByAlias.get(key);
                         if (original == null || original.equals(target.output())) {
                             throw new IllegalStateException("补料清单含无法还原的物品或目标产物：" + material);
@@ -568,7 +569,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                 }
                 if (label.equals("saved_disks_after_one_row") && decoded.materials().entrySet().stream()
                         .filter(entry -> entry.getValue().missingCount() > 0)
-                        .map(entry -> materialsByAlias.get(CraftingResolver.StackKey.of(entry.getKey().stack(1), true)))
+                        .map(entry -> materialsByAlias.get(StackKey.of(entry.getKey().stack(1), true)))
                         .anyMatch(material -> material != null && material.itemId().equals(PEWEN_BRANCH))) {
                     throw new IllegalStateException("按精确账单补入树枝后，该项仍列为缺料");
                 }
