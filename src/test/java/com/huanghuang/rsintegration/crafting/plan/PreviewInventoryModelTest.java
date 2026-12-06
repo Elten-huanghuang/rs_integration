@@ -1,23 +1,20 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
-import com.huanghuang.rsintegration.storage.StorageBackendId;
-import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.initial;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.plan;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PreviewInventoryModelTest extends BootstrapTest {
-    static final StorageReference REFERENCE = new StorageReference(new StorageBackendId("test"), "preview");
-
     @Test
     void pipeChurnChangesOnlyTheAffectedRowAndRecoversWithoutPlanning() {
         var model = new PreviewInventoryModel(plan(List.of(initial(new ItemStack(Items.IRON_INGOT), 100)), List.of(), Map.of()));
@@ -101,27 +98,5 @@ class PreviewInventoryModelTest extends BootstrapTest {
         assertEquals(10, model.drain(true).get(0).missing());
         model.update(IngredientKey.of(iron), Long.MAX_VALUE);
         assertEquals(PreviewInventoryModel.Status.REPLAN, model.status(), "总需求超出 long 时不能凭饱和值宣称足量");
-    }
-
-    static PlanGraphView.EdgeView initial(ItemStack stack, long count) {
-        return new PlanGraphView.EdgeView(0, 0, PlanGraphView.SourceView.fromInitial(), stack, count);
-    }
-
-    static PlanResponse plan(List<PlanGraphView.EdgeView> edges, List<PlanGraphView.UnresolvedView> unresolved,
-                             Map<IngredientKey, Long> stock) {
-        Map<IngredientKey, PlanResponse.Availability> rows = new LinkedHashMap<>();
-        for (var edge : edges) {
-            IngredientKey key = IngredientKey.of(edge.material());
-            rows.put(key, new PlanResponse.Availability(edge.quantity(), stock.getOrDefault(key, 0L), 0));
-        }
-        for (var missing : unresolved) {
-            IngredientKey key = IngredientKey.of(missing.display());
-            rows.put(key, new PlanResponse.Availability(missing.quantity(), stock.getOrDefault(key, 0L), missing.quantity()));
-        }
-        var graph = new PlanGraphView(1, List.of(), edges, List.of(), unresolved, List.of());
-        return new PlanResponse(unresolved.isEmpty(), "target", new ItemStack(Items.DIAMOND), List.of(), rows,
-                List.of(), "test:preview", null, "minecraft:overworld", 0, 0, 0, List.of(), 1,
-                null, null, null, 0L, false, false, false, null, Set.of(), Map.of(), null,
-                graph, false, List.of(), Map.of(), REFERENCE, List.of());
     }
 }

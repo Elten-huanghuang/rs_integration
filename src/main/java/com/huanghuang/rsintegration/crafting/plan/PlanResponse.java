@@ -179,7 +179,7 @@ public record PlanResponse(
     }
 
     /** FTB 材料表按任务过滤器合并变体，不能按固定物品键同步库存；提交时由服务端重新核对。 */
-    boolean supportsLiveInventory() {
+    public boolean supportsLiveInventory() {
         return graph != null && recipeId != null && !recipeId.isEmpty()
                 && !outcome.incomplete() && !isQuestSubmission();
     }

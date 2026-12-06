@@ -1,5 +1,10 @@
-package com.huanghuang.rsintegration.crafting.plan;
+package com.huanghuang.rsintegration.crafting.plan.server;
 
+import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
+import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
+import com.huanghuang.rsintegration.crafting.plan.PlanInventoryWatchPacket;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
@@ -12,7 +17,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
@@ -41,9 +45,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.REFERENCE;
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.initial;
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.plan;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.REFERENCE;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.initial;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.plan;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.questWithEnoughVariants;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -54,31 +59,13 @@ class PreviewInventorySyncManagerTest extends BootstrapTest {
     }
 
     @Test
-    void questWithEnoughVariantsCanBeConfirmedWithoutAnInventoryWatch() {
-        var display = new ItemStack(Items.OAK_PLANKS);
-        var variant = new ItemStack(Items.BIRCH_PLANKS);
-        var root = new PlanGraphView.RootView(display, 2, 0, List.of(
-                new PlanGraphView.RootEdgeView(PlanGraphView.SourceView.fromInitial(), display, 1),
-                new PlanGraphView.RootEdgeView(PlanGraphView.SourceView.fromInitial(), variant, 1)));
-        var graph = new PlanGraphView(1, List.of(), List.of(), List.of(root), List.of(), List.of());
-        var material = IngredientKey.of(display);
-        var questPreview = new PlanResponse(true, "quest", display, List.of(),
-                Map.of(material, new PlanResponse.Availability(2, 2)), List.of(),
-                QuestSubmissionTargetIds.of(0x1234L).toString(), "ftb_quest_submission", null,
-                0, 0, 0, List.of(), 1, null, null, null, 0L, false, false, false,
-                null, Set.of(), Map.of(), null, graph);
-        var encoded = PlanResponsePacket.encodePayload(questPreview, 0L);
-        var decoded = PlanResponsePacket.decodePayload(encoded).plan();
+    void questWithVariantAllocationsDoesNotOpenAnInventoryWatch() {
+        var preview = questWithEnoughVariants();
 
         // 实际分配了两种木板，但 FTB 材料表只按任务需求显示一行。
-        assertThrows(IllegalArgumentException.class, () -> new PreviewInventoryModel(decoded));
-        assertFalse(decoded.supportsLiveInventory());
-        assertNull(offer(UUID.randomUUID(), decoded, 0, 0));
-        assertEquals(2L, decoded.materials().get(material).available());
-        var requests = new PlanResponseRequestState(0, decoded.recipeId());
-        var action = PlanConfirmationAction.forPlan(decoded, null);
-        assertEquals(PlanResponseRequestState.Confirmation.EXECUTE,
-                requests.confirmation(false, action.replan, decoded.canConfirmExecution()));
+        assertThrows(IllegalArgumentException.class, () -> new PreviewInventoryModel(preview));
+        assertFalse(preview.supportsLiveInventory());
+        assertNull(offer(UUID.randomUUID(), preview, 0, 0));
     }
 
     @Test

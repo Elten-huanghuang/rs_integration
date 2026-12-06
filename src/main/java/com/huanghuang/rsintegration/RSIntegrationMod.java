@@ -127,7 +127,7 @@ import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.bd.BDResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import com.huanghuang.rsintegration.network.packet.JeiNetworkInventorySyncManager;
-import com.huanghuang.rsintegration.crafting.plan.PreviewInventorySyncManager;
+import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 import com.huanghuang.rsintegration.client.input.WorldPickClient;
 import com.huanghuang.rsintegration.machine.client.data.MachineStatusCache;

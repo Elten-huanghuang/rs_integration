@@ -16,12 +16,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.initial;
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.plan;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.initial;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.plan;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.questWithEnoughVariants;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 class PlanInventoryClientStateTest extends BootstrapTest {
+    @Test
+    void questWithEnoughVariantsCanBeConfirmedWithoutAnInventoryWatch() {
+        var encoded = PlanResponsePacket.encodePayload(questWithEnoughVariants(), 0L);
+        var decoded = PlanResponsePacket.decodePayload(encoded).plan();
+
+        assertFalse(decoded.supportsLiveInventory());
+        assertEquals(2L, decoded.availability(new ItemStack(Items.OAK_PLANKS)).available());
+        var requests = new PlanResponseRequestState(0, decoded.recipeId());
+        var action = PlanConfirmationAction.forPlan(decoded, null);
+        assertEquals(PlanResponseRequestState.Confirmation.EXECUTE,
+                requests.confirmation(false, action.replan, decoded.canConfirmExecution()));
+    }
+
     @Test
     void closingThePageCancelsTheWatchOnceAndRejectsLaterUpdates() {
         var sent = new ArrayList<PlanInventoryWatchPacket>();

@@ -78,8 +78,8 @@ import static com.huanghuang.rsintegration.crafting.plan.PlanQuantityControls.ap
 import static com.huanghuang.rsintegration.crafting.plan.PlanQuantityControls.debounceTicks;
 import static com.huanghuang.rsintegration.crafting.plan.PlanQuantityControls.shortenRefreshTick;
 import static com.huanghuang.rsintegration.crafting.plan.PlanQuantityControls.shouldFlushRefresh;
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.initial;
-import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModelTest.plan;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.initial;
+import static com.huanghuang.rsintegration.crafting.plan.PreviewInventoryTestFixtures.plan;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
