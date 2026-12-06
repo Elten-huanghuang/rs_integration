@@ -3,6 +3,10 @@ package com.huanghuang.rsintegration.mods.goety.magic;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
 /** 读写灵魂图腾物品内的灵魂数量，不改变图腾本身的物品身份。 */
 public final class GoetySoulTotem {
     public static final String SOULS = "Souls";
@@ -11,7 +15,7 @@ public final class GoetySoulTotem {
     private static final String TOTEM_ITEM = "com.Polarice3.Goety.common.items.magic.TotemOfSouls";
 
 
-    private static final java.util.Set<ItemStack> testTotems = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private static final Set<ItemStack> testTotems = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private GoetySoulTotem() {}
 

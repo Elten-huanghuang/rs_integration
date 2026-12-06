@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -88,21 +87,6 @@ public final class PlayerUtils {
         return remainderCount == 0 ? ItemStack.EMPTY : stack.copyWithCount(remainderCount);
     }
 
-    /** Send a system message to the player, guarding against disconnected state. */
-    public static void safeSendMessage(ServerPlayer player, Component message) {
-        if (player != null && !player.hasDisconnected()) {
-            player.sendSystemMessage(message);
-        }
-    }
-
-    /** Convenience: resolve player by UUID then send. No-op if offline. */
-    public static void safeSendMessage(MinecraftServer server, UUID playerId, Component message) {
-        ServerPlayer player = getOnlinePlayer(server, playerId);
-        if (player != null && !player.hasDisconnected()) {
-            player.sendSystemMessage(message);
-        }
-    }
-
     /** 先尝试玩家背包，只把真实剩余量写入存储，存储也无法接收时才掉落。 */
     public static boolean safeGiveToPlayer(
             ServerPlayer player,
@@ -174,7 +158,7 @@ public final class PlayerUtils {
             boolean alreadyPending = recovery.hasPending(player.getUUID());
             recovery.retain(player.getUUID(), leftover);
             if (!alreadyPending) {
-                safeSendMessage(player, Component.translatable("rsi.item_recovery.pending"));
+                RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.CRAFTING, "rsi.item_recovery.pending");
             }
             RSIntegrationMod.LOGGER.warn(
                     "[RSI] Item retained in recovery because player inventory and storage rejected it: {} x{} owner={}",

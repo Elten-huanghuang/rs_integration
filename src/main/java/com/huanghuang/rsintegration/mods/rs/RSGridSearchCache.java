@@ -519,7 +519,6 @@ public final class RSGridSearchCache {
         lastPartialRefreshNanos = 0L;
         SolCarrotSearchStatus.clear();
         observedSolCarrotRevision = Long.MIN_VALUE;
-        GridItemRenderContext.resetMetrics();
     }
 
     public static String metricsSnapshot() {
@@ -593,7 +592,6 @@ public final class RSGridSearchCache {
                 + " hits=" + prewarmTooltipHits
                 + " builds=" + prewarmTooltipBuilds
                 + "/" + prewarmTooltipNanos / 1_000L + "us"
-                + " " + GridItemRenderContext.metricsSnapshot()
                 + " syncBuilds=0";
     }
 

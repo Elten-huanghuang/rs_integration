@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;

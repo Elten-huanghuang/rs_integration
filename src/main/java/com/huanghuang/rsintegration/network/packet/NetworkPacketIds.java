@@ -113,12 +113,7 @@ public final class NetworkPacketIds {
     public static final int ENCHANTING_RESTOCK_REQUEST = 128;
     public static final int ENCHANTING_RESTOCK_RESULT = 129;
     public static final int EXPLICIT_MACHINE_BINDING = 130;
-    /** BD-only machine GUI open request; kept separate from the RS side-panel packet. */
-    public static final int BD_OPEN_BOUND_MACHINE_GUI = 131;
-    public static final int BD_MACHINE_COLLECT = 132;
-    public static final int BD_MACHINE_INSERT = 133;
-    public static final int BD_UNBIND_MACHINE = 134;
-    public static final int BD_BINDING_SYNC = 135;
+    // 131-135 retired legacy BD-mirrored machine packets (merged into unified machine packets); do not reuse.
     public static final int JEI_CHEAT_DROP = 136;
     public static final int RECIPE_AVAILABILITY_REQUEST = 137;
     public static final int RECIPE_AVAILABILITY_RESULT = 138;
@@ -137,10 +132,10 @@ public final class NetworkPacketIds {
     public static final int UNIFIED_GRID_ACTION = 151;
     public static final int UNIFIED_DISK_TOOLTIP_REQUEST = 152;
     public static final int UNIFIED_DISK_TOOLTIP_RESPONSE = 153;
-    public static final int RESONANT_MAGIC_SYNC = 154;
+    // 154 retired unused RESONANT_MAGIC_SYNC; do not reuse.
     /** 完整 PlanResponse 的业务载荷分页传输。 */
     public static final int PLAN_RESPONSE_PAGE = 155;
-    public static final int BD_BINDING_SYNC_REQUEST = 156;
+    // 156 retired legacy BD_BINDING_SYNC_REQUEST (merged into RS_BINDING_SYNC_REQUEST); do not reuse.
     public static final int MACHINE_AUTOMATION_BLOCK_BATCH = 157;
     public static final int FOOD_ORDER_REQUEST_LIST = 158;
     public static final int FOOD_ORDER_SUBMIT = 159;

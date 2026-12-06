@@ -130,6 +130,22 @@ public final class MachineBindingService {
         return data == null ? null : data.endpointId(bookId, dim, pos);
     }
 
+    /** 验证端点仍在指定坐标，且玩家仍携带提供该绑定的连接器。 */
+    public static ItemStack findCarriedConnector(ServerPlayer player, UUID bookId,
+                                                 MachineEndpointId endpointId,
+                                                 ResourceLocation dim, BlockPos pos) {
+        MinecraftServer server = player.server;
+        if (server == null || !server.isSameThread()) return ItemStack.EMPTY;
+        MachineBindingSavedData data = MachineBindingSavedData.peek(server);
+        if (data == null || !endpointId.equals(data.endpointId(bookId, dim, pos))) {
+            return ItemStack.EMPTY;
+        }
+        for (ItemStack stack : PlayerUtils.allCarriedStacks(player)) {
+            if (!stack.isEmpty() && bookId.equals(bookId(stack))) return stack;
+        }
+        return ItemStack.EMPTY;
+    }
+
     private static void collectBooks(List<ItemStack> stacks,
                                      Map<UUID, ResourceLocation> books) {
         for (ItemStack stack : stacks) {

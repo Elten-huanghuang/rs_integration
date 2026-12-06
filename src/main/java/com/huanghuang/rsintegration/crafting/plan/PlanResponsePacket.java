@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;

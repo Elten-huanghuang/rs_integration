@@ -14,7 +14,7 @@ import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskFactory;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskWrapper;
 import com.huanghuang.rsintegration.feature.resonance.item.ResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
-import com.huanghuang.rsintegration.feature.resonance.bridge.RSInventoryBridge;
+import com.huanghuang.rsintegration.feature.resonance.bridge.RSResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelModule;
@@ -77,7 +77,10 @@ public final class RSOptionalBootstrap {
     public static void registerCommon() {
         VoidUpgradeNetworkHandler.register();
         UnifiedDiskTooltipPackets.register();
-        ResonanceStorageResolvers.register(RSInventoryBridge::resolveResonanceView);
+        ResonanceStorageResolvers.register(player -> {
+            INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
+            return network == null ? null : RSResonanceDiskAccess.find(network);
+        });
         API.instance().getStorageDiskRegistry().add(
                 ResonanceDiskWrapper.FACTORY_ID, new ResonanceDiskFactory());
         API.instance().getStorageDiskRegistry().add(UnifiedDiskRoot.FACTORY_ID, new UnifiedDiskFactory());
@@ -107,10 +110,6 @@ public final class RSOptionalBootstrap {
 
     public static void registerSidePanelClient() {
         RSSidePanelModule.initClient();
-    }
-
-    public static void sendMachineBindingSync(ServerPlayer player) {
-        MachineNetworkHandler.sendCurrentState(player, true);
     }
 
     public static void onPlayerChangedDimension(ServerPlayer player) {

@@ -63,18 +63,6 @@ public final class EreAlchemyLock {
         return LOCKS.remove(lease.position(), actual);
     }
 
-    /** @deprecated use {@link #tryAcquire(ResourceKey, BlockPos, UUID)}. */
-    @Deprecated
-    public static boolean tryLock(ResourceKey<Level> dim, BlockPos pos, UUID playerId) {
-        return tryAcquire(dim, pos, playerId) != null;
-    }
-
-    /** @deprecated ownerless unlock is unsafe and retained only for source compatibility. */
-    @Deprecated
-    public static void unlock(ResourceKey<Level> dim, BlockPos pos) {
-        // Intentionally do nothing: an ownerless caller could delete another craft's lease.
-    }
-
     public static int clearAll() {
         int count = LOCKS.size();
         LOCKS.clear();

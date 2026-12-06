@@ -16,7 +16,6 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -51,7 +50,6 @@ public final class MachineFavoritesClient {
                 MachineFavoritesClient::onRender);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH,
                 MachineFavoritesClient::onMousePressed);
-        MinecraftForge.EVENT_BUS.addListener(MachineFavoritesClient::onLogout);
     }
 
     public static boolean isFavorite(BindingInfo info) {
@@ -117,10 +115,6 @@ public final class MachineFavoritesClient {
             event.setCanceled(true);
             return;
         }
-    }
-
-    private static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        MachinePreferenceClient.clear();
     }
 
     private static DockLayout layout(GridScreen screen) {

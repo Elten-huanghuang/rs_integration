@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -68,7 +69,7 @@ public final class BdNetworkBackend implements MagicStorageBackend {
 
     @Override
     public MagicScopeHandle bind() {
-        return new MagicScopeHandle(ID, java.util.Map.of(
+        return new MagicScopeHandle(ID, Map.of(
                 "networkId", networkId, "sourceKey", sourceKey));
     }
 

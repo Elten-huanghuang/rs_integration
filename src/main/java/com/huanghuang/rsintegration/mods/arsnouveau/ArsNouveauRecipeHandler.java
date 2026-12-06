@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.mods.arsnouveau;
 
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import java.util.HashSet;

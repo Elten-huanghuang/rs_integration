@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.MethodInsnNode;
 
 import java.io.IOException;
 import java.util.List;
@@ -132,23 +131,6 @@ class NativeMonitorContractTest extends BootstrapTest {
         assertEquals("rsi.monitor.material.available", text.getKey());
         assertArrayEquals(new Object[]{"9000000000"}, text.getArgs());
         assertEquals(MonitorCellStyle.RUNNING, MonitorGridStyle.nativeElement(elements.get(0)));
-    }
-
-    @Test void returnButtonPassesTheScreenNavigationSeparatelyFromTheNativeMenu() throws IOException {
-        var button = read("com/huanghuang/rsintegration/mods/rs/monitor/RsMonitorReturnButton");
-        var press = button.methods.stream().filter(method -> method.name.equals("onPress")).findFirst().orElseThrow();
-        int matches = 0;
-        for (var instruction : press.instructions) {
-            if (instruction instanceof MethodInsnNode call
-                    && call.owner.equals("com/huanghuang/rsintegration/mods/rs/monitor/RsMonitorNavigationClient")
-                    && call.name.equals("returnToTerminal")) {
-                // 返回位置来自屏幕接口，不能再错误地把菜单强转为该接口。
-                assertEquals("(Lcom/refinedmods/refinedstorage/container/CraftingMonitorContainerMenu;"
-                        + "Lcom/huanghuang/rsintegration/mods/rs/monitor/MonitorNavigationAccess;)V", call.desc);
-                matches++;
-            }
-        }
-        assertEquals(1, matches);
     }
 
     private static void assertMethod(ClassNode node, String name, String descriptor) {

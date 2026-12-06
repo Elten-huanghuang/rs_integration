@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeManager;
 import com.refinedmods.refinedstorage.api.network.INetwork;

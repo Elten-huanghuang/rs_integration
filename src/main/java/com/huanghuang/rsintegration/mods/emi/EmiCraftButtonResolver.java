@@ -18,7 +18,6 @@ import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.plan.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsOpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.mods.goety.GoetyBindingRules;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistJeiBridge;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
@@ -59,7 +58,6 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Optional;
 
@@ -416,13 +414,8 @@ final class EmiCraftButtonResolver {
     private static void openMachine(ResourceLocation dimension, BlockPos position,
                                     ResourceLocation recipeId, @Nullable ItemStack baseItem) {
         GuiNavStack.pushCurrent();
-        if (BindingBackendResolver.isBeyondDimensionsBinding(dimension, position)) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsOpenBoundMachineGuiPacket(dimension, position));
-        } else {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new OpenBoundMachineGuiPacket(dimension, position, recipeId.toString(), recipeId, baseItem));
-        }
+        NetworkHandler.CHANNEL.sendToServer(
+                new OpenBoundMachineGuiPacket(dimension, position, recipeId.toString(), recipeId, baseItem));
     }
 
     private static boolean supportsGui(@Nullable String blockKey, @Nullable String blockRegistryKey) {

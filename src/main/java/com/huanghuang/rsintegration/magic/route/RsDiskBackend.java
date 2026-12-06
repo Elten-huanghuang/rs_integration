@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -56,8 +57,8 @@ public final class RsDiskBackend implements MagicStorageBackend {
     @Override
     public MagicScopeHandle bind() {
         List<UnifiedDiskCore> disks = MagicDiskStore.mountedDisks(manager());
-        return new MagicScopeHandle(ID, disks.isEmpty() ? java.util.Map.of()
-                : java.util.Map.of("disks", disks));
+        return new MagicScopeHandle(ID, disks.isEmpty() ? Map.of()
+                : Map.of("disks", disks));
     }
 
     @Override

@@ -4,7 +4,6 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
-import com.huanghuang.rsintegration.network.gui.GuiOpenRateLimiter;
 import com.huanghuang.rsintegration.network.gui.RemoteGuiAuth;
 import com.huanghuang.rsintegration.network.gui.PlaceboRemoteMenuSnapshotPacket;
 import com.huanghuang.rsintegration.network.gui.ReturnToRSPacket;
@@ -97,8 +96,6 @@ public final class RSSidePanelNetworkHandler {
                 PlaceboRemoteMenuSnapshotPacket::encode, PlaceboRemoteMenuSnapshotPacket::decode,
                 PlaceboRemoteMenuSnapshotPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        MachineNetworkHandler.registerPackets(ch);
-        MachineNetworkHandler.registerEvents();
         registered = true;
 
         MinecraftForge.EVENT_BUS.register(RSSidePanelNetworkHandler.class);
@@ -491,7 +488,6 @@ public final class RSSidePanelNetworkHandler {
     }
 
     public static void clearServerState() {
-        MachineNetworkHandler.clearServerState();
         for (ListenerEntry entry : List.copyOf(playerListeners.values())) {
             try {
                 entry.cache.removeListener(entry.listener);
@@ -616,11 +612,6 @@ public final class RSSidePanelNetworkHandler {
             unregisterListener(pid);
             syncGenerations.remove(pid);
             RemoteGuiAuth.onPlayerLogout(pid);
-            try {
-                GuiOpenRateLimiter.onPlayerLogout(pid);
-            } catch (LinkageError ignored) {
-                // Rate limiting is optional and must not break player logout.
-            }
             PreviewRateLimiter.onPlayerLogout(pid);
             SidePanelRequestRateLimiter.onPlayerLogout(pid);
             CraftCancelPacket.onPlayerLogout(pid);

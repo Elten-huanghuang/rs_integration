@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.beyonddimensions;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import net.minecraft.client.gui.screens.Screen;

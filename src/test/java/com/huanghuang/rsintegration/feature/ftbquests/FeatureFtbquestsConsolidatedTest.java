@@ -1,0 +1,279 @@
+package com.huanghuang.rsintegration.feature.ftbquests;
+
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.CraftingResolver.StackKey;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
+import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.storage.StorageSession;
+import com.huanghuang.rsintegration.storage.StorageSnapshot;
+import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
+import com.huanghuang.rsintegration.storage.StoredItem;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import io.netty.buffer.Unpooled;
+import java.util.List;
+import java.util.stream.Stream;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.crafting.Ingredient;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** 合并同包小型回归测试，减少碎片测试类数量。 */
+class FeatureFtbquestsConsolidatedTest {
+    @Nested
+    class NativeSubmissionRecoveryPolicyTest {
+        @Test
+        void startsRecursiveCraftingWhenNoMaterialWasSubmitted() {
+            assertTrue(NativeSubmissionRecoveryPolicy.shouldCraftRemainder(
+                    false, false, 8L));
+        }
+
+        @Test
+        void startsRecursiveCraftingForTheRemainderAfterPartialSubmission() {
+            assertTrue(NativeSubmissionRecoveryPolicy.shouldCraftRemainder(
+                    true, true, 6L));
+        }
+
+        @Test
+        void doesNotCraftRemainderAfterAnUnsafeOrRefundedTransaction() {
+            assertFalse(NativeSubmissionRecoveryPolicy.shouldCraftRemainder(
+                    true, false, 6L));
+        }
+
+        @Test
+        void doesNotStartRecursiveCraftingWithoutRemainingProgress() {
+            assertFalse(NativeSubmissionRecoveryPolicy.shouldCraftRemainder(
+                    true, true, 0L));
+        }
+    }
+
+    @Nested
+    class QuestSubmissionEscrowTest extends BootstrapTest {
+        @Test
+        void combinesStoredAndInventoryItemsWithoutOverbookingAnotherTask() throws Exception {
+            ServerPlayer player = mock(ServerPlayer.class);
+            var serverField = ServerPlayer.class.getField("server");
+            serverField.setAccessible(true);
+            serverField.set(player, mock(MinecraftServer.class));
+            Inventory inventory = new Inventory(player);
+            inventory.setItem(0, new ItemStack(Items.IRON_INGOT, 4));
+            when(player.getInventory()).thenReturn(inventory);
+            StorageBackendId backend = new StorageBackendId("test");
+            StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
+            when(session.reference()).thenReturn(new StorageReference(backend, "quest-test"));
+            ItemStack stored = new ItemStack(Items.IRON_INGOT, 6);
+            StorageSnapshot snapshot = new StorageSnapshot(backend,
+                    List.of(new StoredItem(session.itemKey(stored), 6L)));
+            when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(snapshot));
+            CraftStorageEndpoint endpoint = () -> session;
+
+            try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
+                assertTrue(escrow.reserve(1L, Ingredient.of(Items.IRON_INGOT), 10));
+                assertFalse(escrow.reserve(2L, Ingredient.of(Items.IRON_INGOT), 1));
+            }
+        }
+
+        @Test
+        void commitsDifferentAcceptedVariantsWithoutConsumingWrongNbt() throws Exception {
+            ServerPlayer player = mock(ServerPlayer.class);
+            var serverField = ServerPlayer.class.getField("server");
+            serverField.setAccessible(true);
+            serverField.set(player, mock(MinecraftServer.class));
+            var inventoryMenuField = ServerPlayer.class.getField("inventoryMenu");
+            inventoryMenuField.setAccessible(true);
+            inventoryMenuField.set(player, mock(InventoryMenu.class));
+            player.containerMenu = player.inventoryMenu;
+            Inventory inventory = new Inventory(player);
+            ItemStack carried = variant("carried", 4);
+            ItemStack wrong = variant("wrong", 12);
+            inventory.setItem(0, carried);
+            inventory.setItem(1, wrong);
+            when(player.getInventory()).thenReturn(inventory);
+            StorageBackendId backend = new StorageBackendId("test");
+            StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
+            when(session.reference()).thenReturn(new StorageReference(backend, "quest-variants"));
+            ItemStack stored = variant("stored", 6);
+            var storedKey = session.itemKey(stored);
+            var snapshot = new StorageSnapshot(backend, List.of(new StoredItem(storedKey, 6L)));
+            when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(snapshot));
+            when(session.extractExact(player, storedKey, 6L, false)).thenReturn(
+                    StorageOperationResult.extracted(StorageOperationMode.PERFORM, 6L, List.of(stored)));
+            CraftStorageEndpoint endpoint = () -> session;
+            var matcher = new QuestTaskIngredient(stack -> stack.getItem() == Items.IRON_INGOT
+                    && stack.hasTag() && !"wrong".equals(stack.getTag().getString("variant")), List.of(carried));
+
+            try (QuestSubmissionEscrow escrow = new QuestSubmissionEscrow(player, endpoint)) {
+                assertFalse(escrow.reserve(1L, matcher, 11));
+                assertTrue(escrow.reserve(2L, matcher, 10));
+                assertTrue(escrow.commit());
+                var entry = escrow.entry(2L);
+                List<ItemStack> actual = escrow.committedStacks(entry);
+                assertEquals(2, actual.size());
+                assertEquals(10, actual.stream().mapToInt(ItemStack::getCount).sum());
+                assertEquals(List.of("carried", "stored"), actual.stream()
+                        .map(stack -> stack.getTag().getString("variant")).toList());
+                assertEquals(12, inventory.getItem(1).getCount());
+                escrow.settle(entry);
+            }
+        }
+
+        private static ItemStack variant(String name, int count) {
+            ItemStack stack = new ItemStack(Items.IRON_INGOT, count);
+            stack.getOrCreateTag().putString("variant", name);
+            return stack;
+        }
+    }
+
+    @Nested
+    class QuestSubmissionPreviewResponseTest extends BootstrapTest {
+        @BeforeEach
+        void loadServerConfig() {
+            CommentedConfig config = CommentedConfig.inMemory();
+            RSIntegrationConfig.SERVER_SPEC.correct(config);
+            RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+        }
+
+        @AfterEach
+        void unloadServerConfig() {
+            RSIntegrationConfig.SERVER_SPEC.setConfig(null);
+        }
+
+        @Test
+        void rejectedPreviewRetainsItsTargetAndBlocksExecutionAfterPacketRoundTrip() {
+            long questId = 0x1234L;
+            QuestSubmissionSnapshot snapshot = new QuestSubmissionSnapshot(questId, "测试任务",
+                    new ItemStack(Items.IRON_INGOT), false, false,
+                    QuestSubmissionEligibility.QUEST_NOT_STARTABLE, List.of(), List.of(), 0, false);
+            Component message = Component.translatable("rsi.ftb_quest.error.not_eligible");
+            PlanResponse failure = QuestSubmissionPreviewResponse.failure(questId, 2, snapshot, message);
+            PlanResponse decoded = PlanResponsePacket.decodePayload(
+                    PlanResponsePacket.encodePayload(failure, 0L)).plan();
+
+            assertFalse(decoded.success());
+            assertTrue(decoded.executionBlocked());
+            assertFalse(decoded.canConfirmExecution());
+            assertEquals(questId, QuestSubmissionTargetIds.questId(
+                    ResourceLocation.tryParse(decoded.recipeId())));
+            assertEquals("测试任务", decoded.targetName());
+            assertTrue(ItemStack.isSameItemSameTags(snapshot.icon(), decoded.targetResult()));
+            assertEquals(message, decoded.modWarnings().get(0));
+            assertEquals(2, decoded.repeatCount());
+        }
+
+        @ParameterizedTest
+        @CsvSource({"10_000, 10_000", "10_000, 10_001", "512, 10_000", "2_147_483_647, 2_147_483_647"})
+        void questPreviewAndExecutePacketsUseTheSameLimitAsCrafting(int limit, int requested) {
+            RSIntegrationConfig.REPEAT_COUNT_MAX.set(limit);
+            int expected = Math.min(limit, requested);
+            for (boolean preview : new boolean[] {true, false}) {
+                FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+                try {
+                    QuestSubmissionRequestPacket.encode(new QuestSubmissionRequestPacket(7L, preview, requested), buffer);
+                    QuestSubmissionRequestPacket decoded = QuestSubmissionRequestPacket.decode(buffer);
+                    buffer.clear();
+                    QuestSubmissionRequestPacket.encode(decoded, buffer);
+                    assertEquals(7L, buffer.readLong());
+                    assertEquals(preview, buffer.readBoolean());
+                    assertEquals(expected, buffer.readVarInt());
+                } finally {
+                    buffer.release();
+                }
+            }
+
+            PlanResponse failure = QuestSubmissionPreviewResponse.failure(7L, requested, null,
+                    Component.translatable("rsi.plan.failure.internal_error"));
+            assertEquals(expected, failure.repeatCount());
+        }
+
+        @Test
+        void unavailableQuestStillReturnsADisplayableFailureWithTheRequestedQuestId() {
+            PlanResponse failure = QuestSubmissionPreviewResponse.failure(7L, 1, null,
+                    Component.translatable("rsi.plan.failure.internal_error"));
+            assertTrue(QuestSubmissionTargetIds.isQuestSubmission(
+                    ResourceLocation.tryParse(failure.recipeId())));
+            assertTrue(failure.executionBlocked());
+            assertFalse(failure.targetName().isBlank());
+            assertFalse(failure.modWarnings().isEmpty());
+        }
+    }
+
+    @Nested
+    class QuestTaskIngredientTest extends BootstrapTest {
+        @Test
+        void serverUsesConfiguredItemWithoutTouchingFtbDisplayCache() {
+            ItemStack configured = new ItemStack(Items.PAPER);
+            assertSame(configured, QuestTaskIngredient.displayItems(configured, false,
+                    () -> fail("Dedicated server must not load FTB's creative tab cache")).get(0));
+            ItemStack clientVariant = new ItemStack(Items.IRON_INGOT);
+            assertSame(clientVariant, QuestTaskIngredient.displayItems(
+                    configured, true, () -> List.of(clientVariant)).get(0));
+        }
+
+        @Test
+        void serverProbesKeepOnlyVariantsAcceptedByTaskIncludingTaggedOutputs() {
+            ItemStack configured = new ItemStack(Items.PAPER);
+            ItemStack accepted = namedVariant("wanted");
+            ItemStack rejected = namedVariant("other");
+            var candidates = QuestTaskIngredient.matchingCandidates(configured,
+                    stack -> ItemStack.isSameItemSameTags(accepted, stack),
+                    Stream.of(StackKey.of(rejected, true), StackKey.of(accepted, true)));
+
+            assertEquals(1, candidates.size());
+            assertTrue(ItemStack.isSameItemSameTags(accepted, candidates.get(0)));
+            var ingredient = new QuestTaskIngredient(stack -> ItemStack.isSameItemSameTags(accepted, stack),
+                    candidates);
+            assertTrue(IngredientMatcher.test(ingredient, StackKey.of(accepted, true)));
+            assertFalse(IngredientMatcher.test(ingredient, StackKey.of(rejected, true)));
+            assertThrows(UnsupportedOperationException.class, ingredient::toJson);
+        }
+
+        @Test
+        void craftingCompatibilityDoesNotOverrideFtbExactNbtMatching() {
+            ItemStack water = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
+            ItemStack changed = water.copy();
+            changed.getOrCreateTag().putInt("Purity", 1);
+            assertTrue(IngredientMatcher.matchesWaterBottleIgnoringPurity(water, changed));
+            var ingredient = new QuestTaskIngredient(stack -> ItemStack.isSameItemSameTags(water, stack),
+                    List.of(water));
+            assertTrue(IngredientMatcher.test(ingredient, water));
+            assertFalse(IngredientMatcher.test(ingredient, changed));
+        }
+
+        private static ItemStack namedVariant(String name) {
+            ItemStack stack = new ItemStack(Items.IRON_INGOT);
+            stack.getOrCreateTag().putString("variant", name);
+            return stack;
+        }
+    }
+
+}

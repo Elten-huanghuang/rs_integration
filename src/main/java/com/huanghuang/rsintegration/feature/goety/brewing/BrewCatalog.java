@@ -13,6 +13,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.registries.ForgeRegistries;
 import java.util.*;
+import java.util.function.ToLongFunction;
 
 /** Discovered from the loaded Goety configuration and datapacks, rebuilt for each editor session. */
 public final class BrewCatalog {
@@ -49,7 +50,7 @@ public final class BrewCatalog {
         return grouped.entrySet().stream().map(e -> new Group(kind, e.getKey(), kind == EFFECT
                 ? Component.translatable(e.getValue().get(0).family()) : e.getValue().get(0).name(), List.copyOf(e.getValue()))).toList();
     }
-    public Entry availableAlternative(Entry requested, java.util.function.ToLongFunction<Entry> stock) {
+    public Entry availableAlternative(Entry requested, ToLongFunction<Entry> stock) {
         Entry best = requested; long amount = stock.applyAsLong(requested);
         for (var candidate : alternatives(requested)) {
             long available = stock.applyAsLong(candidate);

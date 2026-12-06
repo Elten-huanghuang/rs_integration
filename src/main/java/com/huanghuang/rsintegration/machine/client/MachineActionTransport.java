@@ -1,19 +1,15 @@
 package com.huanghuang.rsintegration.machine.client;
 
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsMachineCollectPacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsMachineInsertPacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsOpenBoundMachineGuiPacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsUnbindMachinePacket;
 import com.huanghuang.rsintegration.machine.MachineSlotType;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.machine.MachineCollectPacket;
 import com.huanghuang.rsintegration.network.machine.MachineInsertPacket;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.machine.UnbindMachinePacket;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraftforge.fml.ModList;
 
-/** 根据机器绑定来源选择对应的网络协议，避免每个动作重复判断后端。 */
+/** 机器快捷操作的统一发包出口；RS 与 Beyond Dimensions 共用同一套协议。 */
 final class MachineActionTransport {
     enum Backend {
         REFINED_STORAGE,
@@ -35,50 +31,28 @@ final class MachineActionTransport {
                 : Backend.REFINED_STORAGE;
     }
 
-    static void open(BindingInfo info, Backend backend) {
-        if (backend == Backend.BEYOND_DIMENSIONS) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsOpenBoundMachineGuiPacket(
-                            info.dim(), info.pos()));
-            return;
-        }
+    static void open(BindingInfo info) {
         NetworkHandler.CHANNEL.sendToServer(
                 new OpenBoundMachineGuiPacket(
                         info.dim(), info.pos(), info.itemKey()));
     }
 
-    static void collect(
-            BindingInfo info, boolean toNetwork, Backend backend) {
-        if (backend == Backend.BEYOND_DIMENSIONS) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsMachineCollectPacket(
-                            info.dim(), info.pos(), toNetwork));
+    static void collect(BindingInfo info, boolean toNetwork) {
+        if (info.bindingBookId() == null || info.endpointId() == null) {
+            MachineTabHandler.requestBindingSync();
             return;
         }
         NetworkHandler.CHANNEL.sendToServer(
                 new MachineCollectPacket(
-                        info.dim(), info.pos(), toNetwork));
+                        info.dim(), info.pos(), info.bindingBookId(), info.endpointId(), toNetwork));
     }
 
-    static void insert(
-            BindingInfo info, MachineSlotType slot, Backend backend) {
-        if (backend == Backend.BEYOND_DIMENSIONS) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsMachineInsertPacket(
-                            info.dim(), info.pos(), slot));
-            return;
-        }
+    static void insert(BindingInfo info, MachineSlotType slot) {
         NetworkHandler.CHANNEL.sendToServer(
                 new MachineInsertPacket(info.dim(), info.pos(), slot));
     }
 
-    static void unbind(BindingInfo info, Backend backend) {
-        if (backend == Backend.BEYOND_DIMENSIONS) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsUnbindMachinePacket(
-                            info.dim(), info.pos()));
-            return;
-        }
+    static void unbind(BindingInfo info) {
         NetworkHandler.CHANNEL.sendToServer(
                 new UnbindMachinePacket(info.dim(), info.pos()));
     }

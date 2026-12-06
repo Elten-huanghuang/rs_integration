@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -349,7 +350,7 @@ public final class PlanningStateValidator {
         if (graph == null) return Map.of();
         Map<StackKey, Long> required = new LinkedHashMap<>();
         graph.visitInitialAllocations((stack, count) -> mergeRequirement(required, stack, count));
-        return java.util.Collections.unmodifiableMap(required);
+        return Collections.unmodifiableMap(required);
     }
 
     private static boolean hasRequiredInitialSupply(Map<StackKey, Long> required,

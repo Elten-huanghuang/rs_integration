@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge;
 import com.huanghuang.rsintegration.feature.ftbquests.RsAutocraftProgressTracker;

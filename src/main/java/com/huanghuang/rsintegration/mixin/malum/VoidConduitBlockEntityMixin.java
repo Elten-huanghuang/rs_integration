@@ -1,11 +1,9 @@
 package com.huanghuang.rsintegration.mixin.malum;
 
-import java.lang.reflect.Method;
-
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilities;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilityService;
-import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -60,8 +58,8 @@ public class VoidConduitBlockEntityMixin {
             if (nearby instanceof ServerPlayer serverPlayer) recipient = serverPlayer;
         }
         if (recipient != null) {
-            recipient.sendSystemMessage(Component.translatable(
-                    "rsi.resonance.void_favor_unlocked"));
+            RsiChatNotifier.sendSuccess(recipient, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.resonance.void_favor_unlocked");
         }
     }
 }

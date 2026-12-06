@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.transfer.ContainerTransferNetworkHandler;
 import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
 import com.huanghuang.rsintegration.storage.ContainerTransferLogic;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;

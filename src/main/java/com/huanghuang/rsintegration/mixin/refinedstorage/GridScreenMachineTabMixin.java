@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 
 import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.RSIntegrationMod;

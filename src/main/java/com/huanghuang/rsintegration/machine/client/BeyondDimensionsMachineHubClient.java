@@ -550,7 +550,7 @@ public final class BeyondDimensionsMachineHubClient {
     }
 
     /** 服务端快照到达后重置空缓存请求节奏。 */
-    static void markAuthoritativeBindingSync() {
+    public static void markAuthoritativeBindingSync() {
         lastBindingSyncRequest = 0L;
     }
 }

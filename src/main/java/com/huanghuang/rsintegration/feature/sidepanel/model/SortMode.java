@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel.model;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.feature.sidepanel.PanelStack;
 import net.minecraftforge.registries.ForgeRegistries;

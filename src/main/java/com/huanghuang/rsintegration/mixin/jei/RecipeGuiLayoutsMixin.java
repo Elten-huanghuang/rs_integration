@@ -71,7 +71,6 @@ import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsOpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.client.recipe.CraftButtonTextures;
 import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
@@ -503,14 +502,9 @@ public class RecipeGuiLayoutsMixin {
                 ItemStack capturedBaseForMachine = faSmithingBase;
                 AltarCraftButtons.addMachineGui(0, 0, 10, 10, () -> {
                     GuiNavStack.pushCurrent();
-                    if (BindingBackendResolver.isBeyondDimensionsBinding(guiDim, guiPos)) {
-                        NetworkHandler.CHANNEL.sendToServer(
-                                new BeyondDimensionsOpenBoundMachineGuiPacket(guiDim, guiPos));
-                    } else {
-                        NetworkHandler.CHANNEL.sendToServer(
-                                new OpenBoundMachineGuiPacket(
-                                        guiDim, guiPos, jeiOpenRecipeId.toString(), jeiOpenRecipeId, capturedBaseForMachine));
-                    }
+                    NetworkHandler.CHANNEL.sendToServer(
+                            new OpenBoundMachineGuiPacket(
+                                    guiDim, guiPos, jeiOpenRecipeId.toString(), jeiOpenRecipeId, capturedBaseForMachine));
                 });
                 rsi$hasMachineGui.add(true);
             } else {
@@ -1635,14 +1629,9 @@ public class RecipeGuiLayoutsMixin {
             ResourceLocation anvilRecipeId = recipeId;
             return () -> {
                 GuiNavStack.pushCurrent();
-                if (BindingBackendResolver.isBeyondDimensionsBinding(anvilDim, anvilPos)) {
-                    NetworkHandler.CHANNEL.sendToServer(
-                            new BeyondDimensionsOpenBoundMachineGuiPacket(anvilDim, anvilPos));
-                } else {
-                    NetworkHandler.CHANNEL.sendToServer(
-                            new OpenBoundMachineGuiPacket(anvilDim, anvilPos,
-                                    anvilRecipeId.toString(), anvilRecipeId));
-                }
+                NetworkHandler.CHANNEL.sendToServer(
+                        new OpenBoundMachineGuiPacket(anvilDim, anvilPos,
+                                anvilRecipeId.toString(), anvilRecipeId));
             };
         }
         // All mod recipes (including Aether) route through the plan-preview flow.

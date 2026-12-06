@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.sidepanel.client;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;

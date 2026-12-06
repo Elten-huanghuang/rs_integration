@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.emi;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.mods.emi.EmiCraftButtonDecorator;
 import com.huanghuang.rsintegration.mods.emi.EmiCraftButtonPlacement;

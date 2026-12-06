@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.resonance.magic;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -40,7 +41,7 @@ public class ResonantMagicBlock extends Block
                 "com.huanghuang.rsintegration.mods.botania.ManaPoolInterop";
 
         private static void tryInfuse(Level level, BlockPos pos, ItemEntity item) {
-            if (!(level instanceof net.minecraft.server.level.ServerLevel server)) return;
+            if (!(level instanceof ServerLevel server)) return;
             BlockEntity entity = level.getBlockEntity(pos);
             if (entity == null) return;
             try {
@@ -49,7 +50,7 @@ public class ResonantMagicBlock extends Block
                 Class<?> poolType = Class.forName("vazkii.botania.api.mana.ManaPool",
                         false, loader);
                 Object pool = poolType.cast(entity);
-                interop.getMethod("tryInfuse", net.minecraft.server.level.ServerLevel.class,
+                interop.getMethod("tryInfuse", ServerLevel.class,
                         BlockPos.class, poolType, ItemEntity.class)
                         .invoke(null, server, pos, pool, item);
             } catch (ReflectiveOperationException | LinkageError ignored) {

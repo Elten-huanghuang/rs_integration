@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;

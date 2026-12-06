@@ -55,24 +55,12 @@ public final class StorageBackendRegistry {
         }
     }
 
-    /** @deprecated use resolveDefaultSessionsForPlayer; this never meant every network. */
-    @Deprecated(forRemoval = false)
-    public List<StorageSession> resolveAllForPlayer(ServerPlayer player) {
-        return resolveDefaultSessionsForPlayer(player);
-    }
-
     public List<StorageSession> resolveDefaultSessionsForPlayer(ServerPlayer player) {
         return resolveDefaultResultsForPlayer(player).stream()
                 .map(StorageBackendResolution::result)
                 .filter(StorageResolutionResult::resolved)
                 .map(result -> result.session().orElseThrow())
                 .toList();
-    }
-
-    /** @deprecated this resolves one backend-selected default per backend, not every network. */
-    @Deprecated(forRemoval = false)
-    public List<StorageBackendResolution> resolveAllResultsForPlayer(ServerPlayer player) {
-        return resolveDefaultResultsForPlayer(player);
     }
 
     public List<StorageBackendResolution> resolveDefaultResultsForPlayer(ServerPlayer player) {

@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.SessionCraftStorageEndpoin
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
 import net.minecraft.resources.ResourceLocation;
@@ -72,7 +73,7 @@ public final class StorageRestockSupport {
             for (StorageNetworkDescriptor descriptor : discovery.networks()) {
                 // 发现 RS 网络坐标不等于玩家具备该网络的访问凭据。
                 if ("refinedstorage".equals(descriptor.reference().backendId().value())
-                        && !com.huanghuang.rsintegration.network.RSIntegrationNetwork
+                        && !RSIntegrationNetwork
                                 .hasCurrentNetworkAccess(player, descriptor.reference())) continue;
                 StorageResolutionResult result = registry.resolve(descriptor.reference(), player);
                 if (result.resolved()) return result;

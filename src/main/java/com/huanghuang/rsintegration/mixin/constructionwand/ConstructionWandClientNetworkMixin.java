@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.constructionwand;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import net.minecraft.world.entity.player.Player;

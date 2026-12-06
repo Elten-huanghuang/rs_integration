@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.ftbquests;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionAutoCompletionContext;
 import com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanService;

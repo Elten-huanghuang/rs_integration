@@ -1,7 +1,13 @@
 package com.huanghuang.rsintegration.machine;
 
+import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
+import com.huanghuang.rsintegration.network.binding.MachineBindingService;
+import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
 import com.huanghuang.rsintegration.network.gui.MachineInteractionAccess;
+import com.huanghuang.rsintegration.network.machine.MachineCollectPacket;
+import com.huanghuang.rsintegration.storage.rs.RefinedStorageMachineOutput;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -14,12 +20,17 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.network.NetworkEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -40,6 +51,69 @@ import static org.mockito.Mockito.when;
 class MachineManualActionsTest extends BootstrapTest {
     private static final ResourceLocation DIMENSION = ResourceLocation.parse("minecraft:the_nether");
     private static final BlockPos POSITION = new BlockPos(10, 64, 20);
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mixedInstallationCollectsIntoTheSelectedBinding(boolean bdBinding) {
+        Fixture fixture = new Fixture();
+        UUID book = UUID.randomUUID();
+        MachineEndpointId endpoint = MachineEndpointId.create();
+        MachineCollectPacket request = new MachineCollectPacket(DIMENSION, POSITION, book, endpoint, true);
+        ItemStack connector = new ItemStack(Items.COMPASS);
+        Optional<UnaryOperator<ItemStack>> acceptOutput = Optional.of(output -> ItemStack.EMPTY);
+        ModList mods = mock(ModList.class);
+        when(mods.isLoaded(ModIds.REFINED_STORAGE)).thenReturn(true);
+        when(mods.isLoaded(ModIds.BEYOND_DIMENSIONS)).thenReturn(true);
+        try (var access = fixture.allowAccess();
+             var modList = mockStatic(ModList.class);
+             var bindings = mockStatic(MachineBindingService.class);
+             var bd = mockStatic(BeyondDimensionsMachineOperations.class);
+             var rs = mockStatic(RefinedStorageMachineOutput.class)) {
+            modList.when(ModList::get).thenReturn(mods);
+            bindings.when(() -> MachineBindingService.findCarriedConnector(
+                    fixture.player, book, endpoint, DIMENSION, POSITION)).thenReturn(connector);
+            bd.when(() -> BeyondDimensionsMachineOperations.isTerminal(connector)).thenReturn(bdBinding);
+            bd.when(() -> BeyondDimensionsMachineOperations.resolveOutput(fixture.player, connector))
+                    .thenReturn(acceptOutput);
+            rs.when(() -> RefinedStorageMachineOutput.resolve(fixture.player))
+                    .thenReturn(acceptOutput);
+
+            handleCollectPacket(fixture.player, request);
+
+            if (bdBinding) {
+                bd.verify(() -> BeyondDimensionsMachineOperations.resolveOutput(fixture.player, connector));
+                rs.verifyNoInteractions();
+            } else {
+                rs.verify(() -> RefinedStorageMachineOutput.resolve(fixture.player));
+                bd.verify(() -> BeyondDimensionsMachineOperations.resolveOutput(fixture.player, connector), never());
+            }
+        }
+        verify(fixture.furnace).setItem(FurnaceMachineAccess.OUTPUT_SLOT, ItemStack.EMPTY);
+        verify(fixture.player, never()).drop(any(), eq(false));
+    }
+
+    @Test
+    void staleBindingDoesNotExtractMachineOutput() {
+        Fixture fixture = new Fixture();
+        MachineCollectPacket request = new MachineCollectPacket(
+                DIMENSION, POSITION, UUID.randomUUID(), MachineEndpointId.create(), true);
+
+        handleCollectPacket(fixture.player, request);
+
+        verifyNoInteractions(fixture.furnace);
+        verify(fixture.player).sendSystemMessage(argThat(message -> hasKey(message, "rsi.machine.error.not_bound")));
+    }
+
+    private static void handleCollectPacket(ServerPlayer player, MachineCollectPacket request) {
+        NetworkEvent.Context context = mock(NetworkEvent.Context.class);
+        when(context.getSender()).thenReturn(player);
+        when(context.enqueueWork(any(Runnable.class))).thenAnswer(call -> {
+            call.<Runnable>getArgument(0).run();
+            return CompletableFuture.completedFuture(null);
+        });
+        MachineCollectPacket.handle(request, () -> context);
+        verify(context).setPacketHandled(true);
+    }
 
     @Test
     void currentNetworkIsResolvedAfterExtractionAndMissingNetworkDropsOutput() {

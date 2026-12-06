@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.moonstone;
 
-import java.lang.reflect.Method;
 
 import com.google.common.collect.Multimap;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -74,8 +73,9 @@ public abstract class NineSwordBooksMixin {
 
         Player player = rsi$players.peek();
         if (player != null && player.tickCount % 40 == 0 && extra > 0) {
-            // 已移除 "Bug-Scaled" 字眼，因为原模组已修复该 Bug，现在是 1:1 绝对公平转换
-            RSIntegrationMod.LOGGER.info("[RSI-NineSwords] size() Hack! HotbarSize: {}, DiskSize(Extra): {}, Total: {}", originalSize, extra, finalSize);
+            // 仅在启用详细调试日志时输出等效剑数统计，避免高频刷日志。
+            RSIntegrationMod.debug("[RSI-NineSwords] size() hotbar={}, diskExtra={}, total={}",
+                    originalSize, extra, finalSize);
         }
 
         return finalSize;

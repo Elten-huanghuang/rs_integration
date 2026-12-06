@@ -1,12 +1,11 @@
 package com.huanghuang.rsintegration.mixin.constructionwand;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;
-import com.huanghuang.rsintegration.util.PlayerUtils;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -76,7 +75,7 @@ public abstract class SupplierInventoryNetworkMixin {
                 boolean alreadyPending = recovery.hasPending(owner);
                 recovery.retain(owner, rejected);
                 if (!alreadyPending) {
-                    PlayerUtils.safeSendMessage(player, Component.translatable("rsi.item_recovery.pending"));
+                    CraftChatNotifier.sendWarn(player, "rsi.item_recovery.pending");
                 }
             } catch (RuntimeException | LinkageError failure) {
                 RSIntegrationMod.LOGGER.error("[RSI-Wand] 退料处理失败，不重复返还：" + stack, failure);

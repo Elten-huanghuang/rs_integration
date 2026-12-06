@@ -100,7 +100,9 @@ import com.huanghuang.rsintegration.network.craftingstation.CraftingStationJeiTr
 import com.huanghuang.rsintegration.network.craftingstation.AnvilNamePacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsMachineNetworkHandler;
+import com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature;
+import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnacesBatchDelegate;
 import com.huanghuang.rsintegration.mods.jei.JeiCheatDropPacket;
@@ -353,7 +355,7 @@ public final class RSIntegrationMod {
         }
         RSIIntegrationServices.initialize();
         if (ModList.get().isLoaded(ModIds.GOETY)) {
-            com.huanghuang.rsintegration.feature.goety.GoetyCauldronFeature.initialize(bus);
+            GoetyCauldronFeature.initialize(bus);
         }
         RSIntegrationConfig.register();
         RSStorageConfig.register();
@@ -868,14 +870,13 @@ public final class RSIntegrationMod {
         NearbyBindingRequestPacket.register();
         ExplicitMachineBindingPacket.register();
         MachineRenamePacket.register();
-        if (ModList.get().isLoaded("beyonddimensions")) {
-            BeyondDimensionsMachineNetworkHandler.register();
-        }
-        // 混装时共享缓存必须使用完整快照，不能被仅含 BD 绑定的快照覆盖。
-        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
-            MachineBindingSyncBridge.install(RSOptionalBootstrap::sendMachineBindingSync);
-        } else if (ModList.get().isLoaded("beyonddimensions")) {
-            MachineBindingSyncBridge.install(BeyondDimensionsMachineNetworkHandler::sendBindingSync);
+        // 统一注册机器交互与绑定同步包，RS 与 Beyond Dimensions 共用同一套协议。
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
+                || ModList.get().isLoaded("beyonddimensions")) {
+            MachineNetworkHandler.registerPackets(NetworkHandler.CHANNEL);
+            MachineNetworkHandler.registerEvents();
+            MachineBindingSyncBridge.install(
+                    player -> MachineNetworkHandler.sendCurrentState(player, true));
         }
         // Crafting
         BatchCraftNetworkHandler.register();
@@ -949,8 +950,7 @@ public final class RSIntegrationMod {
                     if (sp.hasDisconnected()) return;
                     int claimed = FluidRecoveryDelivery.claim(sp);
                     if (claimed > 0) {
-                        sp.sendSystemMessage(Component.translatable(
-                                "rsi.fluid_recovery.claimed", claimed));
+                        CraftChatNotifier.sendInfo(sp, "rsi.fluid_recovery.claimed", claimed);
                     }
                 });
                 sp.server.execute(() -> RecipeIndex

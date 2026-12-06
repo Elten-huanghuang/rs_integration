@@ -219,7 +219,7 @@ public final class RSInventoryTransferPacket {
         boolean alreadyPending = recovery.hasPending(owner);
         recovery.retain(owner, rejected);
         if (!alreadyPending) {
-            player.sendSystemMessage(Component.translatable("rsi.item_recovery.pending"));
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.CRAFTING, "rsi.item_recovery.pending");
         }
     }
 

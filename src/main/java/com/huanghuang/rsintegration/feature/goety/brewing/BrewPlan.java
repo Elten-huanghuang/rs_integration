@@ -9,6 +9,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.*;
+import java.util.function.ToLongFunction;
+import java.util.stream.Collectors;
 
 public record BrewPlan(List<ItemStack> sequence, int capacity, int used, int soulCost, int capacityTier,
                        ItemStack output, Component error, List<BrewCatalog.Entry> inputs) {
@@ -30,7 +32,7 @@ public record BrewPlan(List<ItemStack> sequence, int capacity, int used, int sou
     }
     /** The smallest native-valid capacity, computed only when selections or an action change. */
     public static BrewPlan recommend(Level source, BlockPos pos, BlockState state, BrewCatalog catalog,
-                                     List<ResourceLocation> selected, java.util.function.ToLongFunction<BrewCatalog.Entry> stock) {
+                                     List<ResourceLocation> selected, ToLongFunction<BrewCatalog.Entry> stock) {
         var tiers = catalog.entries().stream().filter(e -> e.kind() == BrewCatalog.CAPACITY)
                 .map(BrewCatalog.Entry::level).distinct().sorted().toList();
         BrewPlan last = null;
@@ -43,13 +45,13 @@ public record BrewPlan(List<ItemStack> sequence, int capacity, int used, int sou
     }
     public static BrewPlan create(Level source, BlockPos pos, BlockState state, BrewCatalog catalog,
                                   int capacityTier, List<ResourceLocation> selected,
-                                  java.util.function.ToLongFunction<BrewCatalog.Entry> stock) {
+                                  ToLongFunction<BrewCatalog.Entry> stock) {
         var sequence = new ArrayList<ItemStack>();
         var inputs = new ArrayList<BrewCatalog.Entry>();
         var shadow = new PreviewCauldron(pos, state);
         shadow.setLevel(new BrewPreviewLevel(source, pos, state));
         var capacities = catalog.entries().stream().filter(e -> e.kind() == BrewCatalog.CAPACITY)
-                .collect(java.util.stream.Collectors.groupingBy(BrewCatalog.Entry::level, TreeMap::new, java.util.stream.Collectors.toList()));
+                .collect(Collectors.groupingBy(BrewCatalog.Entry::level, TreeMap::new, Collectors.toList()));
         if (capacityTier < 0 || capacityTier > 32) return failed("selection", sequence, shadow);
         for (int tier = 0; tier <= capacityTier; tier++) {
             var choices = capacities.get(tier);

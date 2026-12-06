@@ -1,10 +1,8 @@
 package com.huanghuang.rsintegration.mixin.malum;
 
-import java.lang.reflect.Method;
-
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilities;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilityService;
-import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,11 +20,11 @@ public class TouchOfDarknessHandlerMixin {
                 ResonanceDiskAbilityService.unlockActiveDisk(
                         player, ResonanceDiskAbilities.MALUM_VOID_FAVOR);
         if (result == ResonanceDiskAbilityService.UnlockResult.UNLOCKED) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.resonance.void_favor_unlocked"));
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.resonance.void_favor_unlocked");
         } else if (result == ResonanceDiskAbilityService.UnlockResult.NO_RESONANCE_DISK) {
-            player.sendSystemMessage(Component.translatable(
-                    "rsi.resonance.void_favor_no_disk"));
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE,
+                    "rsi.resonance.void_favor_no_disk");
         }
     }
 }

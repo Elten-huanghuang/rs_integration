@@ -16,10 +16,15 @@ import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.ticks.LevelTickAccess;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.Vec3;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Never forwards writes, sounds, entities or chunk access to the real server world. */
 final class BrewPreviewLevel extends Level {
@@ -33,11 +38,11 @@ final class BrewPreviewLevel extends Level {
         this.pos = pos.immutable();
         this.state = state;
     }
-    private final java.util.Map<BlockPos, BlockState> surroundings = new java.util.HashMap<>();
+    private final Map<BlockPos, BlockState> surroundings = new HashMap<>();
     @Override public BlockState getBlockState(BlockPos query) {
         if (query.equals(pos)) return state;
         return surroundings.computeIfAbsent(query.immutable(), p -> source.hasChunkAt(p)
-                ? source.getBlockState(p) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                ? source.getBlockState(p) : Blocks.AIR.defaultBlockState());
     }
     @Override public BlockEntity getBlockEntity(BlockPos query) { return null; }
     @Override public boolean setBlock(BlockPos query, BlockState value, int flags, int depth) { if (query.equals(pos)) state = value; return true; }
@@ -63,10 +68,10 @@ final class BrewPreviewLevel extends Level {
     @Override public int getBlockTint(BlockPos p, ColorResolver resolver) { return 0xFFFFFF; }
     @Override public long nextSubTickCount() { return 0L; }
     // Goety discounts soul costs by biome; bypass Level's chunk-backed biome lookup.
-    @Override public Holder<net.minecraft.world.level.biome.Biome> getBiome(BlockPos query) { return source.getBiome(query); }
-    @Override public Holder<net.minecraft.world.level.biome.Biome> getNoiseBiome(int x, int y, int z) { return source.getNoiseBiome(x, y, z); }
-    @Override public Holder<net.minecraft.world.level.biome.Biome> getUncachedNoiseBiome(int x, int y, int z) { return source.getUncachedNoiseBiome(x, y, z); }
+    @Override public Holder<Biome> getBiome(BlockPos query) { return source.getBiome(query); }
+    @Override public Holder<Biome> getNoiseBiome(int x, int y, int z) { return source.getNoiseBiome(x, y, z); }
+    @Override public Holder<Biome> getUncachedNoiseBiome(int x, int y, int z) { return source.getUncachedNoiseBiome(x, y, z); }
     @Override public FeatureFlagSet enabledFeatures() { return source.enabledFeatures(); }
     @Override public void levelEvent(Player player, int event, BlockPos p, int data) {}
-    @Override public void gameEvent(GameEvent event, net.minecraft.world.phys.Vec3 p, GameEvent.Context context) {}
+    @Override public void gameEvent(GameEvent event, Vec3 p, GameEvent.Context context) {}
 }

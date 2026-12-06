@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.machine.client;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
@@ -310,6 +309,7 @@ public final class MachineHub {
         BindingSyncChunkAccumulator.clear();
         BindingCache.getInstance().clear();
         MachineStatusCache.getInstance().clear();
+        MachinePreferenceClient.clear();
         hideImmediate();
     }
 

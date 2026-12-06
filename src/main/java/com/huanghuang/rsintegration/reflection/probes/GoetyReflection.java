@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
 import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;

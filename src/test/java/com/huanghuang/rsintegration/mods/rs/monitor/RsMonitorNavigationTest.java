@@ -24,7 +24,6 @@ import com.refinedmods.refinedstorage.api.network.security.Permission;
 import com.refinedmods.refinedstorage.blockentity.grid.GridBlockEntity;
 import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
-import com.refinedmods.refinedstorage.screen.BaseScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.MinecraftServer;
@@ -151,15 +150,6 @@ class RsMonitorNavigationTest extends BootstrapTest {
             assertEquals(network, result.network());
             resolver.verifyNoInteractions();
         }
-    }
-
-    @Test void returnButtonIsAvailableWithoutAnOriginalTerminal() {
-        var menu = mock(CraftingMonitorContainerMenu.class);
-        var navigation = mock(MonitorNavigationAccess.class);
-        var button = new RsMonitorReturnButton(mock(BaseScreen.class), menu, navigation);
-        assertNull(navigation.rsi$returnTerminal());
-        assertTrue(button.visible);
-        assertTrue(button.active);
     }
 
     @Test void dataAdapterUsesNativeTasksAndRetainsManagerForListenerCleanupAfterDisconnection() {

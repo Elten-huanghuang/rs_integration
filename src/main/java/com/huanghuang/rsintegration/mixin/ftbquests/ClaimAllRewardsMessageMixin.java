@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.ftbquests;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.ftbquests.FtbQuestRewardDropContext;
 import com.huanghuang.rsintegration.feature.ftbquests.ClaimAllChainService;

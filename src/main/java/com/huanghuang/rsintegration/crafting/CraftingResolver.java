@@ -8,7 +8,6 @@ import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
@@ -139,14 +138,6 @@ public final class CraftingResolver {
         HIDDEN_OUTPUT_CACHE.clear();
     }
 
-    public static List<ResourceLocation> resolveStepsForKeyed(
-            List<ItemStack> needed,
-            Map<StackKey, ? extends Number> available,
-            Level level,
-            @Nullable List<String> missingOut) {
-        return resolveStepsForStacks(needed, stacksFromKeyedCounts(available), level, missingOut);
-    }
-
     public static List<ResourceLocation> resolveStepsForStacks(
             List<ItemStack> needed,
             List<ItemStack> available,
@@ -168,39 +159,6 @@ public final class CraftingResolver {
             }
         }
         return ctx.steps.stream().map(ResolutionStep::recipeId).collect(Collectors.toList());
-    }
-
-    public static List<ResourceLocation> resolveStepsForIngredients(
-            List<Ingredient> needed,
-            List<ItemStack> available,
-            Level level,
-            @Nullable List<String> missingOut) {
-        ResolutionContext ctx = new ResolutionContext(level,
-                RecipeIndex.get(level),
-                available,
-                buildPreferredRecipes(level));
-
-        return resolveIngredientRoots(needed, ctx, missingOut).stream()
-                .map(ResolutionStep::recipeId).collect(Collectors.toList());
-    }
-
-    public static List<ResourceLocation> resolveStepsForIngredients(
-            List<Ingredient> needed,
-            List<ItemStack> available,
-            Level level,
-            @Nullable List<String> missingOut,
-            Map<ResourceLocation, ResourceLocation> forcedOverrides) {
-        Map<ResourceLocation, ResourceLocation> prefs = mergeForcedOverrides(level, forcedOverrides);
-        ResolutionContext ctx = new ResolutionContext(level,
-                RecipeIndex.get(level),
-                available,
-                prefs,
-                forcedOverrides,
-                null,
-                null);
-
-        return resolveIngredientRoots(needed, ctx, missingOut).stream()
-                .map(ResolutionStep::recipeId).collect(Collectors.toList());
     }
 
     public static List<ResolutionStep> resolveStepsForIngredientsWithTypes(
@@ -282,47 +240,6 @@ public final class CraftingResolver {
     }
 
     // ── IngredientSpec-based resolution (preserves Tag + real count) ──
-
-    /**
-     * Resolve crafting steps for ingredients with per-slot counts preserved.
-     * Unlike the older {@code resolveStepsForIngredientsWithTypes} which
-     * hardcodes count=1, this method uses the real {@code spec.count()} so
-     * recipes requiring multiple items per slot (e.g. 5 glass panes) are
-     * planned correctly.
-     */
-    public static List<ResolutionStep> resolveStepsForSpecsWithTypes(
-            List<IngredientSpec> needed,
-            Map<StackKey, ? extends Number> availableKeyed,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            boolean bestEffort) {
-        Map<ResourceLocation, ResourceLocation> prefs = mergeForcedOverrides(level, forcedOverrides);
-        ResolutionContext ctx = new ResolutionContext(level,
-                RecipeIndex.get(level),
-                availableKeyed,
-                prefs,
-                forcedOverrides,
-                player,
-                storageEndpoint,
-                bestEffort,
-                missingOut);
-
-        EdgeTracker edges = new EdgeTracker();
-        List<IngredientSpec> rootsToResolve = new ArrayList<>(coalesceRootSpecs(needed));
-        rootsToResolve.sort(StepExecutor.resolutionComparator());
-        for (IngredientSpec spec : rootsToResolve) {
-            if (spec.isEmpty()) continue;
-            if (!ensureIngredient(spec.ingredient(), spec.count(), ctx, 0, edges)) {
-                if (missingOut != null) {
-                    missingOut.add(describeFirstItem(spec.ingredient()));
-                }
-            }
-        }
-        return new ArrayList<>(ctx.steps);
-    }
 
     public static CraftPlanGraph resolveGraphForSpecsWithTypes(
             List<IngredientSpec> needed,
@@ -1252,19 +1169,6 @@ public final class CraftingResolver {
             }
         }
         return ctx.steps.stream().map(ResolutionStep::recipeId).collect(Collectors.toList());
-    }
-
-    public static List<ResolutionStep> resolveStepsForKeyedWithTypes(
-            List<ItemStack> needed,
-            Map<StackKey, ? extends Number> available,
-            Level level,
-            @Nullable ServerPlayer player,
-            @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable List<String> missingOut) {
-        return resolveStepsForIngredientsWithTypes(
-                needed.stream().map(s -> ingredientOf(s, s.hasTag())).collect(Collectors.toList()),
-                available,
-                level, player, storageEndpoint, missingOut);
     }
 
     static boolean ensureIngredient(Ingredient ingredient, long count, ResolutionContext ctx, int depth,

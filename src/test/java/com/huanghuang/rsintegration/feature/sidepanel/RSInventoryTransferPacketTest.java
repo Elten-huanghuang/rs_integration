@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.apiimpl.storage.tracker.ItemStorageTracker;
@@ -173,7 +174,8 @@ class RSInventoryTransferPacketTest extends BootstrapTest {
         assertEquals(owner, entry.getUUID("owner"));
         assertTrue(ItemStack.of(entry.getCompound("stack")).is(Items.DIAMOND));
         assertEquals(2, entry.getInt("amount"));
-        verify(player).sendSystemMessage(Component.translatable("rsi.item_recovery.pending"));
+        verify(player).sendSystemMessage(RsiChatNotifier.format(
+                RsiChatNotifier.Channel.CRAFTING, RsiChatNotifier.Level.WARN, "rsi.item_recovery.pending"));
     }
 
     @Test

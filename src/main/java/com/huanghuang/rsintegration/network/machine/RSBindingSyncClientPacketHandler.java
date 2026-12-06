@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.network.machine;
 
+import com.huanghuang.rsintegration.machine.client.BeyondDimensionsMachineHubClient;
 import com.huanghuang.rsintegration.mods.ironfurnaces.client.IronFurnaceJeiRefresh;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.huanghuang.rsintegration.machine.client.BindingSyncChunkAccumulator;
@@ -23,6 +24,9 @@ final class RSBindingSyncClientPacketHandler {
         if (complete == null) return;
         BindingCache.getInstance().updateBindings(complete);
         MachineHub.refreshMachines();
+        if (ModList.get().isLoaded("beyonddimensions")) {
+            BeyondDimensionsMachineHubClient.markAuthoritativeBindingSync();
+        }
         if (ModList.get().isLoaded(ModIds.JEI)) {
             IronFurnaceJeiRefresh.refreshIfOpen();
         }

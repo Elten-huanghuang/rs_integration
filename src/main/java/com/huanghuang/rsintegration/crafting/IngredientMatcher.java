@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;

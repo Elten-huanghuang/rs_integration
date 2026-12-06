@@ -6,6 +6,8 @@ import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 归墟盘和混合终端里可存储的魔法资源身份。
@@ -91,7 +93,7 @@ public enum MagicResourceKind {
 
     /** 只保留当前安装状态下真正可用的资源。 */
     public static MagicResourceKind[] installed(boolean botania, boolean arsNouveau, boolean goety) {
-        java.util.List<MagicResourceKind> result = new java.util.ArrayList<>(3);
+        List<MagicResourceKind> result = new ArrayList<>(3);
         if (botania) result.add(MANA);
         if (arsNouveau) result.add(SOURCE);
         if (goety) result.add(SOUL);

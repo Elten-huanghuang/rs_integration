@@ -4,8 +4,11 @@ import com.huanghuang.rsintegration.magic.MagicResourceKind;
 
 import com.huanghuang.rsintegration.ModBlocks;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -32,8 +35,8 @@ public final class ResonantMagicBlockEntities {
         TYPES.register(bus);
     }
 
-    private static BlockEntity createMana(net.minecraft.core.BlockPos pos,
-                                          net.minecraft.world.level.block.state.BlockState state) {
+    private static BlockEntity createMana(BlockPos pos,
+                                          BlockState state) {
         if (ModList.get().isLoaded("botania")) {
             BlockEntity nativeEntity = createOptional(
                     "com.huanghuang.rsintegration.feature.resonance.magic.BotaniaResonantManaPoolBlockEntity",
@@ -44,8 +47,8 @@ public final class ResonantMagicBlockEntities {
                 MagicResourceKind.MANA.capacity());
     }
 
-    private static BlockEntity createSource(net.minecraft.core.BlockPos pos,
-                                            net.minecraft.world.level.block.state.BlockState state) {
+    private static BlockEntity createSource(BlockPos pos,
+                                            BlockState state) {
         if (ModList.get().isLoaded("ars_nouveau")) {
             BlockEntity optional = createOptional(
                     "com.huanghuang.rsintegration.feature.resonance.magic.ArsResonantSourceTankBlockEntity",
@@ -57,22 +60,22 @@ public final class ResonantMagicBlockEntities {
     }
 
     private static BlockEntity createOptional(String className,
-                                              net.minecraft.core.BlockPos pos,
-                                              net.minecraft.world.level.block.state.BlockState state,
+                                              BlockPos pos,
+                                              BlockState state,
                                               BlockEntityType<?> type) {
         try {
             Class<?> clazz = Class.forName(className, true,
                     ResonantMagicBlockEntities.class.getClassLoader());
             return (BlockEntity) clazz
-                    .getConstructor(BlockEntityType.class, net.minecraft.core.BlockPos.class,
-                            net.minecraft.world.level.block.state.BlockState.class)
+                    .getConstructor(BlockEntityType.class, BlockPos.class,
+                            BlockState.class)
                     .newInstance(type, pos, state);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return null;
         }
     }
 
-    public static BlockEntityType<?> typeFor(net.minecraft.world.level.block.Block block) {
+    public static BlockEntityType<?> typeFor(Block block) {
         if (block == ModBlocks.RESONANT_MANA_POOL.get()) return MANA_POOL.get();
         if (block == ModBlocks.RESONANT_SOURCE_TANK.get()) return SOURCE_TANK.get();
         return null;

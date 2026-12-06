@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.machine.MachineStatusReader;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSnapshotService;
 import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
+import com.huanghuang.rsintegration.network.gui.GuiOpenRateLimiter;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.PacketDistributor;
@@ -42,11 +44,14 @@ public final class MachineNetworkHandler {
             ConcurrentHashMap.newKeySet();
     private static int machineScanCounter;
     private static long machineStatusSequence;
+    private static boolean packetsRegistered;
     private static boolean eventsRegistered;
 
     private MachineNetworkHandler() {}
 
     public static void registerPackets(SimpleChannel channel) {
+        if (packetsRegistered) return;
+        packetsRegistered = true;
         channel.registerMessage(
                 NetworkPacketIds.OPEN_BOUND_MACHINE_GUI,
                 OpenBoundMachineGuiPacket.class,
@@ -169,11 +174,13 @@ public final class MachineNetworkHandler {
             PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         UUID playerId = player.getUUID();
+        GuiOpenRateLimiter.onPlayerLogout(playerId);
         lastPushedStatuses.remove(playerId);
         dirtyMachinePlayers.remove(playerId);
     }
 
-    public static void clearServerState() {
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
         dirtyMachinePlayers.clear();
         lastPushedStatuses.clear();
         machineScanCounter = 0;

@@ -5,8 +5,9 @@ import com.huanghuang.rsintegration.network.binding.BindingSyncRequestRateLimite
 import com.huanghuang.rsintegration.network.binding.MachineBindingSyncBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
@@ -31,7 +32,8 @@ public final class RSBindingSyncRequestPacket {
         if (player != null && !(player instanceof FakePlayer)
                 && !BindingSyncRequestRateLimiter.isRateLimited(player.getUUID())) {
             context.enqueueWork(() -> {
-                if (RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS.get()) {
+                if (RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS.get()
+                        || ModList.get().isLoaded("beyonddimensions")) {
                     MachineBindingSyncBridge.send(player);
                 }
             });

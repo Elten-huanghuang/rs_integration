@@ -10,7 +10,6 @@ import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.feature.resonance.backpack.OpenResonanceBackpackPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsBindingSyncRequestPacket;
 import com.huanghuang.rsintegration.crafting.MachineManagementScreen;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import net.minecraft.client.Minecraft;
@@ -67,17 +66,9 @@ public final class MachineTabHandler {
         long now = System.currentTimeMillis();
         if (now - lastBindingSyncRequest < 1000L) return;
         lastBindingSyncRequest = now;
-        if (ModList.get().isLoaded("refinedstorage")) {
-            try {
-                MachineNetworkHandler.sendBindingSyncRequest();
-                return;
-            } catch (Exception | LinkageError ignored) {
-                // 混合安装初始化失败时继续尝试 BD 独立通道。
-            }
-        }
-        if (ModList.get().isLoaded("beyonddimensions")) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsBindingSyncRequestPacket());
+        if (ModList.get().isLoaded("refinedstorage")
+                || ModList.get().isLoaded("beyonddimensions")) {
+            MachineNetworkHandler.sendBindingSyncRequest();
         }
     }
 
@@ -107,14 +98,10 @@ public final class MachineTabHandler {
         if (!MachineEntryPolicy.isSelectable(info)) return;
         if (!checkCooldown()) return;
         RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Clicked: {}", info.displayName());
-        MachineActionTransport.Backend backend =
-                MachineActionTransport.backendOf(info);
-        // GuiNavStack is an RS Grid return path. BD terminals have a different
-        // menu shape and must never be inspected or restored as an RS screen.
-        if (backend == MachineActionTransport.Backend.REFINED_STORAGE) {
+        if (MachineActionTransport.backendOf(info) == MachineActionTransport.Backend.REFINED_STORAGE) {
             GuiNavStack.pushCurrent();
         }
-        MachineActionTransport.open(info, backend);
+        MachineActionTransport.open(info);
     }
 
     /** Send collect-output packet for a Quick-type machine. */
@@ -122,8 +109,7 @@ public final class MachineTabHandler {
         if (info == null) return;
         if (!checkCooldown()) return;
         RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Collect: {} toRS={}", info.displayName(), toRS);
-        MachineActionTransport.collect(
-                info, toRS, MachineActionTransport.backendOf(info));
+        MachineActionTransport.collect(info, toRS);
     }
 
     /** Send insert-item packet for a Quick-type machine. */
@@ -131,8 +117,7 @@ public final class MachineTabHandler {
         if (info == null) return;
         if (!checkCooldown()) return;
         RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Insert: {} slot={}", info.displayName(), slot);
-        MachineActionTransport.insert(
-                info, slot, MachineActionTransport.backendOf(info));
+        MachineActionTransport.insert(info, slot);
     }
 
     /** Remove a machine from the connector that supplied this Hub entry. */
@@ -140,8 +125,7 @@ public final class MachineTabHandler {
         if (info == null) return false;
         if (!checkCooldown()) return false;
         RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Unbind: {}", info.displayName());
-        MachineActionTransport.unbind(
-                info, MachineActionTransport.backendOf(info));
+        MachineActionTransport.unbind(info);
         return true;
     }
 

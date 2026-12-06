@@ -12,6 +12,7 @@ import net.minecraft.world.item.Item;
 import javax.annotation.Nullable;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -136,7 +137,7 @@ public final class RegisteredMaterialSources {
             this.balances = Map.copyOf(balances);
             Map<StackKey, List<Stock>> copy = new LinkedHashMap<>();
             offers.forEach((key, values) -> copy.put(key, List.copyOf(values)));
-            this.offers = java.util.Collections.unmodifiableMap(copy);
+            this.offers = Collections.unmodifiableMap(copy);
             Map<Item, List<StackKey>> indexed = new HashMap<>();
             copy.keySet().forEach(key -> indexed.computeIfAbsent(key.item(), ignored -> new ArrayList<>()).add(key));
             indexed.replaceAll((item, keys) -> List.copyOf(keys));

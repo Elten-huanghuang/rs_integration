@@ -128,7 +128,6 @@ public final class RSIntegrationConfig {
     /** 限制单台机器一次实际展开的操作数，与订单总量、机器数量无关。 */
     public static final int DEFAULT_CRAFTING_EXECUTION_WINDOW = 0;
     public static final int DEFAULT_CRAFTING_GLOBAL_VANILLA_OPERATIONS_PER_TICK = 24;
-    public static final int DEFAULT_CRAFTING_STABLE_BATCH_RETRY_SECONDS = 5;
     public static final int DEFAULT_CRAFTING_SERVER_TICK_BUDGET_MS = 8;
     public static final int DEFAULT_CRAFTING_SETTLEMENT_STACKS_PER_TICK = 16;
     public static final int DEFAULT_CRAFTING_COMPLETION_CALLBACKS_PER_TICK = 1;
@@ -258,7 +257,6 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_APPRENTICE_CODEX;
     public static ForgeConfigSpec.BooleanValue ENABLE_ISS_CSW;
     public static ForgeConfigSpec.BooleanValue ENABLE_VANILLA_MACHINES;
-    public static ForgeConfigSpec.BooleanValue ENABLE_SOPHISTICATED_BACKPACKS;
     public static ForgeConfigSpec.BooleanValue ENABLE_FTB_QUEST_EXTERNAL_ITEM_PROGRESS;
     public static ForgeConfigSpec.BooleanValue ENABLE_FTB_QUEST_CHECKMARK_BUTTON;
     public static ForgeConfigSpec.BooleanValue ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON;
@@ -434,22 +432,18 @@ public final class RSIntegrationConfig {
     public static final int DEFAULT_PASSIVE_OBSERVATION_TICKS = 5;
     public static ForgeConfigSpec.IntValue CRAFTING_PASSIVE_OBSERVATION_TICKS;
     public static ForgeConfigSpec.IntValue CRAFTING_GLOBAL_VANILLA_OPERATIONS_PER_TICK;
-    public static ForgeConfigSpec.IntValue CRAFTING_STABLE_BATCH_RETRY_SECONDS;
     public static ForgeConfigSpec.IntValue CRAFTING_SERVER_TICK_BUDGET_MS;
     public static ForgeConfigSpec.IntValue CRAFTING_SETTLEMENT_STACKS_PER_TICK;
     public static ForgeConfigSpec.IntValue CRAFTING_COMPLETION_CALLBACKS_PER_TICK;
     public static ForgeConfigSpec.IntValue CRAFTING_VIRTUAL_EXCHANGE_BATCH_LIMIT;
     public static ForgeConfigSpec.IntValue CRAFTING_PROBABILISTIC_ATTEMPT_MULTIPLIER;
     public static ForgeConfigSpec.IntValue CRAFTING_PROBABILISTIC_MAX_ATTEMPTS;
-    public static ForgeConfigSpec.IntValue RECIPE_TREE_BATCH_DEBOUNCE_MS;
     public static ForgeConfigSpec.BooleanValue REQUIRE_RS_NETWORK_FOR_RECIPE_TREE;
 
     //  client-only
     public static ForgeConfigSpec.BooleanValue ENABLE_UPDATE_CHECK;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_X;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_Y;
-    public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_WIDTH;
-    public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_HEIGHT;
     public static ForgeConfigSpec.BooleanValue RS_SIDE_PANEL_HIDDEN;
     public static ForgeConfigSpec.BooleanValue AUTO_EAT_MENU_EXPANDED;
     public static ForgeConfigSpec.IntValue SIDE_PANEL_NAVIGATION_TIMEOUT_MS;
@@ -763,10 +757,6 @@ public final class RSIntegrationConfig {
                 .comment("启用原版机器兼容",
                         "支持熔炉、高炉、烟熏炉、营火、切石机及锻造台的绑定和远程合成。")
                 .define("enableVanillaMachines", true);
-        ENABLE_SOPHISTICATED_BACKPACKS = c
-                .comment("启用精妙背包兼容",
-                        "启用基于 RS 网络的背包升级物品。")
-                .define("enableSophisticatedBackpacks", true);
         ENABLE_FTB_QUEST_EXTERNAL_ITEM_PROGRESS = c
                 .comment("计入 FTB 任务外部存入进度",
                         "背包升级和合成实际存入 RS 的物品计入符合条件的物品任务；模拟、销毁、退款及回收物品不计入。")
@@ -1440,11 +1430,6 @@ public final class RSIntegrationConfig {
                         "所有活动合成链共享；稳定批事务与逐次动态配方共同消耗该预算。")
                 .defineInRange("craftingGlobalVanillaOperationsPerTick",
                         DEFAULT_CRAFTING_GLOBAL_VANILLA_OPERATIONS_PER_TICK, 1, 1024);
-        CRAFTING_STABLE_BATCH_RETRY_SECONDS = s
-                .comment("稳定批处理库存重试时间（秒）",
-                        "大型工作台批处理遇到库存快照暂时不可读或可用量变化时，在这段时间内每 tick 重新检查；超时后终止并退款。")
-                .defineInRange("craftingStableBatchRetrySeconds",
-                        DEFAULT_CRAFTING_STABLE_BATCH_RETRY_SECONDS, 1, 60);
         CRAFTING_SERVER_TICK_BUDGET_MS = s
                 .comment("合成推进预算（毫秒 / tick）",
                         "达到时间预算后剩余任务延到后续 tick；无法中断已开始的第三方接口调用。")
@@ -1475,10 +1460,6 @@ public final class RSIntegrationConfig {
                 .comment("概率材料尝试次数绝对上限",
                         "每个递归概率材料目标的绝对尝试次数上限，同时受全任务操作预算限制。")
                 .defineInRange("craftingProbabilisticMaxAttempts", 4096, 1, 65536);
-        RECIPE_TREE_BATCH_DEBOUNCE_MS = s
-                .comment("配方树数量防抖（毫秒）",
-                        "批次数量滚动停止后等待的时间；越短越灵敏，越长服务端请求越少。")
-                .defineInRange("recipeTreeBatchDebounceMs", 300, 100, 2000);
         REQUIRE_RS_NETWORK_FOR_RECIPE_TREE = s
                 .comment("配方树预览要求 RS 网络",
                         "关闭后可仅用玩家背包预览，无需无线终端；实际合成仍进行正常网络校验。")
@@ -1646,14 +1627,6 @@ public final class RSIntegrationConfig {
         RS_SIDE_PANEL_Y = cl.comment("侧边面板垂直位置",
                         "侧边面板上边缘的垂直屏幕坐标，单位为像素。")
                 .defineInRange("y", 100, 0, 4000);
-        RS_SIDE_PANEL_WIDTH = cl
-                .comment("侧边面板宽度（0 为默认）",
-                        "侧边面板宽度，单位为像素；0 使用 RS 默认宽度 247。")
-                .defineInRange("width", 0, 0, 600);
-        RS_SIDE_PANEL_HEIGHT = cl
-                .comment("侧边面板高度（0 为自动）",
-                        "侧边面板高度，单位为像素；0 按网格行数自动计算。")
-                .defineInRange("height", 0, 0, 600);
         RS_SIDE_PANEL_HIDDEN = cl
                 .comment("折叠侧边面板",
                         "将侧边面板折叠为窄条。")

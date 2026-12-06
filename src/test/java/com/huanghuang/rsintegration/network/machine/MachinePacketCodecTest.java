@@ -1,21 +1,28 @@
 package com.huanghuang.rsintegration.network.machine;
 
+import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
 import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsBindingSyncPacket;
+import com.huanghuang.rsintegration.util.ModIds;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.fml.ModList;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class MachinePacketCodecTest {
     @Test
@@ -113,27 +120,40 @@ class MachinePacketCodecTest {
     }
 
     @Test
-    void roundTripsStandaloneChunkHeader() {
-        BindingInfo binding = new BindingInfo(
-                "beyonddimensions:net_terminal_item",
-                new ResourceLocation("minecraft", "overworld"),
-                new BlockPos(1, 64, 2),
-                "block.example.machine",
-                "Machine",
-                "example:machine",
-                null);
-        BeyondDimensionsBindingSyncPacket original =
-                new BeyondDimensionsBindingSyncPacket(List.of(binding), 9L, 0, 2);
+    void collectRequestPreservesTheSelectedBinding() {
+        MachineCollectPacket request = new MachineCollectPacket(
+                ResourceLocation.parse("minecraft:overworld"), new BlockPos(1, 64, 2),
+                UUID.randomUUID(), MachineEndpointId.create(), true);
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            request.encode(buffer);
+            assertEquals(request, MachineCollectPacket.decode(buffer));
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
 
-        original.encode(buffer);
-        BeyondDimensionsBindingSyncPacket decoded =
-                BeyondDimensionsBindingSyncPacket.decode(buffer);
+    @Test
+    void recipeOpenDoesNotPrefillFromRsWhenTheTargetHasABdBinding() {
+        ServerPlayer player = mock(ServerPlayer.class);
+        ModList mods = mock(ModList.class);
+        ResourceLocation dim = ResourceLocation.parse("minecraft:overworld");
+        BlockPos bdMachine = new BlockPos(1, 64, 2);
+        BlockPos rsMachine = new BlockPos(3, 64, 4);
+        try (var modList = mockStatic(ModList.class);
+             var bdBindings = mockStatic(BeyondDimensionsMachineOperations.class)) {
+            modList.when(ModList::get).thenReturn(mods);
+            when(mods.isLoaded(ModIds.BEYOND_DIMENSIONS)).thenReturn(true);
+            when(mods.isLoaded(ModIds.REFINED_STORAGE)).thenReturn(true);
+            bdBindings.when(() -> BeyondDimensionsMachineOperations.hasBinding(player, dim, bdMachine))
+                    .thenReturn(true);
 
-        assertEquals(9L, decoded.generation());
-        assertEquals(0, decoded.chunkIndex());
-        assertEquals(2, decoded.totalChunks());
-        assertEquals(binding.pos(), decoded.bindings().get(0).pos());
+            assertFalse(OpenBoundMachineGuiPacket.allowsRsPrefill(player, dim, bdMachine));
+            assertTrue(OpenBoundMachineGuiPacket.allowsRsPrefill(player, dim, rsMachine));
+            when(mods.isLoaded(ModIds.REFINED_STORAGE)).thenReturn(false);
+            assertFalse(OpenBoundMachineGuiPacket.allowsRsPrefill(player, dim, rsMachine));
+        }
     }
 
     private static MachineFavoriteKey key(int index) {

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.tradecycling;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.feature.villager.tradelock.VillagerTradeLockHooks;
 import net.minecraft.server.level.ServerPlayer;

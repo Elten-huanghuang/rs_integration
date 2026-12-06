@@ -15,11 +15,12 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import org.apache.logging.log4j.Logger;
 
 /** Loaded only after the owning mod confirms Goety is installed. */
 public final class GoetyCauldronFeature {
     public static final String MOD_ID = RSIntegrationMod.MOD_ID;
-    public static final org.apache.logging.log4j.Logger LOGGER = RSIntegrationMod.LOGGER;
+    public static final Logger LOGGER = RSIntegrationMod.LOGGER;
 
     private GoetyCauldronFeature() {}
 

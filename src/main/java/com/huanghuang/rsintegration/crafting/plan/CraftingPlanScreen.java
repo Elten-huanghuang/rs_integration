@@ -50,10 +50,8 @@ import com.huanghuang.rsintegration.crafting.tree.PlanTreeRenderer;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
 import com.huanghuang.rsintegration.crafting.tree.SelectedPath;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
-import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelJeiBridge;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
-import com.huanghuang.rsintegration.network.machine.bd.BeyondDimensionsOpenBoundMachineGuiPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -1041,13 +1039,8 @@ public final class CraftingPlanScreen extends Screen {
                 : new BlockPos(selected.x(), selected.y(), selected.z());
         ResourceLocation recipeId = ResourceLocation.tryParse(plan.recipeId());
         GuiNavStack.pushCurrent();
-        if (BindingBackendResolver.isBeyondDimensionsBinding(dim, pos)) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new BeyondDimensionsOpenBoundMachineGuiPacket(dim, pos));
-        } else {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), recipeId, plan.baseItem()));
-        }
+        NetworkHandler.CHANNEL.sendToServer(
+                new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), recipeId, plan.baseItem()));
     }
 
     private void requestPlanRefresh() {

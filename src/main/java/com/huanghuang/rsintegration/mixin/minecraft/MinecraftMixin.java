@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.mixin.minecraft;
 
-import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import net.minecraft.client.Minecraft;
