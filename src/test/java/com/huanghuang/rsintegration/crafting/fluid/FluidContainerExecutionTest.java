@@ -235,7 +235,9 @@ class FluidContainerExecutionTest extends BootstrapTest {
         var resolve = resolverClass.getDeclaredMethod(
                 "resolve", ServerLevel.class, recipe.getId().getClass());
         resolve.setAccessible(true);
-        assertSame(recipe, resolve.invoke(null, level, recipe.getId()));
+        try (var published = publishVirtualRecipes(level, List.of(recipe), Items.WATER_BUCKET)) {
+            assertSame(recipe, resolve.invoke(null, level, recipe.getId()));
+        }
     }
 
     @Test void delegateInitializationResolvesSyntheticIdWithoutAMachine() throws Exception {
@@ -247,7 +249,9 @@ class FluidContainerExecutionTest extends BootstrapTest {
         RecipeManager manager = mock(RecipeManager.class);
         when(level.getRecipeManager()).thenReturn(manager);
         when(manager.byKey(recipe.getId())).thenReturn(Optional.empty());
-        assertTrue(new GenericBatchDelegate().validateAndInit(player, recipe.getId(), null, BlockPos.ZERO));
+        try (var published = publishVirtualRecipes(level, List.of(recipe), Items.WATER_BUCKET)) {
+            assertTrue(new GenericBatchDelegate().validateAndInit(player, recipe.getId(), null, BlockPos.ZERO));
+        }
     }
 
     @Test void cancellingSharedConversionLeavesTheLedgerAsSoleRefundOwner() throws Exception {

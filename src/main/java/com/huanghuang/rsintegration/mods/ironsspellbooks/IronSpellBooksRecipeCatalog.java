@@ -1,5 +1,12 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
+import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
+import java.util.Iterator;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
@@ -566,5 +573,57 @@ public final class IronSpellBooksRecipeCatalog {
             ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
             return new OutputKey(machine, itemId, stack.hasTag() ? stack.getTag().copy() : null);
         }
+    }
+
+    static VirtualRecipeCatalogs.Work openCatalog(Capture capture) {
+        var catalog = new IncrementalCatalog(capture.level());
+        return new VirtualRecipeCatalogs.Work() {
+            private Iterator<IronSpellBooksRecipe> spells;
+            private Iterator<IronSpellBooksRecipe> alchemist;
+
+            @Override
+            public boolean advance(BooleanSupplier shouldYield) {
+                if (spells == null) {
+                    if (!catalog.advance(() -> !capture.current().getAsBoolean() || shouldYield.getAsBoolean())) {
+                        return false;
+                    }
+                    spells = catalog.spellRecipes().iterator();
+                    alchemist = catalog.alchemistRecipes().iterator();
+                    return false;
+                }
+                if (spells.hasNext()) indexRecipe(capture, spells.next());
+                else if (alchemist.hasNext()) indexRecipe(capture, alchemist.next());
+                else return true;
+                return false;
+            }
+        };
+    }
+
+    private static void indexRecipe(Capture capture, IronSpellBooksRecipe recipe) {
+        long started = System.nanoTime();
+        if (!capture.seen().add(recipe.getId())) return;
+        ItemStack output = recipe.getResultItem(capture.level().registryAccess());
+        if (output.isEmpty()) return;
+        String machinePath = switch (recipe.machine()) {
+            case SCROLL_FORGE -> "scroll_forge";
+            case ARCANE_ANVIL -> "arcane_anvil";
+            case ALCHEMIST_CAULDRON -> "alchemist_cauldron";
+        };
+        ResourceLocation typeId = new ResourceLocation("irons_spellbooks", machinePath);
+        ModType type = ModType.byId("irons_spellbooks_" + machinePath);
+        capture.entries().computeIfAbsent(output.getItem(), key -> new ArrayList<>())
+                .add(new Entry(recipe, type, typeId, true));
+        if (recipe.isInkBottling() && type != ModType.GENERIC) {
+            // 与库存快照和执行共用严格匹配的流体凭据，数量仍按 mB 计算。
+            var specs = new IronSpellBooksRecipeHandler().getIngredients(recipe);
+            var node = ImmutableRecipeGraphProjector.projectRecipe(
+                    recipe.getId(), output, specs, type.id(), typeId);
+            if (node != null) {
+                capture.projected().computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+            }
+        }
+        RecipeIndexDiagnostics.record("iron_spell_recipe",
+                System.nanoTime() - started, recipe.getId(), recipe.machine(),
+                recipe.getClass(), recipe.getIngredients().size(), capture.entries().size());
     }
 }

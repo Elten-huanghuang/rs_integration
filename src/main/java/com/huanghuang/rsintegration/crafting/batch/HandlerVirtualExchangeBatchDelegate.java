@@ -1,12 +1,13 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -45,7 +46,8 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
             return false;
         }
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (found == null) found = FluidContainerCatalog.resolve(level, recipeId);
+        if (found == null && VirtualRecipeCatalogs.server().published(level, recipeId)
+                instanceof FluidContainerRecipe conversion) found = conversion;
         if (found == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;

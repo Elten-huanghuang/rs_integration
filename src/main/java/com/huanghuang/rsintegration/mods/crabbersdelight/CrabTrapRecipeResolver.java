@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.crabbersdelight;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -40,5 +41,10 @@ public final class CrabTrapRecipeResolver {
 
         // Return a virtual wrapper — crab trap uses loot tables, not recipes
         return new CrabTrapLootWrapper(recipeId, bait);
+    }
+
+    public static void registerLookup(VirtualRecipeCatalogs registry) {
+        registry.registerLookup("crab trap", (level, id) ->
+                level instanceof ServerLevel server ? resolveRecipe(server, id) : null);
     }
 }

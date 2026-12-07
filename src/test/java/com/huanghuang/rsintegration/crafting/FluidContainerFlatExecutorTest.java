@@ -122,8 +122,10 @@ class FluidContainerFlatExecutorTest extends BootstrapTest {
         var step = new ResolutionStep(recipe.getId(), ModType.FLUID_CONTAINER,
                 FluidContainerRecipe.TYPE_ID, List.of(), List.of(), false, executions);
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
-        return FlatCraftExecutor.execute(List.of(step), mock(ServerPlayer.class), inventory,
-                ExtractionLedger.external(), false, new FlatCraftExecutor.Context(level,
-                        CraftLogContext.create(UUID.randomUUID(), recipe.getId()), step.recipeId(), null, host));
+        try (var published = publishVirtualRecipes(level, List.of(recipe), recipe.output().getItem())) {
+            return FlatCraftExecutor.execute(List.of(step), mock(ServerPlayer.class), inventory,
+                    ExtractionLedger.external(), false, new FlatCraftExecutor.Context(level,
+                            CraftLogContext.create(UUID.randomUUID(), recipe.getId()), step.recipeId(), null, host));
+        }
     }
 }

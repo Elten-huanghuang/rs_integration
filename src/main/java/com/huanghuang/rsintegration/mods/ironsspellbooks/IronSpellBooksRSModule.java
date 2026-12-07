@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -71,6 +72,13 @@ public final class IronSpellBooksRSModule implements IModIntegration {
 
     @Override public void registerRecipeHandler() { ModRecipeHandlers.register(new IronSpellBooksRecipeHandler()); }
     @Override public void registerNetworkPackets() {}
-    @Override public void initCommon() {}
+    @Override public void initCommon() {
+        registerCatalog(VirtualRecipeCatalogs.server());
+    }
     @Override public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() { return () -> () -> {}; }
+
+    public static void registerCatalog(VirtualRecipeCatalogs registry) {
+        registry.register("iron spell catalog", 30, IronSpellBooksRecipeCatalog::openCatalog,
+                IronSpellBooksRecipeCatalog::invalidate, IronSpellBooksRecipeCatalog::hasRuntimeDrift);
+    }
 }

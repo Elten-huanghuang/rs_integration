@@ -9,35 +9,9 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecipeIndexDynamicIsolationTest extends BootstrapTest {
-    @Test
-    void failedOptionalSpellSourceHasRuntimeAndLinkageIsolation() throws Exception {
-        MethodNode method = readClass("RecipeIndex$BuildSession.class").methods.stream()
-                .filter(candidate -> candidate.name.equals("advance") && candidate.desc.contains("LongSupplier"))
-                .findFirst().orElseThrow();
-        Set<String> protectedCalls = new HashSet<>();
-        for (AbstractInsnNode instruction : method.instructions) {
-            if (instruction instanceof MethodInsnNode call
-                    && call.owner.endsWith("IronSpellBooksRecipeCatalog$IncrementalCatalog")) {
-                if (!call.name.equals("<init>") && !call.name.equals("advance")) continue;
-                int callIndex = method.instructions.indexOf(call);
-                for (String type : List.of("java/lang/RuntimeException", "java/lang/LinkageError")) {
-                    assertTrue(method.tryCatchBlocks.stream().anyMatch(handler -> type.equals(handler.type)
-                            && method.instructions.indexOf(handler.start) <= callIndex
-                            && method.instructions.indexOf(handler.end) > callIndex));
-                }
-                protectedCalls.add(call.name);
-            }
-        }
-        assertEquals(Set.of("<init>", "advance"), protectedCalls);
-    }
-
     @Test
     void runtimeFingerprintStaysOnServerThreadAndNeverSubmitsThirdPartyWorker() throws Exception {
         ClassNode node = readClass("RecipeIndex.class");

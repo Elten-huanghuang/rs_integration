@@ -140,4 +140,8 @@ public final class PmmoSalvageCatalog {
         }
         return result;
     }
+
+    static synchronized void invalidate() {
+        recipes = Map.of();
+    }
 }

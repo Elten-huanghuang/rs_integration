@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.ModType;
@@ -81,10 +82,18 @@ public final class FluidContainerCatalog {
             Map<Item, List<RecipeIndex.Entry>> index, Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
             BooleanSupplier current) {
+        return incrementalIndex(level, index, index, seen, projected, current);
+    }
+
+    private static synchronized IncrementalIndex incrementalIndex(Level level,
+            Map<Item, List<RecipeIndex.Entry>> knownIndex, Map<Item, List<RecipeIndex.Entry>> index,
+            Set<ResourceLocation> seen,
+            Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
+            BooleanSupplier current) {
         PlanningThreadContext.requireMainThread("fluid container catalog");
         IncrementalIndex previous = PENDING.get(level.getRecipeManager());
         if (previous != null) previous.cancel();
-        IncrementalIndex build = new IncrementalIndex(level, index, seen, projected, current);
+        IncrementalIndex build = new IncrementalIndex(level, knownIndex, index, seen, projected, current);
         PENDING.put(build.manager, build);
         return build;
     }
@@ -186,6 +195,7 @@ public final class FluidContainerCatalog {
         private final long revision = CraftPlanningRevision.current();
         private final Thread owner = Thread.currentThread();
         private final BooleanSupplier current;
+        private final Map<Item, List<RecipeIndex.Entry>> knownIndex;
         private final Map<Item, List<RecipeIndex.Entry>> index;
         private final Set<ResourceLocation> seen;
         private final Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected;
@@ -211,12 +221,14 @@ public final class FluidContainerCatalog {
         private long computeNanos;
         private long maxAdvanceNanos;
 
-        private IncrementalIndex(Level level, Map<Item, List<RecipeIndex.Entry>> index,
+        private IncrementalIndex(Level level, Map<Item, List<RecipeIndex.Entry>> knownIndex,
+                Map<Item, List<RecipeIndex.Entry>> index,
                 Set<ResourceLocation> seen,
                 Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
                 BooleanSupplier current) {
             this.level = level;
             this.manager = level.getRecipeManager();
+            this.knownIndex = knownIndex;
             this.index = index;
             this.seen = seen;
             this.projected = projected;
@@ -279,7 +291,7 @@ public final class FluidContainerCatalog {
                         if (!nativeRecipes.hasNext()) { phase++; return; }
                         recipe = nativeRecipes.next();
                     } else {
-                        if (entryGroups == null) entryGroups = index.values().iterator();
+                        if (entryGroups == null) entryGroups = knownIndex.values().iterator();
                         if (!entries.hasNext()) {
                             if (!entryGroups.hasNext()) { phase++; return; }
                             entries = entryGroups.next().iterator();
@@ -574,5 +586,14 @@ public final class FluidContainerCatalog {
             recipes.computeIfAbsent(id, ignored ->
                     new FluidContainerRecipe(id, filling, empty, filled, fluid, tokens.apply(fluid.copy())));
         } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
+    }
+
+    public static void registerCatalog(VirtualRecipeCatalogs registry) {
+        registry.register("fluid containers", 70, capture -> {
+            // 服务端索引由目录注册表统一发布，不占用客户端/兼容目录的 PENDING 槽。
+            var build = new IncrementalIndex(capture.level(), capture.knownIndex(), capture.entries(),
+                    capture.seen(), capture.projected(), capture.current());
+            return build::advance;
+        }, FluidContainerCatalog::invalidate, null);
     }
 }

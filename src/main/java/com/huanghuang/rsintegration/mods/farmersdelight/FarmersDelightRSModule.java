@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
 import com.huanghuang.rsintegration.ModType;
@@ -220,6 +221,8 @@ public final class FarmersDelightRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        VirtualRecipeCatalogs.server().registerLookup("cosmopolitan tisane",
+                (level, id) -> CosmopolitanTisaneRecipeResolver.resolve(id));
         CraftPrerequisiteChecks.SERVER.registerAdvisory(CookingPotBatchDelegate::getPlanWarnings, ModIds.ID_FD_COOKING_POT);
         CraftPrerequisiteChecks.SERVER.registerAdvisory(SkilletBatchDelegate::getPlanWarnings, ModIds.ID_FD_SKILLET);
         CraftPrerequisiteChecks.SERVER.registerAdvisory((player, recipe, dim, pos) ->

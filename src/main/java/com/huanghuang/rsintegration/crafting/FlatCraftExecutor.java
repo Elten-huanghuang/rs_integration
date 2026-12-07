@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
@@ -11,8 +12,8 @@ import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.CraftLogContext;
@@ -197,7 +198,9 @@ public final class FlatCraftExecutor {
             ResourceLocation stepId = step.recipeId();
             int executions = step.executions();
             Recipe<?> recipe = recipeManager.byKey(stepId).orElse(null);
-            if (recipe == null) recipe = FluidContainerCatalog.resolve(level, stepId);
+            if (recipe == null && step.modType() == ModType.FLUID_CONTAINER) {
+                recipe = VirtualRecipeCatalogs.server().published(level, stepId);
+            }
             if (recipe == null) {
                 RSIntegrationMod.LOGGER.debug(log.format("  step {} not found in recipe manager"), stepId);
                 continue;

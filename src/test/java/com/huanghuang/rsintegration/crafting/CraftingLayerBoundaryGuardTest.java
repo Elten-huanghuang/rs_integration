@@ -100,8 +100,6 @@ class CraftingLayerBoundaryGuardTest {
             > AsyncCraftChain.java
             crockpot.CrockPotBatchDelegate embers.EreAlchemyDelegateMode embers.EreAlchemyInferDelegate
             ironfurnaces.IronFurnaceMachinePriority
-            ironsspellbooks.IronSpellBooksRecipeCatalog pmmo.PmmoSalvageCatalog
-            vanilla.brewing.VanillaBrewingCatalog
             > CandidateEngine.java
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyDynamicRitualRecipe
             historystages.HistoryStagesCompat ironsspellbooks.IronSpellBooksRecipeCatalog
@@ -121,12 +119,9 @@ class CraftingLayerBoundaryGuardTest {
             > MaterialMatcher.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > RecipeIndex.java
-            apotheosis.ApotheosisGemCuttingCatalog distantworlds.LithumAltarRecipeDefinition
-            distantworlds.LithumAltarRecipeResolver distantworlds.LithumAltarRecipeWrapper
-            farmersdelight.MinersDelightCopperPotSupport farmingforblockheads.MarketRecipeWrapper
-            forbidden.FaRitualWrapper ironsspellbooks.IronSpellBooksRecipe
-            ironsspellbooks.IronSpellBooksRecipeCatalog ironsspellbooks.IronSpellBooksRecipeHandler
-            pmmo.PmmoRSModule pmmo.PmmoSalvageCatalog vanilla.brewing.VanillaBrewingCatalog
+            farmersdelight.MinersDelightCopperPotSupport
+            ironsspellbooks.IronSpellBooksRecipe
+            ironsspellbooks.IronSpellBooksRecipeCatalog
             > ResolutionContext.java
             goety.GoetySoulTotemCrafting
             > SpellScrollSelection.java
@@ -168,13 +163,6 @@ class CraftingLayerBoundaryGuardTest {
             wizardsreborn.WRRecipeHandler
             > batch/CraftPreviewSteps.java
             slashblade.SlashBladePlanning
-            > batch/CraftRecipeResolver.java
-            apotheosis.ApotheosisGemCuttingCatalog biomancy.BiomancyDigestingRecipeResolver
-            crabbersdelight.CrabTrapRecipeResolver crockpot.BirdcageEggCatalog
-            distantworlds.LithumAltarRecipeResolver distantworlds.LithumAltarRecipeWrapper
-            farmersdelight.CosmopolitanTisaneRecipeResolver farmingforblockheads.MarketBatchDelegate
-            forbidden.FaRitualHelper ironsspellbooks.IronSpellBooksRecipeCatalog pmmo.PmmoSalvageCatalog
-            vanilla.brewing.VanillaBrewingCatalog
             > batch/GenericBatchDelegate.java
             goety.GoetySoulTotemCrafting historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler
             vanilla.SmithingRecipeHandler

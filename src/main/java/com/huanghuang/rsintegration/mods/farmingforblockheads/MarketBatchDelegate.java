@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
+import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.util.ModIds;
+import java.util.Collection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
@@ -132,27 +138,8 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
         }
     }
 
-    /**
-     * Resolve a Market entry from a recipe ID with format
-     * {@code farmingforblockheads:market/<uuid>}.
-     */
     @Nullable
-    public static Recipe<?> resolveMarketEntry(ResourceLocation recipeId) {
-        String path = recipeId.getPath();
-        if (!path.startsWith("market/")) return null;
-        try {
-            return resolveMarketEntry(UUID.fromString(path.substring("market/".length())));
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-    }
-
-    /**
-     * Create a MarketRecipeWrapper from an IMarketEntry via reflection.
-     * Also used by GenericCraftPacket when resolving a plan preview.
-     */
-    @Nullable
-    public static Recipe<?> wrapEntry(Object entry) {
+    private static Recipe<?> wrapEntry(Object entry) {
         if (entry == null) return null;
         try {
             Method getOutput = Reflect.findMethod(entry.getClass(),
@@ -188,5 +175,28 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
                     output.getCount(), output.getHoverName()));
         }
         return warnings;
+    }
+
+    static VirtualRecipeCatalogs.Work openCatalog(Capture capture) {
+        probe();
+        if (!available || marketRegistryInstance == null) return budget -> true;
+        var registry = FarmingForBlockheadsReflection.marketRegistryClass;
+        Method getEntries = Reflect.findMethod(registry, "getEntries", new Class<?>[0]);
+        if (getEntries == null) return budget -> true;
+        Object raw;
+        try {
+            raw = getEntries.invoke(Modifier.isStatic(getEntries.getModifiers()) ? null : marketRegistryInstance);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("无法读取市集目录", failure);
+        }
+        if (!(raw instanceof Collection<?> entries)) return budget -> true;
+        return VirtualRecipeCatalogs.entries(entries::iterator, entry -> {
+            if (!(wrapEntry(entry) instanceof MarketRecipeWrapper recipe)) return;
+            ItemStack output = recipe.getResultItem(capture.level().registryAccess());
+            if (ItemStack.isSameItem(output, recipe.costItem()) || !capture.seen().add(recipe.getId())) return;
+            var indexed = new Entry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
+                    ResourceLocation.fromNamespaceAndPath(ModIds.FARMINGFORBLOCKHEADS, "market"));
+            capture.entries().computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(indexed);
+        });
     }
 }

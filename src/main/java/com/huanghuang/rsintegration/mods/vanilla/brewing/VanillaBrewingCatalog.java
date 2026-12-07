@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.vanilla.brewing;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
 import java.lang.reflect.Method;
 
 import com.mojang.logging.LogUtils;
@@ -40,7 +42,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 /** 从运行中的 Forge 炼药注册表生成确定性的虚拟配方。 */
 public final class VanillaBrewingCatalog {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Map<ResourceLocation, VanillaBrewingRecipeDefinition> BY_ID = new LinkedHashMap<>();
+    private static final Map<ResourceLocation, VanillaBrewingRecipeDefinition> CLIENT_BY_ID = new LinkedHashMap<>();
 
     private VanillaBrewingCatalog() {}
 
@@ -68,11 +70,11 @@ public final class VanillaBrewingCatalog {
             @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         List<ItemStack> items = itemCandidates();
         return new IncrementalIndex(index, seen, inputCandidates(items), items,
-                BrewingRecipeRegistry.getRecipes(), projected);
+                BrewingRecipeRegistry.getRecipes(), projected, CLIENT_BY_ID);
     }
 
     public static synchronized void invalidate() {
-        BY_ID.clear();
+        CLIENT_BY_ID.clear();
     }
 
     /** 在主线程上分片探测注册表，每次从上次的位置继续。 */
@@ -86,6 +88,7 @@ public final class VanillaBrewingCatalog {
         private final List<ItemStack> potionInputs;
         private final List<ItemStack> potionReagents;
         private final List<IBrewingRecipe> forgeRecipes;
+        private final Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions;
         private final Set<IBrewingRecipe> rejectedForgeRecipes =
                 Collections.newSetFromMap(new IdentityHashMap<>());
         private int phase;
@@ -100,11 +103,19 @@ public final class VanillaBrewingCatalog {
         private final List<ItemStack> acceptedReagents = new ArrayList<>();
         private List<VanillaBrewingRecipeDefinition> existingDefinitions = List.of();
 
+        IncrementalIndex(Map<Item, List<RecipeIndex.Entry>> index, Set<ResourceLocation> seen,
+                         List<ItemStack> inputs, List<ItemStack> reagents, List<IBrewingRecipe> forgeRecipes,
+                         @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
+            this(index, seen, inputs, reagents, forgeRecipes, projected, CLIENT_BY_ID);
+        }
+
         IncrementalIndex(Map<Item, List<RecipeIndex.Entry>> index,
                          Set<ResourceLocation> seen,
                          List<ItemStack> inputs, List<ItemStack> reagents,
                          List<IBrewingRecipe> forgeRecipes,
-                         @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
+                         @Nullable Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
+                         Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions) {
+            this.definitions = definitions;
             this.index = index;
             this.seen = seen;
             this.projected = projected;
@@ -132,7 +143,7 @@ public final class VanillaBrewingCatalog {
                 } else if (phase == 1) {
                     if (!advanceForgeRecipe()) {
                         phase = 2;
-                        existingDefinitions = List.copyOf(BY_ID.values());
+                        existingDefinitions = List.copyOf(definitions.values());
                     }
                 } else if (phase == 2) {
                     if (!advanceExistingDefinition()) phase = 3;
@@ -153,7 +164,7 @@ public final class VanillaBrewingCatalog {
             ItemStack reagent = potionReagents.get(reagentIndex++);
             if (PotionBrewing.hasMix(input, reagent)) {
                 int before = seen.size();
-                addDefinition(input, reagent, PotionBrewing.mix(reagent, input), index, seen);
+                addDefinition(input, reagent, PotionBrewing.mix(reagent, input), index, seen, definitions);
                 if (seen.size() > before) indexedCount++;
             }
             if (reagentIndex >= potionReagents.size()) {
@@ -170,7 +181,7 @@ public final class VanillaBrewingCatalog {
                     // 原生转换已在第一阶段枚举；子类仍走第三方探测。
                     if (next.getClass() == VanillaBrewingRecipe.class || rejectedForgeRecipes.contains(next)) continue;
                     currentForgeRecipe = next;
-                    indexDeclaredMappings(currentForgeRecipe, index, seen);
+                    indexDeclaredMappings(currentForgeRecipe, index, seen, definitions);
                     acceptedInputs.clear();
                     acceptedReagents.clear();
                     filterIndex = -inputs.size();
@@ -217,7 +228,7 @@ public final class VanillaBrewingCatalog {
                 return forgeIndex < forgeRecipes.size();
             }
             int before = seen.size();
-            addDefinition(input, reagent, output, index, seen);
+            addDefinition(input, reagent, output, index, seen, definitions);
             if (seen.size() > before) indexedCount++;
             if (reagentIndex >= acceptedReagents.size()) {
                 reagentIndex = 0;
@@ -261,7 +272,8 @@ public final class VanillaBrewingCatalog {
      */
     private static void indexDeclaredMappings(IBrewingRecipe brewing,
                                               Map<Item, List<RecipeIndex.Entry>> index,
-                                              Set<ResourceLocation> seen) {
+                                              Set<ResourceLocation> seen,
+                                              Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions) {
         try {
             Method method = brewing.getClass().getMethod("getProcessingMappings");
             Object value = method.invoke(brewing);
@@ -273,7 +285,7 @@ public final class VanillaBrewingCatalog {
                     for (ItemStack reagent : reagentIngredient.getItems()) {
                         if (!brewing.isInput(input) || !brewing.isIngredient(reagent)) continue;
                         addDefinition(input, reagent,
-                                brewing.getOutput(input.copy(), reagent.copy()), index, seen);
+                                brewing.getOutput(input.copy(), reagent.copy()), index, seen, definitions);
                     }
                 }
             }
@@ -288,13 +300,14 @@ public final class VanillaBrewingCatalog {
 
     private static void addDefinition(ItemStack input, ItemStack reagent, ItemStack output,
                                       Map<Item, List<RecipeIndex.Entry>> index,
-                                      Set<ResourceLocation> seen) {
+                                      Set<ResourceLocation> seen,
+                                      Map<ResourceLocation, VanillaBrewingRecipeDefinition> definitions) {
         if (output == null || output.isEmpty() || ItemStack.isSameItemSameTags(input, output)) return;
         ResourceLocation id = recipeId(input, reagent, output);
         if (!seen.add(id)) return;
         VanillaBrewingRecipeDefinition definition =
                 new VanillaBrewingRecipeDefinition(id, input, reagent, output);
-        BY_ID.put(id, definition);
+        definitions.put(id, definition);
         index.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>())
                 .add(new RecipeIndex.Entry(definition,
                         ModType.byId("vanilla_brewing_stand"),
@@ -318,11 +331,11 @@ public final class VanillaBrewingCatalog {
     }
 
     public static synchronized VanillaBrewingRecipeDefinition byId(ResourceLocation id) {
-        return BY_ID.get(id);
+        return CLIENT_BY_ID.get(id);
     }
 
     public static synchronized ResourceLocation findId(ItemStack input, ItemStack reagent, ItemStack output) {
-        for (VanillaBrewingRecipeDefinition recipe : BY_ID.values()) {
+        for (VanillaBrewingRecipeDefinition recipe : CLIENT_BY_ID.values()) {
             if (ItemStack.isSameItemSameTags(recipe.input(), input)
                     && ItemStack.isSameItemSameTags(recipe.reagent(), reagent)
                     && ItemStack.isSameItemSameTags(recipe.outputUnit(), output)) return recipe.getId();
@@ -337,12 +350,12 @@ public final class VanillaBrewingCatalog {
         ResourceLocation existing = findId(input, reagent, output);
         if (existing != null) return existing;
         ResourceLocation id = recipeId(input, reagent, output);
-        BY_ID.putIfAbsent(id, new VanillaBrewingRecipeDefinition(id, input, reagent, output));
+        CLIENT_BY_ID.putIfAbsent(id, new VanillaBrewingRecipeDefinition(id, input, reagent, output));
         return id;
     }
 
     public static synchronized void ensureBuilt(Level level) {
-        if (BY_ID.isEmpty()) index(level, new HashMap<>(), new HashSet<>());
+        if (CLIENT_BY_ID.isEmpty()) index(level, new HashMap<>(), new HashSet<>());
     }
 
     private static List<ItemStack> inputCandidates(List<ItemStack> items) {
@@ -382,5 +395,17 @@ public final class VanillaBrewingCatalog {
         identity.put("output", output.copyWithCount(1).save(new CompoundTag()));
         String hash = Integer.toUnsignedString(identity.toString().hashCode(), 16);
         return new ResourceLocation("rs_integration", "vanilla_brewing/" + hash);
+    }
+
+    public static void registerCatalog(VirtualRecipeCatalogs registry) {
+        registry.register("vanilla brewing", 60, VanillaBrewingCatalog::openCatalog,
+                VanillaBrewingCatalog::invalidate, null);
+    }
+
+    private static synchronized VirtualRecipeCatalogs.Work openCatalog(Capture capture) {
+        List<ItemStack> items = itemCandidates();
+        var build = new IncrementalIndex(capture.entries(), capture.seen(), inputCandidates(items), items,
+                BrewingRecipeRegistry.getRecipes(), capture.projected(), new LinkedHashMap<>(CLIENT_BY_ID));
+        return build::advance;
     }
 }

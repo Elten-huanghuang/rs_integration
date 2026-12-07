@@ -1431,8 +1431,9 @@ class GenericCraftPacketTest extends BootstrapTest {
             modList.when(ModList::get).thenReturn(loadedMods);
             when(loadedMods.isLoaded(ModIds.BIOMANCY)).thenReturn(false);
 
-            assertNull(CraftRecipeResolver.resolveBiomancyDigesting(
-                    mock(ServerLevel.class), new ResourceLocation("test", "display_recipe")));
+            var level = mock(ServerLevel.class);
+            when(level.getRecipeManager()).thenReturn(mock(RecipeManager.class));
+            assertNull(CraftRecipeResolver.resolve(level, new ResourceLocation("test", "display_recipe")));
         }
     }
 

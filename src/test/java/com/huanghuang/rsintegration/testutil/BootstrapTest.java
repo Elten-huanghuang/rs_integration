@@ -1,7 +1,15 @@
 package com.huanghuang.rsintegration.testutil;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.SharedConstants;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityManager;
 import net.minecraftforge.common.capabilities.CapabilityToken;
@@ -9,6 +17,12 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import org.junit.jupiter.api.BeforeAll;
 import org.mockito.MockedStatic;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -28,6 +42,25 @@ import static org.mockito.Mockito.mockStatic;
  */
 public abstract class BootstrapTest {
     private static boolean forgeCapabilitiesInitialized;
+
+    protected static MockedStatic<VirtualRecipeCatalogs> publishVirtualRecipes(ServerLevel level,
+            List<? extends Recipe<?>> recipes, Item output) {
+        var fixture = new VirtualRecipeCatalogs();
+        fixture.register("test", 0, capture -> budget -> {
+            var entries = new ArrayList<Entry>();
+            for (var recipe : recipes) {
+                entries.add(new Entry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:fixture")));
+            }
+            capture.entries().put(output, entries);
+            return true;
+        });
+        var staged = fixture.collect(level, new HashMap<>(), new HashSet<>(), new HashMap<>(), () -> true);
+        while (!staged.advance(() -> false)) { }
+        assertTrue(staged.publish(level.getRecipeManager(), CraftPlanningRevision.current()));
+        var registry = mockStatic(VirtualRecipeCatalogs.class);
+        registry.when(VirtualRecipeCatalogs::server).thenReturn(fixture);
+        return registry;
+    }
 
     @BeforeAll
     protected static void bootstrapMinecraft() {

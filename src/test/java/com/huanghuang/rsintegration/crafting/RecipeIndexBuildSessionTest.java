@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -65,6 +67,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +82,64 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RecipeIndexBuildSessionTest extends BootstrapTest {
+    @Test
+    void publishedCatalogKeepsTheFirstSourceAndDiscardsFailedOrStaleGenerations() throws Exception {
+        withServer((level, manager) -> {
+            var nativeId = ironRecipe("native");
+            var winner = ironRecipe("duplicate");
+            var duplicate = ironRecipe("duplicate");
+            var failed = ironRecipe("discarded");
+            var survivor = ironRecipe("survivor");
+            var registry = new VirtualRecipeCatalogs();
+            registry.register("later", 30, capture -> budget -> {
+                addVirtual(capture, duplicate);
+                addVirtual(capture, survivor);
+                return true;
+            });
+            registry.register("broken", 20, capture -> budget -> {
+                addVirtual(capture, failed);
+                throw new IllegalStateException("failed after producing an entry");
+            });
+            registry.register("unavailable", 25, capture -> {
+                throw new LinkageError("failed while opening the source");
+            });
+            registry.register("first", 10, capture -> budget -> {
+                addVirtual(capture, nativeId);
+                addVirtual(capture, winner);
+                return true;
+            });
+            var session = newSession(level, registry);
+            session.phase = RecipeIndex.BuildPhase.SOURCES;
+            session.seen.add(nativeId.getId());
+            while (!session.advance(4, new AtomicLong()::getAndIncrement)) {
+                assertNull(registry.published(level, winner.getId()));
+            }
+            var result = RecipeIndex.finalizeBuild(session.input());
+            assertTrue(RecipeIndex.publishBuildResult(session, result));
+            assertNull(registry.published(level, nativeId.getId()));
+            assertSame(winner, registry.published(level, winner.getId()));
+            assertSame(survivor, registry.published(level, survivor.getId()));
+            assertNull(registry.published(level, failed.getId()));
+            assertEquals(List.of(winner, survivor), result.index().get(Items.PAPER).stream()
+                    .map(RecipeIndex.Entry::recipe).toList());
+            registry.invalidate();
+            assertNull(registry.published(level, survivor.getId()));
+            assertFalse(RecipeIndex.publishBuildResult(session, result));
+
+            var latest = newSession(level, registry);
+            assertTrue(latest.advance(Long.MAX_VALUE));
+            assertTrue(RecipeIndex.publishBuildResult(latest, RecipeIndex.finalizeBuild(latest.input())));
+            assertSame(winner, registry.published(level, winner.getId()));
+            CraftPlanningRevision.bump();
+            assertNull(registry.published(level, winner.getId()));
+        });
+    }
+
+    private static void addVirtual(VirtualRecipeCatalogs.Capture capture, Recipe<?> recipe) {
+        capture.entries().computeIfAbsent(Items.PAPER, ignored -> new ArrayList<>()).add(
+                new RecipeIndex.Entry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:virtual")));
+    }
+
     @Test
     void ironSourceYieldsBeforeIndexingCompletedRecipesOneAtATime() throws Exception {
         boolean loaded = RSIntegrationConfig.COMMON_SPEC.isLoaded();
@@ -96,9 +157,10 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
 
     private static void assertIronSourceYields() throws Exception {
         withServer((level, manager) -> {
-            RecipeIndex.BuildSession session = newSession(level);
+            var registry = new VirtualRecipeCatalogs();
+            IronSpellBooksRSModule.registerCatalog(registry);
+            RecipeIndex.BuildSession session = newSession(level, registry);
             session.phase = RecipeIndex.BuildPhase.SOURCES;
-            session.sourceStep = 3;
             when(ModList.get().isLoaded(ModIds.IRONS_SPELLBOOKS)).thenReturn(true);
             var first = ironRecipe("first");
             var second = ironRecipe("second");
@@ -113,10 +175,18 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 assertTrue(session.seen.isEmpty());
                 assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
                 assertTrue(session.seen.isEmpty());
-                assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+                int slices = 0;
+                while (session.seen.isEmpty()) {
+                    assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+                    assertTrue(++slices < 15);
+                }
                 assertEquals(Set.of(first.getId()), session.seen);
-                assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+                while (!session.advance(1, new AtomicLong()::getAndIncrement)) assertTrue(++slices < 40);
                 assertEquals(Set.of(first.getId(), second.getId()), session.seen);
+                assertNull(registry.published(level, first.getId()));
+                assertTrue(RecipeIndex.publishBuildResult(session, RecipeIndex.finalizeBuild(session.input())));
+                assertSame(first, registry.published(level, first.getId()));
+                assertSame(second, registry.published(level, second.getId()));
             }
         });
     }
@@ -148,12 +218,17 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                     CraftingBookCategory.MISC, new ItemStack(Items.NETHER_STAR),
                     NonNullList.of(Ingredient.EMPTY, inkInput));
             doReturn(List.of(target)).when(manager).getRecipes();
-            RecipeIndex.BuildSession session = newSession(level);
-            // 从真实配方对象开始，走合成目录与原生炼金锅目录共用的索引阶段。
-            session.ironRecipes = List.<IronSpellBooksRecipe>of().iterator();
-            session.alchemistRecipes = List.of(bottle, potion).iterator();
-            session.sourceStep = 8;
-            assertTrue(session.advance(Long.MAX_VALUE));
+            var registry = new VirtualRecipeCatalogs();
+            IronSpellBooksRSModule.registerCatalog(registry);
+            RecipeIndex.BuildSession session = newSession(level, registry);
+            try (var catalogs = mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class,
+                    (catalog, context) -> {
+                        when(catalog.advance(any(BooleanSupplier.class))).thenReturn(true);
+                        when(catalog.spellRecipes()).thenReturn(List.of());
+                        when(catalog.alchemistRecipes()).thenReturn(List.of(bottle, potion));
+                    })) {
+                assertTrue(session.advance(Long.MAX_VALUE));
+            }
             var result = RecipeIndex.finalizeBuild(session.input());
             var graph = result.graph();
             var node = graph.recipesById().get(bottle.getId());
@@ -274,23 +349,26 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
                         FluidTokenItem.token(tokenItem, call.getArgument(0)));
                 capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenReturn(LazyOptional.empty());
-                RecipeIndex.BuildSession session = newSession(level);
+                var registry = new VirtualRecipeCatalogs();
+                FluidContainerCatalog.registerCatalog(registry);
+                RecipeIndex.BuildSession session = newSession(level, registry);
                 session.phase = RecipeIndex.BuildPhase.SOURCES;
-                session.sourceStep = 7;
                 assertFalse(session.advance(2, new AtomicLong()::getAndIncrement));
-                assertNotNull(session.fluidIndex);
-                assertEquals(7, session.sourceStep);
-                assertTrue(FluidContainerCatalog.allRecipes(level).isEmpty());
+                assertEquals("fluid containers", session.catalogs.activeSource());
                 int slices = 0;
                 while (!session.advance(128, new AtomicLong()::getAndIncrement)) {
                     assertTrue(++slices < 10_000);
-                    assertTrue(FluidContainerCatalog.allRecipes(level).isEmpty());
                 }
                 assertTrue(slices > 1);
-                assertTrue(FluidContainerCatalog.allRecipes(level).isEmpty());
                 var result = RecipeIndex.finalizeBuild(session.input());
+                var published = result.index().values().stream().flatMap(List::stream)
+                        .map(RecipeIndex.Entry::recipe).filter(FluidContainerRecipe.class::isInstance)
+                        .findFirst().orElseThrow();
+                assertNull(registry.published(level, published.getId()));
                 assertTrue(RecipeIndex.publishBuildResult(session, result));
-                assertFalse(FluidContainerCatalog.allRecipes(level).isEmpty());
+                assertSame(published, registry.published(level, published.getId()));
+                registry.invalidate();
+                assertNull(registry.published(level, published.getId()));
                 RecipeIndex.invalidate();
                 assertFalse(RecipeIndex.publishBuildResult(session, result));
             }
@@ -534,6 +612,13 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         Recipe<?> recipe = mock(Recipe.class);
         when(recipe.getId()).thenReturn(new ResourceLocation("test", name));
         return recipe;
+    }
+
+    private static RecipeIndex.BuildSession newSession(ServerLevel level, VirtualRecipeCatalogs registry)
+            throws Exception {
+        Field epoch = RecipeIndex.class.getDeclaredField("buildEpoch");
+        epoch.setAccessible(true);
+        return new RecipeIndex.BuildSession(level, epoch.getLong(null), registry);
     }
 
     private static RecipeIndex.BuildSession newSession(ServerLevel level) throws Exception {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
@@ -22,8 +23,6 @@ import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
@@ -95,8 +94,6 @@ import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.util.CraftLogContext;
 import com.huanghuang.rsintegration.util.Diagnostics;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -1199,17 +1196,7 @@ public final class AsyncCraftChain {
     private Recipe<?> recipeForNode(CraftNode step) {
         if (server == null || server.getRecipeManager() == null) return null;
         Recipe<?> recipe = server.getRecipeManager().byKey(step.recipeId()).orElse(null);
-        if (recipe == null) recipe = FluidContainerCatalog.byId(step.recipeId());
-        if (recipe == null && step.modTypeId().startsWith("irons_spellbooks")) {
-            recipe = IronSpellBooksRecipeCatalog.byId(server.overworld(), step.recipeId());
-        }
-        if (recipe == null && "pmmo_salvage".equals(step.modTypeId())) {
-            recipe = PmmoSalvageCatalog.byId(step.recipeId());
-        }
-        if (recipe == null && "rs_integration".equals(step.recipeId().getNamespace())
-                && step.recipeId().getPath().startsWith("vanilla_brewing/")) {
-            recipe = VanillaBrewingCatalog.byId(step.recipeId());
-        }
+        if (recipe == null) recipe = VirtualRecipeCatalogs.server().published(server.overworld(), step.recipeId());
         return recipe;
     }
 

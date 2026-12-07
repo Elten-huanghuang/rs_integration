@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import net.minecraft.resources.ResourceLocation;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -87,6 +89,11 @@ public final class FARSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
+        VirtualRecipeCatalogs.server().register("forbidden rituals", 0, FaVirtualRecipeSource::open);
+        VirtualRecipeCatalogs.server().registerLookup("forbidden smithing aliases", (level, id) ->
+                ModIds.FORBIDDEN_ARCANUS.equals(id.getNamespace()) ? level.getRecipeManager().byKey(
+                        ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "smithing/" + id.getPath()))
+                        .orElse(null) : null);
         RSIntegrationMod.LOGGER.debug("Forbidden & Arcanus RS module common init done.");
     }
 }

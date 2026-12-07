@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -17,6 +18,7 @@ import java.util.List;
 public final class FarmingForBlockheadsRSModule {
 
     public static void initCommon() {
+        VirtualRecipeCatalogs.server().register("market", 10, MarketBatchDelegate::openCatalog);
         CraftPrerequisiteChecks.SERVER.registerAdvisory(MarketBatchDelegate::getPlanWarnings, ModIds.FARMINGFORBLOCKHEADS);
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 ModIds.FARMINGFORBLOCKHEADS, ModType.FARMINGFORBLOCKHEADS_MARKET,

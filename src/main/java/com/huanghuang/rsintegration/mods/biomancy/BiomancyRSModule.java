@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import net.minecraft.server.level.ServerLevel;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -71,6 +73,8 @@ public final class BiomancyRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        VirtualRecipeCatalogs.server().registerLookup("biomancy digesting", (level, id) ->
+                level instanceof ServerLevel server ? BiomancyDigestingRecipeResolver.resolve(server, id) : null);
         ModRecipeHandlers.register(new BiomancyRecipeHandler(
                 ModIds.ID_BIOMANCY_DIGESTER, BiomancyRecipeHandler.Kind.DIGESTER));
         ModRecipeHandlers.register(new BiomancyRecipeHandler(

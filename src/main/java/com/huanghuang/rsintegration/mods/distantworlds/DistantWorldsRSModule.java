@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import net.minecraft.resources.ResourceLocation;
+import java.util.ArrayList;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -62,6 +66,18 @@ public final class DistantWorldsRSModule implements IModIntegration {
     }
     @Override
     public void initCommon() {
+        VirtualRecipeCatalogs.server().register("lithum altar", 40, capture -> {
+            ModType type = ModType.byId(LithumAltarRecipeResolver.TYPE_ID);
+            if (type == ModType.GENERIC) return budget -> true;
+            return VirtualRecipeCatalogs.entries(() -> LithumAltarRecipeResolver.definitions().iterator(), definition -> {
+                ResourceLocation id = ResourceLocation.fromNamespaceAndPath(LithumAltarRecipeResolver.MOD_ID,
+                        definition.currentRecipe());
+                if (!capture.seen().add(id) || !LithumAltarRecipeResolver.isComplete(definition)) return;
+                var entry = new Entry(new LithumAltarRecipeWrapper(id, definition), type,
+                        ResourceLocation.fromNamespaceAndPath("rs_integration", "lithum_altar_firon"));
+                capture.entries().computeIfAbsent(definition.output().getItem(), ignored -> new ArrayList<>()).add(entry);
+            });
+        });
         MinecraftForge.EVENT_BUS.register(LithumCoreInteractionHandler.class);
         MinecraftForge.EVENT_BUS.addListener(
                 LithumAltarStatusRequestPacket::onPlayerLogout);

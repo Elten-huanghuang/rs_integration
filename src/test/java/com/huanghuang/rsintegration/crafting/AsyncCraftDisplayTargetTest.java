@@ -21,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistRecipeCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
@@ -44,9 +43,7 @@ import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -84,9 +81,8 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
     @Test
-    void cauldronDisplayResolvesRuntimeCatalogOutsideRecipeManager() throws Exception {
+    void cauldronDisplayResolvesPublishedCatalogOutsideRecipeManager() throws Exception {
         MinecraftServer server = server();
         ModType type = mock(ModType.class);
         when(type.id()).thenReturn("irons_spellbooks_alchemist_cauldron");
@@ -94,30 +90,15 @@ class AsyncCraftDisplayTargetTest extends BootstrapTest {
                 new ResourceLocation("rs_integration", "irons_spellbooks/alchemist/test"),
                 type, new ResourceLocation("test", "machine"));
         IronSpellBooksRecipe recipe = mock(IronSpellBooksRecipe.class);
-        // 直接安装运行时目录快照，测试真实 byId 查询；无需启动 Iron 法术注册环境。
-        Field catalogField = IronAlchemistRecipeCatalog.class.getDeclaredField("CATALOGS");
-        catalogField.setAccessible(true);
-        Map<RecipeManager, List<IronSpellBooksRecipe>> catalogs =
-                (Map<RecipeManager, List<IronSpellBooksRecipe>>) catalogField.get(null);
-        Map<RecipeManager, List<IronSpellBooksRecipe>> previousCatalogs = new LinkedHashMap<>(catalogs);
-        Field idsField = IronAlchemistRecipeCatalog.class.getDeclaredField("BY_ID");
-        idsField.setAccessible(true);
-        Map<ResourceLocation, IronSpellBooksRecipe> ids = (Map<ResourceLocation, IronSpellBooksRecipe>) idsField.get(null);
-        Map<ResourceLocation, IronSpellBooksRecipe> previousIds = new LinkedHashMap<>(ids);
-        catalogs.put(server.getRecipeManager(), List.of(recipe));
-        ids.put(step.recipeId(), recipe);
-        try (MockedStatic<ModRecipeHandlers> handlers = mockStatic(ModRecipeHandlers.class)) {
+        when(recipe.getId()).thenReturn(step.recipeId());
+        try (var recipes = publishVirtualRecipes(server.overworld(), List.of(recipe), Items.POTION);
+             MockedStatic<ModRecipeHandlers> handlers = mockStatic(ModRecipeHandlers.class)) {
             handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
                     .thenReturn(new ItemStack(Items.POTION));
             AsyncCraftChain chain = chain(server, List.of(step));
             assertTrue(chain.displayTarget().is(Items.POTION));
             assertTrue(chain.nextStatusSnapshot().nodes().get(0).displayOutput().is(Items.POTION));
             assertNoExecutionTarget(chain);
-        } finally {
-            catalogs.clear();
-            catalogs.putAll(previousCatalogs);
-            ids.clear();
-            ids.putAll(previousIds);
         }
     }
 

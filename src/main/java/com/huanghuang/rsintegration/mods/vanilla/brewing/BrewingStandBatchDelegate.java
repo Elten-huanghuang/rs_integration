@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla.brewing;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -51,7 +52,8 @@ public final class BrewingStandBatchDelegate extends AbstractBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         this.pos = pos;
         this.level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        this.recipe = VanillaBrewingCatalog.byId(recipeId);
+        this.recipe = VirtualRecipeCatalogs.server().published(level, recipeId)
+                instanceof VanillaBrewingRecipeDefinition brewing ? brewing : null;
         this.placed = false;
         resetObservation();
         this.placedInputs.clear();

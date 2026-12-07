@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
+import java.util.ArrayList;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Binding;
 import net.minecraft.network.chat.Component;
@@ -47,7 +52,19 @@ public final class PmmoRSModule implements IModIntegration {
         ModRecipeHandlers.register(new PmmoSalvageRecipeHandler());
     }
     @Override public void registerNetworkPackets() {}
-    @Override public void initCommon() { PmmoSalvageCatalog.refresh(); }
+    @Override
+    public void initCommon() {
+        VirtualRecipeCatalogs.server().register("pmmo salvage", 50, capture ->
+                VirtualRecipeCatalogs.entries(() -> PmmoSalvageCatalog.refresh().iterator(), recipe -> {
+                    if (!capture.seen().add(recipe.getId())) return;
+                    var output = recipe.getResultItem(RegistryAccess.EMPTY);
+                    if (output.isEmpty()) return;
+                    var entry = new Entry(recipe, ModType.byId(TYPE_ID),
+                            ResourceLocation.fromNamespaceAndPath("rs_integration", "pmmo_salvage"), true);
+                    capture.entries().computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(entry);
+                }), PmmoSalvageCatalog::invalidate, null);
+        PmmoSalvageCatalog.refresh();
+    }
 
     private static Preview salvagePreview(Binding binding) {
         if (!(binding.recipe() instanceof PmmoSalvageRecipeWrapper salvage)) return Preview.info(List.of());

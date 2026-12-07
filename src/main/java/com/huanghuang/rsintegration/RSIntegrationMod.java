@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration;
 
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
+import com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapRecipeResolver;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 // Campfire (no GUI)
@@ -531,6 +535,8 @@ public final class RSIntegrationMod {
 
     private void onCommonSetup(final FMLCommonSetupEvent event) {
         event.enqueueWork(() -> CraftingHelper.register(new UnifiedDiskEnabledCondition.Serializer()));
+        VanillaBrewingCatalog.registerCatalog(VirtualRecipeCatalogs.server());
+        FluidContainerCatalog.registerCatalog(VirtualRecipeCatalogs.server());
         StorageBackendLoadResult rsBackend = STORAGE_BACKENDS.load(
                 StorageBackendDescriptors.REFINED_STORAGE);
         if (rsBackend.loaded()) {
@@ -618,6 +624,7 @@ public final class RSIntegrationMod {
 
         // --- CrabbersDelight Crab Trap (loot-table driven, needs dedicated delegate) ---
         if (ModList.get().isLoaded("crabbersdelight")) {
+            CrabTrapRecipeResolver.registerLookup(VirtualRecipeCatalogs.server());
             ModType.register("crabbersdelight",
                     new String[]{
                             "com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapLootWrapper"
