@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeInputRepair;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -215,13 +218,13 @@ final class StepExecutor {
             }
         }
         if (broken) {
-            List<ItemStack> repaired = CraftingResolver.getRepairedInputStacks(
+            List<ItemStack> repaired = RecipeInputRepair.getRepairedInputStacks(
                     entry.recipe(), ctx.level.registryAccess());
             if (!repaired.isEmpty()) {
                 specs = new ArrayList<>();
                 for (ItemStack input : repaired) {
                     specs.add(new IngredientSpec(
-                            CraftingResolver.ingredientOf(input, input.hasTag()), input.getCount()));
+                            RecipeIngredients.ingredientOf(input, input.hasTag()), input.getCount()));
                 }
             }
         }
@@ -288,7 +291,7 @@ final class StepExecutor {
                     entry.recipe().getId(), handler != null ? handler.getClass().getSimpleName() : "null");
         }
         // Preserve exact hidden outputs, but leave runtime-derived NBT open.
-        result = CraftingResolver.resolveDeclaredOutput(entry.recipe(), result);
+        result = RecipeOutputIdentity.resolveDeclaredOutput(entry.recipe(), result);
         if (plannedBladeOutput != null) result = plannedBladeOutput;
         // Smithing recipes copy the base item's NBT at assemble-time. The
         // static result is tagless, so restore the exact demanded variant for
@@ -296,7 +299,7 @@ final class StepExecutor {
         if (demandedOutput != null && !demandedOutput.isEmpty()) {
             result = CandidateEngine.inheritSmithingBaseTag(
                     entry.recipe(), result,
-                    CraftingResolver.ingredientOf(demandedOutput, demandedOutput.hasTag()));
+                    RecipeIngredients.ingredientOf(demandedOutput, demandedOutput.hasTag()));
         }
         result = MinersDelightCopperPotSupport.adaptResult(entry.modType(), result);
         boolean targeted = handler != null && demandedOutput != null && !demandedOutput.isEmpty()
@@ -539,7 +542,7 @@ final class StepExecutor {
                     return;
                 }
                 Candidate candidate = candidates.next();
-                Ingredient fresh = CraftingResolver.ingredientOf(candidate.tool(), strictNbt);
+                Ingredient fresh = RecipeIngredients.ingredientOf(candidate.tool(), strictNbt);
                 List<ResolutionContext.SupplySlice> picked = new ArrayList<>();
                 ctx.beginUndo();
                 edges.beginUndo();
@@ -624,7 +627,7 @@ final class StepExecutor {
         if (variants.size() <= 1) {
             Ingredient selected = variants.isEmpty()
                     ? ingredient
-                    : CraftingResolver.ingredientOf(variants.get(0), strictNbt);
+                    : RecipeIngredients.ingredientOf(variants.get(0), strictNbt);
             CraftingResolver.ensureIngredient(selected, quantity, ctx, depth, edges, port, consumedOut,
                     stack, resolved -> stack.complete(done, resolved ? selected : null));
             return;
@@ -635,7 +638,7 @@ final class StepExecutor {
         Map<ItemStack, Long> availableByVariant = new LinkedHashMap<>();
         for (ItemStack variant : variants) {
             availableByVariant.put(variant, ctx.countMatching(
-                    CraftingResolver.ingredientOf(variant, strictNbt)));
+                    RecipeIngredients.ingredientOf(variant, strictNbt)));
         }
         // 库存多的变体优先；不足整槽时也先补已有变体的缺口，软偏好仅用于同库存量。
         variants.sort(Comparator.comparingLong((ItemStack item) -> availableByVariant.get(item))
@@ -676,7 +679,7 @@ final class StepExecutor {
             private void tryVariant(ItemStack variant) {
             // A tagged display candidate does not make a vanilla Ingredient strict.
             // Preserve the source predicate when locking one physical machine slot.
-            Ingredient selected = CraftingResolver.ingredientOf(variant, strictNbt);
+            Ingredient selected = RecipeIngredients.ingredientOf(variant, strictNbt);
             List<ResolutionContext.SupplySlice> consumed = new ArrayList<>();
             int variantMissingStart = ctx.missingCount();
             ctx.beginUndo();

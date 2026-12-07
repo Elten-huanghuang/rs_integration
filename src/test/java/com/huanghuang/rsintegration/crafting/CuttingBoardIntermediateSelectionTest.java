@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -181,7 +182,7 @@ class CuttingBoardIntermediateSelectionTest extends BootstrapTest {
             CraftPlanGraph graph = terminal ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
                     List.of(new ScaledIngredientSpec(tools, 64L, InputConsumption.durability(1))),
                     available, level, player, null, missing, Map.of(), false, 10_000,
-                    new CraftingResolver.ActiveRootRecipe(cutting.getId(),
+                    new ActiveRootRecipe(cutting.getId(),
                             new ItemStack(Items.AMETHYST_SHARD, 4), 64), Map.of())
                     : CraftingResolver.resolveGraphForSpecsWithTypes(
                     List.of(new IngredientSpec(Ingredient.of(Items.AMETHYST_SHARD), requestedShards)),

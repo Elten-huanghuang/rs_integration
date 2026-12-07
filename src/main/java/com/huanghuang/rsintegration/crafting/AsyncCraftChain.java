@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -1339,7 +1340,7 @@ public final class AsyncCraftChain {
         var job = CraftingResolver.startSupplementalGraph(
                 MaterialLocks.narrowSpecs(node.recipeId(), round.missing(), supplementalMaterialLocks),
                 usable, player.serverLevel(), player, storageEndpoint, missing, unfinishedRecipes(),
-                supplementalForcedRecipes, supplementalMaterialLocks, new CraftingResolver.ActiveRootRecipe(
+                supplementalForcedRecipes, supplementalMaterialLocks, new ActiveRootRecipe(
                         node.recipeId(), graphNodeTargetOutput(node)), craftId);
         return new SupplementalSearch(round, job, missing);
     }

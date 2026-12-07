@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -256,7 +257,7 @@ public final class SelfAmplifyingRecipePolicy {
 
     /** 与规划端共用精确材料谓词，不能把标签中的同类候选误当成复制种子。 */
     public static boolean isSelfInput(Ingredient ingredient, ItemStack output) {
-        return CraftingResolver.consumesOutput(ingredient, output);
+        return RecipeIngredients.consumesOutput(ingredient, output);
     }
 
     private static long selfConsumed(List<IngredientRef> inputs, MaterialRef output) {

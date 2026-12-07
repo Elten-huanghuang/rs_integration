@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.recipe;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipeHandler;
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
@@ -445,7 +445,7 @@ public final class ModRecipeHandlers {
         if (!outputs.isEmpty()) {
             // 全量产物可能包含主产物；调用方已单独计入主产物。
             try {
-                ItemStack primary = CraftingResolver.resolveDeclaredOutput(
+                ItemStack primary = RecipeOutputIdentity.resolveDeclaredOutput(
                         recipe, tryGetUncachedResultItem(recipe, access));
                 appendSecondaryStacks(outputs, primary, results);
             } catch (RuntimeException failure) {

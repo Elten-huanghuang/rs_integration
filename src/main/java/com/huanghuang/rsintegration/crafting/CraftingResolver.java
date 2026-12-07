@@ -1,14 +1,13 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
 import com.huanghuang.rsintegration.crafting.planning.FrozenRecipeBranch;
-import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
@@ -41,7 +40,6 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -53,13 +51,10 @@ import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.Items;
@@ -72,28 +67,19 @@ import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
+import static com.huanghuang.rsintegration.crafting.availability.RevalidationStock.captureRevalidationStock;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.consumesOutput;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.ingredientOf;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeInputRepair.getRepairedInputStacks;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeInputRepair.isIngredientDataBroken;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity.resolveDeclaredOutput;
+import static com.huanghuang.rsintegration.crafting.support.StockStacks.stacksFromKeyedCounts;
 import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractCraftingIngredientSpecs;
 import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractIngredientSpecs;
 import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs;
 
 public final class CraftingResolver {
 
-    /** The terminal recipe currently consuming the roots being resolved. */
-    public record ActiveRootRecipe(ResourceLocation recipeId, ItemStack output, int durabilityOperations) {
-        public ActiveRootRecipe(ResourceLocation recipeId, ItemStack output) {
-            this(recipeId, output, 0);
-        }
-
-        public ActiveRootRecipe {
-            Objects.requireNonNull(recipeId, "recipeId");
-            output = Objects.requireNonNull(output, "output").copy();
-        }
-
-        @Override
-        public ItemStack output() {
-            return output.copy();
-        }
-    }
     /** Synthetic async step: let Enigmatic Legacy taint an Earth Heart in the
      * player's inventory, then return that exact instance to the chain. */
     public static final ResourceLocation TAINT_EARTH_HEART_STEP =
@@ -117,16 +103,7 @@ public final class CraftingResolver {
         return !ctx.timedOut() && ctx.ensureCalls < maxEnsureCalls();
     }
 
-    /** 缓存隐藏产物，避免遍历候选时反复扫描配方字段。 */
-    private static final ConcurrentHashMap<ResourceLocation, ItemStack>
-            HIDDEN_OUTPUT_CACHE = new ConcurrentHashMap<>();
-
     private CraftingResolver() {}
-
-    /** 配方重载后丢弃按配方 ID 缓存的隐藏产物。 */
-    public static void clearHiddenOutputCache() {
-        HIDDEN_OUTPUT_CACHE.clear();
-    }
 
     public static List<ResourceLocation> resolveStepsForStacks(
             List<ItemStack> needed,
@@ -450,17 +427,6 @@ public final class CraftingResolver {
         return startRootResolution(needed, availableKeyed, level, player, storageEndpoint, missingOut,
                 forcedOverrides, bestEffort, singleVariantRoots, timeoutMs, activeRoot,
                 materialLocks, preferences.excludedRecipes(), preferences, false, extensionStock, null).finishSynchronously();
-    }
-
-    public static StockSnapshot captureRevalidationStock(
-            ServerPlayer player, @Nullable CraftStorageEndpoint endpoint, PlanningPreferences preferences,
-            @Nullable ResourceLocation recipeId) {
-        var selected = MaterialSourceSelection.fromMask(
-                MaterialSourceSelection.current().mask() & preferences.materialSources().mask());
-        if (!RegisteredMaterialSources.hasEnabled(selected)) return StockSnapshot.EMPTY;
-        var plan = recipeId == null ? null : new RSICraftingMaterialSources.Plan(recipeId, 0L);
-        return RegisteredMaterialSources.capture(player, endpoint, selected, Set.of(),
-                RSICraftingMaterialSources.Phase.REVALIDATE, plan, null);
     }
 
     private static TypedPreview startRootResolution(
@@ -2103,27 +2069,6 @@ public final class CraftingResolver {
         return selfConsumed;
     }
 
-    /**
-     * 只有输入标签的全部可选物都是该输出时，才视为自消耗。
-     * 例如 forge:seeds 同时包含 magebloom_crop 和普通种子，
-     * seed -> magebloom_crop 不是净收益为零的循环。
-     */
-    static boolean consumesOutput(Ingredient ingredient, ItemStack output) {
-        if (ingredient == null || ingredient.isEmpty()
-                || output == null || output.isEmpty()) return false;
-        if (!IngredientMatcher.hasCompleteItemList(ingredient)) {
-            return IngredientMatcher.test(ingredient, output);
-        }
-        int candidates = 0;
-        for (ItemStack template : ingredient.getItems()) {
-            if (template.isEmpty()) continue;
-            candidates++;
-            if (template.getItem() != output.getItem()) return false;
-        }
-        // 仅同物品的候选需要继续核验流体或 NBT；不同物品不可能形成必然自消耗。
-        return candidates > 0 && IngredientMatcher.test(ingredient, output);
-    }
-
     private static List<IngredientSpec> recipeSpecs(RecipeIndex.Entry entry, @Nullable RegistryAccess access,
                                                      @Nullable ResolutionContext ctx) {
         List<IngredientSpec> specs = ctx == null
@@ -2131,26 +2076,6 @@ public final class CraftingResolver {
                 : ctx.declaredRecursiveInputs(entry);
         return MinersDelightCopperPotSupport.adaptIngredientSpecs(
                 entry.modType(), specs, entry.recipe(), access);
-    }
-
-    public static List<ItemStack> stacksFromKeyedCounts(Map<StackKey, ? extends Number> counts) {
-        List<ItemStack> list = new ArrayList<>();
-        for (var entry : counts.entrySet()) {
-            long remaining = Math.max(0L, entry.getValue().longValue());
-            while (remaining > 0L) {
-                int count = SaturatingLongMath.clampToInt(remaining);
-                StackKey key = entry.getKey();
-                ItemStack stack = new ItemStack(key.item(), count);
-                if (key.tag() != null) {
-                    try {
-                        stack.setTag(TagParser.parseTag(key.tag()));
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] NBT parse failed", e); }
-                }
-                list.add(stack);
-                remaining -= count;
-            }
-        }
-        return list;
     }
 
     private static Map<ResourceLocation, ResourceLocation> buildPreferredRecipes(Level level) {
@@ -2244,153 +2169,6 @@ public final class CraftingResolver {
     public record TraceEntry(ResourceLocation recipeId, ModType modType, int score,
                               boolean skipped, String reason) {}
 
-    // ── Hidden NBT output extraction ──────────────────────────────────
-    //
-    // Some mods (TACZ, Applied Armorer) have getResultItem() return a bare
-    // item without NBT while the real crafted output (with AttachmentId etc.)
-    // lives in a private ItemStack field.  Scan every ItemStack field on
-    // the recipe class and return the first one that carries NBT — that is
-    // almost certainly the real output the mod author intended.
-
-    public static ItemStack extractHiddenOutput(Recipe<?> recipe) {
-        return extractHiddenOutput(recipe, ItemStack.EMPTY);
-    }
-
-    /**
-     * @param visibleResult 该配方对外的可见产物；非空时只接受与它同物品的隐藏栈，
-     *                      避免把材料/支付物这类同样带 NBT 的字段误当成产物。
-     */
-    public static ItemStack extractHiddenOutput(Recipe<?> recipe, ItemStack visibleResult) {
-        ResourceLocation id = recipe.getId();
-        boolean identityKnown = visibleResult != null && !visibleResult.isEmpty();
-        ItemStack cached = HIDDEN_OUTPUT_CACHE.get(id);
-        if (cached != null) {
-            // 缓存里的值只有在物品与可见产物一致时才是真产物。
-            if (cached.isEmpty() || !identityKnown
-                    || cached.getItem() == visibleResult.getItem()) {
-                return cached.copy();
-            }
-        }
-
-        Class<?> clazz = recipe.getClass();
-        while (clazz != null && clazz != Object.class) {
-            for (Field f : clazz.getDeclaredFields()) {
-                if (f.getType() != ItemStack.class) continue;
-                f.setAccessible(true);
-                try {
-                    ItemStack stack = (ItemStack) f.get(recipe);
-                    if (stack != null && !stack.isEmpty() && stack.hasTag()
-                            && (!identityKnown || stack.getItem() == visibleResult.getItem())) {
-                        ItemStack result = stack.copy();
-                        HIDDEN_OUTPUT_CACHE.put(id, result.copy());
-                        return result;
-                    }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Resolver] reflection read failed", e); }
-            }
-            clazz = clazz.getSuperclass();
-        }
-        // Cache negative result too so we don't re-scan recipes with no hidden output
-        HIDDEN_OUTPUT_CACHE.put(id, ItemStack.EMPTY);
-        return ItemStack.EMPTY;
-    }
-
-    /** Output identity used by planning; runtime-derived NBT remains unspecified. */
-    public static ItemStack resolveDeclaredOutput(Recipe<?> recipe, ItemStack staticResult) {
-        return resolveDeclaredOutput(recipe, staticResult,
-                ModRecipeHandlers.claimFor(recipe).winner());
-    }
-
-    static ItemStack resolveDeclaredOutput(
-            Recipe<?> recipe, ItemStack staticResult,
-            @Nullable ModRecipeHandler handler) {
-        if (staticResult.isEmpty()) return ItemStack.EMPTY;
-        if (handler != null && handler.hasRuntimeDependentPrimaryNbt(recipe)) {
-            ItemStack dynamic = staticResult.copy();
-            dynamic.setTag(null);
-            return dynamic;
-        }
-        // 虚拟交换配方（市场交易等）的产物就是字段里写死的可见结果，支付物同样以
-        // ItemStack 字段保存；反射扫描会把支付物当成“隐藏产物”（例如把护手当成
-        // 探险家指南针），导致节点声明的产物与实际产出不符，执行时必然报
-        // OUTPUT_MISSING。这类配方的产物是权威的，直接使用可见结果。
-        if (!staticResult.hasTag() && !(recipe instanceof VirtualExchangeRecipe)) {
-            ItemStack hidden = extractHiddenOutput(recipe, staticResult);
-            if (!hidden.isEmpty()) return hidden;
-        }
-        return staticResult.copy();
-    }
-
-    // ── Broken ingredient repair ───────────────────────────────────
-    //
-    // Some mods (TACZ, Applied Armorer) implement getIngredients() by
-    // returning bare items without NBT or even AIR placeholders, while
-    // the real ingredient data lives in private fields.  When the
-    // standard extraction path produces garbage, these helpers detect
-    // it and fall back to reflection-based field scanning.
-
-    private static boolean isIngredientDataBroken(List<IngredientSpec> specs) {
-        if (specs == null || specs.isEmpty()) return true;
-        for (IngredientSpec spec : specs) {
-            if (spec.isEmpty()) continue;
-            for (ItemStack stack : spec.ingredient().getItems()) {
-                if (stack.isEmpty()) continue;
-                if (stack.getItem() == Items.AIR) return true;
-                ResourceLocation rl = ForgeRegistries.ITEMS.getKey(stack.getItem());
-                if (rl != null && !stack.hasTag()) {
-                    String ns = rl.getNamespace();
-                    if ("tacz".equals(ns) || "applied_armorer".equals(ns)) return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Extract real ingredient stacks from a recipe whose standard
-     * {@code getIngredients()} / {@code extractIngredientSpecs()} path
-     * returned broken data.  Scans private {@code ItemStack} and
-     * {@code List<ItemStack>} fields, skipping fields that match the
-     * recipe output.
-     */
-    public static List<ItemStack> getRepairedInputStacks(Recipe<?> recipe, RegistryAccess access) {
-        ItemStack output = ModRecipeHandlers.tryGetResultItem(recipe, access);
-        output = resolveDeclaredOutput(recipe, output);
-
-        List<ItemStack> repaired = new ArrayList<>();
-        Class<?> clazz = recipe.getClass();
-
-        while (clazz != null && clazz != Object.class) {
-            for (Field f : clazz.getDeclaredFields()) {
-                String name = f.getName().toLowerCase(Locale.ROOT);
-                if (name.contains("out") || name.contains("result")) continue;
-
-                f.setAccessible(true);
-                try {
-                    Object val = f.get(recipe);
-                    if (val instanceof ItemStack stack) {
-                        if (!stack.isEmpty() && stack.getItem() != Items.AIR) {
-                            if (!MaterialMatcher.equivalentRuntimeFragment(stack, output)) {
-                                repaired.add(stack.copy());
-                            }
-                        }
-                    } else if (val instanceof List<?> list) {
-                        for (Object elem : list) {
-                            if (elem instanceof ItemStack stack) {
-                                if (!stack.isEmpty() && stack.getItem() != Items.AIR) {
-                                    if (!MaterialMatcher.equivalentRuntimeFragment(stack, output)) {
-                                        repaired.add(stack.copy());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Resolver] reflection read failed", e); }
-            }
-            clazz = clazz.getSuperclass();
-        }
-        return repaired;
-    }
-
     // ── Trace ──────────────────────────────────────────────────────
 
     public static List<TraceEntry> traceCandidates(Ingredient ingredient,
@@ -2412,20 +2190,6 @@ public final class CraftingResolver {
             out.add(new TraceEntry(d.recipeId(), d.modType(), d.score(), d.skipped(), d.skipReason()));
         }
         return out;
-    }
-
-    static Ingredient ingredientOf(ItemStack stack) {
-        return ingredientOf(stack, false);
-    }
-
-    static Ingredient ingredientOf(ItemStack stack, boolean strictNbt) {
-        if (strictNbt && stack.hasTag()) {
-            return StrictNBTIngredient.of(stack.copy());
-        }
-        if (stack.hasTag()) {
-            return Ingredient.of(new ItemStack(stack.getItem()));
-        }
-        return Ingredient.of(stack);
     }
 
     /** Tracks directed conversion edges (StackKey → StackKey) with transactional undo/redo.

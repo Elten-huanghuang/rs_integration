@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
@@ -254,11 +256,11 @@ final class CraftExecutionRequestService {
                     ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
                             specs, available, player.serverLevel(), player, storageEndpoint, missing,
                             forcedOverrides, true, typedResolverBudgetMs(),
-                            new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput), materialLocks)
+                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks)
                     : CraftingResolver.resolveGraphForScaledSpecsWithTypes(
                             specs, available, player.serverLevel(), player, storageEndpoint, missing,
                             forcedOverrides, true, typedResolverBudgetMs(),
-                            new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput), materialLocks);
+                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks);
         } catch (CraftingPlanningTimeoutException timeout) {
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.preparation.failed", recipeId.toString()));
@@ -703,7 +705,7 @@ final class CraftExecutionRequestService {
                 }
                 Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
                 logExecutionAvailability(recipeId, avail);
-                var activeRoot = new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput,
+                var activeRoot = new ActiveRootRecipe(recipeId, recipeOutput,
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
                 // Physical recipes are fully represented by immutable values.
                 // Queue dependency planning before the bounded typed resolver.
@@ -721,7 +723,7 @@ final class CraftExecutionRequestService {
                 try {
                     inputGraph = null;
                     if (capturedStock == null) {
-                        capturedStock = CraftingResolver.captureRevalidationStock(
+                        capturedStock = RevalidationStock.captureRevalidationStock(
                                 player, storageEndpoint, safePreferences, recipeId);
                     }
                     for (int attempt = 0; attempt < 2; attempt++) {
@@ -815,13 +817,13 @@ final class CraftExecutionRequestService {
             CraftPlanGraph inputGraph;
             try {
                 if (capturedStock == null) {
-                    capturedStock = CraftingResolver.captureRevalidationStock(
+                    capturedStock = RevalidationStock.captureRevalidationStock(
                             player, storageEndpoint, safePreferences, recipeId);
                 }
                 inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
                         graphSpecs, available, player.serverLevel(), player, storageEndpoint,
                         graphMissing, null, false, false, typedResolverBudgetMs(),
-                        new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput),
+                        new ActiveRootRecipe(recipeId, recipeOutput),
                         materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
                 if (!typedGraphOnly && safePreferences.isEmpty()
@@ -884,14 +886,14 @@ final class CraftExecutionRequestService {
             CraftPlanGraph inputGraph;
             try {
                 if (capturedStock == null) {
-                    capturedStock = CraftingResolver.captureRevalidationStock(
+                    capturedStock = RevalidationStock.captureRevalidationStock(
                             player, storageEndpoint, safePreferences, recipeId);
                 }
                 inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
                         scaledSpecs, avail, player.serverLevel(),
                         player, storageEndpoint, missingCheck, forcedOverrides, false, false,
                         typedResolverBudgetMs(),
-                        new CraftingResolver.ActiveRootRecipe(recipeId, recipeOutput),
+                        new ActiveRootRecipe(recipeId, recipeOutput),
                         materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
                 if (!typedGraphOnly && materialLocks.isEmpty()
@@ -1001,7 +1003,7 @@ final class CraftExecutionRequestService {
                 CraftPlanGraph smithingInputGraph;
                 try {
                     if (capturedStock == null) {
-                        capturedStock = CraftingResolver.captureRevalidationStock(
+                        capturedStock = RevalidationStock.captureRevalidationStock(
                                 player, storageEndpoint, safePreferences, recipeId);
                     }
                     smithingInputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(

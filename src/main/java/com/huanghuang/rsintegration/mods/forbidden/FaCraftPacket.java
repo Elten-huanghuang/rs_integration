@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.support.StockStacks;
 import com.huanghuang.rsintegration.crafting.FlatCraftExecutor;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
@@ -248,7 +249,7 @@ public final class FaCraftPacket {
 
         // Try auto-crafting if items are missing
         if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
-            List<ItemStack> allAvailable = CraftingResolver.stacksFromKeyedCounts(available);
+            List<ItemStack> allAvailable = StockStacks.stacksFromKeyedCounts(available);
             List<String> missing = new ArrayList<>();
             List<ResourceLocation> autoSteps = CraftingResolver.resolveStepsForStacks(needed, allAvailable, level, missing);
 

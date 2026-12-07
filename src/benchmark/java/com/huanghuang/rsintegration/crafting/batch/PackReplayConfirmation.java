@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -56,7 +57,7 @@ public final class PackReplayConfirmation {
 
     public static CraftingResolver.TypedPreview start(RouteEvidence evidence, PlanningSnapshot snapshot, PlanRequestService requests,
             Executor server, IntSupplier tick, List<ScaledIngredientSpec> roots, Level level, ServerPlayer player,
-            List<String> missing, int timeout, CraftingResolver.ActiveRootRecipe root, UnaryOperator<MaterialRef> outputAlias) {
+            List<String> missing, int timeout, ActiveRootRecipe root, UnaryOperator<MaterialRef> outputAlias) {
         var route = CraftPlanDecisionRules.completedRoute(snapshot, false, true, evidence.inspection(),
                 evidence.pure(), evidence.coverage(), Set.of(), false);
         if (route.action() != CraftPlanDecisionRules.PlannerAction.RUN_TYPED) {

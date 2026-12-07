@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -330,7 +331,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                                 List<ScaledIngredientSpec> needed, RecipeNode target) {
         ItemStack output = aliases.get(target.output());
         var job = CraftingResolver.startTypedPreview(needed, stock, level, player, null, new ArrayList<>(),
-                forced, true, 80, new CraftingResolver.ActiveRootRecipe(target.recipeId(), output),
+                forced, true, 80, new ActiveRootRecipe(target.recipeId(), output),
                 Map.of(), PlanningPreferences.empty());
         job.profileReplayMaterials(this::profileMaterialId);
         long longest = 0;
@@ -392,7 +393,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
         abilityChecks = 0;
         int stepBudget = RSIntegrationConfig.CRAFTING_MAX_STEPS.get();
         List<String> missing = new ArrayList<>();
-        var activeRoot = new CraftingResolver.ActiveRootRecipe(target.recipeId(), aliases.get(target.output()));
+        var activeRoot = new ActiveRootRecipe(target.recipeId(), aliases.get(target.output()));
         long requestStart = System.nanoTime();
         var evidence = hybrid ? routeEvidence.apply(proofEnabled) : null;
         String mode = !hybrid ? "typed" : Boolean.getBoolean("rsi.replay.skipPure") ? "manual_skip"
@@ -418,7 +419,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                     return alias == null ? material : ImmutableRecipeGraphProjector.material(alias, true);
                 })
                 : CraftingResolver.startTypedPreview(needed, stock, level, player, null, missing, forced,
-                true, activeBudgetMs, new CraftingResolver.ActiveRootRecipe(target.recipeId(), aliases.get(target.output())),
+                true, activeBudgetMs, new ActiveRootRecipe(target.recipeId(), aliases.get(target.output())),
                 Map.of(), PlanningPreferences.empty());
         job.profileReplayMaterials(this::profileMaterialId);
         ReplaySliceTimes times = new ReplaySliceTimes(job, compatMode);

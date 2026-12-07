@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 // Campfire (no GUI)
 import com.huanghuang.rsintegration.mods.sophisticatedbackpacks.SophisticatedBackpacksItems;
@@ -91,7 +92,6 @@ import com.huanghuang.rsintegration.feature.ftbquests.FtbQuestCuriosScanEvents;
 import com.huanghuang.rsintegration.feature.ftbquests.StorageQuestScanService;
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.crafting.external.ExternalOperationRecoveryService;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -938,7 +938,7 @@ public final class RSIntegrationMod {
         // 数据包重载时清理配方结果缓存，避免沿用旧配方的产物。
         MinecraftForge.EVENT_BUS.addListener((AddReloadListenerEvent e) -> {
             ModRecipeHandlers.clearResultCaches();
-            CraftingResolver.clearHiddenOutputCache();
+            RecipeOutputIdentity.clearHiddenOutputCache();
             CraftPlanningRevision.bump();
             RecipeIndex.invalidate();
         });

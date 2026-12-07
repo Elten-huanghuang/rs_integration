@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -147,7 +149,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
                 gold, List.of(new RegisteredMaterialSources.Stock(source, gold, pool, BigInteger.ONE, 1))));
         var selection = new MaterialSourceSelection(false, false, true);
         var preferences = PlanningPreferences.empty();
-        var target = new CraftingResolver.ActiveRootRecipe(ResourceLocation.parse("test:target"),
+        var target = new ActiveRootRecipe(ResourceLocation.parse("test:target"),
                 new ItemStack(Items.COMPASS));
         var ironDemand = ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1), 1);
         var goldDemand = ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.GOLD_INGOT), 1), 1);
@@ -161,7 +163,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
             var context = new RSICraftingMaterialSources.Plan(target.recipeId(), 0L);
             sources.when(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
                     RSICraftingMaterialSources.Phase.REVALIDATE, context, null)).thenReturn(quotes);
-            var captured = CraftingResolver.captureRevalidationStock(player, null, preferences, target.recipeId());
+            var captured = RevalidationStock.captureRevalidationStock(player, null, preferences, target.recipeId());
             var missing = new ArrayList<String>();
             var graph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(roots, physical, level, player,
                     null, missing, null, false, false, 10_000, target, Map.of(), preferences, captured);
@@ -192,7 +194,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
         var goldOffer = List.of(new RegisteredMaterialSources.Stock(source, gold, pool, BigInteger.ONE, 1));
         var roots = List.of(ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.COMPASS), 1), 1));
         var physical = Map.of(new StackKey(Items.RAW_IRON, null), 1L);
-        var target = new CraftingResolver.ActiveRootRecipe(ResourceLocation.parse("test:terminal"),
+        var target = new ActiveRootRecipe(ResourceLocation.parse("test:terminal"),
                 new ItemStack(Items.CLOCK));
         try (var index = mockStatic(RecipeIndex.class)) {
             index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(

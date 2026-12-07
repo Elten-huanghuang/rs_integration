@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
@@ -823,7 +824,7 @@ final class CraftPlanningApplicationService {
             PlanningSnapshot snapshot, PlanRequestService requests, Executor server, IntSupplier tick,
             Function<Set<Item>, Map<StackKey, Long>> readStock, List<ScaledIngredientSpec> roots, Level level,
             ServerPlayer player, CraftStorageEndpoint endpoint, List<String> missing, boolean physical,
-            int timeout, CraftingResolver.ActiveRootRecipe activeRoot, Map<String, ItemStack> locks,
+            int timeout, ActiveRootRecipe activeRoot, Map<String, ItemStack> locks,
             CheckedRecipeBranches checkedBranches) {
         // 同一 tick 内共享精确物品的只读库存探针。账本中的中间产物没有对应的实物扣款。
         var validate = new CraftingResolver.BranchStockValidator() {
@@ -1790,7 +1791,7 @@ final class CraftPlanningApplicationService {
                 PlanningSnapshot typedSnapshot = planningSnapshot;
                 var level = player.serverLevel();
                 var bindingFingerprint = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
-                var activeRoot = new CraftingResolver.ActiveRootRecipe(recipeId, targetOutput,
+                var activeRoot = new ActiveRootRecipe(recipeId, targetOutput,
                         cuttingBoard ? repeatCount : 0);
                 List<TypedRootKey> rootKeys = typedRootKeys(recursiveRecipeSpecs);
                 CheckedRecipeBranches checkedBranches = matchesRoutedSnapshot && !extensionPlanning

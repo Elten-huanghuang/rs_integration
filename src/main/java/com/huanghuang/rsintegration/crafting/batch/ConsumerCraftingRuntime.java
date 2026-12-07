@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
@@ -1293,8 +1294,8 @@ public final class ConsumerCraftingRuntime {
         List<String> missing = new ArrayList<>();
         CraftPlanGraph graph;
         try {
-            CraftingResolver.ActiveRootRecipe activeRoot =
-                    new CraftingResolver.ActiveRootRecipe(
+            ActiveRootRecipe activeRoot =
+                    new ActiveRootRecipe(
                             key.recipeId(), target,
                             FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? executions : 0);
             int timeout = 30_000;

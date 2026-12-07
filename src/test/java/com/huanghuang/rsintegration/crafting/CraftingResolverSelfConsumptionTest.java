@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
@@ -38,7 +39,7 @@ class CraftingResolverSelfConsumptionTest extends BootstrapTest {
     void outputInBroadTagIsNotTreatedAsSelfConsumption() {
         Ingredient seeds = Ingredient.of(Items.WHEAT_SEEDS, Items.BEETROOT_SEEDS);
 
-        assertFalse(CraftingResolver.consumesOutput(
+        assertFalse(RecipeIngredients.consumesOutput(
                 seeds, new ItemStack(Items.WHEAT_SEEDS)));
     }
 
@@ -46,7 +47,7 @@ class CraftingResolverSelfConsumptionTest extends BootstrapTest {
     void exactOutputInputRemainsSelfConsumption() {
         Ingredient seeds = Ingredient.of(Items.WHEAT_SEEDS);
 
-        assertTrue(CraftingResolver.consumesOutput(
+        assertTrue(RecipeIngredients.consumesOutput(
                 seeds, new ItemStack(Items.WHEAT_SEEDS)));
     }
 
@@ -55,9 +56,9 @@ class CraftingResolverSelfConsumptionTest extends BootstrapTest {
         ItemStack copper = fluidToken("embers:molten_copper", 2);
         ItemStack dawnstone = fluidToken("embers:molten_dawnstone", 4);
 
-        assertFalse(CraftingResolver.consumesOutput(
+        assertFalse(RecipeIngredients.consumesOutput(
                 StrictNBTIngredient.of(copper), dawnstone));
-        assertFalse(CraftingResolver.consumesOutput(
+        assertFalse(RecipeIngredients.consumesOutput(
                 PartialNBTIngredient.of(copper.getItem(), copper.getTag()), dawnstone));
     }
 
@@ -65,7 +66,7 @@ class CraftingResolverSelfConsumptionTest extends BootstrapTest {
     void sameFluidTokenRemainsSelfConsumptionRegardlessOfQuantity() {
         ItemStack dawnstone = fluidToken("embers:molten_dawnstone", 1);
 
-        assertTrue(CraftingResolver.consumesOutput(
+        assertTrue(RecipeIngredients.consumesOutput(
                 StrictNBTIngredient.of(dawnstone), dawnstone.copyWithCount(4)));
     }
 
@@ -74,7 +75,7 @@ class CraftingResolverSelfConsumptionTest extends BootstrapTest {
         ItemStack copper = fluidToken("embers:molten_copper", 1);
         ItemStack dawnstone = fluidToken("embers:molten_dawnstone", 4);
 
-        assertTrue(CraftingResolver.consumesOutput(Ingredient.of(copper), dawnstone));
+        assertTrue(RecipeIngredients.consumesOutput(Ingredient.of(copper), dawnstone));
     }
 
     @Test

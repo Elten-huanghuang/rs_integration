@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
@@ -163,12 +164,12 @@ class TypedPlanningPreferencesTest extends BootstrapTest {
 
         assertEquals(exact, context.preferredRecipeFor(tagged));
         assertEquals(fallback, context.preferredRecipeFor(other));
-        assertEquals(exact, context.forcedRecipeFor(CraftingResolver.ingredientOf(tagged, true)));
-        assertEquals(fallback, context.forcedRecipeFor(CraftingResolver.ingredientOf(other, true)));
+        assertEquals(exact, context.forcedRecipeFor(RecipeIngredients.ingredientOf(tagged, true)));
+        assertEquals(fallback, context.forcedRecipeFor(RecipeIngredients.ingredientOf(other, true)));
 
         var itemRoutes = Map.of(item, fallback);
         var generic = new ResolutionContext(null, Map.of(), List.of(), itemRoutes, itemRoutes);
         assertEquals(fallback, generic.preferredRecipeFor(tagged));
-        assertEquals(fallback, generic.forcedRecipeFor(CraftingResolver.ingredientOf(tagged, true)));
+        assertEquals(fallback, generic.forcedRecipeFor(RecipeIngredients.ingredientOf(tagged, true)));
     }
 }

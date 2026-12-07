@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -7,7 +8,6 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -243,7 +243,7 @@ final class CraftPureExecutionPlanner {
         BlockPos effectivePosition = position != null ? position : player.blockPosition();
         StorageReference selectedReference = storageEndpoint.session().reference();
         var capturedStock = physical.snapshotSuccessful()
-                ? CraftingResolver.captureRevalidationStock(player, storageEndpoint, PlanningPreferences.empty(), recipeId)
+                ? RevalidationStock.captureRevalidationStock(player, storageEndpoint, PlanningPreferences.empty(), recipeId)
                 : null;
         PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(
                 player.getUUID(), 0L, recipeId, available,

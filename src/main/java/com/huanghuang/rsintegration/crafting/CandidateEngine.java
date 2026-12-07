@@ -591,7 +591,7 @@ final class CandidateEngine {
 
     static boolean safeFrozenGrid(RecipeIndex.Entry entry, ItemStack output, ResolutionContext ctx) {
         if (!(entry.recipe() instanceof CraftingRecipe grid) || !routeStillAvailable(entry, ctx)) return false;
-        Ingredient exact = CraftingResolver.ingredientOf(output, output.hasTag());
+        Ingredient exact = RecipeIngredients.ingredientOf(output, output.hasTag());
         return !variantGuardEnabled() || !NonProductiveTagConversionGuard.shouldSkip(exact, grid, output)
                 && !ctx.shouldSkipActiveConversion(grid, output);
     }

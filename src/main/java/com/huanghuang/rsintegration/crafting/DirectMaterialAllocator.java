@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -67,7 +68,7 @@ public final class DirectMaterialAllocator {
             boolean strictNbt = IngredientMatcher.requiresNbt(demand.ingredient());
             for (ItemStack candidate : candidates) {
                 if (candidate == null || candidate.isEmpty()) continue;
-                Ingredient option = CraftingResolver.ingredientOf(candidate, strictNbt);
+                Ingredient option = RecipeIngredients.ingredientOf(candidate, strictNbt);
                 long available = 0L;
                 for (var supply : supplied.entrySet()) {
                     if (supply.getKey() != null && supply.getValue() != null

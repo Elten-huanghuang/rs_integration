@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.mods.malum.LodestoneRecipeInputs;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -380,7 +381,7 @@ class CraftingConsolidatedTest2 {
             MarketRecipeWrapper recipe = new MarketRecipeWrapper(
                     UUID.nameUUIDFromBytes("market-payment".getBytes()), compass, payment);
 
-            ItemStack declared = CraftingResolver.resolveDeclaredOutput(recipe, compass.copy(), null);
+            ItemStack declared = RecipeOutputIdentity.resolveDeclaredOutput(recipe, compass.copy(), null);
 
             assertEquals(Items.COMPASS, declared.getItem(),
                     "市场配方的产物必须是条目里写死的可见结果，不能是支付物");
@@ -394,10 +395,10 @@ class CraftingConsolidatedTest2 {
             FakeRecipe recipe = new FakeRecipe(
                     new ResourceLocation("test", "hidden_output/catalyst"), compass, taggedSword());
 
-            ItemStack declared = CraftingResolver.resolveDeclaredOutput(recipe, compass.copy(), null);
+            ItemStack declared = RecipeOutputIdentity.resolveDeclaredOutput(recipe, compass.copy(), null);
 
             assertEquals(Items.COMPASS, declared.getItem());
-            assertTrue(CraftingResolver.extractHiddenOutput(recipe, compass.copy()).isEmpty(),
+            assertTrue(RecipeOutputIdentity.extractHiddenOutput(recipe, compass.copy()).isEmpty(),
                     "物品与可见产物不同，隐藏扫描必须放弃这个字段");
         }
 
@@ -409,9 +410,9 @@ class CraftingConsolidatedTest2 {
                     new ResourceLocation("test", "hidden_output/cache"), compass, taggedSword());
 
             // 先在没有可见产物身份的情况下扫描一次，把支付物写进缓存（旧行为）。
-            assertEquals(Items.DIAMOND_SWORD, CraftingResolver.extractHiddenOutput(recipe).getItem());
+            assertEquals(Items.DIAMOND_SWORD, RecipeOutputIdentity.extractHiddenOutput(recipe).getItem());
 
-            assertTrue(CraftingResolver.extractHiddenOutput(recipe, compass.copy()).isEmpty(),
+            assertTrue(RecipeOutputIdentity.extractHiddenOutput(recipe, compass.copy()).isEmpty(),
                     "缓存里的护手与可见产物不是同物品，必须重新判断而不是直接返回");
         }
 
@@ -424,7 +425,7 @@ class CraftingConsolidatedTest2 {
             FakeRecipe recipe = new FakeRecipe(
                     new ResourceLocation("test", "hidden_output/same_item"), plain, tagged);
 
-            ItemStack declared = CraftingResolver.resolveDeclaredOutput(recipe, plain.copy(), null);
+            ItemStack declared = RecipeOutputIdentity.resolveDeclaredOutput(recipe, plain.copy(), null);
 
             assertEquals(Items.COMPASS, declared.getItem());
             assertTrue(declared.hasTag(), "同物品的隐藏栈才是真产物");

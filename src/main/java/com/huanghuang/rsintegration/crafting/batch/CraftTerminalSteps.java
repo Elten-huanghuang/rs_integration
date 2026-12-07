@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -293,7 +293,7 @@ public final class CraftTerminalSteps {
         boolean runtimeNbt = handler != null && handler.hasRuntimeDependentPrimaryNbt(recipe);
         ItemStack declared = runtimeNbt
                 ? itemOnlyDeclaration(recipeOutput)
-                : CraftingResolver.resolveDeclaredOutput(recipe, recipeOutput);
+                : RecipeOutputIdentity.resolveDeclaredOutput(recipe, recipeOutput);
         if (declared.isEmpty() || clickedOutput == null || clickedOutput.isEmpty()
                 || clickedOutput.getItem() != declared.getItem() || runtimeNbt) {
             logTerminalOutputSelection(recipe, handler, runtimeNbt, recipeOutput,

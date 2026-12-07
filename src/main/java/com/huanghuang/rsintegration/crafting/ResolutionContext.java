@@ -458,7 +458,7 @@ final class ResolutionContext {
         if (requested == null) return ingredient;
         ItemStack canonical = MaterialLocks.canonicalCandidate(ingredient, requested);
         return canonical == null ? ingredient
-                : CraftingResolver.ingredientOf(canonical,
+                : RecipeIngredients.ingredientOf(canonical,
                 IngredientMatcher.requiresNbt(ingredient));
     }
 
