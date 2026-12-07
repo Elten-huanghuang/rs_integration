@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 
 import javax.annotation.Nullable;

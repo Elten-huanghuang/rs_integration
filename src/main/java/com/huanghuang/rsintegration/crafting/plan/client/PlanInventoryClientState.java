@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 
 import java.util.ArrayList;
 import java.util.Collections;

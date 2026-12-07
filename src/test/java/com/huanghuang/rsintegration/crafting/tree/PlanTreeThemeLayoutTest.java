@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;

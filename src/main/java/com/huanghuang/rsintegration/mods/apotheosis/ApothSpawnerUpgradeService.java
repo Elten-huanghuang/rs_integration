@@ -15,7 +15,7 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerPlanTarget;
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerModels.Entry;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;

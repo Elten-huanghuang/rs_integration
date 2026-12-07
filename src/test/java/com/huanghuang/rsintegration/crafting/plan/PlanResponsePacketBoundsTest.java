@@ -25,11 +25,11 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
 
     @Test
     void roundTripPreservesNetShortageSeparatelyFromGrossDemandAndNbt() {
-        var intermediate = com.huanghuang.rsintegration.crafting.tree.IngredientKey.of(
+        var intermediate = com.huanghuang.rsintegration.crafting.model.IngredientKey.of(
                 new ItemStack(net.minecraft.world.item.Items.IRON_INGOT));
         ItemStack strict = new ItemStack(net.minecraft.world.item.Items.POTION);
         strict.getOrCreateTag().putString("Potion", "minecraft:water");
-        var raw = com.huanghuang.rsintegration.crafting.tree.IngredientKey.of(strict);
+        var raw = com.huanghuang.rsintegration.crafting.model.IngredientKey.of(strict);
         var materials = Map.of(intermediate, new PlanResponse.Availability(64, 0, 0),
                 raw, new PlanResponse.Availability(10, 2, 3));
         var plan = new PlanResponse(false, "", new ItemStack(net.minecraft.world.item.Items.DIAMOND),
@@ -54,7 +54,7 @@ class PlanResponsePacketBoundsTest extends BootstrapTest {
         try {
             buf.writeVarInt(0);
             buf.writeVarInt(1);
-            com.huanghuang.rsintegration.crafting.tree.IngredientKey.of(
+            com.huanghuang.rsintegration.crafting.model.IngredientKey.of(
                     new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)).write(buf);
             buf.writeVarLong(2);
             buf.writeVarLong(0);

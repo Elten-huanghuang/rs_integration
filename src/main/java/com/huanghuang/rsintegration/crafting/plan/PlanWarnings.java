@@ -52,59 +52,13 @@ public final class PlanWarnings {
         }
     }
 
-    public static int botaniaManaCost(Recipe<?> recipe) {
-        int cost = botaniaInt(recipe, "vazkii.botania.api.recipe.ManaInfusionRecipe", "getManaToConsume");
-        if (cost >= 0) return cost;
-        cost = botaniaInt(recipe, "vazkii.botania.api.recipe.RunicAltarRecipe", "getManaUsage");
-        if (cost >= 0) return cost;
-        cost = botaniaInt(recipe, "vazkii.botania.api.recipe.TerrestrialAgglomerationRecipe", "getMana");
-        if (cost >= 0) return cost;
-        cost = botaniaInt(recipe, "vazkii.botania.api.recipe.BotanicalBreweryRecipe", "getManaUsage");
-        if (cost >= 0) return cost;
-        cost = botaniaInt(recipe, "mythicbotany.infuser.InfuserRecipe", "getManaUsage");
-        return Math.max(0, cost);
-    }
-
     public static int arsSourceCost(Recipe<?> recipe) {
         return ArsPlanWarnings.sourceCost(recipe);
-    }
-
-    public static int goetyRitualSoulCost(Recipe<?> recipe) {
-        return GoetySoulTotemCrafting.ritualSoulCost(recipe);
     }
 
     public static int goetyTotemSoulCost(Recipe<?> recipe) {
         return recipe instanceof CraftingRecipe crafting
                 ? GoetySoulTotemCrafting.soulCostPerCraft(crafting) : 0;
-    }
-
-    private static int botaniaInt(Object recipe, String typeName, String methodName) {
-        if (!implementsNamedType(recipe, typeName)) return -1;
-        try {
-            Object value = recipe.getClass().getMethod(methodName).invoke(recipe);
-            return value instanceof Number number ? Math.max(0, number.intValue()) : 0;
-        } catch (ReflectiveOperationException exception) {
-            return 0;
-        }
-    }
-
-    private static boolean implementsNamedType(Object value, String typeName) {
-        if (value == null) return false;
-        for (Class<?> type = value.getClass(); type != null; type = type.getSuperclass()) {
-            if (type.getName().equals(typeName)) return true;
-            for (Class<?> contract : type.getInterfaces()) {
-                if (namedInterface(contract, typeName)) return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean namedInterface(Class<?> type, String typeName) {
-        if (type.getName().equals(typeName)) return true;
-        for (Class<?> parent : type.getInterfaces()) {
-            if (namedInterface(parent, typeName)) return true;
-        }
-        return false;
     }
 
     /**

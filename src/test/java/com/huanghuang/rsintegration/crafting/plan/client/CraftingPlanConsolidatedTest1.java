@@ -28,7 +28,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
 import com.huanghuang.rsintegration.mixin.minecraft.CraftFailureReportClickMixin;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

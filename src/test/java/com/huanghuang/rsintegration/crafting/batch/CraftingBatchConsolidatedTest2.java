@@ -20,7 +20,7 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reas
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.WaitingInput;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;

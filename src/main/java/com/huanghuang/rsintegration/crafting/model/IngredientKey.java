@@ -1,6 +1,5 @@
-package com.huanghuang.rsintegration.crafting.tree;
+package com.huanghuang.rsintegration.crafting.model;
 
-import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
@@ -10,15 +9,8 @@ import javax.annotation.Nullable;
 import java.util.Objects;
 
 /**
- * Item identity key for recipe tree matching and state reconciliation.
- * <p>
- * <b>Critical:</b> equals/hashCode compare only {@code Item} identity ({@code ==}) and
- * {@code CompoundTag} deep equality. Count is <em>never</em> compared. Two ItemStacks
- * of the same item+NBT but different counts are the same key.
- * <p>
- * This is the foundation for {@code producerByOutput} lookup and
- * {@code collapsedKeys} state reconciliation (4.3). If this contract breaks,
- * fold state silently resets on every PlanResponse refresh.
+ * 计划协议和配方树共用的物品身份。按物品实例和规范化 NBT 比较，不计数量，
+ * 以便在刷新计划后仍能识别同一材料和折叠节点。
  */
 public final class IngredientKey {
     private final Item item;

@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.PlanWarnings;
+import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
@@ -68,7 +69,7 @@ final class CraftPlanPrerequisiteInspector {
                 Recipe<?> stepRecipe = player.serverLevel().getRecipeManager()
                         .byKey(step.recipeId()).orElse(null);
                 int manaPerBatch = stepRecipe == null
-                        ? 0 : PlanWarnings.botaniaManaCost(stepRecipe);
+                        ? 0 : MagicResourceCostCatalog.botaniaManaCost(stepRecipe);
                 if (manaPerBatch > 0) {
                     totalBotaniaMana = Math.min(Long.MAX_VALUE,
                             totalBotaniaMana
@@ -119,7 +120,7 @@ final class CraftPlanPrerequisiteInspector {
             long executions = Math.max(1, step.batches());
             if (plannedCosts.getOrDefault(
                     MagicResourceKind.SOUL, -1L) < 0L) {
-                long ritualCost = (long) PlanWarnings.goetyRitualSoulCost(
+                long ritualCost = (long) MagicResourceCostCatalog.goetyRitualSoulCost(
                         stepRecipe) * executions;
                 totalGoetyRitualSouls = SaturatingLongMath.add(
                         totalGoetyRitualSouls, ritualCost);

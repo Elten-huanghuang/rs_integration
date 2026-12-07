@@ -286,16 +286,20 @@ class CraftingLayerBoundaryGuardTest {
     @Test
     void planningDoesNotDependOnBatchOrClient() {
         assertNoLinks(source -> source.path().startsWith("crafting/planning/"),
-                ref -> ref.startsWith(CRAFTING + "batch.") || clientReference(ref),
-                "规划层不得引用批处理或客户端");
+                ref -> ref.startsWith(CRAFTING + "batch.") || planUiReference(ref),
+                "规划层不得引用批处理、树展示或客户端");
     }
 
     @Test
     void planServerAndSharedProtocolDoNotDependOnClient() {
         assertNoLinks(source -> source.path().startsWith("crafting/plan/server/")
                         || source.path().matches("crafting/plan/[^/]+\\.java"),
-                CraftingLayerBoundaryGuardTest::clientReference,
-                "计划协议和服务端不得引用客户端");
+                CraftingLayerBoundaryGuardTest::planUiReference,
+                "计划协议和服务端不得引用树展示或客户端");
+    }
+
+    private static boolean planUiReference(String ref) {
+        return clientReference(ref) || ref.startsWith(CRAFTING + "tree.");
     }
 
     @Test

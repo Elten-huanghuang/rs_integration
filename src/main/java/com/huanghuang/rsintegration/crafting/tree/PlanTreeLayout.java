@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import javax.annotation.Nullable;
 import java.util.ArrayList;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;

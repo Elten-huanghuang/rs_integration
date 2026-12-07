@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.client.recipe;
 
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.world.item.ItemStack;
