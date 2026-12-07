@@ -1040,8 +1040,9 @@ public final class CraftPlanningApplicationService {
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.RECIPE_STAGE_MISSING));
             return;
         }
-        var terminalMode = CraftTerminalSteps.mode(recipe);
-        boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
+        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe, clickedOutput);
+        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe);
+        boolean pureTerminal = !frozenRoot && CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
         ModType previewModType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
         if (CraftExecutionPolicy.requiresBoundMachine(recipe, previewModType)
                 && !CraftExecutionPolicy.isSmithingRecipe(recipe)
@@ -1221,7 +1222,7 @@ public final class CraftPlanningApplicationService {
                                     IntegrationDiagnosticCode.FOOD_VALUES_UNAVAILABLE));
                     return;
                 }
-            } else if (specs == null || specs.isEmpty()) {
+            } else if (specs == null || specs.isEmpty() && !pureTerminal && !frozenRoot) {
                 sink.error(PlanOutcome.NO_RECIPE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.NO_INGREDIENTS));
                 return;
@@ -1285,7 +1286,7 @@ public final class CraftPlanningApplicationService {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
                 return;
             }
-            recipeSpecs = ModRecipeHandlers.claimFor(recipe).winner().getRecursiveScaledIngredients(recipe, recipeSpecs);
+            recipeSpecs = ModRecipeHandlers.claimFor(recipe).winner().getScaledTerminalIngredients(recipe, recipeSpecs);
         }
 
         CraftForcedRecipeOverrides.Resolution forcedResolution =
@@ -1353,12 +1354,11 @@ public final class CraftPlanningApplicationService {
 
         Map<ResourceLocation, ResourceLocation> effectiveOverrides =
                 forcedOverrides == null ? Map.of() : forcedOverrides;
-        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
         if (frozenRoot && (targetOutput = CraftTerminalSteps.selectFrozenItemTarget(recipe, targetOutput, clickedOutput)).isEmpty()) {
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE));
             return;
         }
-        boolean slotTarget = frozenRoot || CraftExecutionPolicy.hasBoundMachineSlots(recipe);
+        boolean slotTarget = frozenRoot || !pureTerminal && CraftExecutionPolicy.hasBoundMachineSlots(recipe);
         Map<StackKey, Long> available;
         PlanningSnapshot planningSnapshot;
         if (precomputedSnapshot != null && (!pureTerminal || precomputedPlan != null)) {
@@ -1397,7 +1397,7 @@ public final class CraftPlanningApplicationService {
                         player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput) : null;
                 var machine = pureTerminal ? CraftTerminalSteps.freezeMachine(player, recipe, dim, pos, repeatCount, recipeSpecs, available) : null;
                 var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(player, recipe, recipeModType,
-                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), machine) : null;
+                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine) : null;
                 ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
                         : slotBinding != null ? slotBinding.graph()
                         : dynamicBinding != null ? dynamicBinding.graph() : projectable
@@ -1457,7 +1457,7 @@ public final class CraftPlanningApplicationService {
             } catch (FrozenTerminalPlan.CaptureFailure failure) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(CraftTerminalSteps.diagnostic(failure)));
                 return;
-            } catch (CraftPureExecutionPlanner.UnsupportedSlotInput | LockedRecipeProjection.UnsupportedInput unsupported) {
+            } catch (IllegalArgumentException | ArithmeticException unsupported) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
                                 recipe.getClass().getSimpleName()));

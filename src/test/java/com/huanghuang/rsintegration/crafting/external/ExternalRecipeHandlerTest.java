@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.ResourceMatchMode;
 import com.huanghuang.rsintegration.api.recipe.InputConsumption;
+import com.huanghuang.rsintegration.api.recipe.FluidIngredientView;
+import com.huanghuang.rsintegration.api.recipe.FluidRequirement;
 import com.huanghuang.rsintegration.api.recipe.ItemAlternative;
 import com.huanghuang.rsintegration.api.recipe.ItemIngredientView;
 import com.huanghuang.rsintegration.api.recipe.MaterialRequirement;
@@ -18,12 +20,14 @@ import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.api.recipe.RecipeProjectionThread;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -43,11 +47,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -206,8 +212,11 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
                 var output = new OutputDeclaration(id("unstable"), "output", IntegrationResourceKey.item(displayed),
                         OutputAmount.exactly(1L), OutputKind.PRIMARY, dynamic ? OutputProbability.guaranteed()
                                 : OutputProbability.probabilistic(0.5D, 2, "bonus"), dynamic, true, null);
+                var bonus = new OutputDeclaration(id("certain_bonus"), "output",
+                        IntegrationResourceKey.item(new ItemStack(Items.APPLE)), OutputAmount.exactly(3L),
+                        OutputKind.SECONDARY, OutputProbability.guaranteed(), false, true, null);
                 var view = new RecipeView(base.recipeId(), base.processId(), base.materials(), base.fluids(),
-                        List.of(output), new RecipeFlags(true, true, dynamic, dynamic, false, true, true));
+                        List.of(output, bonus), new RecipeFlags(true, true, dynamic, dynamic, false, true, true));
                 var inspections = new AtomicInteger();
                 var handler = new ExternalRecipeHandler(new RecipeIntegration<Recipe<?>>() {
                     @Override public ResourceLocation id() { return ExternalRecipeHandlerTest.id("unstable_output"); }
@@ -222,14 +231,76 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
                 when(recipe.getId()).thenReturn(view.recipeId());
                 assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
                 var projected = handler.projectImmutableRecipes(recipe);
-                var graph = new ImmutableRecipeGraph(projected.isEmpty() ? Map.of()
-                        : Map.of(projected.get(0).output(), projected));
+                var graph = new ImmutableRecipeGraph(projected.stream().collect(
+                        Collectors.groupingBy(ImmutableRecipeGraph.RecipeNode::output)));
                 var stock = Map.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.DIAMOND), true), 2);
                 assertFalse(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
                         graph, stock, List.of(strict), 20)).feasible());
                 assertEquals(1, inspections.get());
                 assertFalse(handler.requiresFrozenPlanningRoot(recipe));
+                assertTrue(handler.requiresFrozenPlanningRoot(recipe, new ItemStack(Items.APPLE)));
+                assertTrue(projected.stream().anyMatch(node -> node.outputCount() == 3L
+                        && node.output().equals(ImmutableRecipeGraphProjector.material(new ItemStack(Items.APPLE), true))));
+                assertEquals(dynamic ? TerminalMode.ATTEMPTS : TerminalMode.ACTUAL_OUTPUT,
+                        handler.terminalMode(recipe));
             }
+        }
+    }
+
+    @Test
+    void frozenTerminalRetainsNonRecursiveItemAndExactFluidAndDoesNotReadThirdPartyInBackground() {
+        var base = view();
+        var item = base.materials().get(0);
+        var direct = new MaterialRequirement(item.entryId(), item.ingredient(), item.amount(),
+                item.consumption(), item.inputGroup(), item.inputSlot(), false);
+        var tag = new CompoundTag();
+        tag.putString("grade", "pure");
+        var water = new IntegrationResourceKey(IntegrationResourceKey.ResourceKind.FLUID,
+                new ResourceLocation("minecraft", "water"), tag);
+        var fluid = new FluidRequirement(id("water_port"),
+                new FluidIngredientView(List.of(water), ResourceMatchMode.EXACT_IDENTITY), 250L,
+                InputConsumption.consumed(), "fluid", 0, true);
+        var output = new OutputDeclaration(id("roll"), "output", base.outputs().get(0).resource(),
+                OutputAmount.exactly(1L), OutputKind.PRIMARY,
+                OutputProbability.probabilistic(0.5D, 3, "roll"), false, false, null);
+        var view = new RecipeView(base.recipeId(), base.processId(), List.of(direct), List.of(fluid),
+                List.of(output), new RecipeFlags(true, false, false, false, false, true, true));
+        var inspections = new AtomicInteger();
+        var handler = new ExternalRecipeHandler(new RecipeIntegration<Recipe<?>>() {
+            @Override public ResourceLocation id() { return ExternalRecipeHandlerTest.id("frozen_terminal"); }
+            @Override public boolean supports(Recipe<?> recipe) { return true; }
+            @Override public RecipeInspectionResult inspect(RecipeContext context, Recipe<?> recipe) {
+                assertFalse(PlanningThreadContext.isBackgroundPlanningThread());
+                inspections.incrementAndGet();
+                return new RecipeInspectionResult(view, List.of());
+            }
+        },
+                ModType.EXTERNAL_INTEGRATION, 1, recipe -> true);
+        Recipe<?> recipe = mock(Recipe.class);
+        when(recipe.getId()).thenReturn(view.recipeId());
+        var server = mock(MinecraftServer.class);
+        when(server.isSameThread()).thenReturn(true);
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
+            assertEquals(TerminalMode.ATTEMPTS, handler.terminalMode(recipe));
+            var items = handler.getIngredients(recipe).stream()
+                    .map(spec -> ScaledIngredientSpec.of(spec, 4L)).toList();
+            var roots = handler.freezeTerminalInputs(recipe, handler.getScaledTerminalIngredients(recipe, items), 2);
+            assertEquals(List.of(4L, 500L), roots.stream().map(ImmutableRecipeGraph.IngredientRef::count).toList());
+            assertFalse(roots.get(0).recursive());
+            assertEquals(ImmutableRecipeGraph.NbtMatchMode.EXACT, roots.get(1).nbtMatchMode());
+            var itemVariant = roots.get(0).alternatives().get(0);
+            var fluidVariant = roots.get(1).alternatives().get(0);
+            assertTrue(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                    new ImmutableRecipeGraph(Map.of()), Map.of(itemVariant, 4, fluidVariant, 500), roots, 20)).feasible());
+            assertFalse(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                    new ImmutableRecipeGraph(Map.of()), Map.of(itemVariant, 4, fluidVariant, 499), roots, 20)).feasible());
+            assertEquals(1, inspections.get());
+            CraftPlanningRevision.bump();
+            assertThrows(IllegalArgumentException.class, () -> PlanningThreadContext.runInBackground(
+                    () -> handler.freezeTerminalInputs(recipe, items, 2)));
+            assertEquals(1, inspections.get());
         }
     }
 

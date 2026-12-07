@@ -536,7 +536,8 @@ public final class RecipeIndex {
 
         ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
         List<ImmutableRecipeGraph.RecipeNode> resourceNodes =
-                handler == null || handler.terminalMode(recipe) != null ? null : handler.projectImmutableRecipes(recipe);
+                handler == null || handler.terminalMode(recipe) != null && !handler.hasStructuredOutputContract(recipe)
+                        ? null : handler.projectImmutableRecipes(recipe);
         ModType type;
         ItemStack result;
         if (handler != null) {

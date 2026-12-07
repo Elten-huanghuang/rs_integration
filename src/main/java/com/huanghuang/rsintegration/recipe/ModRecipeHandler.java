@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import java.util.ArrayList;
@@ -128,6 +129,23 @@ public interface ModRecipeHandler {
     /** 回调只能在服务端线程进行；选中的配方必须使用目录中的冻结节点参与求解。 */
     default boolean requiresFrozenPlanningRoot(@Nonnull Recipe<?> recipe) {
         return false;
+    }
+
+    default boolean requiresFrozenPlanningRoot(Recipe<?> recipe, @Nullable ItemStack selected) {
+        return requiresFrozenPlanningRoot(recipe);
+    }
+
+    /** 有独立端口声明的终端可保留不会递归生产、但仍需实物的配料。 */
+    default List<ScaledIngredientSpec> getScaledTerminalIngredients(Recipe<?> recipe,
+            List<ScaledIngredientSpec> ingredients) {
+        return getRecursiveScaledIngredients(recipe, ingredients);
+    }
+
+    /** 冻结终端真实端口；返回 null 时使用常规物品配料投影。 */
+    @Nullable
+    default List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe,
+            List<ScaledIngredientSpec> lockedItems, int operations) {
+        return null;
     }
 
     /** 选中的配方由执行侧复核；应用层只冻结并规划它的材料前缀。 */

@@ -20,6 +20,7 @@ import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -30,6 +31,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -267,7 +269,7 @@ final class ExternalRecipeProjection {
                     requirement.amount(),
                     nbtMatchMode(requirement.ingredient().matchMode()),
                     consumption(requirement.consumption()).demandRole(),
-                    requirement.recursive()
+                    view.flags().recursivePlanning() && requirement.recursive()
             ));
         }
         for (FluidRequirement requirement : view.fluids()) {
@@ -280,8 +282,34 @@ final class ExternalRecipeProjection {
                     requirement.amount(),
                     nbtMatchMode(requirement.fluid().matchMode()),
                     consumption(requirement.consumption()).demandRole(),
-                    requirement.recursive()
+                    view.flags().recursivePlanning() && requirement.recursive()
             ).withSlotBinding(MachineSlotBinding.SINGLE_OPERATION));
+        }
+        return List.copyOf(inputs);
+    }
+
+    static List<IngredientRef> terminalInputs(RecipeView view,
+            List<ScaledIngredientSpec> lockedItems, int operations) {
+        var inputs = new ArrayList<>(pureInputs(view));
+        if (lockedItems.size() != view.materials().size()) {
+            throw new IllegalArgumentException("冻结终端的物品端口与配料不一致");
+        }
+        for (int slot = 0; slot < lockedItems.size(); slot++) {
+            var spec = lockedItems.get(slot);
+            var declared = inputs.get(slot);
+            // 原始精确/部分 NBT 已由公共声明冻结；缩窄后的原版配料另行取交集。
+            var predicate = ImmutableRecipeGraphProjector.projectMaterialPredicate(spec.ingredient());
+            if (predicate != null) {
+                declared = ImmutableRecipeGraphProjector.narrowFrozenInput(declared, predicate);
+                if (declared == null) throw new IllegalArgumentException("材料锁与冻结端口冲突");
+            }
+            inputs.set(slot, declared.withCount(spec.count()));
+        }
+        for (int slot = 0; slot < view.fluids().size(); slot++) {
+            var port = view.fluids().get(slot);
+            int index = lockedItems.size() + slot;
+            var input = inputs.get(index);
+            inputs.set(index, input.withCount(Math.multiplyExact(port.amount(), (long) operations)));
         }
         return List.copyOf(inputs);
     }

@@ -22,6 +22,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
@@ -110,7 +111,8 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
         if (serverMain && !mayCallServerMain()) return false;
         ExternalRecipeProjection.Result projection = project(recipe);
         if (!projection.available()) return false;
-        if (!requiresFrozenPlanningRoot(projection) && !projection.view().fluids().isEmpty()) {
+        if (!requiresFrozenPlanningRoot(projection) && terminalMode(recipe) == null
+                && !projection.view().fluids().isEmpty()) {
             if (player == null) return false;
             var endpoint = CraftStorageEndpoints.resolveDefault(player)
                     .orElse(null);
@@ -253,6 +255,35 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
                 && ExternalRecipeProjection.runtimeDependentPrimary(projection.view());
     }
 
+    @Nullable
+    @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        if (!serverMain) return null;
+        var frozen = project(recipe);
+        if (!frozen.available()) return null;
+        var primary = ExternalRecipeProjection.primaryOutput(frozen.view());
+        if (primary == null || primary.resource().kind() != IntegrationResourceKey.ResourceKind.ITEM
+                || requiresFrozenPlanningRoot(frozen)) return null;
+        return primary.targetProducing() && !primary.dynamicIdentity() && !primary.supportsDeterministicProjection()
+                ? TerminalMode.ACTUAL_OUTPUT : TerminalMode.ATTEMPTS;
+    }
+
+    @Override
+    public List<ScaledIngredientSpec> getScaledTerminalIngredients(Recipe<?> recipe,
+            List<ScaledIngredientSpec> ingredients) {
+        return serverMain ? List.copyOf(ingredients) : getRecursiveScaledIngredients(recipe, ingredients);
+    }
+
+    @Nullable
+    @Override
+    public List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe,
+            List<ScaledIngredientSpec> lockedItems, int operations) {
+        if (!serverMain) return null;
+        var frozen = project(recipe);
+        if (!frozen.available()) throw new IllegalArgumentException("当前配方代际没有冻结声明");
+        return ExternalRecipeProjection.terminalInputs(frozen.view(), lockedItems, operations);
+    }
+
     @Override
     public List<RecipeOutputSpec> getDeclaredOutputs(
             Recipe<?> recipe,
@@ -327,18 +358,35 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
         return requiresFrozenPlanningRoot(project(recipe));
     }
 
+    @Override
+    public boolean requiresFrozenPlanningRoot(Recipe<?> recipe, @Nullable ItemStack selected) {
+        if (!serverMain) return false;
+        var frozen = project(recipe);
+        if (selected == null || selected.isEmpty() || !frozen.available()) {
+            return requiresFrozenPlanningRoot(frozen);
+        }
+        var view = frozen.view();
+        if (!supportsFrozenRootInputs(view)) return false;
+        var resource = IntegrationResourceKey.item(selected);
+        return requiresFrozenPlanningRoot(frozen) || view.outputs().stream().anyMatch(output -> output.targetProducing()
+                && output.supportsDeterministicProjection() && !output.dynamicIdentity()
+                && output.resource().equals(resource));
+    }
+
     private boolean requiresFrozenPlanningRoot(ExternalRecipeProjection.Result frozen) {
         if (!serverMain) return false;
         if (!frozen.available()) return true; // 等待当前代际的冻结结果，不能改走同步求解。
         var view = frozen.view();
         var primary = ExternalRecipeProjection.primaryOutput(view);
         // 已冻结的非递归材料仍是实际输入；求解器只允许从现有供给满足该端口。
+        return supportsFrozenRootInputs(view)
+                && primary != null && primary.supportsDeterministicProjection() && !primary.dynamicIdentity();
+    }
+
+    private static boolean supportsFrozenRootInputs(RecipeView view) {
         return view.flags().recursivePlanning() && (!view.materials().isEmpty() || !view.fluids().isEmpty())
                 && view.outputs().stream().allMatch(output ->
-                        output.resource().kind() == IntegrationResourceKey.ResourceKind.ITEM)
-                && primary != null && primary.supportsDeterministicProjection() && !primary.dynamicIdentity()
-                && view.outputs().stream().noneMatch(output -> output != primary && output.targetProducing()
-                        && (!output.supportsDeterministicProjection() || output.dynamicIdentity()));
+                        output.resource().kind() == IntegrationResourceKey.ResourceKind.ITEM);
     }
 
     @Override
@@ -379,7 +427,10 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
 
     @Override
     public List<RecipeNode> projectImmutableRecipes(Recipe<?> recipe) {
-        return pureRecipeNodes(recipe);
+        var nodes = pureRecipeNodes(recipe);
+        // 终端动作的未知主产物不能入目录；同次独立必出副产物仍可提供保证供给。
+        return !serverMain || terminalMode(recipe) == null ? nodes : nodes.stream()
+                .filter(node -> !node.output().runtimeNbt()).toList();
     }
 
     @Override

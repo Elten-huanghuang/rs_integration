@@ -31,7 +31,7 @@ public final class ExecutionEquivalence {
         return List.copyOf(projected);
     }
 
-    /** Projects one authoritative graph node without relying on list position or node id. */
+    /** 直接投影执行图节点，不依赖列表位置或节点编号。 */
     public static ResolutionStep projectStep(CraftNode node) {
         ModType modType = ModType.findById(node.modTypeId());
         if (modType == null) {
@@ -42,7 +42,7 @@ public final class ExecutionEquivalence {
                 node.inferMode(), node.executions(), node.syntheticInput(), node.syntheticOutput(),
                 node.outputs().stream().filter(output -> output.kind() == OutputKind.PRIMARY)
                         .filter(output -> output.targetProducing()
-                                || output.supportsDeterministicProjection())
+                                || !output.dynamicIdentity() && output.supportsDeterministicProjection())
                         .findFirst().map(output -> ProductionTarget.of(
                                 output.resource(),
                                 Math.max(1L, output.quantity())))
@@ -95,7 +95,7 @@ public final class ExecutionEquivalence {
             ProductionTarget graphTarget = node.outputs().stream()
                     .filter(output -> output.kind() == OutputKind.PRIMARY)
                     .filter(output -> output.targetProducing()
-                            || output.supportsDeterministicProjection())
+                            || !output.dynamicIdentity() && output.supportsDeterministicProjection())
                     .findFirst()
                     .map(output -> ProductionTarget.of(
                             output.resource(), output.quantity()))

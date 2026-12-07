@@ -159,7 +159,7 @@ final class CraftExecutionRequestService {
         if (type != null && ModIds.ID_SUMMONING_RITUALS.equals(type.id())) {
             inputs = SummoningRitualAltarBatchDelegate.planningScaledMaterials(player, recipe, dim, pos, inputs);
         }
-        return ModRecipeHandlers.claimFor(recipe).winner().getRecursiveScaledIngredients(recipe, inputs);
+        return ModRecipeHandlers.claimFor(recipe).winner().getScaledTerminalIngredients(recipe, inputs);
     }
 
     private static int typedResolverBudgetMs() {
@@ -197,7 +197,7 @@ final class CraftExecutionRequestService {
             @Nullable Runnable refreshQuote, @Nullable DynamicTargetRecipeProvider.Target dynamicTarget) {
         ModType terminalType = ModType.findById(cached.plan().executionModTypeId());
         if (terminalType == null) terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
-        var terminalMode = CraftTerminalSteps.mode(recipe);
+        var terminalMode = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput) ? null : CraftTerminalSteps.mode(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
             CraftChatNotifier.sendError(player, Component.translatable(
@@ -259,7 +259,7 @@ final class CraftExecutionRequestService {
         var provider = DynamicTargetRecipeProvider.find(recipe);
         if (provider == null) {
             var output = ModRecipeHandlers.tryGetResultItem(recipe, access);
-            return CraftTerminalSteps.requiresFrozenRoot(recipe)
+            return CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)
                     ? CraftTerminalSteps.selectFrozenItemTarget(recipe, output, targetOutput) : output;
         }
         var selection = provider.freeze(recipe, targetOutput);
@@ -526,7 +526,7 @@ final class CraftExecutionRequestService {
             specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                     specs, recipe, player.serverLevel().registryAccess());
         }
-        if (specs == null || specs.isEmpty()) {
+        if (specs == null || specs.isEmpty() && CraftTerminalSteps.mode(recipe) == null && !CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)) {
             // 纯类别配方可没有固定原料，选定库存端点和机器后才能求解。
             if (!CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_ingredients"));
@@ -661,9 +661,9 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        var terminalMode = CraftTerminalSteps.mode(recipe);
-        boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
-        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
+        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput);
+        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe);
+        boolean pureTerminal = !frozenRoot && CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
                 CraftChatNotifier.sendError(player, Component.translatable(

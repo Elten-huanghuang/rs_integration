@@ -63,9 +63,9 @@ public final class CraftTerminalSteps {
         return handler == null ? null : handler.terminalMode(recipe);
     }
 
-    static boolean requiresFrozenRoot(Recipe<?> recipe) {
+    static boolean requiresFrozenRoot(Recipe<?> recipe, @Nullable ItemStack selected) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        return handler != null && handler.requiresFrozenPlanningRoot(recipe);
+        return handler != null && handler.requiresFrozenPlanningRoot(recipe, selected);
     }
 
     static boolean hasUnfrozenTransform(CraftingRecipe recipe, @Nullable RecipeNode frozen) {
@@ -87,7 +87,7 @@ public final class CraftTerminalSteps {
     static ItemStack selectFrozenItemTarget(Recipe<?> recipe, ItemStack primary, @Nullable ItemStack selected) {
         if (selected == null || selected.isEmpty() || ItemStack.isSameItemSameTags(primary, selected)) return primary;
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        if (handler == null || !handler.requiresFrozenPlanningRoot(recipe)) return ItemStack.EMPTY;
+        if (handler == null || !handler.requiresFrozenPlanningRoot(recipe, selected)) return ItemStack.EMPTY;
         var requested = IntegrationResourceKey.item(selected);
         return handler.getOutputSemantics(recipe).stream()
                 .filter(output -> output.targetProducing() && output.resource().equals(requested)
@@ -312,7 +312,7 @@ public final class CraftTerminalSteps {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "terminal output must include a primary output"));
         ProductionTarget target = terminalStep.productionTarget();
-        if (target == null && primary.probability().isGuaranteed()
+        if (target == null && !primary.dynamicIdentity() && primary.probability().isGuaranteed()
                 && primary.minimumPerOperation() > 0) {
             long perOperation = Math.max(1L, primary.perOperation());
             long quantity = Math.multiplyExact(

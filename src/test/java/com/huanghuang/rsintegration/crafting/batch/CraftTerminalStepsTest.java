@@ -40,6 +40,23 @@ class CraftTerminalStepsTest extends BootstrapTest {
     }
 
     @Test
+    void fixedDynamicOperationsDoNotTurnTheDisplayTagIntoATarget() {
+        var template = new ItemStack(Items.DIAMOND);
+        template.getOrCreateTag().putString("quality", "display");
+        var primary = TerminalGraphComposer.TerminalOutput.item(MaterialKey.of(template),
+                1, OutputKind.PRIMARY, OutputProbability.guaranteed(), true);
+        var terminal = terminalStep(3);
+        var input = new CraftPlanGraph(1, List.of(), List.of(), List.of(rootDemand(Items.PAPER)), List.of(), List.of());
+        var graph = TerminalGraphComposer.compose(input, terminal, List.of(primary));
+
+        assertTrue(graph.nodes().get(0).outputs().get(0).dynamicIdentity());
+        assertEquals(3, graph.nodes().get(0).executions());
+        assertNull(ExecutionEquivalence.projectFlatSteps(graph).get(0).productionTarget());
+        assertTrue(ExecutionEquivalence.compare(graph,
+                List.of(CraftTerminalSteps.expectedTerminalStep(terminal, List.of(primary)))).equivalent());
+    }
+
+    @Test
     void explicitTotalQuantityIsNotMultipliedByTheAttemptCountAgain() {
         CraftPlanGraph input = new CraftPlanGraph(1, List.of(), List.of(),
                 List.of(rootDemand(Items.PAPER)), List.of(), List.of());
