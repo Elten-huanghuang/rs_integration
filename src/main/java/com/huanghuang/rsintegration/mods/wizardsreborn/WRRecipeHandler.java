@@ -41,8 +41,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean cacheByRecipeClass() {
-        // CraftTweaker wraps recipes of different WR machine families in one
-        // recipe class; the namespace/path is part of the dispatch key.
+        // CraftTweaker 可用同一配方类包装多种机器；识别时还要看配方 ID。
         return false;
     }
 
@@ -51,7 +50,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         return isArcaneWorkbenchRecipeId(recipe) || super.canHandle(recipe);
     }
 
-    /** Stable datapack/KubeJS identity for CT-wrapped Arcane Workbench recipes. */
+    /** 用配方 ID 识别被脚本包装的奥术工作台配方。 */
     public static boolean isArcaneWorkbenchRecipeId(Recipe<?> recipe) {
         return recipe != null && isArcaneWorkbenchRecipeId(recipe.getId());
     }
@@ -63,10 +62,27 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        // 晶核等迭代器配方有固定物品产物，可作为递归中间步骤；逐级附魔仍依赖运行时等级。
+        // 固定产物可用作递归供给；逐级附魔和继承 NBT 的结晶仍依赖实物。
         return recipe.getClass().getName().endsWith("ArcaneWorkbenchRecipe")
                 || isArcaneWorkbenchRecipeId(recipe)
+                || hasStaticCrystallizerOutput(recipe)
                 || hasStaticIteratorOutput(recipe);
+    }
+
+    private static boolean hasStaticCrystallizerOutput(Recipe<?> recipe) {
+        if (!isCrystallizer(recipe)) return false;
+        try {
+            return Boolean.FALSE.equals(invoke(recipe, "getIsNBTCrystal"))
+                    && Boolean.FALSE.equals(invoke(recipe, "getIsSaveNBT"))
+                    && !recipe.getResultItem(RegistryAccess.EMPTY).isEmpty()
+                    && recipe.getIngredients().stream().anyMatch(ingredient -> !ingredient.isEmpty());
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    private static boolean isCrystallizer(Recipe<?> recipe) {
+        return recipe.getClass().getSimpleName().equals("WissenCrystallizerRecipe");
     }
 
     private static boolean hasStaticIteratorOutput(Recipe<?> recipe) {
@@ -88,6 +104,8 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
+        if (isCrystallizer(recipe)) return recipe.getResultItem(access).copy();
+
         // CrystalRitualRecipe.getResultItem(RegistryAccess) returns EMPTY and
         // getResultItem() returns RUNIC_PEDESTAL (the machine block icon).
         // Crystal rituals produce runtime-determined effects (breeding,
@@ -295,8 +313,9 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
     @Override
     @SuppressWarnings("unchecked")
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
-        // WR uses the standard extractIngredients probe chain
-        List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
+        // 结晶器声明了完整投料顺序，重复的材料占不同物理槽位。
+        List<Ingredient> ingredients = isCrystallizer(recipe) ? recipe.getIngredients()
+                : ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (ingredients == null || ingredients.isEmpty()) return null;
         List<IngredientSpec> specs = new ArrayList<>();
         for (Ingredient ing : ingredients) {

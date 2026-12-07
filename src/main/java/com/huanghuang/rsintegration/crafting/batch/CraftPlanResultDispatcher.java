@@ -7,9 +7,15 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService.RoutedPlan;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+
+import javax.annotation.Nullable;
 
 /** 将一次规划请求限制为唯一终态，并负责把结果发送给对应客户端。 */
 final class CraftPlanResultDispatcher {
@@ -66,18 +72,31 @@ final class CraftPlanResultDispatcher {
         };
     }
 
+    static void logUnsupported(ResourceLocation recipe, CraftPlanDecisionRules.FrozenPlanAssessment assessment,
+            PureDemandTreeInspector.Result inspection, @Nullable RoutedPlan routed,
+            @Nullable PureRecipePlanner.Result plan) {
+        var coverage = routed == null ? null : routed.coverage();
+        RSIntegrationMod.LOGGER.info(
+                "[RSI-plan] 纯图预览未就绪 recipe={} assessment={} inspection={} unresolved={} coverage={} uncovered={} search={} witness={}",
+                recipe, assessment, inspection.status(), inspection.unresolved(),
+                coverage == null ? null : coverage.status(), coverage == null ? null : coverage.uncovered(),
+                plan == null ? null : plan.status(), coverage == null ? null : coverage.noSupply());
+    }
+
     private static void logIncomplete(PlanResponse plan, long requestId, long previewGeneration) {
         if (plan.outcome() != PlanOutcome.MISSING_INPUTS
                 && !plan.outcome().incomplete()) return;
         var graph = plan.graph();
         long missingRoots = graph == null ? 0 : graph.roots().stream()
                 .filter(root -> root.unresolvedQuantity() > 0).count();
+        long allocatedRoots = graph == null ? 0 : graph.roots().stream()
+                .filter(root -> !root.allocations().isEmpty()).count();
+        long pendingRoots = graph == null ? 0 : graph.roots().stream().filter(root -> root.pending()).count();
         var diagnostic = plan.diagnostics().isEmpty() ? null : plan.diagnostics().get(0).code();
         RSIntegrationMod.LOGGER.info(
-                "[RSI-plan] recipe={} request={} generation={} outcome={} diagnostic={} nodes={} allocatedRoots={} missingRoots={} missingInputs={}",
+                "[RSI-plan] recipe={} request={} generation={} outcome={} diagnostic={} nodes={} allocatedRoots={} pendingRoots={} missingRoots={} missingInputs={}",
                 plan.recipeId(), requestId, previewGeneration, plan.outcome(), diagnostic,
-                graph == null ? 0 : graph.nodes().size(),
-                graph == null ? 0 : graph.roots().size() - missingRoots,
+                graph == null ? 0 : graph.nodes().size(), allocatedRoots, pendingRoots,
                 missingRoots, graph == null ? 0 : graph.unresolved().size());
     }
 

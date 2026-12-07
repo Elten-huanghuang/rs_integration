@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 概率切板产物不能被当成必需次产物，否则没滚出来就判输出缺失。 */
@@ -76,7 +77,7 @@ class CuttingBoardProbabilisticOutputsTest extends BootstrapTest {
     }
 
     @Test
-    void deterministicCuttingRecipeCanBeAnIntermediateStep() {
+    void deterministicCuttingUsesTheFrozenToolPrefixWithoutRetryingForOutput() {
         CuttingBoardRecipe recipe = recipe(
                 new ChanceResult(new ItemStack(Items.MELON_SLICE), 1.0F),
                 new ChanceResult(new ItemStack(Items.BOWL), 1.0F));
@@ -87,6 +88,8 @@ class CuttingBoardProbabilisticOutputsTest extends BootstrapTest {
         assertFalse(handler.hasRandomizedOutputs(recipe));
         assertFalse(handler.supportsTargetedProduction(recipe));
         assertTrue(handler.supportsDeterministicProjection(recipe));
+        assertNull(handler.terminalMode(recipe));
+        assertTrue(handler.usesFrozenTerminalPrefix(recipe));
     }
 
     @Test

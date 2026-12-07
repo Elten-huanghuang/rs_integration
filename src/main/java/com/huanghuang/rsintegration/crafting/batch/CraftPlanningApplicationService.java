@@ -1501,6 +1501,9 @@ public final class CraftPlanningApplicationService {
         if (!assessment.usable() && !timedOutMissingRoute) {
             var code = CraftFailureMessages.frozenPlanDiagnostic(assessment, demandTree, precomputedPlan);
             var diagnostic = IntegrationDiagnostic.error(code);
+            if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE) {
+                CraftPlanResultDispatcher.logUnsupported(recipeId, assessment, demandTree, routedPlan, precomputedPlan);
+            }
             if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE
                     || code == IntegrationDiagnosticCode.PLANNING_TIMEOUT || code == IntegrationDiagnosticCode.COMPLEXITY_LIMIT) {
                 sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,

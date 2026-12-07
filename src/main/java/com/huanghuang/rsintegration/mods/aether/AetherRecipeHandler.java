@@ -1,7 +1,11 @@
 package com.huanghuang.rsintegration.mods.aether;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan.CaptureFailure;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -52,10 +56,44 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
-        // IncubationRecipe produces an entity, not an item — no RS-relevant output.
+        // 孵化产出实体，不能作为物品供应。
         if (recipe.getClass().getSimpleName().equals("IncubationRecipe"))
             return ItemStack.EMPTY;
         return ModRecipeHandlers.probeResultItem(recipe, access);
+    }
+
+    static boolean isAltarRepair(Recipe<?> recipe) {
+        // 旧版天境的维修配方也报告 enchanting，仅看配方类型无法区分。
+        for (Class<?> type = recipe.getClass(); type != null; type = type.getSuperclass()) {
+            if ("AltarRepairRecipe".equals(type.getSimpleName())) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean indexPrimaryOutput(Recipe<?> recipe) {
+        return !isAltarRepair(recipe);
+    }
+
+    @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return isAltarRepair(recipe);
+    }
+
+    @Override
+    public @Nullable List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe,
+            List<ScaledIngredientSpec> inputs, int operations) {
+        if (!isAltarRepair(recipe)) return null;
+        var ports = new ArrayList<IngredientRef>(inputs.size());
+        for (var input : inputs) {
+            if (input.isEmpty()) continue;
+            var port = ImmutableRecipeGraphProjector.projectIngredient(input);
+            if (port == null) throw new CaptureFailure(CaptureFailure.Reason.UNSUPPORTED);
+            // 维修只能使用已有装备，不为维修先合成一件新装备。
+            ports.add(port.withPolicy(false, port.slotBinding()));
+        }
+        if (ports.isEmpty()) throw new CaptureFailure(CaptureFailure.Reason.UNSUPPORTED);
+        return List.copyOf(ports);
     }
 
     @Nullable

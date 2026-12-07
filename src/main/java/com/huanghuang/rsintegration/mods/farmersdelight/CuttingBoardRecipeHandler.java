@@ -64,6 +64,12 @@ public final class CuttingBoardRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        // 先按批量和剩余耐久预留工具，切割节点负责实际磨损及返还。
+        return true;
+    }
+
+    @Override
     public List<ScaledIngredientSpec> getRecursiveScaledIngredients(
             Recipe<?> recipe, @Nullable List<ScaledIngredientSpec> ingredients) {
         return semantics.getRecursiveScaledIngredients(recipe, ingredients);

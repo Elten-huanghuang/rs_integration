@@ -24,17 +24,52 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class WRRecipeProjectionTest extends BootstrapTest {
     private final WRRecipeHandler handler = new WRRecipeHandler();
+
+    @Nested
+    class Crystallizer {
+        @Test
+        void fixedOutputCanSupplyAParentRecipeAndCountsRepeatedInputs() {
+            var crystallizer = new WissenCrystallizerRecipe(new ItemStack(Items.AMETHYST_SHARD), false, false);
+            assertTrue(handler.supportsBackgroundPlanning(crystallizer));
+            var crystal = ImmutableRecipeGraphProjector.projectRecipe(crystallizer.getId(),
+                    handler.getResultItem(crystallizer, RegistryAccess.EMPTY), handler.getIngredients(crystallizer),
+                    "wizards_reborn", new ResourceLocation("wizards_reborn", "wissen_crystallizer"));
+            assertNotNull(crystal);
+            var result = material(Items.EMERALD);
+            var target = new RecipeNode(new ResourceLocation("test", "uses_crystal"), result, 1,
+                    List.of(new IngredientRef(List.of(crystal.output()), 1)));
+            var graph = new ImmutableRecipeGraph(Map.of(crystal.output(), List.of(crystal), result, List.of(target)));
+            var roots = List.of(new IngredientRef(List.of(result), 1));
+            var enough = Map.of(material(Items.ROTTEN_FLESH), 1, material(Items.CHERRY_SAPLING), 4);
+            var plan = PureRecipePlanner.resolve(graph, enough, roots, 32);
+            assertTrue(plan.feasible(), plan.toString());
+            assertEquals(List.of(crystal.recipeId(), target.recipeId()),
+                    plan.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
+            assertFalse(PureRecipePlanner.resolve(graph,
+                    Map.of(material(Items.ROTTEN_FLESH), 1, material(Items.CHERRY_SAPLING), 3), roots, 32).feasible());
+        }
+
+        @Test
+        void recipesThatDependOnInputNbtRemainOutsideTheStaticGraph() {
+            var output = new ItemStack(Items.AMETHYST_SHARD);
+            assertFalse(handler.supportsBackgroundPlanning(new WissenCrystallizerRecipe(output, true, false)));
+            assertFalse(handler.supportsBackgroundPlanning(new WissenCrystallizerRecipe(output, false, true)));
+            assertFalse(handler.supportsBackgroundPlanning(new WissenCrystallizerRecipe(ItemStack.EMPTY, false, false)));
+        }
+    }
 
     @Test
     void staticIteratorOutputCanBeExpandedAsAnIntermediate() {
@@ -172,6 +207,24 @@ class WRRecipeProjectionTest extends BootstrapTest {
         public boolean hasArcaneEnchantment() {
             return arcaneEnchantment;
         }
+    }
+
+    public static final class WissenCrystallizerRecipe extends ShapelessRecipe {
+        private final boolean nbtCrystal;
+        private final boolean saveNbt;
+
+        WissenCrystallizerRecipe(ItemStack output, boolean nbtCrystal, boolean saveNbt) {
+            super(new ResourceLocation("wizards_reborn", "wissen_crystallizer/test"), "",
+                    CraftingBookCategory.MISC, output,
+                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.ROTTEN_FLESH),
+                            Ingredient.of(Items.CHERRY_SAPLING), Ingredient.of(Items.CHERRY_SAPLING),
+                            Ingredient.of(Items.CHERRY_SAPLING), Ingredient.of(Items.CHERRY_SAPLING)));
+            this.nbtCrystal = nbtCrystal;
+            this.saveNbt = saveNbt;
+        }
+
+        public boolean getIsNBTCrystal() { return nbtCrystal; }
+        public boolean getIsSaveNBT() { return saveNbt; }
     }
 
     private static MaterialRef material(Item item) {

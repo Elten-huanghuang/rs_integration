@@ -115,7 +115,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         boolean matchesRecipe(Recipe<?> recipe) {
             if (recipe == null) return false;
             String name = recipe.getClass().getSimpleName();
-            if (this == ALTAR && "AltarRepairRecipe".equals(name)) return true;
+            if (this == ALTAR && AetherRecipeHandler.isAltarRepair(recipe)) return true;
             return recipeClass.equals(name)
                     || name.toLowerCase().contains(recipePrefix);
         }
