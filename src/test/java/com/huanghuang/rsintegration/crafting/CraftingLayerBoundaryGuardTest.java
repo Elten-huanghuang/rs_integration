@@ -3,10 +3,14 @@ package com.huanghuang.rsintegration.crafting;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.io.IOException;
@@ -14,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,7 +37,6 @@ class CraftingLayerBoundaryGuardTest {
     private static final String PROJECT = "com.huanghuang.rsintegration.";
     private static final String CRAFTING = PROJECT + "crafting.";
     private static final String MODS = PROJECT + "mods.";
-    private static final String RESOLVER_FILE = "crafting/CraftingResolver.java";
     private static final Path MAIN_CLASSES = Path.of("build/classes/java/main");
     private static final String CRAFTING_BINARY = PROJECT_PATH + "crafting/";
     private static final String MOD_TYPE_BINARY = PROJECT_PATH + "ModType";
@@ -51,7 +55,7 @@ class CraftingLayerBoundaryGuardTest {
     // 每行记录一个包到同一强连通分量内其他包的现有边；点号代表 crafting 根包。
     // graph 同时含图描述和运行时，自身包名不代表层级；共享协议不得链接批处理或服务端投影。
     private static final String CYCLIC_PACKAGE_EDGES = """
-            .: availability batch fluid graph loadbalancer planning progress recipe
+            .: batch graph loadbalancer planning progress recipe
             availability: . planning
             batch: . availability fluid graph monitor plan plan.server planning progress recipe
             client: plan.client progress
@@ -75,31 +79,25 @@ class CraftingLayerBoundaryGuardTest {
     private static final Pattern PACKAGE_DECLARATION = Pattern.compile("\\bpackage\\s+[^;]+;");
     private static final Pattern QUALIFIED = Pattern.compile(
             "\\b(?:com|net)\\s*\\.\\s*[\\w$]+(?:\\s*\\.\\s*[\\w$]+)*(?:\\s*\\.\\s*\\*)?");
-    private static final Pattern LEGACY_RESOLVER = Pattern.compile("\\bCraftingResolver\\b");
-
-    // 只允许删除条目。使用旧求解入口、结果回调或递归协作类型的实际文件。
-    private static final Set<String> LEGACY_RESOLVER_CALLERS = Set.of(
-            "crafting/HybridBranchPlanning.java",
-            "crafting/StepExecutor.java");
+    // 退役规划轨不得通过改包名、反射或新建同名类重新出现。
+    private static final Pattern RETIRED_PLANNING = Pattern.compile(
+            "\\b(?:CraftingResolver|ResolutionContext|CandidateEngine|HybridBranchPlanning"
+                    + "|PurePlanAdapter|StepExecutor|CheckedRecipeBranches|executeCraftingSteps"
+                    + "|selectLegacyIteratorInput|supplyNextIteratorLevel)\\b");
+    private static final String CRAFT_CLIENT_BRIDGE = CRAFTING_BINARY + "network/CraftClientPacketBridge";
+    private static final Set<String> WORKBENCH_EXECUTION = Set.of(
+            "AsyncCraftChain", "AsyncCraftManager", "FlatCraftExecutor", "StableRecipeBatch",
+            "ExtractionLedger", "MaterialAccess");
 
     // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；U1–U5 每消一条就删除一条。
     private static final String LEGACY_MOD_LINKS = """
             > AsyncCraftChain.java
             crockpot.CrockPotBatchDelegate embers.EreAlchemyDelegateMode embers.EreAlchemyInferDelegate
             ironfurnaces.IronFurnaceMachinePriority
-            > CandidateEngine.java
-            farmersdelight.MinersDelightCopperPotSupport goety.GoetyDynamicRitualRecipe
-            historystages.HistoryStagesCompat ironsspellbooks.IronSpellBooksRecipeCatalog
-            slashblade.SlashBladeRecipeHandler vanilla.SmithingRecipeHandler vanilla.VanillaMachineRecipeHandler
-            > CraftingResolver.java
-            farmersdelight.MinersDelightCopperPotSupport
-            slashblade.SlashBladeRecipeHandler
             > ExtractionLedger.java
             goety.GoetySoulTotemCrafting
             > FlatCraftExecutor.java
-            historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler vanilla.SmithingRecipeHandler
-            > HybridBranchPlanning.java
-            vanilla.VanillaMachineRecipeHandler
+            historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler
             > IngredientMatcher.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             slashblade.SlashBladeRecipeHandler
@@ -109,15 +107,6 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.MinersDelightCopperPotSupport
             ironsspellbooks.IronSpellBooksRecipe
             ironsspellbooks.IronSpellBooksRecipeCatalog
-            > ResolutionContext.java
-            goety.GoetySoulTotemCrafting
-            > SpellScrollSelection.java
-            ironsspellbooks.IronSpellBooksRecipeCatalog
-            > StepExecutor.java
-            crockpot.CrockPotCategoryPlanning crockpot.CrockPotRecipeHandler
-            farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
-            goety.GoetyDynamicRitualRecipe slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
-            vanilla.SmithingRecipeHandler
             > batch/BatchCraftNetworkHandler.java
             rs.monitor.RsMonitorCancelPacket rs.monitor.RsMonitorMaterialsPacket rs.monitor.RsMonitorScopePacket
             rs.monitor.RsNetworkMonitorSelectPacket rs.monitor.RsOpenCraftingMonitorPacket
@@ -201,7 +190,7 @@ class CraftingLayerBoundaryGuardTest {
                 Set<String> references = QUALIFIED.matcher(code).results()
                         .map(match -> match.group().replaceAll("\\s+", ""))
                         .collect(Collectors.toSet());
-                sources.add(new Source(path, references, LEGACY_RESOLVER.matcher(code).find()));
+                sources.add(new Source(path, references));
             }
         }
         assertTrue(sources.stream().anyMatch(source -> source.path().startsWith("crafting/model/")),
@@ -251,16 +240,45 @@ class CraftingLayerBoundaryGuardTest {
                     if (type.getSort() == Type.OBJECT) links.add(type.getInternalName());
                 }
                 case 8 -> {
-                    if (outerClass(reader.getClassName()).equals(MOD_TYPE_BINARY)) {
-                        literals.add((String) reader.readConst(index, buffer));
-                    }
+                    literals.add((String) reader.readConst(index, buffer));
                 }
                 default -> { }
             }
         }
         links.remove(reader.getClassName());
+        Set<String> bridgeCalls = node.methods.stream().flatMap(method -> {
+            List<String> calls = new ArrayList<>();
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && call.owner.equals(CRAFT_CLIENT_BRIDGE)) {
+                    calls.add(call.name);
+                }
+            }
+            return calls.stream();
+        }).collect(Collectors.toSet());
+        Set<String> clientGuardedBridgeMethods = node.name.equals(CRAFT_CLIENT_BRIDGE)
+                ? node.methods.stream()
+                        .filter(method -> startsWithPhysicalClientGate(method.instructions.toArray()))
+                        .map(method -> method.name).collect(Collectors.toSet())
+                : Set.of();
         return new Bytecode(links, literals,
-                clientOnly(node.visibleAnnotations) || clientOnly(node.invisibleAnnotations));
+                clientOnly(node.visibleAnnotations) || clientOnly(node.invisibleAnnotations),
+                bridgeCalls, clientGuardedBridgeMethods);
+    }
+
+    private static boolean startsWithPhysicalClientGate(AbstractInsnNode[] instructions) {
+        var executable = Arrays.stream(instructions)
+                .filter(instruction -> instruction.getOpcode() >= 0).limit(4).toList();
+        if (executable.size() != 4) return false;
+        return executable.get(0) instanceof FieldInsnNode environment
+                && environment.getOpcode() == Opcodes.GETSTATIC
+                && environment.owner.equals("net/minecraftforge/fml/loading/FMLEnvironment")
+                && environment.name.equals("dist")
+                && executable.get(1) instanceof FieldInsnNode side
+                && side.getOpcode() == Opcodes.GETSTATIC
+                && side.owner.equals("net/minecraftforge/api/distmarker/Dist")
+                && side.name.equals("CLIENT")
+                && executable.get(2).getOpcode() == Opcodes.IF_ACMPEQ
+                && executable.get(3).getOpcode() == Opcodes.RETURN;
     }
 
     private static boolean clientOnly(List<AnnotationNode> annotations) {
@@ -306,26 +324,62 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     @Test
-    void legacyResolverCallersCanOnlyDecrease() {
-        List<String> unexpected = sources.stream()
-                .filter(Source::linksLegacyResolver)
-                .map(Source::path)
-                .filter(path -> !path.equals(RESOLVER_FILE) && !LEGACY_RESOLVER_CALLERS.contains(path))
-                .sorted().toList();
-        assertNone(unexpected, "禁止新增旧求解器调用方");
+    void retiredPlanningSymbolsCannotReturn() throws IOException {
+        List<String> unexpected = new ArrayList<>();
+        try (var files = Files.walk(Path.of("src"))) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                if (file.endsWith(Path.of("crafting/CraftingLayerBoundaryGuardTest.java"))) continue;
+                var names = RETIRED_PLANNING.matcher(Files.readString(file));
+                if (names.find() || RETIRED_PLANNING.matcher(file.getFileName().toString()).find()) {
+                    unexpected.add(file.toString());
+                }
+            }
+        }
+        bytecode.forEach((owner, type) -> {
+            if (isRetiredPlanningClass(owner)) unexpected.add(owner);
+            type.links().stream().filter(CraftingLayerBoundaryGuardTest::isRetiredPlanningClass)
+                    .forEach(ref -> unexpected.add(new Link(owner, ref).toString()));
+            type.literals().stream().filter(value -> RETIRED_PLANNING.matcher(value).find())
+                    .forEach(ref -> unexpected.add(new Link(owner, ref).toString()));
+        });
+        assertNone(unexpected.stream().sorted().toList(), "退役规划轨不可出现在源码、字节码或反射中");
+    }
+
+    private static boolean isRetiredPlanningClass(String binaryName) {
+        String outer = outerClass(binaryName);
+        return RETIRED_PLANNING.matcher(outer.substring(outer.lastIndexOf('/') + 1)).matches();
+    }
+
+    @Test
+    void clientBridgeIsInstalledAndDispatchedOnlyOnPhysicalClient() {
+        var bridge = bytecode.get(CRAFT_CLIENT_BRIDGE);
+        assertTrue(bridge != null && !bridge.clientOnly(), "公共网络需要双端可加载的桥");
+        assertTrue(bridge.clientGuardedBridgeMethods().containsAll(Set.of("bind", "dispatch")),
+                "桥的注册与分发必须先检查物理端别");
+        List<String> binders = new ArrayList<>();
+        List<String> unsafe = new ArrayList<>();
+        bytecode.forEach((name, type) -> {
+            if (!type.bridgeCalls().contains("bind")) return;
+            binders.add(name);
+            if (!type.clientOnly()) unsafe.add(name);
+        });
+        assertTrue(!binders.isEmpty(), "必须存在物理客户端的包处理器注册");
+        assertNone(unsafe.stream().sorted().toList(), "公共或服务端代码不得安装客户端处理器");
     }
 
     @Test
     void craftingModLinksCanOnlyDecrease() {
         Set<Link> allowed = legacyModLinks();
-        List<String> unexpected = sources.stream()
+        Set<Link> observed = sources.stream()
                 .filter(source -> source.path().startsWith("crafting/"))
                 .flatMap(source -> source.references().stream()
                         .filter(ref -> ref.startsWith(MODS))
                         .map(ref -> new Link(source.path(), ref)))
-                .filter(link -> !allowed.contains(link))
-                .map(Link::toString).sorted().toList();
-        assertNone(unexpected, "禁止新增合成层对模组的直接依赖，请使用注册表或 SPI");
+                .collect(Collectors.toSet());
+        assertNone(observed.stream().filter(link -> !allowed.contains(link))
+                .map(Link::toString).sorted().toList(), "禁止新增合成层对模组的直接依赖，请使用注册表或 SPI");
+        assertNone(allowed.stream().filter(link -> !observed.contains(link))
+                .map(Link::toString).sorted().toList(), "已经消失的模组依赖必须从基线移除");
     }
 
     @Test
@@ -343,15 +397,46 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     @Test
+    void workbenchExecutionStaysInsideTheRuntime() {
+        String executor = CRAFTING_BINARY + "FlatCraftExecutor";
+        Set<String> local = Set.of(executor, CRAFTING_BINARY + "AsyncCraftChain",
+                CRAFTING_BINARY + "StableRecipeBatch");
+        Set<String> applications = Set.of("ConsumerCraftingRuntime", "CraftPlanningApplicationService",
+                "CraftExecutionRequestService", "CraftExecutionService");
+        var illegal = new ArrayList<String>();
+        bytecode.forEach((name, type) -> {
+            String owner = outerClass(name);
+            for (String ref : type.links()) {
+                String target = outerClass(ref);
+                if (target.equals(executor) && !local.contains(owner)
+                        || workbenchRuntimeClass(owner) && (target.startsWith(CRAFTING_BINARY + "planning/")
+                        || target.startsWith(CRAFTING_BINARY + "batch/")
+                        && applications.contains(target.substring(target.lastIndexOf('/') + 1)))) {
+                    illegal.add(new Link(name, ref).toString());
+                }
+            }
+        });
+        assertNone(illegal.stream().distinct().sorted().toList(), "工作台执行器仅供图链使用，执行运行时不得回指规划或应用编排");
+    }
+
+    private static boolean workbenchRuntimeClass(String outer) {
+        return outer.startsWith(CRAFTING_BINARY)
+                && WORKBENCH_EXECUTION.contains(outer.substring(CRAFTING_BINARY.length()));
+    }
+
+    @Test
     void bytecodeCyclesCanOnlyLoseEdges() {
         Set<Link> allowed = new HashSet<>();
         CYCLIC_PACKAGE_EDGES.lines().filter(line -> !line.isBlank()).forEach(line -> {
             String[] parts = line.split(": ", 2);
             for (String target : parts[1].split(" ")) allowed.add(new Link(parts[0], target));
         });
-        var added = cyclicPackageEdges().stream().filter(edge -> !allowed.contains(edge))
+        Set<Link> observed = cyclicPackageEdges();
+        var added = observed.stream().filter(edge -> !allowed.contains(edge))
                 .map(Link::toString).sorted().toList();
         assertNone(added, "合成包字节码不得形成新环或扩充现有强连通分量内的边");
+        assertNone(allowed.stream().filter(edge -> !observed.contains(edge))
+                .map(Link::toString).sorted().toList(), "已经消失的环边必须从基线移除");
     }
 
     @Test
@@ -368,6 +453,9 @@ class CraftingLayerBoundaryGuardTest {
                 || name.startsWith(CRAFTING_BINARY + "plan/server/")) return true;
 
         String outer = outerClass(name);
+        if (workbenchRuntimeClass(outer)
+                || outer.equals(PROJECT_PATH + "mods/forbidden/FaCraftPacket")
+                || outer.equals(CRAFTING_BINARY + "batch/ImmediateWorkbenchPlanning")) return true;
         String owner = outer.substring(0, outer.lastIndexOf('/') + 1);
         String simple = outer.substring(owner.length());
         if (owner.equals(CRAFTING_BINARY + "plan/")) return true;
@@ -382,7 +470,7 @@ class CraftingLayerBoundaryGuardTest {
             return simple.endsWith("Packet") || simple.equals("CraftMaterialView");
         }
         if (owner.equals(PROJECT_PATH + "mods/rs/monitor/")) return simple.endsWith("Packet");
-        return outer.equals(CRAFTING_BINARY + "network/CraftClientPacketBridge")
+        return outer.equals(CRAFT_CLIENT_BRIDGE)
                 || outer.equals(PROJECT_PATH + "feature/ftbquests/QuestMissingBookmarkPacket");
     }
 
@@ -503,9 +591,10 @@ class CraftingLayerBoundaryGuardTest {
         assertTrue(violations.isEmpty(), () -> message + "：\n" + String.join("\n", violations));
     }
 
-    private record Source(String path, Set<String> references, boolean linksLegacyResolver) {}
+    private record Source(String path, Set<String> references) {}
 
-    private record Bytecode(Set<String> links, Set<String> literals, boolean clientOnly) {}
+    private record Bytecode(Set<String> links, Set<String> literals, boolean clientOnly,
+                            Set<String> bridgeCalls, Set<String> clientGuardedBridgeMethods) {}
 
     private record Link(String file, String target) {
         @Override
