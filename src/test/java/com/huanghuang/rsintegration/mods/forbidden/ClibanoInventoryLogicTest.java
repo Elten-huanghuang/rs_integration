@@ -1,21 +1,95 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.MaterialSources;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.network.ProtectionChecker;
+import com.huanghuang.rsintegration.reflection.probes.FAReflection;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class ClibanoInventoryLogicTest extends BootstrapTest {
+
+    @Test
+    void ritualRechecksAltarAfterCompletingMaterials() {
+        Class<?> previousForgeClass = FAReflection.hephaestusForgeBEClass;
+        FAReflection.hephaestusForgeBEClass = BlockEntity.class;
+        RSIntegrationConfig.COMMON_SPEC.setConfig(CommentedConfig.inMemory());
+        ServerLevel level = mock(ServerLevel.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        BlockEntity forge = mock(BlockEntity.class);
+        CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
+        BlockPos pos = BlockPos.ZERO;
+        ResourceLocation ritualId = new ResourceLocation("rsi", "test");
+        Object ritual = new Object();
+        Object manager = new Object();
+        var steps = List.of(mock(ResolutionStep.class));
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.hasChunkAt(pos)).thenReturn(true);
+        when(level.getBlockEntity(pos)).thenReturn(forge);
+        try (var rituals = mockStatic(FaRitualHelper.class);
+             var protection = mockStatic(ProtectionChecker.class);
+             var endpoints = mockStatic(CraftEndpointSelection.class);
+             var inventory = mockStatic(MaterialSources.class);
+             var planning = mockStatic(CraftPlanningApplicationService.class);
+             var execution = mockStatic(CraftExecutionService.class);
+             var chat = mockStatic(CraftChatNotifier.class)) {
+            rituals.when(() -> FaRitualHelper.getRitualById(ritualId, level)).thenReturn(ritual);
+            rituals.when(() -> FaRitualHelper.invoke(forge, "getRitualManager")).thenReturn(manager);
+            rituals.when(() -> FaRitualHelper.invoke(ritual, "mainIngredient")).thenReturn(Ingredient.of(Items.STONE));
+            rituals.when(() -> FaRitualHelper.checkEssences(player, ritual, forge, manager)).thenReturn(true);
+            rituals.when(() -> FaRitualHelper.getForgeSlot(forge, 0)).thenReturn(ItemStack.EMPTY);
+            protection.when(() -> ProtectionChecker.canInteract(player, level, pos)).thenReturn(true);
+            endpoints.when(() -> CraftEndpointSelection.resolveEndpointForCraft(player, Level.OVERWORLD, pos))
+                    .thenReturn(Optional.of(endpoint));
+            inventory.when(() -> MaterialSources.listAllAvailable(player, endpoint)).thenReturn(Map.of());
+            planning.when(() -> CraftPlanningApplicationService.planImmediateMaterials(anyList(), anyMap(),
+                    eq(level), anyList())).thenReturn(steps);
+            execution.when(() -> CraftExecutionService.completeImmediateMaterials(player, steps, endpoint))
+                    .thenAnswer(call -> {
+                        when(level.getBlockEntity(pos)).thenReturn(null);
+                        return true;
+                    });
+
+            FaCraftPacket.tryCraft(player, ritualId, null, pos);
+
+            execution.verify(() -> CraftExecutionService.completeImmediateMaterials(player, steps, endpoint));
+            chat.verify(() -> CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.forge_not_found")));
+            rituals.verify(() -> FaRitualHelper.findPedestals(pos, level), never());
+        } finally {
+            FAReflection.hephaestusForgeBEClass = previousForgeClass;
+            RSIntegrationConfig.COMMON_SPEC.setConfig(null);
+        }
+    }
 
     @Test
     void choosesOnlyIdleInputLane() {

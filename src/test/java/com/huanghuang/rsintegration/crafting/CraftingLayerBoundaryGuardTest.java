@@ -88,8 +88,7 @@ class CraftingLayerBoundaryGuardTest {
             "crafting/StepExecutor.java",
             "crafting/batch/ConsumerCraftingRuntime.java",
             "crafting/batch/CraftExecutionRequestService.java",
-            "crafting/batch/CraftPlanningApplicationService.java",
-            "mods/forbidden/FaCraftPacket.java");
+            "crafting/batch/CraftPlanningApplicationService.java");
 
     // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；U1–U5 每消一条就删除一条。
     private static final String LEGACY_MOD_LINKS = """

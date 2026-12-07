@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.crafting.support.StockStacks;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -182,6 +183,14 @@ public final class CraftPlanningApplicationService {
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
         return CraftingResolver.resolveGraphForScaledSpecsWithTypes(needed, available, level, player,
                 endpoint, missing, overrides, true, timeoutMs, null, materialLocks, preferences);
+    }
+
+    /** 手动仪式在调用栈内等齐材料；兼容原有工作台补齐，不把机器任务混进本次执行。 */
+    public static List<ResolutionStep> planImmediateMaterials(List<ItemStack> needed,
+            Map<StackKey, Long> available, Level level, List<String> missing) {
+        var craftingType = ResourceLocation.fromNamespaceAndPath("minecraft", "crafting");
+        return CraftingResolver.resolveStepsForStacks(needed, StockStacks.stacksFromKeyedCounts(available),
+                level, missing).stream().map(id -> new ResolutionStep(id, ModType.GENERIC, craftingType)).toList();
     }
 
     public record CandidateTrace(ResourceLocation recipeId, ModType modType, int score,

@@ -1,11 +1,8 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
-import com.huanghuang.rsintegration.crafting.support.StockStacks;
-import com.huanghuang.rsintegration.crafting.FlatCraftExecutor;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -22,15 +19,14 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
-import com.huanghuang.rsintegration.util.ChunkUtils;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -61,14 +57,6 @@ public final class FaCraftPacket {
     private final ResourceLocation dim;
     private final BlockPos pos;
 
-    // ── static init ────────────────────────────────────────────
-
-    private static Object getRitualById(ResourceLocation id, ServerLevel level) {
-        return FaRitualHelper.getRitualById(id, level);
-    }
-
-    // ── packet ─────────────────────────────────────────────────
-
     public FaCraftPacket(ResourceLocation ritualId, @Nullable ResourceLocation dim, BlockPos pos) {
         this.ritualId = ritualId;
         this.dim = dim;
@@ -94,7 +82,8 @@ public final class FaCraftPacket {
         if (player == null || player instanceof FakePlayer) {
             context.setPacketHandled(true);
             return;
-        }        context.enqueueWork(() -> {
+        }
+        context.enqueueWork(() -> {
             try {
                 tryCraft(player, packet.ritualId, packet.dim, packet.pos);
             } catch (Exception | LinkageError e) {
@@ -105,64 +94,100 @@ public final class FaCraftPacket {
         context.setPacketHandled(true);
     }
 
-    // ── main logic ─────────────────────────────────────────────
+    static void tryCraft(ServerPlayer player, ResourceLocation ritualId,
+                         @Nullable ResourceLocation dim, BlockPos pos) {
+        VerifiedAltar altar = verifyAltar(player, ritualId, dim, pos);
+        if (altar == null) return;
+        ServerLevel level = altar.level();
+        List<ItemStack> needed = collectNeededItems(altar.ritual());
+        if (needed.isEmpty()) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_materials_required"));
+            return;
+        }
+        CraftStorageEndpoint endpoint = CraftEndpointSelection.resolveEndpointForCraft(
+                player, level.dimension(), pos).orElse(null);
+        if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
+            Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, endpoint);
+            List<String> missing = new ArrayList<>();
+            var steps = CraftPlanningApplicationService.planImmediateMaterials(needed, available, level, missing);
+            if (!missing.isEmpty()) {
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
+                        CraftingText.formatMissingSummary(missing)));
+                return;
+            }
+            if (!steps.isEmpty() && endpoint != null) {
+                int mainSlot = FaRitualHelper.getMainSlot();
+                ItemStack previousMain = FaRitualHelper.getForgeSlot(altar.forge(), mainSlot).copy();
+                player.displayClientMessage(Component.translatable("rsi.generic.info.auto_crafting", steps.size()), true);
+                if (!CraftExecutionService.completeImmediateMaterials(player, steps, endpoint)) {
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
+                    return;
+                }
+                MaterialSources.invalidateFor(player, endpoint);
+                VerifiedAltar current = verifyAltar(player, ritualId, dim, pos);
+                if (current == null) return;
+                if (current.forge() != altar.forge() || current.ritual() != altar.ritual()
+                        || !ItemStack.matches(previousMain, FaRitualHelper.getForgeSlot(current.forge(), mainSlot))) {
+                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.prepare_failed"));
+                    return;
+                }
+                altar = current;
+            }
+        }
+        prepareRitual(player, ritualId, pos, altar, endpoint);
+    }
 
-    private static void tryCraft(ServerPlayer player, ResourceLocation ritualId,
-                                  ResourceLocation dim, BlockPos pos) {
+    private record VerifiedAltar(ServerLevel level, BlockEntity forge, Object ritual, Object manager) {}
+
+    @Nullable
+    private static VerifiedAltar verifyAltar(ServerPlayer player, ResourceLocation ritualId,
+            @Nullable ResourceLocation dim, BlockPos pos) {
         ServerLevel level = resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return;
+            return null;
         }
 
-        Object ritual = getRitualById(ritualId, level);
+        Object ritual = FaRitualHelper.getRitualById(ritualId, level);
         if (ritual == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.ritual_not_found", ritualId.toString()));
-            return;
+            return null;
         }
 
-        // Verify binding before accessing remote machine at client-supplied coords
+        // 访问远程祭坛前核对绑定。
         if (dim != null) {
             ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, dim);
             if (!AltarBindingRegistry.isBound(key, pos, player)) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.not_bound"));
-                return;
+                return null;
             }
         }
 
         if (!level.hasChunkAt(pos)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
-            return;
+            return null;
         }
         if (!ProtectionChecker.canInteract(player, level, pos)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.error.protection_denied"));
-            return;
+            return null;
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !FAReflection.hephaestusForgeBEClass.isInstance(be)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.forge_not_found"));
-            return;
+            return null;
         }
 
         BlockState state = level.getBlockState(pos);
 
-        // Log ritual result type for diagnostics
-        try {
-            Object result = FaRitualHelper.invoke(ritual, "result");
-            if (result != null && FAReflection.upgradeTierResultClass.isInstance(result)) {
-                RSIntegrationMod.LOGGER.debug("[RSI-FA] UpgradeTierResult ritual — output depends on main ingredient");
-            }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-FA] Reflection probe failed", e); }
-
-        // Check forge tier
+        // 检查锻炉等级。
         int forgeTier = FaRitualHelper.getForgeTier(state, be);
         int requiredTier = FaRitualHelper.getRitualRequiredTier(ritual);
         if (forgeTier < requiredTier) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.tier_insufficient", requiredTier, forgeTier));
-            return;
+            return null;
         }
 
-        // UpgradeTierResult: FA's checkConditions requires EXACT tier match
+        // 升级仪式要求锻炉当前等级精确匹配。
         try {
             Object result = FaRitualHelper.invoke(ritual, "result");
             if (result != null && FAReflection.upgradeTierResultClass.isInstance(result)) {
@@ -170,28 +195,26 @@ public final class FaCraftPacket {
                 if (upgradeReqTier >= 0 && forgeTier != upgradeReqTier) {
                     CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.fa.error.tier_exact_required", upgradeReqTier, forgeTier));
-                    return;
+                    return null;
                 }
             }
         } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-FA] Reflection probe failed", e); }
 
-        ResourceKey<Level> altarDim = level.dimension();
-
-        // Check ritual manager active
+        // 确认没有正在进行的仪式。
         Object ritualManager = FaRitualHelper.invoke(be, "getRitualManager");
         if (ritualManager == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.ritual_manager"));
-            return;
+            return null;
         }
         try {
             Boolean active = (Boolean) Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "isRitualActive", "isRitualActive").invoke(ritualManager);
             if (Boolean.TRUE.equals(active)) {
                 CraftChatNotifier.sendWarn(player, Component.translatable("rsi.fa.warn.ritual_active"));
-                return;
+                return null;
             }
         } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
 
-        // Check required enhancers
+        // 检查所需强化器。
         try {
             Object requirements = FaRitualHelper.invoke(ritual, "requirements");
             if (requirements != null) {
@@ -219,7 +242,7 @@ public final class FaCraftPacket {
                         if (!found) {
                             CraftChatNotifier.sendError(player, Component.translatable(
                                     "rsi.fa.error.missing_enhancer", reqDef.toString()));
-                            return;
+                            return null;
                         }
                     }
                 }
@@ -228,51 +251,22 @@ public final class FaCraftPacket {
             RSIntegrationMod.LOGGER.error("[RSI-FA] Enhancer check failed", e);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.fa.error.enhancer_check_failed", e.toString()));
-            return;
+            return null;
         }
 
-        // Gather needed items
-        List<ItemStack> needed = collectNeededItems(ritual);
-        if (needed.isEmpty()) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_materials_required"));
-            return;
-        }
+        if (!FaRitualHelper.checkEssences(player, ritual, be, ritualManager)) return null;
+        return new VerifiedAltar(level, be, ritual, ritualManager);
+    }
 
-        // Count available materials
-        CraftStorageEndpoint endpoint = CraftEndpointSelection.resolveEndpointForCraft(
-                player, altarDim, pos).orElse(null);
+    private static void prepareRitual(ServerPlayer player, ResourceLocation ritualId, BlockPos pos,
+            VerifiedAltar altar, @Nullable CraftStorageEndpoint endpoint) {
+        ServerLevel level = altar.level();
+        ResourceKey<Level> altarDim = level.dimension();
+        BlockEntity be = altar.forge();
+        Object ritual = altar.ritual();
+        Object ritualManager = altar.manager();
 
-        // Pre-check essences per-type before material extraction
-        if (!FaRitualHelper.checkEssences(player, ritual, be, ritualManager)) return;
-
-        Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, endpoint);
-
-        // Try auto-crafting if items are missing
-        if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
-            List<ItemStack> allAvailable = StockStacks.stacksFromKeyedCounts(available);
-            List<String> missing = new ArrayList<>();
-            List<ResourceLocation> autoSteps = CraftingResolver.resolveStepsForStacks(needed, allAvailable, level, missing);
-
-            if (!missing.isEmpty()) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missing)));
-                return;
-            }
-
-            if (!autoSteps.isEmpty() && endpoint != null) {
-                player.displayClientMessage(Component.translatable("rsi.generic.info.auto_crafting", autoSteps.size()), true);
-                List<ResolutionStep> wrapped = new ArrayList<>();
-                for (ResourceLocation id : autoSteps) {
-                    wrapped.add(new ResolutionStep(id, ModType.GENERIC,
-                            new ResourceLocation("minecraft:crafting")));
-                }
-                if (!FlatCraftExecutor.executeCraftingSteps(player, wrapped, endpoint)) {
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
-                    return;
-                }
-            }
-        }
-
-        // Find pedestals
+        // 重新检查基座是否可用。
         List<Object> pedestals = FaRitualHelper.findPedestals(pos, level);
         if (pedestals == null) {
             CraftChatNotifier.sendError(player, SharedText.RITUAL_PEDESTALS_NOT_FOUND.text());
@@ -289,7 +283,7 @@ public final class FaCraftPacket {
             } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
         }
 
-        // Extract and place items
+        // 读取本次仪式的现行材料条件。
         List<?> inputs = FaRitualHelper.invokeList(ritual, "inputs");
         Ingredient mainIng = (Ingredient) FaRitualHelper.invoke(ritual, "mainIngredient");
         int inputEntryCount = inputs != null ? inputs.size() : 0;
@@ -306,7 +300,7 @@ public final class FaCraftPacket {
             return;
         }
 
-        // Phase 1: reserve all items via ledger
+        // 使用新账本逐项核验并预留现货。
         if (endpoint == null) endpoint = StorageRestockSupport.resolve(player).orElse(null);
 
         List<Object> filledPedestals = new ArrayList<>();
@@ -315,7 +309,7 @@ public final class FaCraftPacket {
         try (ExtractionLedger ledger = ExtractionLedger.external()) {
             ledger.setStorageEndpoint(endpoint);
             if (mainIng != null && !mainIng.isEmpty()) {
-                mainTemplate = ensureMaterialAvailable(player, altarDim, pos, mainIng, 1, ledger);
+                mainTemplate = MaterialAccess.reserveAvailable(player, altarDim, pos, mainIng, 1, ledger);
                 if (mainTemplate.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftingText.describeIngredient(mainIng)));
@@ -328,7 +322,7 @@ public final class FaCraftPacket {
                 Ingredient ing = (Ingredient) FaRitualHelper.invoke(ri, "ingredient");
                 int amt = inputAmounts[i];
                 if (ing == null) continue;
-                ItemStack t = ensureMaterialAvailable(player, altarDim, pos, ing, amt, ledger);
+                ItemStack t = MaterialAccess.reserveAvailable(player, altarDim, pos, ing, amt, ledger);
                 if (t.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftingText.describeIngredient(ing)));
@@ -337,7 +331,7 @@ public final class FaCraftPacket {
                 inputTemplates.add(t);
             }
 
-            // Phase 2: place items BEFORE committing ledger
+            // 材料齐备后才放入祭坛与基座。
             try {
                 if (!mainTemplate.isEmpty()) {
                     int mainSlot = FaRitualHelper.getMainSlot();
@@ -364,7 +358,7 @@ public final class FaCraftPacket {
                 return;
             }
 
-            // Populate cachedIngredients
+            // 更新仪式管理器中的材料缓存。
             try {
                 Object curEssences = Reflect.getMethodOrThrow(FAReflection.hephaestusForgeBEClass, "getEssences", "getEssences").invoke(be);
                 Method updateIngredient = Reflect.getMethodOrThrow(FAReflection.ritualManagerClass, "updateIngredient", "updateIngredient",
@@ -384,7 +378,7 @@ public final class FaCraftPacket {
                 RSIntegrationMod.LOGGER.debug("[RSI-FA] cachedIngredients/updateValidRitual failed", e);
             }
 
-            // Phase 3: require a RitualStarterItem
+            // 查找可用的仪式启动道具。
             final FaRitualHelper.StarterResult starterResult =
                     FaRitualHelper.findRitualStarterItem(MaterialAccess.EXTERNAL, player, endpoint);
             final ItemStack starterStack = starterResult.stack();
@@ -396,7 +390,7 @@ public final class FaCraftPacket {
                 return;
             }
 
-            // Phase 4: commit ledger first
+            // 扣除预留材料后才请求启动仪式。
             if (!ledger.commitToEndpoint(endpoint, player)) {
                 RSIntegrationMod.LOGGER.error("[RSI-FA] Ledger commit failed for ritual {}", ritualId);
                 rollbackAll(player, be, filledPedestals, endpoint);
@@ -405,7 +399,7 @@ public final class FaCraftPacket {
                 return;
             }
 
-            // Phase 5: start the ritual AFTER committing ledger
+            // 启动仪式。
             try {
                 Object essenceMgr = Reflect.getMethodOrThrow(FAReflection.hephaestusForgeBEClass, "getEssenceManager", "getEssenceManager").invoke(be);
                 Object essencesStorage = Reflect.getMethodOrThrow(FAReflection.essenceManagerClass, "getStorage", "getStorage").invoke(essenceMgr);
@@ -443,12 +437,10 @@ public final class FaCraftPacket {
                 return;
             }
 
-            // Only consume the starter AFTER everything succeeded
+            // 只有仪式成功启动才扣道具耐久。
             FaRitualHelper.consumeRitualStarterUse(MaterialAccess.EXTERNAL, starterStack, player, starterEndpoint);
 
             Object result = FaRitualHelper.invoke(FaRitualHelper.invoke(ritual, "result"), "getResult");
-            // Keep the name as a Component: this is server-side, and the client
-            // is the only side that can resolve the item's translation key.
             Component resultName = Component.literal("???");
             if (result instanceof ItemStack rs && !rs.isEmpty()) {
                 resultName = rs.getDisplayName();
@@ -458,8 +450,6 @@ public final class FaCraftPacket {
                     player.getName().getString(), ritualId);
         }
     }
-
-    // ── helpers ────────────────────────────────────────────────
 
     private static List<ItemStack> collectNeededItems(Object ritual) {
         List<ItemStack> result = new ArrayList<>();
@@ -486,20 +476,10 @@ public final class FaCraftPacket {
         return result;
     }
 
-    // ── material extraction ────────────────────────────────────
-
-    private static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
-                                                      BlockPos altarPos, Ingredient ingredient, int count,
-                                                      ExtractionLedger ledger) {
-        return MaterialAccess.ensureMaterialAvailable(player, altarDim, altarPos, ingredient, count, ledger);
-    }
-
     private static ServerLevel resolveLevel(MinecraftServer server, ResourceLocation dim,
                                             ServerPlayer player) {
         return ServerLevelLookup.resolveLevel(server, dim, player);
     }
-
-    // ── rollback ───────────────────────────────────────────────
 
     private static void rollbackAll(ServerPlayer player, Object forge,
                                      List<Object> filledPedestals,
@@ -530,7 +510,6 @@ public final class FaCraftPacket {
         } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
     }
 
-    // ── BooleanConsumer proxy for ritual callback ──────────────
 
     private static final class BooleanConsumerProxy implements InvocationHandler {
         private final ServerPlayer player;
@@ -552,8 +531,7 @@ public final class FaCraftPacket {
         public Object invoke(Object proxy, Method method, Object[] args) {
             if (method.getName().equals("accept") && args.length == 1 && args[0] instanceof Boolean success) {
                 if (Boolean.TRUE.equals(success)) {
-                    // Defer starter consumption — consumeRitualStarterUse()
-                    // is called only after ledger commit succeeds.
+                    // 账本提交成功后再扣除启动道具耐久。
                 } else {
                     rejected = true;
                 }

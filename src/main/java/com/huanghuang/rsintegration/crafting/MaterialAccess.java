@@ -119,7 +119,7 @@ public final class MaterialAccess {
                 }
             }
         }
-        return ItemStack.EMPTY; // Unreachable — first pass verified sufficiency
+        return ItemStack.EMPTY;
     }
 
     /**
@@ -163,6 +163,18 @@ public final class MaterialAccess {
                                                      BlockPos altarPos, Ingredient ingredient, int count,
                                                      @Nullable ExtractionLedger ledger,
                                                      @Nullable CraftStorageEndpoint preferredEndpoint) {
+        return accessMaterial(player, altarDim, altarPos, ingredient, count, ledger, preferredEndpoint, true);
+    }
+
+    /** 上层负责补料的流程仅预留现货；失败交由上层处理，取料栈内不再次规划执行。 */
+    public static ItemStack reserveAvailable(ServerPlayer player, ResourceKey<Level> dimension, BlockPos pos,
+            Ingredient ingredient, int count, ExtractionLedger ledger) {
+        return accessMaterial(player, dimension, pos, ingredient, count, ledger, null, false);
+    }
+
+    private static ItemStack accessMaterial(ServerPlayer player, ResourceKey<Level> altarDim, BlockPos altarPos,
+            Ingredient ingredient, int count, @Nullable ExtractionLedger ledger,
+            @Nullable CraftStorageEndpoint preferredEndpoint, boolean allowInlineCraft) {
         if (ledger != null) {
             CraftStorageEndpoint endpoint = preferredEndpoint != null
                     ? preferredEndpoint : ledger.storageEndpoint();
@@ -199,7 +211,7 @@ public final class MaterialAccess {
             }
             if (!reserved.isEmpty()) return reserved;
 
-            if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() && !ingredient.isEmpty()
+            if (allowInlineCraft && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() && !ingredient.isEmpty()
                     && !candidates.isEmpty()) {
                 for (CraftStorageEndpoint candidate : candidates) {
                     if (!tryResolveGenericChainInline(player, candidate, ingredient, count)) continue;
@@ -232,7 +244,7 @@ public final class MaterialAccess {
         result = extractFromPlayerInventoryAggregated(player, ingredient, count);
         if (!result.isEmpty()) return result;
 
-        if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return ItemStack.EMPTY;
+        if (!allowInlineCraft || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return ItemStack.EMPTY;
         if (ingredient.isEmpty()) return ItemStack.EMPTY;
         boolean crafted = false;
         for (CraftStorageEndpoint candidate : candidates) {
