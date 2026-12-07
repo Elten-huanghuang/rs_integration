@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.mojang.authlib.GameProfile;
 import com.refinedmods.refinedstorage.RSBlocks;
 import com.refinedmods.refinedstorage.RSItems;
@@ -23,6 +24,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.fluids.FluidStack;
@@ -35,6 +37,46 @@ import java.util.UUID;
 @GameTestHolder(RSIntegrationMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RefinedStorageCraftingGameTest {
+    @GameTest(template = "infinite_water", timeoutTicks = 240)
+    public static void independentLedgerSynchronouslyCraftsAndReservesWorkbenchMaterial(GameTestHelper test) {
+        var controllerPos = new BlockPos(1, 1, 1);
+        var drivePos = new BlockPos(2, 1, 1);
+        test.setBlock(controllerPos, RSBlocks.CREATIVE_CONTROLLER.get(DyeColor.WHITE).get());
+        test.setBlock(drivePos, RSBlocks.DISK_DRIVE.get());
+        var controller = (ControllerBlockEntity) test.getBlockEntity(controllerPos);
+        var drive = (DiskDriveBlockEntity) test.getBlockEntity(drivePos);
+        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSISyncMaterial"));
+        var disk = RSItems.ITEM_STORAGE_DISKS.get(ItemStorageType.ONE_K).get();
+        var diskStack = new ItemStack(disk);
+        disk.inventoryTick(diskStack, test.getLevel(), player, 0, false);
+        test.assertTrue(drive.getNode().getDisks().insertItem(0, diskStack, false).isEmpty(), "物品盘未装入");
+
+        test.startSequence().thenIdle(60).thenWaitUntil(() ->
+                test.assertTrue(RecipeIndex.isReady(test.getLevel()), "纯图目录尚未发布"))
+                .thenExecute(() -> {
+                    INetwork network = controller.getNetwork();
+                    test.assertTrue(network.canRun() && drive.getNode().getNetwork() == network, "存储网络未上线");
+                    var log = new ItemStack(Items.OAK_LOG);
+                    var sticks = new ItemStack(Items.STICK);
+                    test.assertTrue(network.insertItem(log.copy(), 1, Action.PERFORM).isEmpty(), "原木未入库");
+                    var endpoint = CraftStorageEndpoints.fromResolvedNetwork(network);
+                    try (var ledger = ExtractionLedger.external()) {
+                        var reserved = MaterialAccess.ensureMaterialAvailable(player, null, null,
+                                Ingredient.of(Items.STICK), 4, ledger, endpoint);
+                        test.assertTrue(reserved.is(Items.STICK) && reserved.getCount() == 4,
+                                "同步调用返回前应已合成木板与木棍，并预留木棍");
+                        test.assertTrue(network.getItemStorageCache().getList().getCount(log) == 0,
+                                "工作台前缀应只消耗一根原木");
+                        test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 4,
+                                "私有账本提交前不可提取已预留木棍");
+                        test.assertTrue(ledger.commitToEndpoint(endpoint, player), "木棍预留应能提交");
+                        test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 0,
+                                "提交应精确提取四根木棍");
+                        ledger.settleAllCommitted();
+                    }
+                }).thenSucceed();
+    }
+
     @GameTest(template = "infinite_water", timeoutTicks = 200)
     public static void nativePatternPreviewsAndCompletesThroughGridAndRequester(GameTestHelper test) {
         var controllerPos = new BlockPos(1, 1, 1);

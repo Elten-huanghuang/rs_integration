@@ -194,15 +194,28 @@ public final class ExtractionLedger implements AutoCloseable {
 
     private ItemStack reserveAccount(Ingredient ingredient, @Nullable ItemStack exact, int count,
                                      ServerPlayer player, @Nullable CraftStorageEndpoint endpoint, boolean strict) {
+        return reserveAccount(ingredient, exact, count, player, endpoint, strict, true);
+    }
+
+    /** 这条取料路径只领取外层调度已经分配给任务的材料。 */
+    ItemStack reserveAssigned(Ingredient ingredient, int count, ServerPlayer player,
+                              @Nullable CraftStorageEndpoint endpoint) {
+        requireState(State.IDLE, State.RESERVING);
+        return reserveAccount(ingredient, null, count, player, endpoint, false, false);
+    }
+
+    private ItemStack reserveAccount(Ingredient ingredient, @Nullable ItemStack exact, int count,
+                                     ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
+                                     boolean strict, boolean allowAcquisition) {
         if (count <= 0 || ingredient.isEmpty()) return ItemStack.EMPTY;
         RuntimeMaterialAccount account = materialAccount;
         if (!canUseAccount(player, endpoint)) return ItemStack.EMPTY;
         Map<MaterialKey, Long> selected = selectAccountMaterials(account.heldMaterials(), ingredient, exact, count, strict);
-        if (selected == null) {
+        if (selected == null && allowAcquisition) {
             selected = selectAccountMaterials(account.available(player), ingredient, exact, count, strict);
         }
         if (selected == null) return ItemStack.EMPTY;
-        if (!account.ensure(selected, preferredResonanceIngredients, player)) return ItemStack.EMPTY;
+        if (allowAcquisition && !account.ensure(selected, preferredResonanceIngredients, player)) return ItemStack.EMPTY;
         if (state == State.IDLE) transition(State.RESERVING);
         ItemStack first = ItemStack.EMPTY;
         for (var selectedEntry : selected.entrySet()) {

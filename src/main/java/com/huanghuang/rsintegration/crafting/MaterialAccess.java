@@ -1,15 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -27,10 +22,22 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** 节点和委托显式持有的取料来源。外部端点始终只代表公共存储。 */
 public final class MaterialAccess {
     public static final MaterialAccess EXTERNAL = new MaterialAccess(null);
+    private static volatile ImmediatePreparation immediatePreparation = (player, endpoint, ingredient, count) -> false;
+
+    /** 仅供独立手动路径，成功必须表示补齐已完成且可以重新取料。 */
+    @FunctionalInterface
+    public interface ImmediatePreparation {
+        boolean complete(ServerPlayer player, CraftStorageEndpoint endpoint, Ingredient ingredient, int count);
+    }
+
+    public static void installImmediatePreparation(ImmediatePreparation preparation) {
+        immediatePreparation = Objects.requireNonNull(preparation);
+    }
     @Nullable private final RuntimeMaterialAccount account;
 
     MaterialAccess(@Nullable RuntimeMaterialAccount account) { this.account = account; }
@@ -123,35 +130,6 @@ public final class MaterialAccess {
         return ItemStack.EMPTY;
     }
 
-    /**
-     * 同步补齐普通合成中间物。实体机器和虚拟工作流必须由外层 DAG 统一规划，
-     * 这里仅允许通用合成配方内联执行。
-     */
-    private static boolean tryResolveGenericChainInline(
-            ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
-            Ingredient ingredient, int count) {
-        Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, endpoint);
-        List<IngredientSpec> specs = List.of(new IngredientSpec(ingredient, count));
-        List<String> missing = new ArrayList<>();
-        List<ResourceLocation> genericSteps = CraftingResolver.resolveStepsForSpecs(
-                specs, available, player.serverLevel(), missing);
-        if (!missing.isEmpty()) {
-            RSIntegrationMod.LOGGER.debug(
-                    "[RSI] tryResolveGenericChainInline: generic resolver could not resolve: {}",
-                    missing);
-            return false;
-        }
-        if (genericSteps.isEmpty()) return false;
-
-        CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", genericSteps.size());
-        List<ResolutionStep> wrapped = new ArrayList<>(genericSteps.size());
-        for (ResourceLocation id : genericSteps) {
-            wrapped.add(new ResolutionStep(id, ModType.GENERIC,
-                    new ResourceLocation("minecraft:crafting")));
-        }
-        return FlatCraftExecutor.executeCraftingSteps(player, wrapped, endpoint);
-    }
-
     /** 带账本版本：ledger 非空时仅记账预留而不物理提取；内联补齐中间品仍即时写入存储。 */
     public static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                      BlockPos altarPos, Ingredient ingredient, int count,
@@ -179,7 +157,7 @@ public final class MaterialAccess {
         if (ledger != null) {
             CraftStorageEndpoint endpoint = preferredEndpoint != null
                     ? preferredEndpoint : ledger.storageEndpoint();
-            if (ledger.usesTaskAccount()) return ledger.reserve(ingredient, count, endpoint, player, altarDim, altarPos);
+            if (ledger.usesTaskAccount()) return ledger.reserveAssigned(ingredient, count, player, endpoint);
             List<CraftStorageEndpoint> candidates = new ArrayList<>();
             if (endpoint != null) {
                 ItemStack preferred = ledger.reserve(
@@ -215,7 +193,7 @@ public final class MaterialAccess {
             if (allowInlineCraft && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() && !ingredient.isEmpty()
                     && !candidates.isEmpty()) {
                 for (CraftStorageEndpoint candidate : candidates) {
-                    if (!tryResolveGenericChainInline(player, candidate, ingredient, count)) continue;
+                    if (!immediatePreparation.complete(player, candidate, ingredient, count)) continue;
                     // 内联补齐写入了新中间品，需刷新账本缓存的网络快照后再预留。
                     ledger.invalidateNetworkSnapshot();
                     reserved = ledger.reserve(ingredient, count, candidate,
@@ -249,7 +227,7 @@ public final class MaterialAccess {
         if (ingredient.isEmpty()) return ItemStack.EMPTY;
         boolean crafted = false;
         for (CraftStorageEndpoint candidate : candidates) {
-            if (!tryResolveGenericChainInline(player, candidate, ingredient, count)) continue;
+            if (!immediatePreparation.complete(player, candidate, ingredient, count)) continue;
             endpoint = candidate;
             crafted = true;
             break;
