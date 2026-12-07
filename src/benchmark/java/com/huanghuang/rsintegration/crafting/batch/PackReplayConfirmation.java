@@ -33,6 +33,7 @@ import java.util.function.Function;
 import java.util.Set;
 import java.util.HashSet;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
