@@ -44,7 +44,7 @@ public final class CraftPlanDecisionRules {
     enum PlannerAction { RUN_PURE, RUN_TYPED, USE_PURE_RESULT, REPORT_FAILURE }
 
     enum RouteReason {
-        PROJECTABLE, MAIN_THREAD_REQUIRED, MATERIAL_LOCK, FORCED_RECIPE_UNPROJECTED,
+        PROJECTABLE, MAIN_THREAD_REQUIRED, FORCED_RECIPE_UNPROJECTED,
         TARGET_NOT_PROJECTED, UNPROJECTED_DEPENDENCY,
         COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, PURE_SUCCESS,
         PROVEN_INFEASIBLE, BUDGET_EXHAUSTED, PURE_NOT_RUN, PROVEN_NO_PURE_SUPPLY
@@ -53,10 +53,9 @@ public final class CraftPlanDecisionRules {
     record RouteDecision(PlannerAction action, RouteReason reason) {}
 
     /** 首次准入与计算完成分开，避免用 null 结果同时表示“尚未提交”和“未能计算”。 */
-    static RouteDecision initialRoute(boolean mainThreadOnly, boolean hasMaterialLocks,
+    static RouteDecision initialRoute(boolean mainThreadOnly,
                                       boolean forcedRecipesProjected, boolean targetProjected) {
         if (mainThreadOnly) return typed(RouteReason.MAIN_THREAD_REQUIRED);
-        if (hasMaterialLocks) return typed(RouteReason.MATERIAL_LOCK);
         if (!forcedRecipesProjected) return typed(RouteReason.FORCED_RECIPE_UNPROJECTED);
         if (!targetProjected) return typed(RouteReason.TARGET_NOT_PROJECTED);
         return new RouteDecision(PlannerAction.RUN_PURE, RouteReason.PROJECTABLE);
@@ -68,12 +67,19 @@ public final class CraftPlanDecisionRules {
                                          @Nullable PureRecipePlanner.Result result,
                                          PurePlanningCoverage.Probe coverage,
                                          boolean targetUsesReusableCatalyst) {
-        RouteDecision eligibility = initialRoute(snapshot.mainThreadOnly(), hasMaterialLocks,
+        RouteDecision eligibility = initialRoute(snapshot.mainThreadOnly(),
                 forcedRecipesProjected,
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         var target = snapshot.recipeGraph().recipesById().get(snapshot.recipeId());
+        if (eligibility.action() == PlannerAction.RUN_PURE && hasMaterialLocks && result != null
+                && (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
+                    || coverage.status() != PurePlanningCoverage.Status.GAP
+                    || coverage.uncovered() == null
+                    || !missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId())))) {
+            return frozenTargetRoute(result);
+        }
         if (result != null && target != null && target.hasInputTransitions()
-                && !hasMaterialLocks && forcedRecipesProjected && !snapshot.mainThreadOnly()) {
+                && forcedRecipesProjected && !snapshot.mainThreadOnly()) {
             if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
                     || coverage.status() == PurePlanningCoverage.Status.COMPLETE
                     || coverage.status() == PurePlanningCoverage.Status.NOT_CHECKED) return frozenTargetRoute(result);

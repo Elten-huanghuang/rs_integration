@@ -76,7 +76,8 @@ final class CraftPureExecutionPlanner {
             @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput,
             OutputDestination outputDestination, MachineSelectionMode machineSelectionMode,
             @Nullable CraftStorageEndpoint storageEndpoint,
-            @Nullable StorageReference storageReference, PlanningPreferences preferences) {
+            @Nullable StorageReference storageReference, Map<String, ItemStack> materialLocks,
+            PlanningPreferences preferences) {
         if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return false;
 
         ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
@@ -87,24 +88,38 @@ final class CraftPureExecutionPlanner {
         try {
             bindingGraph = CraftPlanningApplicationService.scopedBindingAwareGraph(
                     player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId, inferMode);
-        } catch (RuntimeException unavailable) {
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+            if (!materialLocks.isEmpty()) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+                return true;
+            }
             RSIntegrationMod.debug("[RSI-exec] immutable graph unavailable for {}: {}",
                     recipeId, unavailable.toString());
             return false;
         }
-        ImmutableRecipeGraph recipeGraph = bindingGraph.graph();
+        ImmutableRecipeGraph recipeGraph;
+        try {
+            recipeGraph = LockedRecipeProjection.freeze(player, bindingGraph.graph(), recipeId, false, materialLocks);
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return true;
+        }
         RecipeNode target = recipeGraph.recipesById().get(recipeId);
-        if (storageEndpoint == null && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
+        if (materialLocks.isEmpty() && storageEndpoint == null
+                && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
                 && (target == null || !target.hasInputTransitions()
                         && recipeGraph.recipesById().values().stream().flatMap(node -> node.inputs().stream())
                                 .noneMatch(input -> input.role() == DemandRole.CATALYST))) return false;
-        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(), false,
+        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(),
                 true, recipeGraph.recipesById().containsKey(recipeId)).action() != PlannerAction.RUN_PURE) return false;
 
         submit(
                 player, recipeId, forcedRecipes, dimension, position, repeatCount, inferMode,
                 baseItem, targetOutput, outputDestination, machineSelectionMode,
-                storageEndpoint, storageReference, Map.of(), recipeGraph,
+                storageEndpoint, storageReference, materialLocks, recipeGraph,
                 bindingGraph.blockedOutputIds(), "pure", null, preferences, true);
         return true;
     }
@@ -124,7 +139,8 @@ final class CraftPureExecutionPlanner {
             List<ScaledIngredientSpec> scaledSpecs,
             ItemStack recipeOutput,
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        if (storageEndpoint == null && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
+        if (materialLocks.isEmpty() && storageEndpoint == null
+                && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
                 || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()
                 || recipeOutput == null || recipeOutput.isEmpty()) return false;
 
@@ -132,19 +148,29 @@ final class CraftPureExecutionPlanner {
         try {
             bindingGraph = CraftPlanningApplicationService.scopedBindingAwareGraph(
                     player, ImmutableRecipeGraphProjector.capture(player.serverLevel()), recipeId, inferMode);
-        } catch (RuntimeException unavailable) {
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+            if (!materialLocks.isEmpty()) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+                return true;
+            }
             RSIntegrationMod.debug(
                     "[RSI-exec] immutable graph unavailable for physical recipe {}: {}",
                     recipeId, unavailable.toString());
             return false;
         }
-        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(), !materialLocks.isEmpty(),
+        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(),
                 true, true).action() != PlannerAction.RUN_PURE) return false;
         ImmutableRecipeGraph baseGraph = bindingGraph.graph();
         RecipeNode indexed = baseGraph.recipesById().get(recipeId);
         if (indexed != null && SelfAmplifyingRecipePolicy.isSelfAmplifying(indexed)) return false;
-        List<ImmutableRecipeGraph.IngredientRef> inputs = physicalRootInputs(
-                baseGraph, recipeId, scaledSpecs, repeatCount);
+        List<ImmutableRecipeGraph.IngredientRef> inputs;
+        try {
+            scaledSpecs = MaterialLocks.narrowScaledSpecs(recipeId, scaledSpecs, materialLocks);
+            inputs = physicalRootInputs(baseGraph, recipeId, scaledSpecs, repeatCount, materialLocks.isEmpty());
+        } catch (IllegalArgumentException invalid) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return true;
+        }
         if (inputs == null || inputs.isEmpty()) return false;
 
         MaterialRef outputRef = ImmutableRecipeGraphProjector.material(
@@ -153,7 +179,17 @@ final class CraftPureExecutionPlanner {
                 recipeId, outputRef,
                 Math.multiplyExact((long) Math.max(1, recipeOutput.getCount()), Math.max(1, repeatCount)),
                 inputs);
-        ImmutableRecipeGraph planningGraph = withPlanningRoot(baseGraph, syntheticRoot);
+        ImmutableRecipeGraph planningGraph;
+        try {
+            planningGraph = LockedRecipeProjection.freeze(player, withPlanningRoot(baseGraph, syntheticRoot),
+                    recipeId, true, materialLocks);
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return true;
+        }
 
         submit(
                 player, recipeId, forcedRecipes, dimension, position, repeatCount, inferMode,
@@ -196,37 +232,20 @@ final class CraftPureExecutionPlanner {
         graph = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), budget);
         var scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(
                 player, graph, recipe.getId(), inferMode);
-        var frozen = scoped.graph();
-        if (!locks.isEmpty()) {
-            frozen = ImmutableRecipeGraphProjector.captureContextualDependencies(frozen, recipe.getId(), node -> {
-                budget.checkpoint();
-                if (node.recipeId().equals(recipe.getId())
-                        || locks.keySet().stream().noneMatch(key -> key.startsWith(node.recipeId() + "#"))) return null;
-                Recipe<?> source = CraftRecipeResolver.resolve(player.serverLevel(), node.recipeId());
-                var declared = source == null ? null : RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(source);
-                if (declared == null) throw new UnsupportedSlotInput();
-                var narrowed = MaterialLocks.narrowSpecs(node.recipeId(), declared, locks);
-                if (declared.equals(narrowed)) return null;
-                var nonEmpty = narrowed.stream().filter(spec -> !spec.isEmpty()).toList();
-                if (nonEmpty.size() != node.inputs().size()) throw new UnsupportedSlotInput();
-                var replaced = new ArrayList<>(node.inputs());
-                var raw = declared.stream().filter(spec -> !spec.isEmpty()).toList();
-                for (int port = 0; port < nonEmpty.size(); port++) {
-                    if (raw.get(port).ingredient() == nonEmpty.get(port).ingredient()) continue;
-                    var original = replaced.get(port);
-                    var projected = ImmutableRecipeGraphProjector.projectIngredient(nonEmpty.get(port));
-                    if (projected == null) throw new UnsupportedSlotInput();
-                    replaced.set(port, projected.withCount(original.count())
-                            .withPolicy(original.recursive(), original.slotBinding()));
-                }
-                return List.copyOf(replaced);
-            });
-        }
         budget.checkpoint();
+        return withLockedDependencies(player, scoped, recipe.getId(), locks);
+    }
+
+    private static CraftPlanningApplicationService.BindingAwareGraph withLockedDependencies(
+            ServerPlayer player, CraftPlanningApplicationService.BindingAwareGraph scoped,
+            ResourceLocation id, Map<String, ItemStack> locks) {
+        var frozen = LockedRecipeProjection.freeze(player, scoped.graph(), id, true, locks);
+        if (!frozen.requestLocal()) {
+            frozen = new ImmutableRecipeGraph(frozen.recipesByOutput(), frozen.recipesById(),
+                    frozen.coProductsByItem(), true, frozen.frozenVariants());
+        }
         return new CraftPlanningApplicationService.BindingAwareGraph(
-                new ImmutableRecipeGraph(frozen.recipesByOutput(), frozen.recipesById(),
-                        frozen.coProductsByItem(), true, frozen.frozenVariants()),
-                scoped.blockedOutputIds(), scoped.requiresTypedPlanning());
+                frozen, scoped.blockedOutputIds(), scoped.requiresTypedPlanning());
     }
 
     static final class UnsupportedSlotInput extends IllegalArgumentException {}
@@ -252,7 +271,7 @@ final class CraftPureExecutionPlanner {
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
             return true;
-        } catch (UnsupportedSlotInput unsupported) {
+        } catch (IllegalArgumentException unsupported) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return true;
         }
@@ -388,12 +407,16 @@ final class CraftPureExecutionPlanner {
         var prefixSpecs = CraftTerminalSteps.prefixInputs(specs, count, physical.counts());
         final CraftPlanningApplicationService.BindingAwareGraph binding;
         try {
-            binding = captureTerminalPrefix(player, recipe, type, prefixSpecs);
+            binding = withLockedDependencies(player, captureTerminalPrefix(player, recipe, type, prefixSpecs),
+                    id, locks);
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
             return;
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        } catch (IllegalArgumentException invalid) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
         if (!binding.graph().recipesById().containsKey(id)) {
@@ -465,12 +488,16 @@ final class CraftPureExecutionPlanner {
         final CraftPlanningApplicationService.BindingAwareGraph binding;
         ResourceLocation recipeId = recipe.getId();
         try {
-            binding = captureDynamicTarget(player, recipe, target, modTypeId, specs);
+            binding = withLockedDependencies(player, captureDynamicTarget(player, recipe, target, modTypeId, specs),
+                    recipeId, locks);
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
             return;
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        } catch (IllegalArgumentException invalid) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
         if (!binding.graph().recipesById().containsKey(recipeId)) {
@@ -556,6 +583,12 @@ final class CraftPureExecutionPlanner {
     static List<ImmutableRecipeGraph.IngredientRef> physicalRootInputs(
             ImmutableRecipeGraph baseGraph, ResourceLocation recipeId,
             List<ScaledIngredientSpec> scaledSpecs, int repeatCount) {
+        return physicalRootInputs(baseGraph, recipeId, scaledSpecs, repeatCount, true);
+    }
+
+    private static List<ImmutableRecipeGraph.IngredientRef> physicalRootInputs(
+            ImmutableRecipeGraph baseGraph, ResourceLocation recipeId,
+            List<ScaledIngredientSpec> scaledSpecs, int repeatCount, boolean allowIndexedFallback) {
         List<ImmutableRecipeGraph.IngredientRef> inputs = new ArrayList<>();
         boolean projectable = true;
         for (ScaledIngredientSpec spec : scaledSpecs) {
@@ -569,6 +602,7 @@ final class CraftPureExecutionPlanner {
             inputs.add(projected);
         }
         if (projectable && !inputs.isEmpty()) return List.copyOf(inputs);
+        if (!allowIndexedFallback) return null;
 
         RecipeNode indexed = baseGraph.recipesById().get(recipeId);
         if (indexed == null) return null;
@@ -658,7 +692,7 @@ final class CraftPureExecutionPlanner {
                 hasRelevantExtensionStock(player, captured, repeatCount, terminalInputs, routeInputs.incompatibleOutputs()));
 
         CraftPlanningRuntime.planRequests().submitRouted(
-                snapshot, routeInputs, plannedExecutions,
+                snapshot, materialLocks.isEmpty() ? routeInputs : routeInputs.withFrozenMaterialLocks(), plannedExecutions,
                 player.getServer()::execute, RSIntegrationConfig.CRAFTING_MAX_STEPS.get(),
                 completed -> {
                     if (player.hasDisconnected() || player.isRemoved()) return;
@@ -701,7 +735,7 @@ final class CraftPureExecutionPlanner {
                     try {
                         CraftPlanGraph graph = executionGraph(result, snapshot.availableItems(),
                                 planningGraph.recipesById().get(recipeId), terminalInputs,
-                                executionRecipe, player, repeatCount, inferMode, targetOutput);
+                                executionRecipe, player, repeatCount, inferMode, targetOutput, materialLocks);
                         if (!revalidateExecution(player, snapshot, graph,
                                 ResourceKey.create(Registries.DIMENSION, effectiveDimension),
                                 effectivePosition, selectedReference)) return;
@@ -784,7 +818,7 @@ final class CraftPureExecutionPlanner {
             PureRecipePlanner.Result result, Map<StackKey, Long> available,
             RecipeNode target, @Nullable List<ScaledIngredientSpec> terminalInputs,
             Recipe<?> recipe, ServerPlayer player, int repeatCount, boolean inferMode,
-            @Nullable ItemStack targetOutput) {
+            @Nullable ItemStack targetOutput, Map<String, ItemStack> materialLocks) {
         if (PurePlanGraphAdapter.targetsOutput(result, target)) {
             return PurePlanGraphAdapter.toOutputGraph(result, available);
         }
@@ -800,7 +834,8 @@ final class CraftPureExecutionPlanner {
             ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
             if (handler != null) specs = handler.getRecursiveScaledIngredients(recipe, specs);
         }
-        CraftPlanGraph input = PurePlanGraphAdapter.toInputGraph(result, available, specs);
+        CraftPlanGraph input = PurePlanGraphAdapter.toInputGraph(result, available,
+                MaterialLocks.narrowScaledSpecs(recipe.getId(), specs, materialLocks));
         ResolutionStep terminal = terminalInputs == null
                 ? CraftTerminalSteps.genericTerminalStep(recipe.getId(), repeatCount)
                 : CraftTerminalSteps.backgroundPhysicalTerminalStep(recipe.getId(),

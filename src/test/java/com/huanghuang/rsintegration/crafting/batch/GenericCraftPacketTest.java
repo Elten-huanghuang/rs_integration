@@ -18,6 +18,9 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
+import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -919,11 +922,10 @@ class GenericCraftPacketTest extends BootstrapTest {
 
     @Test
     void missingDirectInputsKeepPureCraftingPreviewOffTheServerThread() {
-        assertEquals(PlannerAction.RUN_PURE, CraftPlanDecisionRules.initialRoute(false, false, true, true).action());
-        assertEquals(RouteReason.MAIN_THREAD_REQUIRED, CraftPlanDecisionRules.initialRoute(true, false, true, true).reason());
-        assertEquals(RouteReason.MATERIAL_LOCK, CraftPlanDecisionRules.initialRoute(false, true, true, true).reason());
-        assertEquals(RouteReason.FORCED_RECIPE_UNPROJECTED, CraftPlanDecisionRules.initialRoute(false, false, false, true).reason());
-        assertEquals(RouteReason.TARGET_NOT_PROJECTED, CraftPlanDecisionRules.initialRoute(false, false, true, false).reason());
+        assertEquals(PlannerAction.RUN_PURE, CraftPlanDecisionRules.initialRoute(false, true, true).action());
+        assertEquals(RouteReason.MAIN_THREAD_REQUIRED, CraftPlanDecisionRules.initialRoute(true, true, true).reason());
+        assertEquals(RouteReason.FORCED_RECIPE_UNPROJECTED, CraftPlanDecisionRules.initialRoute(false, false, true).reason());
+        assertEquals(RouteReason.TARGET_NOT_PROJECTED, CraftPlanDecisionRules.initialRoute(false, true, false).reason());
     }
 
     @Test
@@ -994,6 +996,47 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
+    void frozenLockAndWholeBatchSlotBothConstrainSearchAndRecordedAllocation() {
+        var id = new ResourceLocation("test:locked_slot");
+        var oak = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft:oak_planks"), "");
+        var birch = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft:birch_planks"), "");
+        var output = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft:stick"), "");
+        var choices = Ingredient.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS);
+        var lock = Map.of(MaterialLocks.key(id, choices), new ItemStack(Items.OAK_PLANKS));
+        var demand = new ImmutableRecipeGraph.IngredientRef(List.of(oak, birch), 4)
+                .withSlotBinding(MachineSlotBinding.WHOLE_BATCH);
+        var root = new ImmutableRecipeGraph.RecipeNode(id, output, 1, List.of(demand));
+        var shared = new ImmutableRecipeGraph(Map.of(output, List.of(root)));
+        var server = mock(MinecraftServer.class);
+        var level = mock(ServerLevel.class);
+        var player = mock(ServerPlayer.class);
+        var recipe = mock(Recipe.class);
+        when(server.isSameThread()).thenReturn(true);
+        when(player.serverLevel()).thenReturn(level);
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var recipes = mockStatic(CraftRecipeResolver.class);
+             var ingredients = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            recipes.when(() -> CraftRecipeResolver.resolve(level, id)).thenReturn(recipe);
+            ingredients.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
+                    .thenReturn(List.of(new IngredientSpec(choices, 4)));
+            var frozen = LockedRecipeProjection.freeze(player, shared, id, false, lock);
+            var locked = frozen.recipesById().get(id).inputs().get(0);
+            assertEquals(MachineSlotBinding.WHOLE_BATCH, locked.slotBinding());
+            assertEquals(List.of(oak), locked.alternatives());
+            assertEquals(List.of(oak, birch), shared.recipesById().get(id).inputs().get(0).alternatives());
+            assertFalse(PureRecipePlanner.resolve(frozen, Map.of(oak, 2L, birch, 4L),
+                    List.of(locked), 10).feasible());
+            var planned = PureRecipePlanner.resolve(frozen, Map.of(oak, 4L, birch, 4L), List.of(locked), 10);
+            assertTrue(planned.feasible());
+            assertEquals(Map.of(oak, 4L), planned.materialFlow().events().stream()
+                    .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                    .map(PureRecipePlanner.MaterialUse.class::cast)
+                    .findFirst().orElseThrow().materials());
+        }
+    }
+
+    @Test
     void projectedCatalystUsesPureRouteButDoesNotBypassLocksOrForcedRecipes() {
         var target = new ResourceLocation("test:target");
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 0L, 7L, target,
@@ -1001,7 +1044,7 @@ class GenericCraftPacketTest extends BootstrapTest {
         var inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE, 1, null, true);
         var result = new PureRecipePlanner.Result(true, List.of(), List.of(), Map.of());
         var coverage = PurePlanningCoverage.Probe.notChecked();
-        assertEquals(RouteReason.MATERIAL_LOCK, CraftPlanDecisionRules.completedRoute(snapshot,
+        assertEquals(RouteReason.PURE_SUCCESS, CraftPlanDecisionRules.completedRoute(snapshot,
                 true, true, inspection, result, coverage, false).reason());
         assertEquals(RouteReason.FORCED_RECIPE_UNPROJECTED, CraftPlanDecisionRules.completedRoute(snapshot,
                 false, false, inspection, result, coverage, false).reason());
@@ -1011,6 +1054,11 @@ class GenericCraftPacketTest extends BootstrapTest {
                 Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
         assertEquals(RouteReason.BUDGET_EXHAUSTED, CraftPlanDecisionRules.completedRoute(snapshot,
                 false, true, inspection, limited, coverage, true).reason());
+        assertEquals(RouteReason.BUDGET_EXHAUSTED, CraftPlanDecisionRules.completedRoute(snapshot,
+                true, true, inspection, limited, coverage, false).reason());
+        var shortage = new PureRecipePlanner.Result(false, List.of(), List.of(), Map.of());
+        assertEquals(RouteReason.PROVEN_INFEASIBLE, CraftPlanDecisionRules.completedRoute(snapshot,
+                true, true, inspection, shortage, coverage, false).reason());
         assertEquals(PlannerAction.USE_PURE_RESULT, CraftPlanDecisionRules.completedRoute(snapshot,
                 false, true, inspection, result, coverage, false).action());
         assertEquals(PlannerAction.RUN_TYPED, CraftPlanDecisionRules.completedRoute(snapshot,
@@ -1937,4 +1985,115 @@ class GenericCraftPacketTest extends BootstrapTest {
 
         assertEquals(OutputDestination.PLAYER_INVENTORY, decoded.outputDestination());
     }
+    @Test
+    void lockedPreviewConfirmationAndDirectExecutionUseTheSameVariant() throws Exception {
+        var recipeId = ResourceLocation.parse("test:locked_crafting");
+        var input = Ingredient.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS);
+        var output = new ItemStack(Items.STICK);
+        var recipe = new ShapelessRecipe(recipeId, "", CraftingBookCategory.MISC, output,
+                NonNullList.of(Ingredient.EMPTY, input));
+        var producer = new ShapelessRecipe(ResourceLocation.parse("test:locked_planks"), "",
+                CraftingBookCategory.MISC, new ItemStack(Items.OAK_PLANKS),
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.OAK_LOG)));
+        var locks = Map.of(MaterialLocks.key(recipeId, input), new ItemStack(Items.OAK_PLANKS));
+        var manager = mock(RecipeManager.class);
+        doReturn(List.of(recipe, producer)).when(manager).getRecipes();
+        doReturn(Optional.of(recipe)).when(manager).byKey(recipeId);
+        doReturn(Optional.of(producer)).when(manager).byKey(producer.getId());
+        var server = mock(MinecraftServer.class);
+        var level = mock(ServerLevel.class);
+        var player = mock(ServerPlayer.class);
+        var playerId = UUID.randomUUID();
+        var inventory = new Inventory(player);
+        inventory.setItem(0, new ItemStack(Items.OAK_LOG));
+        inventory.setItem(1, new ItemStack(Items.BIRCH_PLANKS, 8));
+        var callbacks = new LinkedBlockingQueue<Runnable>();
+        when(server.isSameThread()).thenReturn(true);
+        when(level.getServer()).thenReturn(server);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.getUUID()).thenReturn(playerId);
+        when(player.getGameProfile()).thenReturn(new GameProfile(playerId, "locked_crafting"));
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(player.getInventory()).thenReturn(inventory);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
+        var serverField = ServerPlayer.class.getField("server");
+        serverField.setAccessible(true);
+        serverField.set(player, server);
+        doAnswer(call -> { callbacks.add(call.getArgument(0)); return null; }).when(server).execute(any(Runnable.class));
+        doAnswer(call -> { callbacks.add(call.getArgument(0)); return null; }).when(server).tell(any());
+        boolean previous = RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.get();
+        var sink = mock(CraftPlanResultDispatcher.Sink.class);
+        var preview = new AtomicReference<PlanResponse>();
+        var snapshot = new AtomicReference<PlanningSnapshot>();
+        var launched = new AtomicReference<CraftPlanGraph>();
+        doAnswer(call -> {
+            preview.set(call.getArgument(0));
+            snapshot.set(call.getArgument(1));
+            return null;
+        }).when(sink).success(any(PlanResponse.class), any(PlanningSnapshot.class));
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var mods = mockStatic(ModList.class);
+             var bindings = mockStatic(AltarBindingRegistry.class);
+             var favorites = mockStatic(MachineFavoritesSavedData.class);
+             var legacyRoute = mockStatic(CraftExecutionRequestService.class);
+             var execution = mockStatic(CraftExecutionService.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            mods.when(ModList::get).thenReturn(mock(ModList.class));
+            favorites.when(() -> MachineFavoritesSavedData.get(server)).thenReturn(mock(MachineFavoritesSavedData.class));
+            execution.when(() -> CraftExecutionService.launchGraph(eq(player), isNull(), any(CraftPlanGraph.class),
+                    eq(recipeId), isNull(), eq(output), eq(OutputDestination.PLAYER_INVENTORY), eq(MachineSelectionMode.AUTO),
+                    isNull(), isNull(), eq(Map.of()), eq(locks), eq(0L), any())).thenAnswer(call -> {
+                launched.set(call.getArgument(2));
+                return null;
+            });
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
+            RecipeIndex.warmUpBlocking(level);
+            long requestId = 35L;
+            CraftPlanningApplicationService.tryBuildPlan(player, recipeId, Map.of(), null, null, 1,
+                    null, null, requestId, CraftPlanningRuntime.planRequests().begin(playerId),
+                    null, null, false, false, sink, null, locks, null, PlanningPreferences.empty());
+            runPlanningUntil(player, callbacks, () -> preview.get() != null);
+            assertTrue(preview.get().canConfirmExecution());
+            CraftPlanningRuntime.planCache().retainForRequest(playerId, requestId, snapshot.get());
+            var confirmed = CraftPlanningApplicationService.findValidatedExecutionPlan(player, recipeId, Map.of(), 1,
+                    preview.get().targetResult(), ModType.GENERIC, null, null, null, locks, requestId);
+            assertFalse(confirmed.rejected());
+            assertNotNull(confirmed.entry().purePlan());
+            assertEquals(List.of(Items.OAK_LOG),
+                    confirmed.entry().resolvedGraph().allocations().stream().map(a -> a.material().item()).toList());
+            var frozen = confirmed.entry().snapshot().recipeGraph().recipesById().get(recipeId).inputs().get(0);
+            assertEquals(List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.OAK_PLANKS), true)),
+                    frozen.alternatives());
+
+            assertTrue(CraftPureExecutionPlanner.queue(player, recipe, recipeId, Map.of(), null, null, 1,
+                    false, null, output, OutputDestination.PLAYER_INVENTORY, MachineSelectionMode.AUTO, null, null,
+                    locks, PlanningPreferences.empty()));
+            runPlanningUntil(player, callbacks, () -> launched.get() != null);
+            assertEquals(List.of(Items.OAK_LOG, Items.OAK_PLANKS), launched.get().allocations().stream()
+                    .map(a -> a.material().item()).toList());
+
+            inventory.setItem(0, ItemStack.EMPTY);
+            launched.set(null);
+            assertTrue(CraftPureExecutionPlanner.queue(player, recipe, recipeId, Map.of(), null, null, 1,
+                    false, null, output, OutputDestination.PLAYER_INVENTORY, MachineSelectionMode.AUTO, null, null,
+                    locks, PlanningPreferences.empty()));
+            var missing = callbacks.poll(5, TimeUnit.SECONDS);
+            assertNotNull(missing);
+            missing.run();
+            assertNull(launched.get());
+            legacyRoute.verifyNoInteractions();
+        } finally {
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);
+            CraftPlanningRuntime.removePlayer(playerId);
+            try (var mods = mockStatic(ModList.class)) {
+                mods.when(ModList::get).thenReturn(mock(ModList.class));
+                RecipeIndex.invalidate();
+            }
+        }
+    }
+
 }

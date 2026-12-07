@@ -746,6 +746,37 @@ public final class ImmutableRecipeGraphProjector {
         return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
     }
 
+    @Nullable
+    public static IngredientRef projectMaterialPredicate(Ingredient ingredient) {
+        return projectIngredient(ingredient, 1, DemandRole.CONSUMED);
+    }
+
+    /** 材料锁是服务端候选生成的物品或精确 NBT；已冻结的具体绑定仍须满足它。 */
+    @Nullable
+    public static IngredientRef narrowFrozenInput(IngredientRef original, IngredientRef lock) {
+        var alternatives = new ArrayList<MaterialRef>();
+        var modes = new ArrayList<NbtMatchMode>();
+        for (int i = 0; i < original.alternatives().size(); i++) {
+            var existing = original.alternatives().get(i);
+            var mode = original.modeAt(i);
+            for (int j = 0; j < lock.alternatives().size(); j++) {
+                var chosen = lock.alternatives().get(j);
+                var chosenMode = lock.modeAt(j);
+                if (!existing.resourceId().equals(chosen.resourceId()) || existing.kind() != chosen.kind()) continue;
+                if (chosenMode == NbtMatchMode.ANY || mode == NbtMatchMode.STACK_IDENTITY
+                        && matchesAlternative(existing, chosen, chosenMode)) {
+                    alternatives.add(existing);
+                    modes.add(mode);
+                } else if (mode != NbtMatchMode.STACK_IDENTITY && matchesAlternative(chosen, existing, mode)) {
+                    alternatives.add(chosen);
+                    modes.add(chosenMode);
+                }
+            }
+        }
+        return alternatives.isEmpty() ? null : original.withPredicate(
+                new IngredientRef(alternatives, 1, modes.get(0), DemandRole.CONSUMED, true, null, modes));
+    }
+
     private static IngredientRef simpleIngredient(Ingredient ingredient, long count, DemandRole role) {
         return switch (role) {
             case CONSUMED, CONTAINER_RETURNING, CATALYST -> projectIngredient(ingredient, count, role);

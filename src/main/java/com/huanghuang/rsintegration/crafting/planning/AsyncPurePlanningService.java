@@ -170,7 +170,7 @@ public final class AsyncPurePlanningService {
         var target = routingGraph.recipesById().get(snapshot.recipeId());
         boolean transitions = target != null && target.hasInputTransitions();
         boolean canSearch = forcedRecipesProjected && !snapshot.mainThreadOnly()
-                && (transitions || inspection.backgroundCompatible() || probeCoProduct
+                && (routing.frozenMaterialLocks() || transitions || inspection.backgroundCompatible() || probeCoProduct
                     || quoted && inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
@@ -197,7 +197,7 @@ public final class AsyncPurePlanningService {
                         boundedProbe ? Math.min(maxSearchStates, COVERAGE_GAP_PROBE_STATES) : maxSearchStates,
                         maxMemoizedFailures, session, routingGraph, projectedStock, searchDeadline) : null;
         long searchNanos = runSearch ? System.nanoTime() - searchStarted : 0L;
-        if (!transitions && !quoted && probeCoProduct && runSearch) {
+        if (!routing.frozenMaterialLocks() && !transitions && !quoted && probeCoProduct && runSearch) {
             if (plan.feasible() && plan.materialFlow() != null) {
                 inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE,
                         inspection.visitedNodes(), null, inspection.catalystRouteAvailable());
@@ -459,15 +459,21 @@ public final class AsyncPurePlanningService {
                               int maxNodes, Set<ResourceLocation> catalystOutputs,
                               Set<ResourceLocation> catalystRecipes,
                               Set<ResourceLocation> incompatibleOutputs,
-                              @Nullable PlanningRouteHint previousRoute) {
+                              @Nullable PlanningRouteHint previousRoute, boolean frozenMaterialLocks) {
         public RouteInputs(Map<ImmutableRecipeGraph.MaterialRef, Long> available,
                            int maxNodes, Set<ResourceLocation> catalystOutputs,
                            Set<ResourceLocation> catalystRecipes, Set<ResourceLocation> incompatibleOutputs) {
-            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null);
+            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null, false);
         }
 
         public RouteInputs withPreviousRoute(@Nullable PlanningRouteHint hint) {
-            return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, hint);
+            return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
+                    hint, frozenMaterialLocks);
+        }
+
+        public RouteInputs withFrozenMaterialLocks() {
+            return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
+                    null, true);
         }
 
         public RouteInputs {

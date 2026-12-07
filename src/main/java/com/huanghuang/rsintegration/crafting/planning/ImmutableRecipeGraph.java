@@ -204,6 +204,12 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
             return new IngredientRef(alternatives, count, nbtMatchMode, role, allowRecursion, binding, branchModes, transition);
         }
 
+        /** 只替换材料条件，保留该端口的消耗、变换与槽位规则。 */
+        public IngredientRef withPredicate(IngredientRef predicate) {
+            return new IngredientRef(predicate.alternatives(), count, predicate.nbtMatchMode(), role,
+                    recursive, slotBinding, predicate.branchModes(), transition);
+        }
+
         public IngredientRef(List<MaterialRef> alternatives, long count,
                              NbtMatchMode nbtMatchMode, DemandRole role, boolean recursive) {
             this(alternatives, count, nbtMatchMode, role, recursive, null);

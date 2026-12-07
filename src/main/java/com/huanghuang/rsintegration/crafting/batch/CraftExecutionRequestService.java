@@ -791,7 +791,7 @@ final class CraftExecutionRequestService {
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
                 // 可冻结的配方先尝试后台规划，其余保留兼容求解。
                 boolean physicalPureQueued = false;
-                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && sourceSelectionOnly) {
+                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())) {
                     physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
                             player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                             inferMode, baseItem, targetOutput, outputDestination,
@@ -820,7 +820,7 @@ final class CraftExecutionRequestService {
                         avail = refreshed;
                     }
                 } catch (CraftingPlanningTimeoutException timeout) {
-                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && sourceSelectionOnly
+                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
                             && CraftPureExecutionPlanner.queuePhysical(player, recipe, recipeId,
                             forcedRecipes, dim, pos, repeatCount, inferMode, baseItem,
                             targetOutput, outputDestination, machineSelectionMode, storageEndpoint,
@@ -869,12 +869,12 @@ final class CraftExecutionRequestService {
         if (recipe instanceof CraftingRecipe craftingRecipe
                 && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)) {
             // 普通工作台配方在后台规划，成功后按同一份材料轨迹执行。
-            if (!typedGraphOnly && materialLocks.isEmpty() && sourceSelectionOnly
+            if (!typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
                     && CraftPureExecutionPlanner.queue(
                             player, craftingRecipe, recipeId, forcedRecipes,
                     dim, pos, repeatCount, inferMode, baseItem, targetOutput,
                     outputDestination, machineSelectionMode, storageEndpoint,
-                    executionStorageReference, safePreferences)) {
+                    executionStorageReference, materialLocks, safePreferences)) {
                 return;
             }
         }
@@ -909,7 +909,7 @@ final class CraftExecutionRequestService {
                                 player, cr, recipeId, forcedRecipes, dim, pos,
                         repeatCount, inferMode, baseItem, targetOutput, outputDestination,
                         machineSelectionMode, storageEndpoint,
-                        executionStorageReference, safePreferences)) {
+                        executionStorageReference, materialLocks, safePreferences)) {
                     return;
                 }
                 throw timeout;
@@ -977,7 +977,7 @@ final class CraftExecutionRequestService {
                         player, cr2, recipeId, forcedRecipes, dim, pos,
                         repeatCount, inferMode, baseItem, targetOutput, outputDestination,
                         machineSelectionMode, storageEndpoint,
-                        executionStorageReference, safePreferences)) {
+                        executionStorageReference, materialLocks, safePreferences)) {
                     return;
                 }
                 throw timeout;
@@ -1061,8 +1061,8 @@ final class CraftExecutionRequestService {
                 // 材料已经齐全（directSmithing 可行）时不能在此跳出：终端图仍然必须构造，
                 // 否则锻造配方会掉到末尾的“不支持的机器类型”兜底上。
                 // 后台物理路线需要存储端点，无端点时直接走前台解析。
-                if (!directSmithing.available() && storageEndpoint != null
-                        && !typedGraphOnly && sourceSelectionOnly
+                if ((!materialLocks.isEmpty() || !directSmithing.available() && storageEndpoint != null)
+                        && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
                         && CraftPureExecutionPlanner.queuePhysical(
                         player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                         inferMode, baseItem, targetOutput, outputDestination,
@@ -1083,7 +1083,7 @@ final class CraftExecutionRequestService {
                             forcedOverrides, false, false, typedResolverBudgetMs(), null,
                             materialLocks, safePreferences, capturedStock);
                 } catch (CraftingPlanningTimeoutException timeout) {
-                    if (storageEndpoint != null && !typedGraphOnly && sourceSelectionOnly
+                    if (storageEndpoint != null && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
                             && CraftPureExecutionPlanner.queuePhysical(
                             player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                             inferMode, baseItem, targetOutput, outputDestination,

@@ -1449,7 +1449,8 @@ public final class CraftPlanningApplicationService {
                 String binding = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
                 boolean contextual = scoped.recipesById().values().stream()
                         .anyMatch(CraftPlanningApplicationService::hasContextualInputs);
-                if (terminalBinding == null && dynamicBinding == null && slotBinding == null && previewGeneration > 0L && !contextual
+                if (materialLocks.isEmpty() && terminalBinding == null && dynamicBinding == null
+                        && slotBinding == null && previewGeneration > 0L && !contextual
                         && scoped.recipesById().size() > IMMEDIATE_BINDING_SCAN_RECIPES) {
                     var captured = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
                             available, effectiveOverrides, scoped, network, binding, Set.of(), false,
@@ -1473,7 +1474,9 @@ public final class CraftPlanningApplicationService {
                 planningSnapshot = PlanningSnapshotFactory.capture(
                         player.getUUID(), previewGeneration, recipeId, available,
                         effectiveOverrides,
-                        bindingGraph.graph(),
+                        slotBinding != null ? bindingGraph.graph()
+                                : LockedRecipeProjection.freeze(player, bindingGraph.graph(), recipeId,
+                                        terminalBinding != null || dynamicBinding != null, materialLocks),
                         network, binding,
                         bindingGraph.blockedOutputIds(),
                         bindingGraph.requiresTypedPlanning()
@@ -1481,7 +1484,7 @@ public final class CraftPlanningApplicationService {
                         safePreferences).withBindingAnchor(planDimKey, pos)
                         .withNetworkStockReadable(physical.snapshotSuccessful());
             } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
-                if (!pureTerminal && dynamicTarget == null && !slotTarget) throw unavailable;
+                if (!pureTerminal && dynamicTarget == null && !slotTarget && materialLocks.isEmpty()) throw unavailable;
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
                 return;
@@ -1489,7 +1492,7 @@ public final class CraftPlanningApplicationService {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
                 return;
-            } catch (CraftPureExecutionPlanner.UnsupportedSlotInput unsupported) {
+            } catch (CraftPureExecutionPlanner.UnsupportedSlotInput | LockedRecipeProjection.UnsupportedInput unsupported) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
                                 recipe.getClass().getSimpleName()));
@@ -1520,7 +1523,7 @@ public final class CraftPlanningApplicationService {
         }
 
         ItemStack smithingOutput = targetOutput;
-        if (recipe instanceof SmithingTransformRecipe smithingRecipe) {
+        if (materialLocks.isEmpty() && recipe instanceof SmithingTransformRecipe smithingRecipe) {
             selectedSmithingBase = SmithingRecipeHandler.selectAvailableBase(
                     smithingRecipe, available, repeatCount);
             if (!selectedSmithingBase.isEmpty()) {
@@ -1659,7 +1662,7 @@ public final class CraftPlanningApplicationService {
             return;
         }
         if (!pureTerminal && dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && CraftPlanDecisionRules.initialRoute(
-                planningSnapshot.mainThreadOnly(), !materialLocks.isEmpty(),
+                planningSnapshot.mainThreadOnly(),
                 effectiveOverrides.isEmpty() || ForcedRecipeGraphProjector.apply(
                         planningSnapshot.recipeGraph(), effectiveOverrides) != null,
                 planningSnapshot.recipeGraph().recipesById().containsKey(recipeId))
@@ -1667,8 +1670,9 @@ public final class CraftPlanningApplicationService {
             var routing = AsyncPurePlanningService.RouteInputs.fromItems(
                     planningSnapshot.availableItems(), demandMaxNodes,
                     reusableCatalystOutputIds, reusableCatalystRecipeIds, pureIncompatibleOutputIds);
+            if (!materialLocks.isEmpty()) routing = routing.withFrozenMaterialLocks();
             PlanCache.Entry previous = CraftPlanningRuntime.planCache().findForReplan(cacheKey);
-            if (previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
+            if (materialLocks.isEmpty() && previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
                 routing = routing.withPreviousRoute(PlanningRouteHint.from(previous));
             }
             CraftPlanningRuntime.planRequests().submitRouted(planningSnapshot, routing, repeatCount, player.getServer()::execute,
@@ -1758,7 +1762,7 @@ public final class CraftPlanningApplicationService {
         }
         // 有界轨迹只控制预览展示，不授权执行，也不启动另一轮求解。
         boolean timedOutMissingRoute = !pureTerminal && dynamicTarget == null && !pureSlotTarget && !extensionPlanning
-                && routeDecision.action() == PlannerAction.REPORT_FAILURE
+                && materialLocks.isEmpty() && routeDecision.action() == PlannerAction.REPORT_FAILURE
                 && CraftPlanDecisionRules.canOpenBoundedMissingPlan(precomputedPlan, demandTree);
         if (routeDecision.action() == PlannerAction.REPORT_FAILURE
                 && !timedOutMissingRoute) {
