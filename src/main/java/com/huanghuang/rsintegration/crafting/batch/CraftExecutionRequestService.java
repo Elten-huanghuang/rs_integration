@@ -495,7 +495,7 @@ final class CraftExecutionRequestService {
         var dynamicProvider = DynamicTargetRecipeProvider.find(recipe);
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
-            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput, player.serverLevel());
+            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput, player.serverLevel(), baseItem);
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
             return;
@@ -652,6 +652,7 @@ final class CraftExecutionRequestService {
         }
 
         var terminalMode = CraftTerminalSteps.mode(recipe);
+        boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
         // 备料只提交输入图，必须在任何会执行终端配方的分支前结束。
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
@@ -664,7 +665,7 @@ final class CraftExecutionRequestService {
                         "rsi.generic.error.network_unavailable"));
                 return;
             }
-            if (terminalMode != null) {
+            if (pureTerminal) {
                 var output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
                 var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                         repeatCount, effectiveDim, effectivePos, materialLocks);
@@ -723,7 +724,7 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        if (terminalMode != null) {
+        if (pureTerminal) {
             if (effectiveDim == null || effectivePos == null) {
                 CraftChatNotifier.sendError(player, "rsi.plan.failure.no_bound_machine");
                 return;
@@ -736,6 +737,7 @@ final class CraftExecutionRequestService {
                     return;
                 }
             }
+            if (terminalMode == null) output = CraftTerminalSteps.selectTerminalGraphOutput(recipe, output, targetOutput);
             var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                     repeatCount, effectiveDim, effectivePos, materialLocks);
             CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,

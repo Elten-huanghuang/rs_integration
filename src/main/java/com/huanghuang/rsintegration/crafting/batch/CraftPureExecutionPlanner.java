@@ -386,7 +386,7 @@ final class CraftPureExecutionPlanner {
                 prefix, frozen.blockedOutputIds(), frozen.requiresTypedPlanning());
     }
 
-    static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, TerminalMode mode,
+    static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, @Nullable TerminalMode mode,
             int count, boolean inferMode, List<ScaledIngredientSpec> specs, ItemStack output, boolean preparation,
             @Nullable ResourceLocation dimension, @Nullable BlockPos position,
             @Nullable CraftStorageEndpoint endpoint, @Nullable StorageReference reference, OutputDestination destination,

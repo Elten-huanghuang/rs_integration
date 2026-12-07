@@ -263,6 +263,9 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         }
     }
 
+    /** 产物继承指定输入的完整 NBT；没有输入标签时使用配方原始标签。 */
+    public record OutputNbtCopy(int port, String defaultNbt) {}
+
     /** output 是当前检索目标；guaranteedOutputs 是同次执行的全部安全产量，按材料合并。 */
     public record RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
                              List<IngredientRef> inputs, String modTypeId,
@@ -270,13 +273,14 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
                              List<MagicResourceCost> magicCosts,
                              boolean hasFluidOutputs,
                              boolean dynamicIdentityTargetable,
-                             Map<MaterialRef, Long> guaranteedOutputs, boolean boundExecutionOutput) {
+                             Map<MaterialRef, Long> guaranteedOutputs, boolean boundExecutionOutput,
+                             @Nullable OutputNbtCopy outputNbtCopy) {
         public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
                           List<IngredientRef> inputs, String modTypeId, ResourceLocation recipeTypeId,
                           List<MagicResourceCost> magicCosts, boolean hasFluidOutputs,
                           boolean dynamicIdentityTargetable, Map<MaterialRef, Long> guaranteedOutputs) {
             this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId, magicCosts,
-                    hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false);
+                    hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false, null);
         }
 
         public RecipeNode withSlotBindings(Map<Integer, MachineSlotBinding> bindings) {
@@ -284,6 +288,15 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
             List<IngredientRef> bound = new ArrayList<>(inputs);
             bindings.forEach((port, scope) -> bound.set(port, inputs.get(port).withSlotBinding(scope)));
             return withOutputAndInputs(output, bound);
+        }
+
+        public RecipeNode withPrimaryNbtCopy(int port, String defaultNbt) {
+            if (!output.runtimeNbt() || !output.isItem() || port < 0 || port >= inputs.size()) {
+                throw new IllegalArgumentException("配方 NBT 继承槽位无效");
+            }
+            return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false,
+                    new OutputNbtCopy(port, defaultNbt));
         }
 
         public boolean hasInputTransitions() {
@@ -299,7 +312,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
                 throw new IllegalStateException("只有已知精确产物可绑定执行输出");
             }
             return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
-                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, true);
+                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, true, outputNbtCopy);
         }
 
         @Nullable
@@ -322,7 +335,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
             outputs.merge(selected, outputCount, Math::addExact);
             return new RecipeNode(recipeId, selected, outputs.get(selected), newInputs,
                     modTypeId, recipeTypeId, magicCosts, hasFluidOutputs,
-                    dynamicIdentityTargetable, outputs, boundExecutionOutput);
+                    dynamicIdentityTargetable, outputs, boundExecutionOutput, outputNbtCopy);
         }
 
         public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,

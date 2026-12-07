@@ -53,7 +53,12 @@ public final class CraftTerminalSteps {
         return handler == null ? null : handler.terminalMode(recipe);
     }
 
-    static ItemStack selectedOutput(Recipe<?> recipe, TerminalMode mode,
+    static boolean hasFrozenPrefix(Recipe<?> recipe, @Nullable TerminalMode mode) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return mode != null || handler != null && handler.usesFrozenTerminalPrefix(recipe);
+    }
+
+    static ItemStack selectedOutput(Recipe<?> recipe, @Nullable TerminalMode mode,
                                     ItemStack declared, @Nullable ItemStack clicked) {
         if (mode != TerminalMode.ACTUAL_OUTPUT || clicked == null || clicked.isEmpty()) return declared;
         var handler = ModRecipeHandlers.claimFor(recipe).winner();

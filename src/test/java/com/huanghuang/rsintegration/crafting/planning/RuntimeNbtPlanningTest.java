@@ -84,6 +84,26 @@ class RuntimeNbtPlanningTest extends BootstrapTest {
     }
 
     @Test
+    void copiedNbtIsBoundToTheActualInputRatherThanTheDisplayedOutput() {
+        var source = new MaterialRef(RAW.itemId(), "{owner:1}");
+        var wrong = new MaterialRef(RAW.itemId(), "{owner:2}");
+        var tagged = new MaterialRef(REMNANT.itemId(), "{owner:1}");
+        var declared = new MaterialRef(REMNANT.itemId(), "{default:1b}");
+        var copied = new RecipeNode(INFUSION, UNKNOWN, 4, List.of(any(RAW, 1)))
+                .withPrimaryNbtCopy(0, declared.nbt());
+        var graph = new ImmutableRecipeGraph(Map.of(UNKNOWN, List.of(copied)));
+        var exact = new IngredientRef(List.of(tagged), 4, NbtMatchMode.EXACT);
+        var result = PureRecipePlanner.resolve(graph, Map.of(source, 1), List.of(exact), 20);
+        assertTrue(result.feasible(), result.toString());
+        assertFalse(PureRecipePlanner.resolve(graph, Map.of(wrong, 1), List.of(exact), 20).feasible());
+        var bound = RecipeOutputNbtSpecializer.bindStock(copied, 0, source);
+        assertEquals(tagged, bound.output());
+        assertTrue(bound.boundExecutionOutput());
+        assertEquals(List.of(source), bound.inputs().get(0).alternatives());
+        assertEquals(declared, RecipeOutputNbtSpecializer.bindStock(copied, 0, RAW).output());
+    }
+
+    @Test
     void emblemChainPlansInfusionAndScalesFourItemBatches() {
         var graph = graph();
         var stock = stock(2);

@@ -16,7 +16,13 @@ import java.util.function.Predicate;
 @FunctionalInterface
 public interface DynamicTargetRecipeProvider {
     @Nullable
-    Target freeze(Recipe<?> recipe, @Nullable ItemStack output, @Nullable ServerLevel level);
+    Target freeze(Recipe<?> recipe, @Nullable ItemStack output, @Nullable ServerLevel level,
+                  @Nullable ItemStack base);
+
+    @Nullable
+    default Target freeze(Recipe<?> recipe, @Nullable ItemStack output, @Nullable ServerLevel level) {
+        return freeze(recipe, output, level, null);
+    }
 
     /** 确认与卡片展示只需验证选中产物及其单步材料。 */
     @Nullable

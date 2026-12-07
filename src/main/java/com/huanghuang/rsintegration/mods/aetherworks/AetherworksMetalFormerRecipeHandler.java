@@ -21,6 +21,10 @@ import java.util.List;
 
 /** 金属成型的物品、精确 NBT 和毫桶流体统一进入递归材料账本。 */
 public final class AetherworksMetalFormerRecipeHandler implements ModRecipeHandler {
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override public ModType modType() { return ModType.byId(ModIds.ID_AETHERWORKS_METAL_FORMER); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IMetalFormerRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }

@@ -52,9 +52,7 @@ final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
             Object catalyst = invoke(recipe, "getCatalyst");
             Object material = invoke(recipe, "getMaterial");
             if (!(catalyst instanceof Ingredient c) || !(material instanceof Ingredient m)) return null;
-            // One catalyst is consumed per physical eight-material cycle.
-            // CATALYST prevents ordinary per-operation multiplication; the
-            // handler count hook below supplies the number of physical cycles.
+            // 一枚催化剂供同一炉内最多八份材料使用；整批按实际炉次计费。
             return List.of(new IngredientSpec(c, 1, DemandRole.CATALYST),
                     new IngredientSpec(m, 1));
         }

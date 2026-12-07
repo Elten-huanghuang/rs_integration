@@ -15,6 +15,10 @@ import java.util.List;
 
 /** 沸腾配方的液体原料和气体产物按实际毫桶数量进入递归账本。 */
 public final class EmbersBoilingRecipeHandler implements ModRecipeHandler {
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_MINI_BOILER); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IBoilingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }

@@ -99,6 +99,11 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
         return SPECIAL_RECIPE_CLASS.equals(recipe.getClass().getName());
     }

@@ -24,7 +24,7 @@ final class WRIteratorTarget {
 
     static void register() {
         DynamicTargetRecipeProvider.register(recipe -> recipe.getClass().getName().endsWith("ArcaneIteratorRecipe")
-                && WRRecipeHandler.firstIteratorLevel(recipe) > 0, WRIteratorTarget::freeze);
+                && WRRecipeHandler.firstIteratorLevel(recipe) > 0, (recipe, output, level, base) -> WRIteratorTarget.freeze(recipe, output, level));
     }
 
     @Nullable

@@ -50,6 +50,11 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
     public boolean preferHandlerIngredients() { return true; }
 
     @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
         Class<?> scan = recipe.getClass();
         while (scan != null && scan != Object.class) {

@@ -474,7 +474,9 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
             return failStart("biomancy: machine unavailable before nutrient refuel (chunk unloaded?)");
         }
         BlockEntity machine = level.getBlockEntity(pos);
-        if (machine == null) return failStart("biomancy: machine block entity missing");
+        if (machine == null || !machineMatchesRecipe(machine, recipe)) {
+            return failStart("生物科技机器缺失或已更换");
+        }
         int cost = nutrientCost(machine);
         if (cost < 0) {
             return failStart("biomancy: recipe nutrient cost unknown for " + recipe.getId());

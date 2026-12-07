@@ -14,6 +14,10 @@ import net.minecraft.world.item.crafting.Recipe;
 import java.util.List;
 
 public final class EmbersMeltingRecipeHandler implements ModRecipeHandler {
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_MELTER); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IMeltingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }

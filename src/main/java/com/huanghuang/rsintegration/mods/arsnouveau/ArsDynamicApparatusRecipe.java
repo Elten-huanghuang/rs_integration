@@ -42,7 +42,7 @@ public final class ArsDynamicApparatusRecipe {
 
     static void registerTargets() {
         DynamicTargetRecipeProvider.register(ArsDynamicApparatusRecipe::isSupported,
-                ArsDynamicApparatusRecipe::freezeTarget);
+                (recipe, output, level, base) -> ArsDynamicApparatusRecipe.freezeTarget(recipe, output, level));
     }
 
     @Nullable

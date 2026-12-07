@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,6 +56,7 @@ public final class RecipeOutputNbtSpecializer {
     }
 
     static int stateInput(RecipeNode recipe) {
+        if (recipe.outputNbtCopy() != null) return recipe.outputNbtCopy().port();
         return "smithing".equals(recipe.modTypeId()) && recipe.inputs().size() == 3 ? 1 : -1;
     }
 
@@ -75,17 +77,29 @@ public final class RecipeOutputNbtSpecializer {
         int port = stateInput(recipe);
         if (port < 0 || wanted.nbt().isEmpty() && mode != NbtMatchMode.EXACT) return null;
         IngredientRef base = recipe.inputs().get(port);
-        List<MaterialRef> bases = base.alternatives().stream()
-                .map(material -> new MaterialRef(material.itemId(), wanted.nbt()))
-                .filter(material -> ImmutableRecipeGraphProjector.matchesIngredient(material, base)).toList();
-        return bases.isEmpty() ? null : bind(recipe, port, bases, wanted);
+        var bases = new LinkedHashSet<MaterialRef>();
+        for (MaterialRef choice : base.alternatives()) {
+            var matching = new MaterialRef(choice.itemId(), wanted.nbt());
+            if (wanted.nbt().equals(copiedNbt(recipe, matching))
+                    && ImmutableRecipeGraphProjector.matchesIngredient(matching, base)) bases.add(matching);
+            if (recipe.outputNbtCopy() != null && wanted.nbt().equals(recipe.outputNbtCopy().defaultNbt())) {
+                var blank = new MaterialRef(choice.itemId(), "");
+                if (ImmutableRecipeGraphProjector.matchesIngredient(blank, base)) bases.add(blank);
+            }
+        }
+        return bases.isEmpty() ? null : bind(recipe, port, List.copyOf(bases), wanted);
     }
 
     @Nullable
     static RecipeNode bindStock(RecipeNode recipe, int port, MaterialRef actual) {
         if (actual.runtimeNbt() || actual.constrainedNbt()
                 || !ImmutableRecipeGraphProjector.matchesIngredient(actual, recipe.inputs().get(port))) return null;
-        return bind(recipe, port, List.of(actual), new MaterialRef(recipe.output().itemId(), actual.nbt()));
+        return bind(recipe, port, List.of(actual), new MaterialRef(recipe.output().itemId(), copiedNbt(recipe, actual)));
+    }
+
+    private static String copiedNbt(RecipeNode recipe, MaterialRef input) {
+        return recipe.outputNbtCopy() != null && input.nbt().isEmpty()
+                ? recipe.outputNbtCopy().defaultNbt() : input.nbt();
     }
 
     private static RecipeNode bind(RecipeNode recipe, int port, List<MaterialRef> sources, MaterialRef output) {
@@ -93,6 +107,7 @@ public final class RecipeOutputNbtSpecializer {
         IngredientRef base = inputs.get(port);
         inputs.set(port, new IngredientRef(sources, base.count(), NbtMatchMode.EXACT,
                 base.role(), base.recursive(), base.slotBinding()));
-        return recipe.withOutputAndInputs(output, inputs);
+        var specialized = recipe.withOutputAndInputs(output, inputs);
+        return recipe.outputNbtCopy() == null ? specialized : specialized.withBoundExecutionOutput();
     }
 }

@@ -16,6 +16,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class EmbersMixingRecipeHandler implements ModRecipeHandler {
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_MIXER); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IMixingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }

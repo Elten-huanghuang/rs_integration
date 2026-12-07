@@ -631,11 +631,9 @@ public final class RecipeIndex {
                     : ImmutableRecipeGraphProjector.projectRecipe(
                     recipe, result, typedSpecs, type.id(), typeId,
                     !runtimeNbt);
-            if (runtimeNbt && "malum".equals(type.id())) {
-                RSIntegrationMod.LOGGER.debug(
-                        "[RecipeCatalog] runtime NBT recipe={} output={} count={} projected={} outputNbt=UNKNOWN",
-                        recipe.getId(), ForgeRegistries.ITEMS.getKey(result.getItem()),
-                        result.getCount(), node != null);
+            Integer copyPort = runtimeNbt ? handler.getPrimaryOutputNbtSourceInput(recipe) : null;
+            if (node != null && copyPort != null && copyPort >= 0 && copyPort < node.inputs().size()) {
+                node = node.withPrimaryNbtCopy(copyPort, ImmutableRecipeGraphProjector.material(result, true).nbt());
             }
             if (recipe instanceof SmithingTransformRecipe
                     && typedSpecs != null && typedSpecs.size() == 3) {

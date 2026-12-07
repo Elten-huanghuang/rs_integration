@@ -1043,7 +1043,7 @@ public final class CraftPlanningApplicationService {
             return;
         }
         var terminalMode = CraftTerminalSteps.mode(recipe);
-        boolean pureTerminal = terminalMode != null;
+        boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
         ModType previewModType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
         if (CraftExecutionPolicy.requiresBoundMachine(recipe, previewModType)
                 && !CraftExecutionPolicy.isSmithingRecipe(recipe)
@@ -1083,7 +1083,7 @@ public final class CraftPlanningApplicationService {
 
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
-            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel());
+            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel(), baseItem);
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
@@ -1283,8 +1283,7 @@ public final class CraftPlanningApplicationService {
         }
 
         if (pureTerminal) {
-            var handler = ModRecipeHandlers.claimFor(recipe).winner();
-            recipeSpecs = handler.getRecursiveScaledIngredients(recipe, recipeSpecs);
+            recipeSpecs = ModRecipeHandlers.claimFor(recipe).winner().getRecursiveScaledIngredients(recipe, recipeSpecs);
         }
 
         CraftForcedRecipeOverrides.Resolution forcedResolution =

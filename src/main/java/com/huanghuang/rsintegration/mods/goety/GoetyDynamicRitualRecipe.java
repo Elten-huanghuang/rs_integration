@@ -31,7 +31,7 @@ public final class GoetyDynamicRitualRecipe {
 
     static void registerTargets() {
         DynamicTargetRecipeProvider.register(GoetyDynamicRitualRecipe::isSupported,
-                GoetyDynamicRitualRecipe::freezeTarget);
+                (recipe, output, level, base) -> GoetyDynamicRitualRecipe.freezeTarget(recipe, output, level));
     }
 
     @Nullable

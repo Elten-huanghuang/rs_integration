@@ -121,6 +121,11 @@ public interface ModRecipeHandler {
         return ingredients == null ? List.of() : ingredients;
     }
 
+    /** 选中的配方由执行侧复核；应用层只冻结并规划它的材料前缀。 */
+    default boolean usesFrozenTerminalPrefix(@Nonnull Recipe<?> recipe) {
+        return false;
+    }
+
     /**
      * Total quantity required for one input when planning a multi-execution order.
      * Most inputs use their demand role directly; machine handlers may override

@@ -24,6 +24,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class EmbersStampingRecipeHandler implements ModRecipeHandler {
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_STAMPER); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IStampingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }

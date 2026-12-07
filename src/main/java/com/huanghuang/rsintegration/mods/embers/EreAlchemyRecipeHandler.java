@@ -25,6 +25,10 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
         registerRecipePrefixes(EreAlchemyRecipeHandler.class, "com.rekindled.embers.");
     }
 
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return supportsIntermediateProjection(recipe);
+    }
+
     @Override
     public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_ALCHEMY); }
 

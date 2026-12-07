@@ -29,6 +29,11 @@ public final class TlmAltarRecipeHandler extends AbstractRecipeHandler {
     public ModType modType() { return ModType.byId("touhou_little_maid"); }
 
     @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
         Class<?> scan = recipe.getClass();
         while (scan != null && scan != Object.class) {

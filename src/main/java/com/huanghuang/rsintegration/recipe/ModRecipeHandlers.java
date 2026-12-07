@@ -62,6 +62,7 @@ public final class ModRecipeHandlers {
         HANDLERS.add(new GenericRecipeHandler());
         HANDLERS.add(new VanillaMachineRecipeHandler());
         HANDLERS.add(new SmithingRecipeHandler());
+        SmithingRecipeHandler.registerTrimTargets();
         HANDLERS.add(new VanillaBrewingRecipeHandler());
         HANDLERS.add(new FluidContainerRecipeHandler());
         for (ModRecipeHandler handler : HANDLERS) {
