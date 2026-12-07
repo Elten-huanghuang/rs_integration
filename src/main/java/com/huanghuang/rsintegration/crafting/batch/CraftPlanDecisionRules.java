@@ -45,7 +45,7 @@ public final class CraftPlanDecisionRules {
 
     enum RouteReason {
         PROJECTABLE, MAIN_THREAD_REQUIRED, MATERIAL_LOCK, FORCED_RECIPE_UNPROJECTED,
-        TARGET_NOT_PROJECTED, TYPED_CATALYST_REQUIRED, UNPROJECTED_DEPENDENCY,
+        TARGET_NOT_PROJECTED, UNPROJECTED_DEPENDENCY,
         COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, PURE_SUCCESS,
         PROVEN_INFEASIBLE, BUDGET_EXHAUSTED, PURE_NOT_RUN, PROVEN_NO_PURE_SUPPLY
     }
@@ -67,7 +67,6 @@ public final class CraftPlanDecisionRules {
                                          PureDemandTreeInspector.Result inspection,
                                          @Nullable PureRecipePlanner.Result result,
                                          PurePlanningCoverage.Probe coverage,
-                                         Set<ResourceLocation> catalystOutputs,
                                          boolean targetUsesReusableCatalyst) {
         RouteDecision eligibility = initialRoute(snapshot.mainThreadOnly(), hasMaterialLocks,
                 forcedRecipesProjected,
@@ -81,14 +80,11 @@ public final class CraftPlanDecisionRules {
         }
         if (eligibility.action() == PlannerAction.RUN_TYPED) return eligibility;
         if (result == null && coverage.noSupply() != null) return typed(RouteReason.PROVEN_NO_PURE_SUPPLY);
-        if (snapshot.extensionPlanning() && result != null && !targetUsesReusableCatalyst) {
+        if (result != null && (snapshot.extensionPlanning() || targetUsesReusableCatalyst
+                || inspection.catalystRouteAvailable())) {
             // 仅缺料结果能证明命中了尚未迁移的能力；物理库存探测不含外部报价。
             if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE) {
                 return frozenTargetRoute(result);
-            }
-            if (inspection.catalystRouteAvailable()
-                    && missingTouchesOutputSet(result.missing(), catalystOutputs)) {
-                return typed(RouteReason.TYPED_CATALYST_REQUIRED);
             }
             if (shouldRetryTypedPlanning(result, snapshot.bindingBlockedOutputIds())) {
                 return typed(RouteReason.BINDING_BLOCKED_DEPENDENCY);
@@ -98,10 +94,6 @@ public final class CraftPlanDecisionRules {
                 return typed(RouteReason.UNPROJECTED_DEPENDENCY);
             }
             return frozenTargetRoute(result);
-        }
-        if (requiresTypedCatalystRoute(inspection.catalystRouteAvailable(),
-                targetUsesReusableCatalyst, result, catalystOutputs)) {
-            return typed(RouteReason.TYPED_CATALYST_REQUIRED);
         }
         if (!inspection.backgroundCompatible()) return typed(RouteReason.UNPROJECTED_DEPENDENCY);
         if (result == null) return typed(RouteReason.PURE_NOT_RUN);
@@ -231,24 +223,6 @@ public final class CraftPlanDecisionRules {
         return result != null
                 && result.feasibility() == PureRecipePlanner.Feasibility.INFEASIBLE
                 && allMissingRequireBlockedOutput(result.missing(), blockedOutputIds);
-    }
-
-    static boolean requiresTypedCatalystRoute(
-            boolean catalystRouteAvailable,
-            boolean targetUsesReusableCatalyst,
-            @Nullable PureRecipePlanner.Result purePlan,
-            Set<ResourceLocation> reusableCatalystOutputIds) {
-        if (!catalystRouteAvailable) return false;
-        if (targetUsesReusableCatalyst || purePlan == null) return true;
-        if (purePlan.feasible()) return false;
-        if (purePlan.missing().isEmpty() || reusableCatalystOutputIds == null
-                || reusableCatalystOutputIds.isEmpty()) {
-            return true;
-        }
-        return purePlan.missing().stream().allMatch(demand ->
-                !demand.alternatives().isEmpty()
-                        && demand.alternatives().stream().allMatch(material ->
-                        reusableCatalystOutputIds.contains(material.itemId())));
     }
 
     static boolean hasPureNbtMismatch(

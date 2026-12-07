@@ -1370,7 +1370,8 @@ public final class CraftPlanningApplicationService {
         }
         boolean cachedRecursive = cached != null && cached.resolvedGraph() != null
                 && cached.resolvedGraph().nodes().size() > (cached.terminalEmbedded() ? 1 : 0);
-        boolean maxCraftableProbe = sink instanceof CraftPreviewInventoryRefresh refresh && refresh.maxCraftableProbe();
+        boolean maxCraftableProbe = sink instanceof CraftPlanResultDispatcher.MaxCraftableProbe
+                || sink instanceof CraftPreviewInventoryRefresh refresh && refresh.maxCraftableProbe();
         boolean checkCachedQuotes = cachedRecursive && RegisteredMaterialSources.hasEnabled(safePreferences.materialSources());
         if (!maxCraftableProbe && !checkCachedQuotes
                 && cached != null && cached.snapshot().preferences().equals(safePreferences)
@@ -1427,6 +1428,9 @@ public final class CraftPlanningApplicationService {
                 ImmutableRecipeGraph graph = slotBinding != null ? slotBinding.graph()
                         : dynamicBinding != null ? dynamicBinding.graph() : projectable
                         ? ImmutableRecipeGraphProjector.capture(level) : new ImmutableRecipeGraph(Map.of());
+                if (projectable && MinersDelightCopperPotSupport.isCompatibleRecipe(recipe)) {
+                    graph = CraftPureExecutionPlanner.selectMachineRoot(graph, recipeId, recipeModType.id());
+                }
                 ImmutableRecipeGraph scoped = projectable && dynamicBinding == null && slotBinding == null
                         ? ImmutableRecipeGraphProjector.restrictToDependencies(graph, recipeId) : graph;
                 String network = PlanningStateValidator.networkFingerprint(planStorageReference, available);
@@ -1614,8 +1618,7 @@ public final class CraftPlanningApplicationService {
         }
 
         int demandMaxNodes = RSIntegrationConfig.CRAFTING_PURE_DEMAND_MAX_NODES.get();
-        boolean legacyQuotedCatalyst = extensionPlanning && targetUsesReusableCatalyst;
-        boolean pureSlotTarget = slotTarget && !legacyQuotedCatalyst && !planningSnapshot.mainThreadOnly();
+        boolean pureSlotTarget = slotTarget && !planningSnapshot.mainThreadOnly();
         if ((dynamicTarget != null || pureSlotTarget) && !directTerminalPlan && precomputedPlan == null) {
             if (asyncAttempted || planningSnapshot.mainThreadOnly()
                     || !planningSnapshot.recipeGraph().recipesById().containsKey(recipeId)) {
@@ -1640,7 +1643,7 @@ public final class CraftPlanningApplicationService {
                     });
             return;
         }
-        if (dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && !legacyQuotedCatalyst && CraftPlanDecisionRules.initialRoute(
+        if (dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && CraftPlanDecisionRules.initialRoute(
                 planningSnapshot.mainThreadOnly(), !materialLocks.isEmpty(),
                 effectiveOverrides.isEmpty() || ForcedRecipeGraphProjector.apply(
                         planningSnapshot.recipeGraph(), effectiveOverrides) != null,
@@ -1684,8 +1687,8 @@ public final class CraftPlanningApplicationService {
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.COMPLETE, 0, null, false);
             demandTreeElapsed = 0L;
-        } else if (legacyQuotedCatalyst || planningSnapshot.mainThreadOnly()) {
-            // 上下文配方与待迁移催化剂保留原有兼容路由。
+        } else if (planningSnapshot.mainThreadOnly()) {
+            // 上下文配方保留原有兼容路由。
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED, 0,
                     null, false);
@@ -1726,12 +1729,10 @@ public final class CraftPlanningApplicationService {
                 ? new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS)
                 : dynamicTarget != null || pureSlotTarget
                 ? CraftPlanDecisionRules.frozenTargetRoute(precomputedPlan)
-                : legacyQuotedCatalyst
-                ? new RouteDecision(PlannerAction.RUN_TYPED, RouteReason.TYPED_CATALYST_REQUIRED)
                 : CraftPlanDecisionRules.completedRoute(planningSnapshot, !materialLocks.isEmpty(),
                         projectedOverrides, demandTree, precomputedPlan,
                         routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage(),
-                        reusableCatalystOutputIds, targetUsesReusableCatalyst);
+                        targetUsesReusableCatalyst);
         if (RSIntegrationMod.isDebugLoggingEnabled()) {
             var coverage = routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage();
             RSIntegrationMod.LOGGER.debug(
@@ -1760,7 +1761,6 @@ public final class CraftPlanningApplicationService {
         }
         boolean selectedPureResolver = routeDecision.action() == PlannerAction.USE_PURE_RESULT || timedOutMissingRoute;
         boolean needsTypedResolver = routeDecision.action() == PlannerAction.RUN_TYPED;
-        // 兼容规划也处理可复用催化剂等普通工作台配方，不一定涉及机器。
         if (needsTypedResolver && !typedStorageAllowed) {
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.NETWORK_UNAVAILABLE));

@@ -481,6 +481,23 @@ final class CraftPureExecutionPlanner {
         return new ImmutableRecipeGraph(projected, indexed);
     }
 
+    static ImmutableRecipeGraph selectMachineRoot(
+            ImmutableRecipeGraph graph, ResourceLocation recipeId, String machineType) {
+        RecipeNode indexed = graph.recipesById().get(recipeId);
+        if (indexed != null && machineType.equals(indexed.modTypeId())) return graph;
+        for (List<RecipeNode> candidates : graph.recipesByOutput().values()) {
+            for (RecipeNode candidate : candidates) {
+                if (recipeId.equals(candidate.recipeId()) && machineType.equals(candidate.modTypeId())) {
+                    var roots = new HashMap<>(graph.recipesById());
+                    roots.put(recipeId, candidate);
+                    return new ImmutableRecipeGraph(graph.recipesByOutput(), roots, graph.coProductsByItem(),
+                            true, graph.frozenVariants());
+                }
+            }
+        }
+        return graph;
+    }
+
     private static void submit(
             ServerPlayer player, ResourceLocation recipeId,
             Map<String, String> forcedRecipes, @Nullable ResourceLocation dimension,
@@ -536,7 +553,7 @@ final class CraftPureExecutionPlanner {
                     }
                     var decision = CraftPlanDecisionRules.completedRoute(completed.snapshot(),
                             !materialLocks.isEmpty(), completed.forcedRecipesProjected(), completed.inspection(),
-                            completed.plan(), completed.coverage(), completed.routing().catalystOutputs(),
+                            completed.plan(), completed.coverage(),
                             completed.routing().catalystRecipes().contains(recipeId));
                     if (decision.action() == PlannerAction.RUN_TYPED) {
                         RSIntegrationMod.LOGGER.info(

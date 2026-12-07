@@ -183,7 +183,8 @@ final class CraftExecutionRequestService {
             @Nullable CraftStorageEndpoint storageEndpoint,
             PlanCache.Entry cached, Map<String, ItemStack> materialLocks, long confirmedPreviewRequestId,
             @Nullable Runnable refreshQuote, @Nullable DynamicTargetRecipeProvider.Target dynamicTarget) {
-        ModType terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
+        ModType terminalType = ModType.findById(cached.plan().executionModTypeId());
+        if (terminalType == null) terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
             CraftChatNotifier.sendError(player, Component.translatable(
@@ -196,6 +197,7 @@ final class CraftExecutionRequestService {
         targetOutput = CraftConfirmationTarget.executionTarget(cached.plan()).copy();
         ItemStack recipeOutput = dynamicTarget == null ? resolveCachedRecipeOutput(
                 recipe, player.serverLevel().registryAccess(), targetOutput) : dynamicTarget.output();
+        recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(terminalType, recipeOutput);
         if (recipeOutput.isEmpty() || dynamicTarget != null
                 && !ItemStack.isSameItemSameTags(recipeOutput, targetOutput)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.plan.failure.planning_cancelled"));

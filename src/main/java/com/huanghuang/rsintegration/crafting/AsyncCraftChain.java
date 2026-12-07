@@ -2115,13 +2115,7 @@ public final class AsyncCraftChain {
         return List.copyOf(specs);
     }
 
-    /**
-     * Reusable materials are required once per physical worker.  The graph
-     * planner intentionally records only one catalyst demand, so use the live
-     * RS/player snapshot to avoid selecting more workers than can be equipped.
-     * A missing snapshot is treated conservatively as one worker; the broker
-     * admission still remains authoritative for planned producer outputs.
-     */
+    /** 按快照限制并行借用；实际发料仍以图中的材料预留为准。 */
     private int reusableWorkerCapacity(List<IngredientSpec> specs,
                                       ServerPlayer online, @Nullable CraftStorageEndpoint endpoint) {
         if (specs == null || specs.isEmpty() || online == null) return 1;
@@ -2139,12 +2133,12 @@ public final class AsyncCraftChain {
             }
         });
         int capacity = Integer.MAX_VALUE;
-        boolean found = false;
+        List<IngredientSpec> reusable = new ArrayList<>();
         for (int i = 0; i < specs.size(); i++) {
             IngredientSpec spec = specs.get(i);
             if (spec.isEmpty()) continue;
             if (!spec.consumption().reusableWithinWorkerBatch()) continue;
-            found = true;
+            reusable.add(spec);
             long matching = 0L;
             for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
                 if (IngredientMatcher.test(spec.ingredient(), entry.getKey())) {
@@ -2154,7 +2148,20 @@ public final class AsyncCraftChain {
             capacity = Math.min(capacity,
                     SaturatingLongMath.clampToInt(matching / Math.max(1, spec.count())));
         }
-        return found ? Math.max(1, capacity) : 1;
+        if (reusable.size() <= 1 || capacity <= 1) {
+            return reusable.isEmpty() ? 1 : Math.max(1, capacity);
+        }
+        // 候选有交集时，不能把同一件实物分别计给多个槽位。
+        int low = 1;
+        int high = capacity;
+        while (low < high) {
+            int workers = low + (high - low + 1) / 2;
+            var demands = reusable.stream().map(spec ->
+                    ScaledIngredientSpec.of(spec, (long) spec.count() * workers)).toList();
+            if (DirectMaterialAllocator.allocateScaled(demands, available).feasible()) low = workers;
+            else high = workers - 1;
+        }
+        return low;
     }
 
     /** 单机、多机、虚拟配方和补做使用同一个执行组，区别只在材料归属与依赖调度。 */

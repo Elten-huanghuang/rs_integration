@@ -100,7 +100,6 @@ public final class PurePlanGraphAdapter {
             if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
             else builder.produce((PureRecipePlanner.Production) event);
         }
-        builder.consumeRootCatalysts();
         return builder;
     }
 
@@ -234,7 +233,6 @@ public final class PurePlanGraphAdapter {
     private static final class Builder {
         private final Map<MaterialRef, Deque<Lot>> stock = new HashMap<>();
         private final Map<Integer, Map<Integer, PendingInput>> inputs = new HashMap<>();
-        private final List<PureRecipePlanner.MaterialUse> rootCatalysts = new ArrayList<>();
         private final List<CraftNode> nodes = new ArrayList<>();
         private final List<MaterialAllocation> allocations = new ArrayList<>();
         private final Map<Integer, List<RootAllocation>> rootSupply = new LinkedHashMap<>();
@@ -247,12 +245,6 @@ public final class PurePlanGraphAdapter {
         }
 
         private void consume(PureRecipePlanner.MaterialUse use) {
-            if (use.demand().role() == DemandRole.CATALYST) {
-                // 催化剂要在依赖完成后借出，内外层配方才能依次使用同一件工具。
-                if (use.consumer() < 0) rootCatalysts.add(use);
-                else addInput(use, List.of());
-                return;
-            }
             List<RootAllocation> supply = takeRecorded(use.materials());
             for (var share : use.sourceShares()) {
                 var material = new MaterialKey(share.key().item(), share.key().tag());
@@ -284,16 +276,18 @@ public final class PurePlanGraphAdapter {
             List<Map.Entry<Integer, PendingInput>> ordered = recorded == null ? List.of()
                     : recorded.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList();
             long remaining = production.batches();
+            boolean first = true;
             while (remaining > 0L) {
                 int executions = (int) Math.min(Integer.MAX_VALUE, remaining);
-                produceChunk(production, ordered, executions);
+                produceChunk(production, ordered, executions, first);
+                first = false;
                 remaining -= executions;
             }
         }
 
         private void produceChunk(PureRecipePlanner.Production production,
                                   List<Map.Entry<Integer, PendingInput>> recorded,
-                                  int executions) {
+                                  int executions, boolean first) {
             NodeId node = new NodeId(nextNode++);
             List<InputDemand> demands = new ArrayList<>();
             Map<InputPortId, List<RootAllocation>> borrowed = new LinkedHashMap<>();
@@ -306,7 +300,7 @@ public final class PurePlanGraphAdapter {
                 }
                 long quantity = catalyst ? demand.count()
                         : Math.multiplyExact(demand.count() / production.batches(), executions);
-                List<RootAllocation> supply = catalyst
+                List<RootAllocation> supply = catalyst && !first
                         ? takeRecorded(pending.use().materials()) : take(pending.supply(), quantity);
                 InputPortId port = new InputPortId(node, entry.getKey());
                 demands.add(new InputDemand(port, executionIngredient(demand, supply), quantity,
@@ -366,12 +360,6 @@ public final class PurePlanGraphAdapter {
                     demands, outputs, production.recipe().magicCosts()));
         }
 
-        private void consumeRootCatalysts() {
-            for (PureRecipePlanner.MaterialUse use : rootCatalysts) {
-                rootSupply.computeIfAbsent(use.port(), ignored -> new ArrayList<>())
-                        .addAll(takeRecorded(use.materials()));
-            }
-        }
 
         private CraftPlanGraph finish(List<ScaledIngredientSpec> terminalInputs) {
             // 只在已选定的供料中恢复原槽位；最大流避免宽标签抢走后续精确槽的材料。

@@ -64,7 +64,12 @@ class PlannerCapacityTest extends BootstrapTest {
         assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, insufficient.status());
         Scenario catalyst = new Scenario(new ImmutableRecipeGraph(Map.of()), stock,
                 List.of(new IngredientRef(broad.alternatives(), 2, NbtMatchMode.PARTIAL, DemandRole.CATALYST), broad, need(rare, 1)));
-        assertFlow(catalyst, plan(catalyst, 10));
+        // 同一终端不能同时消耗并借用同一实物；增加两件才满足两个槽位。
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, PureRecipePlanner.resolve(
+                catalyst.graph(), catalyst.stock(), catalyst.roots(), 10).status());
+        var stockedCatalyst = new Scenario(catalyst.graph(),
+                Map.of(raw, 1L, common, 2L, rare, 2L), catalyst.roots());
+        assertFlow(stockedCatalyst, plan(stockedCatalyst, 10));
     }
 
     @Test

@@ -568,6 +568,7 @@ public final class RecipeIndex {
         if (typeId == null) typeId = new ResourceLocation("minecraft:crafting");
 
         Entry entry = new Entry(recipe, type, typeId);
+        ImmutableRecipeGraph.RecipeNode copperProjection = null;
         if (!result.isEmpty()) {
             target.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(entry);
         }
@@ -581,6 +582,12 @@ public final class RecipeIndex {
                     Entry copperEntry = new Entry(recipe, copperPotType, typeId);
                     target.computeIfAbsent(copperResult.getItem(), key -> new ArrayList<>())
                             .add(copperEntry);
+                    if (handler != null && handler.supportsDeterministicProjection(recipe)) {
+                        List<IngredientSpec> adapted = MinersDelightCopperPotSupport.adaptIngredientSpecs(
+                                copperPotType, handler.getIngredients(recipe), recipe, level.registryAccess());
+                        if (adapted != null) copperProjection = ImmutableRecipeGraphProjector.projectRecipe(
+                                recipe, copperResult, adapted, copperPotType.id(), typeId);
+                    }
                 }
             }
         }
@@ -642,6 +649,9 @@ public final class RecipeIndex {
                 projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>())
                         .add(node.withSlotBindings(handler.machineSlotBindings(recipe)));
             }
+        }
+        if (copperProjection != null) {
+            projected.computeIfAbsent(copperProjection.output(), ignored -> new ArrayList<>()).add(copperProjection);
         }
         if (handler != null) {
             for (ItemStack secondary : handler.getSecondaryOutputs(recipe, level.registryAccess())) {

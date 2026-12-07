@@ -193,6 +193,13 @@ public final class CraftTerminalSteps {
                 int expected = output.expectedPerOperation();
                 int minimum = output.minimumPerOperation();
                 int maximum = output.maximumPerOperation();
+                if (output.kind() == OutputKind.PRIMARY && material != null
+                        && ModIds.ID_MD_COPPER_POT.equals(terminalStep.modType().id())) {
+                    // 镜像铜锅使用适配后的容器和产物数，不能复用原锅的主产物声明。
+                    material = MaterialKey.of(primary);
+                    resource = IntegrationResourceKey.item(primary);
+                    expected = minimum = maximum = primary.getCount();
+                }
                 // 名义数量用于显示和按次数下单，不把零必出下限误当成空配方。
                 if (output.kind() == OutputKind.PRIMARY && expected == 0) expected = maximum;
                 OutputProbability probability = output.probability();

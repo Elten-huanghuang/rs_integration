@@ -613,9 +613,10 @@ public final class IronSpellBooksRecipeCatalog {
         ModType type = ModType.byId("irons_spellbooks_" + machinePath);
         capture.entries().computeIfAbsent(output.getItem(), key -> new ArrayList<>())
                 .add(new Entry(recipe, type, typeId, true));
-        if (recipe.isInkBottling() && type != ModType.GENERIC) {
+        var handler = new IronSpellBooksRecipeHandler();
+        if (type != ModType.GENERIC && handler.hasDeterministicPrimaryOutput(recipe)) {
             // 与库存快照和执行共用严格匹配的流体凭据，数量仍按 mB 计算。
-            var specs = new IronSpellBooksRecipeHandler().getIngredients(recipe);
+            var specs = handler.getIngredients(recipe);
             var node = ImmutableRecipeGraphProjector.projectRecipe(
                     recipe.getId(), output, specs, type.id(), typeId);
             if (node != null) {

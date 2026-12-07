@@ -233,6 +233,7 @@ public final class PureRecipePlanner {
         for (int index = 0; index < normalizedRoots.size(); index++) {
             rootTasks.add(new DemandTask(normalizedRoots.get(index), -1, index));
         }
+        rootTasks.sort(Comparator.comparing(task -> ((DemandTask) task).ingredient().role() == DemandRole.CATALYST));
         PersistentTaskQueue<Task> pending = PersistentTaskQueue.from(rootTasks);
         Status status;
         try {
@@ -298,7 +299,7 @@ public final class PureRecipePlanner {
             }
         }
         Map<MaterialRef, Long> resultStock = status == Status.SUCCESS
-                ? search.stock : search.initialStock;
+                ? search.remainingAfterRootReturns() : search.initialStock;
         FailureReason failureReason = status == Status.UNRESOLVABLE
                 ? search.sawMissingInputFailure
                         ? FailureReason.MISSING_INPUTS
@@ -762,6 +763,16 @@ public final class PureRecipePlanner {
         private final Set<MaterialRef> producerDepthVisiting = new HashSet<>();
         private final Map<CandidateLookup, List<RecipeNode>> candidateCache = new HashMap<>();
         private final Map<Integer, Map<Integer, FrozenInputTransition.Remainder>> transitionReturns = new HashMap<>();
+        private final Map<Integer, Map<Integer, Map<MaterialRef, Long>>> catalystLoans = new HashMap<>();
+
+        private Map<MaterialRef, Long> remainingAfterRootReturns() {
+            var loans = catalystLoans.get(-1);
+            if (loans == null) return stock;
+            Map<MaterialRef, Long> remaining = new HashMap<>(stock);
+            loans.values().forEach(port -> port.forEach(
+                    (material, amount) -> remaining.merge(material, amount, Math::addExact)));
+            return remaining;
+        }
         private final Map<RecipeNode, List<IngredientRef>> normalizedInputCache =
                 new IdentityHashMap<>();
         private static final long FAMILY_COST_UNKNOWN = Long.MAX_VALUE / 4L;
@@ -919,7 +930,7 @@ public final class PureRecipePlanner {
                 this.rest = pending.tail();
                 this.task = pending.head();
                 // 报价预算未纳入状态键；有报价时不缓存失败。
-                boolean branching = maxMemoizedFailures > 0 && task instanceof DemandTask demand
+                boolean branching = maxMemoizedFailures > 0 && catalystLoans.isEmpty() && task instanceof DemandTask demand
                         && (demand.ingredient().slotBinding() != null
                         || demand.ingredient().alternatives().size() > 1
                         || candidates(demand.ingredient().alternatives().get(0),
@@ -951,6 +962,17 @@ public final class PureRecipePlanner {
                 if (!demand.supplyOnly()) {
                     flow.add(new MaterialUse(demand.consumer(), demand.port(),
                             demand.ingredient(), materials, shares));
+                }
+                if (!demand.supplyOnly() && demand.ingredient().role() == DemandRole.CATALYST) {
+                    catalystLoans.computeIfAbsent(demand.consumer(), ignored -> new HashMap<>())
+                            .put(demand.port(), materials);
+                    undo = () -> {
+                        var loans = catalystLoans.get(demand.consumer());
+                        loans.remove(demand.port());
+                        if (loans.isEmpty()) catalystLoans.remove(demand.consumer());
+                        restore.run();
+                    };
+                    return rest;
                 }
                 if (demand.ingredient().transition() != null && !demand.supplyOnly()) {
                     if (demand.consumer() < 0 || materials.size() + shares.size() != 1) {
@@ -991,20 +1013,16 @@ public final class PureRecipePlanner {
                 boolean catalyst = ingredient.role() == DemandRole.CATALYST || demand.supplyOnly();
                 if (phase == DemandPhase.MATCHING_STOCK) {
                     phase = DemandPhase.SINGLE_STOCK;
-                    stockAlternatives = ingredient.mixedModes() || ingredient.transition() != null
+                    stockAlternatives = catalyst || ingredient.mixedModes() || ingredient.transition() != null
                             ? inventoryFirst(matchingStock(ingredient).toList())
                             : inventoryFirst(ingredient.alternatives());
-                    if (catalyst) {
-                        if (stockAcross(ingredient) >= ingredient.count()) {
-                            Map<MaterialRef, Long> borrowed = new LinkedHashMap<>();
-                            long remaining = ingredient.count();
-                            for (MaterialRef material : matchingStock(ingredient).toList()) {
-                                long take = Math.min(remaining, stock.getOrDefault(material, 0L));
-                                if (take > 0L) borrowed.put(material, take);
-                                remaining -= take;
-                                if (remaining == 0L) break;
-                            }
-                            return use(demand, borrowed, () -> {});
+                    if (demand.supplyOnly()) {
+                        if (stockAcross(ingredient) >= ingredient.count()) return use(demand, Map.of(), () -> {});
+                    } else if (catalyst) {
+                        Map<MaterialRef, Long> previous = consumeMatchingVariants(ingredient, rest);
+                        if (previous != null) {
+                            matchedStock = consumedAmounts(previous);
+                            return use(demand, matchedStock, () -> previous.forEach(Search.this::setStock));
                         }
                     } else if (ingredient.transition() == null && (ingredient.mixedModes()
                             || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
@@ -1017,7 +1035,7 @@ public final class PureRecipePlanner {
                     }
                 }
                 if (phase == DemandPhase.SINGLE_STOCK) {
-                    while (!catalyst && stockCursor < stockAlternatives.size()) {
+                    while (!demand.supplyOnly() && stockCursor < stockAlternatives.size()) {
                         MaterialRef alternative = stockAlternatives.get(stockCursor++);
                         long before = stock.getOrDefault(alternative, 0L);
                         if (before < ingredient.count()) continue;
@@ -1382,8 +1400,14 @@ public final class PureRecipePlanner {
             private long supplyUpperBound(IngredientRef input, long available,
                                           Set<MaterialRef> visiting, int[] work) {
                 checkBudget();
-                // 实物探针无法证明外部报价的容量上界，不据此剪去拆批分支。
-                if (sourceBudget != null || input.transition() != null || work[0]-- <= 0) return Long.MAX_VALUE;
+                if (input.transition() != null || work[0]-- <= 0) return Long.MAX_VALUE;
+                if (sourceBudget != null && input.role() != DemandRole.CATALYST) {
+                    // 各报价分别计算，合计仅作乐观上界；实际取料仍使用同一个可回滚预算。
+                    for (MaterialRef offer : sourceBudget.matching(input, matchingItemIds(input), Search.this::checkBudget)) {
+                        if (work[0]-- <= 0) return Long.MAX_VALUE;
+                        available = saturatedAdd(available, sourceBudget.count(offer, Long.MAX_VALUE));
+                    }
+                }
                 for (MaterialRef alternative : input.alternatives()) {
                     checkBudget();
                     if (work[0]-- <= 0
@@ -1577,6 +1601,7 @@ public final class PureRecipePlanner {
                 produced.put(completed.output(), afterProduction - completed.consumeCount());
                 Map<Integer, FrozenInputTransition.Remainder> remainders =
                         transitionReturns.getOrDefault(completed.node(), Map.of());
+                var loans = catalystLoans.get(completed.node());
                 try {
                     for (var remainder : remainders.values()) {
                         long before = stock.getOrDefault(remainder.material(), 0L);
@@ -1584,9 +1609,18 @@ public final class PureRecipePlanner {
                         produced.compute(remainder.material(), (material, current) ->
                                 Math.addExact(current == null ? before : current, remainder.count()));
                     }
+                    if (loans != null) {
+                        loans.values().forEach(port -> port.forEach((material, amount) -> {
+                            long before = stock.getOrDefault(material, 0L);
+                            previous.putIfAbsent(material, before);
+                            produced.compute(material, (key, current) ->
+                                    Math.addExact(current == null ? before : current, amount));
+                        }));
+                    }
                 } catch (ArithmeticException overflow) {
                     return null;
                 }
+                catalystLoans.remove(completed.node());
                 setResolving(completed.resolvingMaterial(), false);
                 produced.forEach(Search.this::setStock);
                 RecipeNode source = graph.recipesById().get(completed.recipeId());
@@ -1599,6 +1633,7 @@ public final class PureRecipePlanner {
                 flow.add(new Production(completed.node(), completed.recipe(), completed.batches(),
                         completed.output(), demanded, remainders));
                 undo = () -> {
+                    if (loans != null) catalystLoans.put(completed.node(), loans);
                     previous.forEach(Search.this::setStock);
                     setResolving(completed.resolvingMaterial(), true);
                 };
@@ -2057,8 +2092,16 @@ public final class PureRecipePlanner {
                     candidate.outputCount(), consumeCount, candidate.recipeId(),
                     batches, resolvingMaterial, node, candidate, demand));
             DemandTask unavailable = null;
+            // 先补齐其他输入，避免外层提前借走仍需被上游使用的催化剂。
             for (int index = inputs.size() - 1; index >= 0; index--) {
                 IngredientRef input = inputs.get(index);
+                if (input.role() == DemandRole.CATALYST) {
+                    branch = branch.prepend(new DemandTask(input, node, index));
+                }
+            }
+            for (int index = inputs.size() - 1; index >= 0; index--) {
+                IngredientRef input = inputs.get(index);
+                if (input.role() == DemandRole.CATALYST) continue;
                 long scaled = scaledInputCount(input, batches);
                 DemandTask port = new DemandTask(input.withCount(scaled), node, index);
                 // 提前检查确定无法补充的缺料，避免枚举前面各个材料槽的库存组合。

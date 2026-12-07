@@ -31,7 +31,6 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.IntSupplier;
@@ -59,7 +58,7 @@ public final class PackReplayConfirmation {
             Executor server, IntSupplier tick, List<ScaledIngredientSpec> roots, Level level, ServerPlayer player,
             List<String> missing, int timeout, ActiveRootRecipe root, UnaryOperator<MaterialRef> outputAlias) {
         var route = CraftPlanDecisionRules.completedRoute(snapshot, false, true, evidence.inspection(),
-                evidence.pure(), evidence.coverage(), Set.of(), false);
+                evidence.pure(), evidence.coverage(), false);
         if (route.action() != CraftPlanDecisionRules.PlannerAction.RUN_TYPED) {
             throw new IllegalStateException("创造之心未触发兼容路由：" + route);
         }

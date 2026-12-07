@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
+
 import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -455,6 +457,45 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
                 allocation.source().equals(new MaterialSource.ProducerOutput(innerReturn.id()))));
         assertEquals(1, innerReturn.quantity());
         assertNotNull(innerReturn.sourceInput());
+    }
+
+    @Test
+    void catalystLoansSerializeIndependentNodesOnlyWhenTheyShareThePhysicalItem() {
+        var tool = catalyst(Items.SHEARS);
+        var left = recipe("left_loan", new ItemStack(Items.DIAMOND), 1, tool, demand(Items.IRON_INGOT, 1));
+        var right = recipe("right_loan", new ItemStack(Items.EMERALD), 1, tool, demand(Items.GOLD_INGOT, 1));
+        var manufacture = recipe("make_tool", new ItemStack(Items.SHEARS), 1, demand(Items.COPPER_INGOT, 1));
+        var roots = List.of(demand(Items.DIAMOND, 1), demand(Items.EMERALD, 1));
+        var terminal = List.of(spec(Items.DIAMOND, 1), spec(Items.EMERALD, 1));
+        for (long tools = 0; tools <= 2; tools++) {
+            var stock = Map.of(key(Items.SHEARS), tools, key(Items.IRON_INGOT), 1L,
+                    key(Items.GOLD_INGOT), 1L, key(Items.COPPER_INGOT), 1L);
+            var planned = plan(graph(manufacture, left, right), stock, roots);
+            assertTrue(planned.feasible());
+            var replay = PurePlanGraphAdapter.toInputGraph(planned, stock, terminal);
+            assertEquals(tools == 0 ? 3 : 2, replay.nodes().size());
+            var scheduler = new DagScheduler(replay);
+            assertEquals(tools == 2 ? 2 : 1, scheduler.readyCount());
+            if (tools == 0) assertEquals(manufacture.recipeId(), replay.nodes().get(0).recipeId());
+        }
+    }
+
+    @Test
+    void overlappingCatalystPortsCannotBorrowTheSameItemInOneOperation() {
+        var either = new IngredientRef(List.of(material(Items.SHEARS), material(Items.FISHING_ROD)),
+                1, NbtMatchMode.EXACT, DemandRole.CATALYST);
+        var producer = recipe("overlapping_tools", new ItemStack(Items.DIAMOND), 1,
+                either, catalyst(Items.SHEARS));
+        var roots = List.of(demand(Items.DIAMOND, 1));
+        assertFalse(PureRecipePlanner.resolve(graph(producer),
+                ImmutableRecipeGraphProjector.projectAvailability(Map.of(key(Items.SHEARS), 1L)),
+                roots, 100).feasible());
+        var stock = Map.of(key(Items.SHEARS), 1L, key(Items.FISHING_ROD), 1L);
+        var result = plan(graph(producer), stock, roots);
+        assertTrue(result.feasible());
+        var replay = PurePlanGraphAdapter.toInputGraph(result, stock, List.of(spec(Items.DIAMOND, 1)));
+        assertEquals(List.of(Items.FISHING_ROD, Items.SHEARS),
+                replay.nodes().get(0).inputs().stream().map(i -> i.displayHint().getItem()).toList());
     }
 
     @Test

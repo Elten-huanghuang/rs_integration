@@ -442,8 +442,10 @@ public final class ImmutableRecipeGraphProjector {
         Map<ResourceLocation, List<IngredientRef>> replacements = new HashMap<>();
         Set<ResourceLookup> neededResources = new LinkedHashSet<>();
         Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
+        Set<RecipeNode> visitedVariants = new LinkedHashSet<>();
         ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
         visitedRecipes.add(target.recipeId());
+        visitedVariants.add(target);
         List<IngredientRef> targetInputs = new ArrayList<>(captureInputs(target, captureInputs, replacements));
         for (RecipeNode variant : variants) targetInputs.addAll(variant.inputs());
         for (IngredientRef input : targetInputs) {
@@ -461,7 +463,8 @@ public final class ImmutableRecipeGraphProjector {
                     graph, resource.id(), checkpoint)) {
                 if (producer.output().kind() != resource.kind()
                         || !producer.output().resourceId().equals(resource.id())
-                        || !visitedRecipes.add(producer.recipeId())) continue;
+                        || !visitedVariants.add(producer)) continue;
+                visitedRecipes.add(producer.recipeId());
                 for (IngredientRef input : captureInputs(producer, captureInputs, replacements)) {
                     for (MaterialRef alternative : input.alternatives()) {
                         if (dynamicRoot != null) checkpoint.run();

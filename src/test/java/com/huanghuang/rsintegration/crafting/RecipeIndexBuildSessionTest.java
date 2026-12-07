@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -11,6 +12,9 @@ import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
+import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRSModule;
+import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
+import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistBatchDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
@@ -60,11 +64,13 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
+import vectorwing.farmersdelight.common.crafting.CookingPotRecipe;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
@@ -237,7 +243,10 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             assertEquals(IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE, node.modTypeId());
             assertEquals(new ResourceLocation("irons_spellbooks:alchemist_cauldron"), node.recipeTypeId());
             assertNotNull(graph.recipesById().get(target.getId()));
-            assertTrue(result.incompatibleOutputs().contains(new ResourceLocation("minecraft:potion")));
+            var potionNode = graph.recipesById().get(potion.getId());
+            assertNotNull(potionNode);
+            assertEquals(IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE, potionNode.modTypeId());
+            assertFalse(result.incompatibleOutputs().contains(new ResourceLocation("minecraft:potion")));
             assertFalse(result.incompatibleOutputs().contains(inkId));
 
             var tokenItem = InkFluidTestFixtures.tokenItem();
@@ -279,6 +288,104 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                     Map.of(ink, 500L, glass, 1L))) {
                 assertFalse(PureRecipePlanner.resolve(graph,
                         ImmutableRecipeGraphProjector.projectAvailability(insufficient), roots, 30).feasible());
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(IronSpellBooksRecipe.Machine.class)
+    void ironCatalogProjectsDeterministicRecipesForEachWorkstation(IronSpellBooksRecipe.Machine machine) throws Exception {
+        withServer((level, manager) -> {
+            IronSpellBooksRSModule.INSTANCE.registerModType();
+            when(ModList.get().isLoaded(ModIds.IRONS_SPELLBOOKS)).thenReturn(true);
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            var id = ResourceLocation.parse("test:iron_workstation");
+            var recipe = mock(IronSpellBooksRecipe.class);
+            when(recipe.getId()).thenReturn(id);
+            when(recipe.machine()).thenReturn(machine);
+            var paper = new ItemStack(Items.PAPER);
+            var book = new ItemStack(Items.BOOK);
+            when(recipe.inputs()).thenReturn(List.of(paper));
+            when(recipe.inputIngredients()).thenReturn(List.of(Ingredient.of(Items.PAPER)));
+            when(recipe.getIngredients()).thenReturn(NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
+            when(recipe.getResultItem(any())).thenReturn(book);
+            var registry = new VirtualRecipeCatalogs();
+            IronSpellBooksRSModule.registerCatalog(registry);
+            var session = newSession(level, registry);
+            try (var catalogs = mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class,
+                    (catalog, context) -> {
+                        when(catalog.advance(any(BooleanSupplier.class))).thenReturn(true);
+                        when(catalog.spellRecipes()).thenReturn(machine == IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON
+                                ? List.of() : List.of(recipe));
+                        when(catalog.alchemistRecipes()).thenReturn(machine == IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON
+                                ? List.of(recipe) : List.of());
+                    })) {
+                assertTrue(session.advance(Long.MAX_VALUE));
+            }
+            var result = RecipeIndex.finalizeBuild(session.input());
+            var type = switch (machine) {
+                case SCROLL_FORGE -> IronSpellBooksRSModule.SCROLL_FORGE_TYPE;
+                case ARCANE_ANVIL -> IronSpellBooksRSModule.ARCANE_ANVIL_TYPE;
+                case ALCHEMIST_CAULDRON -> IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE;
+            };
+            var stock = Map.of(StackKey.of(paper, true), 1L);
+            var plan = PureRecipePlanner.resolve(result.graph(), ImmutableRecipeGraphProjector.projectAvailability(stock),
+                    List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(book, true)), 1L)), 100);
+            assertTrue(plan.feasible());
+            var graph = PurePlanGraphAdapter.toInputGraph(plan, stock,
+                    List.of(new ScaledIngredientSpec(Ingredient.of(Items.BOOK), 1L, InputConsumption.consumed())));
+            CraftPlanValidator.validate(graph);
+            assertEquals(type, graph.nodes().get(0).modTypeId());
+            assertEquals(id, graph.nodes().get(0).recipeId());
+        });
+    }
+
+    @Test
+    void copperPotMirrorPlansTheConvertedOutputWithItsOwnContainerAndMachine() throws Exception {
+        withServer((level, manager) -> {
+            when(ModList.get().isLoaded(ModIds.MINERS_DELIGHT)).thenReturn(true);
+            FarmersDelightRSModule.INSTANCE.registerModType();
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            var original = new ItemStack(Items.MUSHROOM_STEW);
+            var converted = new ItemStack(Items.RABBIT_STEW, 2);
+            var copperCup = new ItemStack(Items.GLASS_BOTTLE, 2);
+            var recipe = spy(new CookingPotRecipe(ResourceLocation.parse("farmersdelight:test_copper_mirror"),
+                    "", null, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.CARROT)),
+                    original, new ItemStack(Items.BOWL), 0F, 200));
+            doReturn(null).when(recipe).getSerializer();
+            doReturn(null).when(recipe).getType();
+            doReturn(List.of(recipe)).when(manager).getRecipes();
+            var handler = new FarmersDelightRecipeHandler();
+            try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS);
+                 var copper = mockStatic(MinersDelightCopperPotSupport.class, CALLS_REAL_METHODS)) {
+                handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                copper.when(() -> MinersDelightCopperPotSupport.convertResult(any(ItemStack.class)))
+                        .thenReturn(converted);
+                copper.when(() -> MinersDelightCopperPotSupport.requiredContainer(recipe, RegistryAccess.EMPTY))
+                        .thenReturn(copperCup);
+                var session = newSession(level, new VirtualRecipeCatalogs());
+                assertTrue(session.advance(Long.MAX_VALUE));
+                var result = RecipeIndex.finalizeBuild(session.input());
+                var ref = ImmutableRecipeGraphProjector.material(converted, true);
+                var roots = List.of(new IngredientRef(List.of(ref), 2L));
+                var food = StackKey.of(new ItemStack(Items.CARROT), true);
+                var cups = StackKey.of(copperCup, true);
+                var bowls = StackKey.of(new ItemStack(Items.BOWL), true);
+                assertFalse(PureRecipePlanner.resolve(result.graph(),
+                        ImmutableRecipeGraphProjector.projectAvailability(Map.of(food, 1L, bowls, 2L)),
+                        roots, 100).feasible());
+                var stock = Map.of(food, 1L, cups, 2L);
+                var plan = PureRecipePlanner.resolve(result.graph(),
+                        ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 100);
+                assertTrue(plan.feasible());
+                var graph = PurePlanGraphAdapter.toInputGraph(plan, stock,
+                        List.of(new ScaledIngredientSpec(
+                                Ingredient.of(converted.getItem()), 2L, InputConsumption.consumed())));
+                CraftPlanValidator.validate(graph);
+                assertEquals(ModIds.ID_MD_COPPER_POT, graph.nodes().get(0).modTypeId());
+                assertTrue(graph.nodes().get(0).inputs().stream().anyMatch(input ->
+                        input.displayHint().is(Items.GLASS_BOTTLE) && input.quantity() == 2L));
             }
         });
     }

@@ -128,6 +128,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -781,41 +782,6 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
-    void independentRawShortageDoesNotEnterTypedCatalystFallback() {
-        var catalyst = new ImmutableRecipeGraph.MaterialRef(
-                new ResourceLocation("test", "catalyst_output"), "");
-        var raw = new ImmutableRecipeGraph.MaterialRef(
-                new ResourceLocation("test", "raw_material"), "");
-        PureRecipePlanner.Result missingRaw = new PureRecipePlanner.Result(false,
-                List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(
-                List.of(catalyst), 1), new ImmutableRecipeGraph.IngredientRef(
-                List.of(raw), 1)), Map.of());
-
-        assertFalse(CraftPlanDecisionRules.requiresTypedCatalystRoute(
-                true, false, missingRaw, java.util.Set.of(catalyst.itemId())));
-    }
-
-    @Test
-    void typedCatalystRouteIsUsedWhenItCanResolveEveryShortage() {
-        var catalyst = new ImmutableRecipeGraph.MaterialRef(
-                new ResourceLocation("test", "catalyst_output"), "");
-        PureRecipePlanner.Result missingCatalyst = new PureRecipePlanner.Result(false,
-                List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(
-                List.of(catalyst), 1)), Map.of());
-        PureRecipePlanner.Result pureSuccess = new PureRecipePlanner.Result(true,
-                List.of(), List.of(), Map.of());
-
-        assertTrue(CraftPlanDecisionRules.requiresTypedCatalystRoute(
-                true, false, missingCatalyst, java.util.Set.of(catalyst.itemId())));
-        assertFalse(CraftPlanDecisionRules.requiresTypedCatalystRoute(
-                true, false, pureSuccess, java.util.Set.of(catalyst.itemId())));
-        assertFalse(CraftPlanDecisionRules.requiresTypedCatalystRoute(
-                false, true, pureSuccess, java.util.Set.of(catalyst.itemId())));
-        assertTrue(CraftPlanDecisionRules.requiresTypedCatalystRoute(
-                true, true, pureSuccess, java.util.Set.of(catalyst.itemId())));
-    }
-
-    @Test
     void detectsSelfAmplifyingCraftingRecipe() {
         ShapelessRecipe duplicate = new ShapelessRecipe(new ResourceLocation("test", "duplicate"), "",
                 net.minecraft.world.item.crafting.CraftingBookCategory.MISC,
@@ -974,7 +940,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                     var coverage = new PurePlanningCoverage.Probe(
                             status == PurePlanningCoverage.Status.COMPLETE ? null : material, status);
                     var decision = CraftPlanDecisionRules.completedRoute(snapshot, false, true,
-                            inspection, result, coverage, Set.of(), false);
+                            inspection, result, coverage, false);
                     if (result.feasible()) {
                         assertEquals(PlannerAction.USE_PURE_RESULT, decision.action());
                         assertEquals(RouteReason.PURE_SUCCESS, decision.reason());
@@ -1012,17 +978,17 @@ class GenericCraftPacketTest extends BootstrapTest {
             var limited = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
                     Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
             assertEquals(RouteReason.PROVEN_INFEASIBLE, CraftPlanDecisionRules.completedRoute(
-                    snapshot, false, true, inspection, infeasible, gap, Set.of(), false).reason());
+                    snapshot, false, true, inspection, infeasible, gap, false).reason());
             assertEquals(RouteReason.BUDGET_EXHAUSTED, CraftPlanDecisionRules.completedRoute(
-                    snapshot, false, true, inspection, limited, gap, Set.of(), false).reason());
+                    snapshot, false, true, inspection, limited, gap, false).reason());
             assertEquals(RouteReason.UNPROJECTED_DEPENDENCY, CraftPlanDecisionRules.completedRoute(
                     snapshot, false, true, inspection, infeasible,
-                    new PurePlanningCoverage.Probe(iron, PurePlanningCoverage.Status.GAP), Set.of(), false).reason());
+                    new PurePlanningCoverage.Probe(iron, PurePlanningCoverage.Status.GAP), false).reason());
         }
     }
 
     @Test
-    void successfulPlanCannotBypassLocksForcedRecipesOrRequiredCatalyst() {
+    void projectedCatalystUsesPureRouteButDoesNotBypassLocksOrForcedRecipes() {
         var target = new ResourceLocation("test:target");
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 0L, 7L, target,
                 Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false);
@@ -1030,15 +996,19 @@ class GenericCraftPacketTest extends BootstrapTest {
         var result = new PureRecipePlanner.Result(true, List.of(), List.of(), Map.of());
         var coverage = PurePlanningCoverage.Probe.notChecked();
         assertEquals(RouteReason.MATERIAL_LOCK, CraftPlanDecisionRules.completedRoute(snapshot,
-                true, true, inspection, result, coverage, Set.of(), false).reason());
+                true, true, inspection, result, coverage, false).reason());
         assertEquals(RouteReason.FORCED_RECIPE_UNPROJECTED, CraftPlanDecisionRules.completedRoute(snapshot,
-                false, false, inspection, result, coverage, Set.of(), false).reason());
-        assertEquals(RouteReason.TYPED_CATALYST_REQUIRED, CraftPlanDecisionRules.completedRoute(snapshot,
-                false, true, inspection, result, coverage, Set.of(), true).reason());
+                false, false, inspection, result, coverage, false).reason());
         assertEquals(PlannerAction.USE_PURE_RESULT, CraftPlanDecisionRules.completedRoute(snapshot,
-                false, true, inspection, result, coverage, Set.of(), false).action());
+                false, true, inspection, result, coverage, true).action());
+        var limited = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
+                Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
+        assertEquals(RouteReason.BUDGET_EXHAUSTED, CraftPlanDecisionRules.completedRoute(snapshot,
+                false, true, inspection, limited, coverage, true).reason());
+        assertEquals(PlannerAction.USE_PURE_RESULT, CraftPlanDecisionRules.completedRoute(snapshot,
+                false, true, inspection, result, coverage, false).action());
         assertEquals(PlannerAction.RUN_TYPED, CraftPlanDecisionRules.completedRoute(snapshot,
-                false, true, inspection, null, coverage, Set.of(), false).action());
+                false, true, inspection, null, coverage, false).action());
     }
 
     @Test
@@ -1224,17 +1194,9 @@ class GenericCraftPacketTest extends BootstrapTest {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
 
             CraftPlanningApplicationService.tryBuildPlan(player, aeternalis.getId(), Map.of(),
-                    null, null, 1, null, null, 1, generation, null, null, !externalSupply, false,
+                    null, null, 1, null, null, 1, generation, null, null, false, false,
                     sink, null, Map.of(), null, PlanningPreferences.empty());
-            var queue = CraftPlanningRuntime.typedPreviewRequests();
-            for (int tick = 0; tick < 10 && queue.size() > 0; tick++) {
-                queue.run(1, System.nanoTime(), -1, request -> request.playerId().equals(playerId));
-            }
-            var callback = serverTasks.poll(5, TimeUnit.SECONDS);
-            verify(sink, never()).error(any(PlanOutcome.class), any(IntegrationDiagnostic.class));
-            assertNotNull(callback, "typed preview should reach response finalization");
-            callback.run();
-
+            runPlanningUntil(player, serverTasks, () -> !mockingDetails(sink).getInvocations().isEmpty());
             var response = ArgumentCaptor.forClass(PlanResponse.class);
             var snapshot = ArgumentCaptor.forClass(PlanningSnapshot.class);
             verify(sink).success(response.capture(), snapshot.capture());
@@ -1262,6 +1224,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                     null, null, null, Map.of(), 1);
             assertFalse(confirmation.rejected());
             assertNotNull(confirmation.entry());
+            assertNotNull(confirmation.entry().purePlan());
             CraftPlanGraph executionGraph = CraftTerminalSteps.composeEquivalentTerminalGraph(
                     confirmation.entry().resolvedGraph(), CraftTerminalSteps.genericTerminalStep(aeternalis.getId(), 1),
                     new ItemStack(Items.BLAZE_ROD), level);
@@ -1273,7 +1236,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                         .mapToLong(InputDemand::quantity).sum());
                 if (!node.recipeId().equals(aeternalis.getId())) {
                     assertEquals(1, node.outputs().stream()
-                            .filter(output -> output.kind() == OutputKind.REMAINDER
+                            .filter(output -> output.kind() == OutputKind.CATALYST_RETURN
                                     && output.material().item() == Items.NETHER_STAR)
                             .mapToLong(OutputDeclaration::quantity).sum());
                 }
@@ -1554,7 +1517,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                         new ImmutableRecipeGraph.IngredientRef(List.of(raw), 1)))) {
             var result = new PureRecipePlanner.Result(false, List.of(), demands, Map.of());
             var decision = CraftPlanDecisionRules.completedRoute(snapshot, false, true, inspection, result,
-                    new PurePlanningCoverage.Probe(null, PurePlanningCoverage.Status.COMPLETE), Set.of(), false);
+                    new PurePlanningCoverage.Probe(null, PurePlanningCoverage.Status.COMPLETE), false);
             assertEquals(demands.size() == 1 && demands.get(0).alternatives().size() == 1
                     ? PlannerAction.RUN_TYPED : PlannerAction.USE_PURE_RESULT, decision.action());
         }
