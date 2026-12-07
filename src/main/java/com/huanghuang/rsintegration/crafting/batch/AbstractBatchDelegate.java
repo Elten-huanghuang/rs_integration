@@ -89,6 +89,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     /** 玩家在 JEI 点击的具体产物，用于区分共用配方 ID 的不同 NBT 结果；客户端未传时为 null。 */
     @Nullable
     protected ItemStack targetOutput;
+    protected boolean plannedOutput;
 
     private final Set<String> seenWarnStates = new HashSet<>();
 
@@ -357,7 +358,13 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     }
 
     public void setTargetOutput(@Nullable ItemStack target) {
+        this.plannedOutput = false;
         this.targetOutput = target != null && !target.isEmpty() ? target.copy() : null;
+    }
+
+    public final void setTargetOutput(@Nullable ItemStack target, boolean planned) {
+        setTargetOutput(target);
+        this.plannedOutput = planned;
     }
 
     public void setTargetResource(

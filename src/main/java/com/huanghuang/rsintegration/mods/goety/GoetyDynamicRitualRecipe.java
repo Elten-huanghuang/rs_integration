@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvide
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.reflection.probes.GoetyReflection;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -34,11 +35,12 @@ public final class GoetyDynamicRitualRecipe {
     }
 
     @Nullable
-    private static DynamicTargetRecipeProvider.Target freezeTarget(Recipe<?> recipe, @Nullable ItemStack requested) {
+    private static DynamicTargetRecipeProvider.Target freezeTarget(
+            Recipe<?> recipe, @Nullable ItemStack requested, @Nullable ServerLevel level) {
         ItemStack target = validatedOutput(recipe, requested);
         if (target.isEmpty()) return null;
         List<IngredientSpec> terminalInputs = buildMaterials(recipe, target);
-        List<RecipeNode> candidates = freezePredecessors(recipe, target);
+        List<RecipeNode> candidates = level == null ? List.of() : freezePredecessors(recipe, target);
         return terminalInputs.isEmpty() || candidates == null ? null
                 : new DynamicTargetRecipeProvider.Target(target, terminalInputs, candidates);
     }

@@ -169,6 +169,7 @@ public final class ArsNouveauRSModule implements IModIntegration {
                 ModIds.ID_ARS_APPARATUS, ModIds.ID_ARS_SCRIBES_TABLE);
         CraftPrerequisiteChecks.SERVER.registerTotals(MagicResourceKind.SOURCE, ArsPlanWarnings::totals);
         ModRecipeHandlers.register(new ArsNouveauRecipeHandler());
+        ArsDynamicApparatusRecipe.registerTargets();
     }
 
     @Override

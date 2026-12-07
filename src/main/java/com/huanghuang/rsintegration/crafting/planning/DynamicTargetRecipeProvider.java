@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
@@ -15,7 +16,13 @@ import java.util.function.Predicate;
 @FunctionalInterface
 public interface DynamicTargetRecipeProvider {
     @Nullable
-    Target freeze(Recipe<?> recipe, @Nullable ItemStack output);
+    Target freeze(Recipe<?> recipe, @Nullable ItemStack output, @Nullable ServerLevel level);
+
+    /** 确认与卡片展示只需验证选中产物及其单步材料。 */
+    @Nullable
+    default Target freeze(Recipe<?> recipe, @Nullable ItemStack output) {
+        return freeze(recipe, output, null);
+    }
 
     record Target(ItemStack output, List<IngredientSpec> terminalInputs, List<RecipeNode> candidates) {
         public Target {

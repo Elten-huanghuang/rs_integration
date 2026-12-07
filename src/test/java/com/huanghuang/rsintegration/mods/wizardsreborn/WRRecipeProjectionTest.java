@@ -21,6 +21,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class WRRecipeProjectionTest extends BootstrapTest {
     private final WRRecipeHandler handler = new WRRecipeHandler();
@@ -102,6 +105,49 @@ class WRRecipeProjectionTest extends BootstrapTest {
                 NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT)))));
     }
 
+    @Test
+    void plannedIteratorBindsEveryLevelAndOnlyConsumesTheRequiredPredecessor() {
+        var recipe = new ArcaneIteratorRecipe(new ItemStack(Items.ENCHANTED_BOOK), true, false);
+        var one = WRRecipeHandler.buildEnchantedBookOutput(recipe, 1);
+        var two = WRRecipeHandler.buildEnchantedBookOutput(recipe, 2);
+        var three = WRRecipeHandler.buildEnchantedBookOutput(recipe, 3);
+        var frozen = WRIteratorTarget.freeze(recipe, three, true);
+        assertEquals(2, frozen.candidates().size());
+        assertTrue(frozen.terminalInputs().get(0).ingredient().test(two));
+        assertFalse(frozen.terminalInputs().get(0).ingredient().test(one));
+        assertFalse(WRIteratorTarget.center(recipe, 3).test(new ItemStack(Items.BOOK)));
+        assertNull(WRIteratorTarget.freeze(recipe,
+                new ItemStack(Items.ENCHANTED_BOOK), true));
+
+        var root = ImmutableRecipeGraphProjector.projectRecipe(recipe, three, frozen.terminalInputs(),
+                "wizards_reborn", recipe.getId()).withBoundExecutionOutput();
+        var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
+                new ImmutableRecipeGraph(Map.of()), root, frozen.candidates());
+        var blank = ImmutableRecipeGraphProjector.material(new ItemStack(Items.BOOK), false);
+        var exactTwo = ImmutableRecipeGraphProjector.material(two, true);
+        var exactThree = ImmutableRecipeGraphProjector.material(three, true);
+        var glass = material(Items.GLASS);
+        var clay = material(Items.CLAY_BALL);
+        var demand = List.of(new IngredientRef(List.of(exactThree), 1));
+        var fromBlank = PureRecipePlanner.resolve(graph, Map.of(blank, 1, glass, 3, clay, 3), demand, 32);
+        assertTrue(fromBlank.feasible(), fromBlank.toString());
+        assertEquals(3, fromBlank.steps().size());
+        var replay = PurePlanGraphAdapter.toOutputGraph(fromBlank, Map.of(
+                new StackKey(Items.BOOK, null), 1L,
+                new StackKey(Items.GLASS, null), 3L,
+                new StackKey(Items.CLAY_BALL, null), 3L));
+        CraftPlanValidator.validate(replay);
+        assertEquals(List.of(one, two, three).stream().map(ItemStack::getTag).toList(),
+                replay.topologicalOrder().stream().map(replay.nodesById()::get)
+                        .map(node -> node.syntheticOutput().getTag()).toList());
+
+        var fromTwo = PureRecipePlanner.resolve(graph, Map.of(exactTwo, 1, glass, 1, clay, 1), demand, 32);
+        assertTrue(fromTwo.feasible(), fromTwo.toString());
+        assertEquals(1, fromTwo.steps().size());
+        assertFalse(PureRecipePlanner.resolve(graph, Map.of(blank, 1, glass, 2, clay, 2), demand, 32)
+                .feasible());
+    }
+
     public static final class ArcaneIteratorRecipe extends ShapelessRecipe {
         private final ItemStack output;
         private final boolean enchantment;
@@ -116,6 +162,8 @@ class WRRecipeProjectionTest extends BootstrapTest {
             this.enchantment = enchantment;
             this.arcaneEnchantment = arcaneEnchantment;
         }
+
+        public Enchantment getEnchantment() { return Enchantments.BLOCK_EFFICIENCY; }
 
         public boolean hasEnchantment() {
             return enchantment;

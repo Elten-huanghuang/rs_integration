@@ -8,19 +8,17 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsDynamicApparatusRecipe;
-import com.huanghuang.rsintegration.mods.goety.GoetyDynamicRitualRecipe;
 import com.huanghuang.rsintegration.mods.goety.GoetyMaterialAvailability;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRRecipeHandler;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;
 import net.minecraft.core.registries.Registries;
@@ -30,13 +28,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
-import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.util.ModIds;
 import java.util.HashSet;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,33 +129,18 @@ public final class RecipeAvailabilityChecker {
     static List<IngredientSpec> ingredients(Recipe<?> recipe, ItemStack base, ItemStack output) {
         if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)
                 || OpenBoundMachineGuiPacket.isFaApplyModifier(recipe)) return null;
-        List<IngredientSpec> specs;
-        if (ArsDynamicApparatusRecipe.isSupported(recipe)) {
-            if (ArsDynamicApparatusRecipe.validatedOutput(recipe, output).isEmpty()) return null;
-            specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, output);
-        } else if (GoetyDynamicRitualRecipe.isSupported(recipe)) {
-            if (GoetyDynamicRitualRecipe.validatedOutput(recipe, output).isEmpty()) return null;
-            specs = GoetyDynamicRitualRecipe.buildMaterials(recipe, output);
-        } else {
-            specs = recipe instanceof CraftingRecipe crafting
-                    ? RecipeIngredients.extractCraftingIngredientSpecs(crafting)
-                    : RecipeIngredients.extractIngredientSpecs(recipe);
+        var provider = DynamicTargetRecipeProvider.find(recipe);
+        if (provider != null) {
+            var target = provider.freeze(recipe, output);
+            return target == null ? null : target.terminalInputs();
         }
+        List<IngredientSpec> specs = recipe instanceof CraftingRecipe crafting
+                ? RecipeIngredients.extractCraftingIngredientSpecs(crafting)
+                : RecipeIngredients.extractIngredientSpecs(recipe);
         if (specs == null) return null;
         if (recipe instanceof SmithingTransformRecipe smithing) {
             if (!base.isEmpty() && !smithing.isBaseIngredient(base)) return null;
             specs = SmithingRecipeHandler.requireExactBase(smithing, specs, base);
-        }
-        if (recipe.getClass().getName().endsWith("ArcaneIteratorRecipe") && !output.isEmpty()) {
-            int level = WRRecipeHandler.inferTargetLevel(recipe, output);
-            if (level >= 2) {
-                ItemStack previous = WRRecipeHandler.buildEnchantedBookOutput(recipe, level - 1);
-                if (previous.isEmpty() || specs.isEmpty()) return null;
-                specs = new ArrayList<>(specs);
-                IngredientSpec center = specs.get(0);
-                specs.set(0, new IngredientSpec(
-                        StrictNBTIngredient.of(previous), center.count(), center.consumption()));
-            }
         }
         return specs;
     }

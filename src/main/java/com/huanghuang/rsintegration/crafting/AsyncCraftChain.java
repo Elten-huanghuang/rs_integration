@@ -2121,7 +2121,7 @@ public final class AsyncCraftChain {
         OutputDeclaration output = nodeTargetDeclaration(graphNodes.get(id));
         if (output != null) {
             ItemStack display = displayProductionTarget(ProductionTarget.of(output.resource(), 1L));
-            if (!display.isEmpty()) delegate.setTargetOutput(display);
+            if (!display.isEmpty()) delegate.setTargetOutput(display, graphNodes.get(id).syntheticOutput() != null);
             delegate.setTargetResource(output.resource());
         } else if (isGraphTerminalNode(id)) {
             if (targetOutput != null) delegate.setTargetOutput(targetOutput);
@@ -2281,7 +2281,7 @@ public final class AsyncCraftChain {
                 : isGraphTerminalNode(nodeId)
                         && targetOutput != null ? targetOutput : ItemStack.EMPTY;
         if (!display.isEmpty()) {
-            group.setTargetOutput(display);
+            group.setTargetOutput(display, step.syntheticOutput() != null);
             if (resource == null) resource = IntegrationResourceKey.item(display);
         }
         if (resource == null && isGraphTerminalNode(nodeId)) {

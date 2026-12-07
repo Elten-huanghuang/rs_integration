@@ -79,6 +79,7 @@ public final class WizardsRebornRSModule implements IModIntegration {
     public void registerRecipeHandler() {
         CraftPrerequisiteChecks.SERVER.registerAdvisory(WRBatchDelegate::getPlanWarnings, ModIds.WIZARDS_REBORN);
         ModRecipeHandlers.register(new WRRecipeHandler());
+        WRIteratorTarget.register();
         ModRecipeHandlers.register(new WRAlchemyRecipeHandler());
     }
 

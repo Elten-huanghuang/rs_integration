@@ -131,7 +131,7 @@ class CraftingLayerBoundaryGuardTest {
             > batch/CraftDisplayMaterials.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > batch/CraftExecutionRequestService.java
-            arsnouveau.ArsDynamicApparatusRecipe crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
+            crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
             crockpot.CrockPotRecipeHandler farmersdelight.FarmersDelightRecipeHandler
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate
             goety.GoetyRecipeHandler historystages.HistoryStagesCompat
@@ -141,7 +141,7 @@ class CraftingLayerBoundaryGuardTest {
             > batch/CraftMarketPlanService.java
             farmingforblockheads.MarketRecipeWrapper
             > batch/CraftPlanningApplicationService.java
-            aether.AetherFurnaceBatchDelegate arsnouveau.ArsDynamicApparatusRecipe
+            aether.AetherFurnaceBatchDelegate
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotFuelPolicy crockpot.CrockPotInventory
             crockpot.CrockPotRecipeHandler embers.EmbersPlanInfo embers.EreAlchemyDelegateMode
             farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
@@ -150,7 +150,6 @@ class CraftingLayerBoundaryGuardTest {
             historystages.HistoryStagesCompat immortalersdelight.EnchantalCoolerBatchDelegate
             slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
-            wizardsreborn.WRRecipeHandler
             > batch/CraftPreviewSteps.java
             slashblade.SlashBladePlanning
             > batch/GenericBatchDelegate.java
@@ -159,10 +158,10 @@ class CraftingLayerBoundaryGuardTest {
             > batch/HandlerVirtualExchangeBatchDelegate.java
             historystages.HistoryStagesCompat
             > batch/RecipeAvailabilityChecker.java
-            arsnouveau.ArsDynamicApparatusRecipe crockpot.CrockPotRecipeHandler
-            farmersdelight.MinersDelightCopperPotSupport goety.GoetyDynamicRitualRecipe
+            crockpot.CrockPotRecipeHandler
+            farmersdelight.MinersDelightCopperPotSupport
             goety.GoetyMaterialAvailability goety.GoetyRecipeHandler historystages.HistoryStagesCompat
-            vanilla.SmithingRecipeHandler wizardsreborn.WRRecipeHandler
+            vanilla.SmithingRecipeHandler
             > fluid/FluidContainerCatalog.java
             ironsspellbooks.InkBottleFluidHandler
             > fluid/FluidContainerTransfer.java

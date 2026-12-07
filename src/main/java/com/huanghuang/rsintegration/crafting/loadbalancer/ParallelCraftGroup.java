@@ -132,6 +132,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     @Nullable
     private MaterialPlan plannedLayout;
     private ItemStack targetOutput;
+    private boolean plannedOutput;
     private IntegrationResourceKey targetResource;
     private OperationBudget craftOperationBudget;
     private OperationBudget globalOperationBudget;
@@ -1733,7 +1734,8 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         for (WorkerSlot worker : workers) configureDelegate(worker.delegate, worker.machine);
     }
 
-    public void setTargetOutput(@Nullable ItemStack targetOutput) {
+    public void setTargetOutput(@Nullable ItemStack targetOutput, boolean plannedOutput) {
+        this.plannedOutput = plannedOutput;
         this.targetOutput = targetOutput == null || targetOutput.isEmpty() ? null : targetOutput.copy();
         for (WorkerSlot worker : workers) configureDelegate(worker.delegate, worker.machine);
         refreshMaterialSpecs();
@@ -1805,7 +1807,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         abstractDelegate.setMachineDim(machine.dim());
         if (machineServer != null) abstractDelegate.setMachineServer(machineServer);
         abstractDelegate.setMagicResourceTaskReservation(magicResourceTaskReservation);
-        if (targetOutput != null) abstractDelegate.setTargetOutput(targetOutput);
+        if (targetOutput != null) abstractDelegate.setTargetOutput(targetOutput, plannedOutput);
         if (targetResource != null) {
             abstractDelegate.setTargetResource(targetResource);
         }

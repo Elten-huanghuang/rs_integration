@@ -819,48 +819,21 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             return false;
         }
 
-        // Determine the enchant level the player clicked. Levels I/II/III share
-        // one recipe id and declare no static output, so the level is inferred by
-        // matching the clicked output (captured as targetOutput) against books
-        // built at each candidate level. Non-enchant iterator recipes (e.g.
-        // arcanum_lens) infer level 1 → a single run, unchanged behavior.
-        // Reaching level N from a plain book requires N sequential machine runs
-        // (each +1 the center book, consuming one side-material set + Wissen);
-        // we grind them lazily via the poll loop (see supplyNextIteratorLevel /
-        // isMachineCraftFinished ARCANE_ITERATOR). Verified vs WR 0.2.9 bytecode.
-        this.iteratorTargetLevel = WRRecipeHandler.inferTargetLevel(recipe, getTargetOutput());
-        this.iteratorCompletedRuns = 0;
-
-        // Prefer the highest exact-NBT intermediate book already available. This
-        // turns (for example) an existing Curse IV + target V into one machine run
-        // instead of rebuilding I..IV. Search both RS and the same player/backpack
-        // sources ExtractionLedger can consume, then replace the synthetic plain-
-        // book requirement with that exact book ingredient.
         List<Ingredient> effectiveIngredients = new ArrayList<>(ingredients);
-        if (iteratorTargetLevel >= 2 && !effectiveIngredients.isEmpty()) {
-            var available = materialAccess().available(player, storageEndpoint());
-            for (int lvl = iteratorTargetLevel - 1; lvl >= 1; lvl--) {
-                ItemStack candidate = WRRecipeHandler.buildEnchantedBookOutput(recipe, lvl);
-                if (candidate.isEmpty()) break;
-                boolean present = available.entrySet().stream()
-                        .anyMatch(e -> e.getValue() > 0
-                                && ItemStack.isSameItemSameTags(e.getKey().toStack(), candidate));
-                if (present) {
-                    effectiveIngredients.set(0,
-                            StrictNBTIngredient.of(candidate));
-                    this.iteratorCompletedRuns = lvl;
-                    break;
-                }
-            }
+        if (plannedOutput && WRRecipeHandler.firstIteratorLevel(recipe) > 0) {
+            // 纯图节点已绑定本级产物，只能扣计划要求的前一级书。
+            iteratorTargetLevel = WRRecipeHandler.exactTargetLevel(recipe, getTargetOutput());
+            Ingredient center = WRIteratorTarget.center(recipe, iteratorTargetLevel);
+            if (center.isEmpty()) return false;
+            effectiveIngredients.set(0, center);
+            iteratorCompletedRuns = iteratorTargetLevel - 1;
+        } else {
+            selectLegacyIteratorInput(player, effectiveIngredients);
         }
-        // Side ingredients = everything after the hidden center book (index 0,
-        // prepended by filterWRCrystal). These are re-supplied once per level.
         this.iteratorSideIngredients = effectiveIngredients.size() > 1
                 ? new ArrayList<>(effectiveIngredients.subList(1, effectiveIngredients.size()))
                 : new ArrayList<>();
 
-        // Phase 1: reserve the selected center book + the first side set into
-        // the private ledger. reserve() does no physical extraction.
         List<ItemStack> templates = new ArrayList<>();
         for (int i = 0; i < effectiveIngredients.size(); i++) {
             Ingredient ing = effectiveIngredients.get(i);
@@ -873,10 +846,8 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             templates.add(taken);
         }
 
-        // Phase 2: Wissen/XP/health gate for the first level.
         if (!checkWissen()) return false;
 
-        // Phase 3: commit (physical extraction of center book + first side set).
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
 
         // 首轮同时投放中心书和侧边材料。
@@ -894,6 +865,25 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         ledger.reset();
         craftStarted = true;
         return true;
+    }
+
+    /** 仍供旧消费者调用：自行选库存中的最高可用中间级。 */
+    private void selectLegacyIteratorInput(ServerPlayer player, List<Ingredient> ingredients) {
+        iteratorTargetLevel = WRRecipeHandler.inferTargetLevel(recipe, getTargetOutput());
+        iteratorCompletedRuns = 0;
+        if (iteratorTargetLevel < 2) return;
+        var available = materialAccess().available(player, storageEndpoint());
+        for (int level = iteratorTargetLevel - 1; level >= 1; level--) {
+            ItemStack candidate = WRRecipeHandler.buildEnchantedBookOutput(recipe, level);
+            if (candidate.isEmpty()) break;
+            boolean present = available.entrySet().stream().anyMatch(e -> e.getValue() > 0
+                    && ItemStack.isSameItemSameTags(e.getKey().toStack(), candidate));
+            if (present) {
+                ingredients.set(0, StrictNBTIngredient.of(candidate));
+                iteratorCompletedRuns = level;
+                return;
+            }
+        }
     }
 
     private boolean placeIteratorInputs(List<?> pedestals, int offset, List<ItemStack> stacks,

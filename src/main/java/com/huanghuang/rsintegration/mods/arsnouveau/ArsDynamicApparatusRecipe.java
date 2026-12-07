@@ -4,11 +4,20 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.util.ModIds;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
@@ -21,8 +30,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
-/** Resolves the concrete centre item and output for Ars' NBT-transforming recipes. */
 public final class ArsDynamicApparatusRecipe {
     private ArsDynamicApparatusRecipe() {}
 
@@ -31,11 +40,72 @@ public final class ArsDynamicApparatusRecipe {
                 ArsTileAccess.recipeTypeId(recipe));
     }
 
-    /**
-     * Derives the exact centre item represented by Ars' JEI output. Enchantment
-     * recipes render books, while armor upgrades render the selected armor with
-     * its tier advanced by one.
-     */
+    static void registerTargets() {
+        DynamicTargetRecipeProvider.register(ArsDynamicApparatusRecipe::isSupported,
+                ArsDynamicApparatusRecipe::freezeTarget);
+    }
+
+    @Nullable
+    @SuppressWarnings("unchecked")
+    static DynamicTargetRecipeProvider.Target freezeTarget(
+            Recipe<?> recipe, @Nullable ItemStack requested, @Nullable ServerLevel level) {
+        ItemStack output = validatedOutput(recipe, requested);
+        if (output.isEmpty()) return null;
+        List<IngredientSpec> inputs = buildMaterials(recipe, output);
+        if (inputs.isEmpty()) return null;
+        if (level == null) return new DynamicTargetRecipeProvider.Target(output, inputs, List.of());
+
+        PlanningThreadContext.requireMainThread("新生魔艺升级配方冻结");
+        if (!level.getServer().isSameThread()) {
+            throw new PlanningThreadContext.MainThreadPlanningRequiredException("新生魔艺升级配方冻结");
+        }
+        return new DynamicTargetRecipeProvider.Target(output, inputs,
+                freezePredecessors(recipe, inputs.get(0).ingredient().getItems()[0],
+                        level.getRecipeManager().getAllRecipesFor((RecipeType<Recipe<Container>>) recipe.getType())));
+    }
+
+    static List<RecipeNode> freezePredecessors(
+            Recipe<?> root, ItemStack requested, List<? extends Recipe<?>> recipes) {
+        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
+        boolean armor = ArsRecipeClassifier.TYPE_ARMOR_UPGRADE.equals(ArsTileAccess.recipeTypeId(root));
+        String levelField = armor ? "tier" : "enchantLevel";
+        int targetLevel = Reflect.<Integer>getField(root, levelField).orElse(0);
+        if (targetLevel > 64) throw new DynamicTargetRecipeProvider.FreezeLimit();
+        if (targetLevel <= 1) return List.of();
+
+        Enchantment enchantment = armor ? null : Reflect.<Enchantment>getField(root, "enchantment").orElse(null);
+        Map<Integer, List<Recipe<?>>> candidates = new LinkedHashMap<>();
+        for (Recipe<?> candidate : recipes) {
+            budget.checkpoint();
+            if (!armor && Reflect.getField(candidate, "enchantment").orElse(null) != enchantment) continue;
+            int candidateLevel = Reflect.<Integer>getField(candidate, levelField).orElse(0);
+            if (candidateLevel > 0 && candidateLevel < targetLevel) {
+                candidates.computeIfAbsent(candidateLevel, ignored -> new ArrayList<>()).add(candidate);
+            }
+        }
+        var type = new ResourceLocation(ArsTileAccess.recipeTypeId(root));
+        List<RecipeNode> nodes = new ArrayList<>();
+        ItemStack wanted = requested;
+        for (int tier = targetLevel - 1; tier > 0; tier--) {
+            ItemStack next = ItemStack.EMPTY;
+            for (Recipe<?> candidate : candidates.getOrDefault(tier, List.of())) {
+                budget.checkpoint();
+                List<IngredientSpec> specs = buildMaterials(candidate, wanted);
+                if (specs.isEmpty()) continue;
+                RecipeNode node = ImmutableRecipeGraphProjector.projectRecipe(
+                        candidate, wanted, specs, ModIds.ID_ARS_APPARATUS, type);
+                if (node == null) continue;
+                nodes.add(node.withBoundExecutionOutput());
+                // 同级配方可有不同基座材料，但中心物品由同一个目标逆推。
+                next = specs.get(0).ingredient().getItems()[0];
+            }
+            if (next.isEmpty()) break;
+            wanted = next;
+        }
+        budget.checkpoint();
+        return List.copyOf(nodes);
+    }
+
     public static ItemStack deriveInput(Recipe<?> recipe, @Nullable ItemStack requestedOutput) {
         if (recipe == null) {
             return ItemStack.EMPTY;
@@ -53,13 +123,16 @@ public final class ArsDynamicApparatusRecipe {
             if (tier < 1) return ItemStack.EMPTY;
             ItemStack input = requestedOutput.copyWithCount(1);
             if (!setArmorTier(input, tier - 1)) return ItemStack.EMPTY;
-            if (tier == 1) stripDefaultTierZeroPerkData(input);
+            if (tier == 1) {
+                stripDefaultTierZeroPerkData(input);
+                if (input.getTag() != null && input.getTag().isEmpty()) input.setTag(null);
+            }
             return input;
         }
         return ItemStack.EMPTY;
     }
 
-    /** Recomputes the recipe output through Ars itself and rejects forged NBT targets. */
+    /** 使用原模组计算产物，拒绝伪造 NBT。 */
     public static ItemStack validatedOutput(Recipe<?> recipe, @Nullable ItemStack requestedOutput) {
         if (recipe != null && ArsRecipeClassifier.TYPE_ENCHANTMENT.equals(
                 ArsTileAccess.recipeTypeId(recipe))) {
@@ -83,7 +156,6 @@ public final class ArsDynamicApparatusRecipe {
         return computed.copyWithCount(1);
     }
 
-    /** Returns the deterministic enchanted-book result used by recipe indexing. */
     public static ItemStack canonicalEnchantmentOutput(Recipe<?> recipe) {
         if (recipe == null || !ArsRecipeClassifier.TYPE_ENCHANTMENT.equals(
                 ArsTileAccess.recipeTypeId(recipe))) {
@@ -112,13 +184,7 @@ public final class ArsDynamicApparatusRecipe {
         return List.copyOf(specs);
     }
 
-    /**
-     * Converts the canonical RS material into Ars' JEI-compatible reagent.
-     * Tier-one armor upgrades consume a normal tier-zero armor stack, while
-     * Ars' JEI output carries an explicit empty perk compound. Recreating that
-     * transient compound here keeps the material match canonical and the
-     * physical result byte-for-byte equal to the requested JEI output.
-     */
+    /** 一级升级临时恢复 JEI 的空 perk 标签；扣料和失败退款仍用原材料身份。 */
     public static ItemStack prepareMachineInput(Recipe<?> recipe, ItemStack materialInput,
                                                 @Nullable ItemStack requestedOutput) {
         if (recipe == null || materialInput == null || materialInput.isEmpty()) {

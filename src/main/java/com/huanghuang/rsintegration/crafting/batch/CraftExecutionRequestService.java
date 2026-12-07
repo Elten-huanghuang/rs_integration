@@ -33,7 +33,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsDynamicApparatusRecipe;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
@@ -493,11 +492,10 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        boolean arsDynamic = ArsDynamicApparatusRecipe.isSupported(recipe);
         var dynamicProvider = DynamicTargetRecipeProvider.find(recipe);
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
-            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput);
+            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput, player.serverLevel());
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
             return;
@@ -507,14 +505,7 @@ final class CraftExecutionRequestService {
             return;
         }
         List<IngredientSpec> specs;
-        if (arsDynamic) {
-            ItemStack validated = ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput);
-            specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, targetOutput);
-            if (validated.isEmpty() || specs.isEmpty()) {
-                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                return;
-            }
-        } else if (dynamicTarget != null) {
+        if (dynamicTarget != null) {
             specs = dynamicTarget.terminalInputs();
         } else {
             specs = RecipeIngredients.extractIngredientSpecs(recipe);
@@ -764,9 +755,8 @@ final class CraftExecutionRequestService {
                     executionSpecs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
                     if (executionSpecs == null) return;
                 }
-                ItemStack recipeOutput = arsDynamic
-                        ? ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput)
-                        : ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
+                ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
+                        recipe, player.serverLevel().registryAccess());
                 recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(modType, recipeOutput);
                 List<ScaledIngredientSpec> graphSpecs =
                         CraftIngredientPlanMath.scaleTerminalIngredientSpecs(

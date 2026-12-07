@@ -35,7 +35,6 @@ import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
@@ -73,7 +72,6 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.mods.aether.AetherFurnaceBatchDelegate;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsDynamicApparatusRecipe;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFuelPolicy;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
@@ -93,7 +91,6 @@ import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRRecipeHandler;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
@@ -1064,9 +1061,8 @@ public final class CraftPlanningApplicationService {
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.SMITHING_BASE_REQUIRED));
             return;
         }
-        boolean arsDynamic = ArsDynamicApparatusRecipe.isSupported(recipe);
         var dynamicProvider = DynamicTargetRecipeProvider.find(recipe);
-        if ((arsDynamic || dynamicProvider != null) && (clickedOutput == null || clickedOutput.isEmpty())) {
+        if (dynamicProvider != null && (clickedOutput == null || clickedOutput.isEmpty())) {
             sink.error(PlanOutcome.NO_RECIPE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
                             recipe.getClass().getSimpleName()));
@@ -1087,7 +1083,7 @@ public final class CraftPlanningApplicationService {
 
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
-            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput);
+            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel());
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
@@ -1104,11 +1100,7 @@ public final class CraftPlanningApplicationService {
         ModType recipeModType = previewModType;
         CraftPlanStorageService.Context storageContext = null;
 
-        // 奥术迭代器逐级升级；数组索引加一即附魔等级，用于生成逐级预览。
-        ItemStack[] levelBooks = null;
         ItemStack selectedSmithingBase = ItemStack.EMPTY;
-        // 0 表示库存没有匹配的附魔书，从空白书开始。
-        int iteratorStartLevel = 0;
 
         // 配方卡每个槽只显示一个图标，不随批量展开。
         List<Ingredient> displayIngredients;
@@ -1167,23 +1159,6 @@ public final class CraftPlanningApplicationService {
                                 IntegrationDiagnosticCode.SMITHING_BASE_REQUIRED));
                 return;
             }
-        } else if (arsDynamic) {
-            ItemStack validated = ArsDynamicApparatusRecipe.validatedOutput(recipe, clickedOutput);
-            List<IngredientSpec> specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, clickedOutput);
-            if (validated.isEmpty() || specs.isEmpty()) {
-                sink.error(PlanOutcome.NO_RECIPE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
-                                recipe.getClass().getSimpleName()));
-                return;
-            }
-            displayIngredients = specs.stream()
-                    .filter(spec -> !spec.isEmpty())
-                    .map(IngredientSpec::ingredient)
-                    .toList();
-            displayInputRoles = CraftIngredientPlanMath.nonEmptyInputRoles(specs);
-            recipeSpecs = CraftIngredientPlanMath.scaleIngredientSpecs(specs, repeatCount);
-            targetOutput = validated;
-            recipeModType = previewModType;
         } else if (dynamicTarget != null) {
             ItemStack validated = dynamicTarget.output();
             List<IngredientSpec> specs = dynamicTarget.terminalInputs();
@@ -1310,27 +1285,6 @@ public final class CraftPlanningApplicationService {
         if (pureTerminal) {
             var handler = ModRecipeHandlers.claimFor(recipe).winner();
             recipeSpecs = handler.getRecursiveScaledIngredients(recipe, recipeSpecs);
-        }
-
-        // 奥术迭代器各附魔等级共用配方 ID，且无静态产物。点击高等级书时按实际等级重建目标和逐级产物，非附魔配方不展开。
-        if (clickedOutput != null && !clickedOutput.isEmpty()
-                && recipe.getClass().getName().endsWith("ArcaneIteratorRecipe")) {
-            int targetLevel = WRRecipeHandler.inferTargetLevel(recipe, clickedOutput);
-            if (targetLevel >= 2) {
-                ItemStack[] books = new ItemStack[targetLevel];
-                boolean ok = true;
-                for (int lvl = 1; lvl <= targetLevel; lvl++) {
-                    ItemStack book = WRRecipeHandler.buildEnchantedBookOutput(recipe, lvl);
-                    if (book.isEmpty()) { ok = false; break; }
-                    books[lvl - 1] = book;
-                }
-                if (ok) {
-                    levelBooks = books;
-                    targetOutput = books[targetLevel - 1].copy();
-                    RSIntegrationMod.debug("[RSI-tryBuildPlan] ArcaneIterator per-level chain: recipeId={} targetLevel={}",
-                            recipeId, targetLevel);
-                }
-            }
         }
 
         CraftForcedRecipeOverrides.Resolution forcedResolution =
@@ -1827,23 +1781,6 @@ public final class CraftPlanningApplicationService {
                     PlanningProgressSnapshot.Phase.SPECIAL_RECIPE);
         }
 
-        // 优先用库存中等级最高且 NBT 匹配的书，其他附魔不能顶替。
-        if (levelBooks != null) {
-            for (int lvl = levelBooks.length - 1; lvl >= 1; lvl--) {
-                ItemStack wanted = levelBooks[lvl - 1];
-                long matchingCount = available.entrySet().stream()
-                        .filter(e -> MaterialMatcher.sameRuntimeFragment(e.getKey().toStack(), wanted))
-                        .mapToLong(Map.Entry::getValue)
-                        .reduce(0L, SaturatingLongMath::add);
-                if (matchingCount >= repeatCount) {
-                    iteratorStartLevel = lvl;
-                    break;
-                }
-            }
-            RSIntegrationMod.debug("[RSI-tryBuildPlan] ArcaneIterator start level: {}/{}",
-                    iteratorStartLevel, levelBooks.length);
-        }
-
         List<String> missing = new ArrayList<>();
 
         DirectMaterialAllocator.Result directRecursiveAllocation = !pureTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
@@ -2273,7 +2210,7 @@ public final class CraftPlanningApplicationService {
             List<ItemStack> targetInputs = new ArrayList<>();
             List<DemandRole> targetInputRoles = new ArrayList<>();
             int targetW = 0, targetH = 0;
-            if (faRecipe || arsDynamic || dynamicTarget != null) {
+            if (faRecipe || dynamicTarget != null) {
                 // 目标卡显示已经校验过的具体 NBT，与扣料一致。
                 for (int inputIndex = 0; inputIndex < displayIngredients.size(); inputIndex++) {
                     Ingredient ing = displayIngredients.get(inputIndex);
@@ -2386,40 +2323,11 @@ public final class CraftPlanningApplicationService {
                 blockingPrerequisiteFailure |= warningResult.blocked();
             }
 
-            // 把目标步骤的中心槽换成前一级附魔书，低级步骤复用同一份辅料规格。
-            List<ItemStack> iteratorSideDisplays = null;
-            List<DemandRole> iteratorSideRoles = null;
-            if (levelBooks != null && !targetInputs.isEmpty()) {
-                iteratorSideDisplays = new ArrayList<>();
-                iteratorSideRoles = new ArrayList<>();
-                for (int i = 1; i < targetInputs.size(); i++) {
-                    iteratorSideDisplays.add(targetInputs.get(i).copy());
-                    iteratorSideRoles.add(targetInputRoles.get(i));
-                }
-                targetInputs.set(0, levelBooks[levelBooks.length - 2].copy());
-            }
-
             if (!terminalEmbedded) {
                 steps.add(new PlanStep(recipeId, planTargetOutput, repeatCount, targetInputs,
                         targetAlts, recipeModType, targetDepth, !targetAlts.isEmpty(),
                         targetW, targetH, targetAltModTypes, targetInputRoles,
                         cacheKey.embersInference(), null));
-            }
-
-            // 库存中最高可用的低级书作为叶子，只展开尚缺的等级；没有低级书时从空白书起步。
-            if (levelBooks != null && iteratorSideDisplays != null) {
-                for (int k = levelBooks.length - 1; k > iteratorStartLevel; k--) {
-                    List<ItemStack> lvlInputs = new ArrayList<>();
-                    List<DemandRole> lvlInputRoles = new ArrayList<>();
-                    lvlInputs.add(k >= 2 ? levelBooks[k - 2].copy() : new ItemStack(Items.BOOK));
-                    lvlInputRoles.add(DemandRole.CONSUMED);
-                    for (ItemStack side : iteratorSideDisplays) lvlInputs.add(side.copy());
-                    lvlInputRoles.addAll(iteratorSideRoles);
-                    steps.add(new PlanStep(recipeId, levelBooks[k - 1].copy(), repeatCount,
-                            lvlInputs, Collections.emptyList(), recipeModType,
-                            targetDepth + (levelBooks.length - k), false,
-                            0, 0, Collections.emptyList(), lvlInputRoles));
-                }
             }
 
             if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
@@ -2440,7 +2348,7 @@ public final class CraftPlanningApplicationService {
                 id -> CraftRecipeResolver.resolve(player.serverLevel(), id), player.serverLevel().registryAccess());
         if (trace != null) {
             PurePlanGraphAdapter.attachPreviewTrace(steps, trace, traceCards,
-                    !terminalEmbedded && levelBooks == null ? terminalIndex : -1);
+                    !terminalEmbedded ? terminalIndex : -1);
         }
 
         // 计算材料需求必须另取库存副本；展示过程已扣减原副本，复用会让标签材料退回任意候选。

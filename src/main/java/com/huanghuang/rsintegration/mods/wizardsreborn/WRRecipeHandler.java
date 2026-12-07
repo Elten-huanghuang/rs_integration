@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -239,28 +240,55 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         return ItemStack.EMPTY;
     }
 
-    /**
-     * Infer the target enchantment level the player clicked, given an
-     * ArcaneIteratorRecipe and the concrete output {@link ItemStack} JEI rendered
-     * in the recipe's output slot (e.g. "Curse of Withering II"). Because levels
-     * I/II/III share one recipe id and declare no static output, the level is only
-     * discoverable by comparing the clicked stack against books this handler builds
-     * at each candidate level — reusing the exact same construction path so there
-     * is no drift between what we require and what the machine produces.
-     *
-     * @return the matched level (>= 1), or 1 when no match is found (safe default:
-     *         plain-book center → level I, the pre-existing behavior).
-     */
+    /** 旧执行路径未收到有效产物时仍按一次迭代处理。 */
     public static int inferTargetLevel(Recipe<?> recipe, @Nullable ItemStack clicked) {
         if (clicked == null || clicked.isEmpty()) return 1;
-        // WR enchant books cap well below this; 10 is a generous scan ceiling that
-        // covers every vanilla/arcane enchantment without risking a runaway loop.
-        for (int lvl = 1; lvl <= 10; lvl++) {
-            ItemStack candidate = buildEnchantedBookOutput(recipe, lvl);
-            if (candidate.isEmpty()) break; // not an enchant recipe → no leveling
-            if (ItemStack.isSameItemSameTags(candidate, clicked)) return lvl;
+        for (int level = 1; level <= 10; level++) {
+            ItemStack candidate = buildEnchantedBookOutput(recipe, level);
+            if (candidate.isEmpty()) break;
+            if (ItemStack.isSameItemSameTags(candidate, clicked)) return level;
         }
         return 1;
+    }
+
+    static int exactTargetLevel(Recipe<?> recipe, @Nullable ItemStack clicked) {
+        if (clicked == null || clicked.isEmpty()) return 0;
+        int first = firstIteratorLevel(recipe);
+        int maximum = maximumIteratorLevel(recipe);
+        if (maximum > 64) throw new DynamicTargetRecipeProvider.FreezeLimit();
+        for (int level = first; level > 0 && level <= maximum; level++) {
+            ItemStack candidate = buildEnchantedBookOutput(recipe, level);
+            if (candidate.isEmpty()) break;
+            if (ItemStack.isSameItemSameTags(candidate, clicked)) return level;
+        }
+        return 0;
+    }
+
+    static int firstIteratorLevel(Recipe<?> recipe) {
+        try {
+            if (invokeBool(recipe, "hasEnchantment") && invoke(recipe, "getEnchantment") instanceof Enchantment e) {
+                return e.getMinLevel();
+            }
+            if (invokeBool(recipe, "hasArcaneEnchantment")) return 1;
+        } catch (Exception failure) {
+            RSIntegrationMod.LOGGER.debug("读取迭代器最低等级失败", failure);
+        }
+        return 0;
+    }
+
+    private static int maximumIteratorLevel(Recipe<?> recipe) {
+        try {
+            if (invokeBool(recipe, "hasEnchantment") && invoke(recipe, "getEnchantment") instanceof Enchantment e) {
+                return e.getMaxLevel();
+            }
+            if (invokeBool(recipe, "hasArcaneEnchantment")) {
+                Object enchantment = invoke(recipe, "getArcaneEnchantment");
+                if (enchantment != null && invoke(enchantment, "getMaxLevel") instanceof Integer max) return max;
+            }
+        } catch (Exception failure) {
+            RSIntegrationMod.LOGGER.debug("读取迭代器最高等级失败", failure);
+        }
+        return 0;
     }
 
     private static boolean invokeBool(Object target, String method) throws Exception {
