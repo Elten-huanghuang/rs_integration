@@ -50,11 +50,21 @@ final class MachineSlotVariants {
     }
 
     private static void addIfExact(Set<MaterialRef> possible, MaterialRef material, IngredientRef ingredient) {
-        if (!material.runtimeNbt() && !material.constrainedNbt()
-                && (ingredient.nbtMatchMode() == NbtMatchMode.EXACT
+        if (material.runtimeNbt() || material.constrainedNbt()) return;
+        if (!ingredient.mixedModes()) {
+            if (ingredient.nbtMatchMode() == NbtMatchMode.EXACT
                     ? ingredient.alternatives().contains(material)
-                    : ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient))) {
-            possible.add(material);
+                    : ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient)) possible.add(material);
+            return;
+        }
+        for (int i = 0; i < ingredient.alternatives().size(); i++) {
+            MaterialRef expected = ingredient.alternatives().get(i);
+            NbtMatchMode mode = ingredient.modeAt(i);
+            if (mode == NbtMatchMode.EXACT ? material.equals(expected)
+                    : ImmutableRecipeGraphProjector.matchesAlternative(material, expected, mode)) {
+                possible.add(material);
+                return;
+            }
         }
     }
 }

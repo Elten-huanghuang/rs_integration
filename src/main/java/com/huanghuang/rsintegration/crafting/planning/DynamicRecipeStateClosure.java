@@ -70,10 +70,11 @@ final class DynamicRecipeStateClosure {
             IngredientRef demand = pending.removeFirst();
             if (!demand.recursive() || !visited.add(PlanningLookupCache.MatchKey.of(demand))) continue;
             budget.state();
-            for (MaterialRef wanted : demand.alternatives()) {
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                MaterialRef wanted = demand.alternatives().get(i);
                 for (RecipeNode recipe : candidates.getOrDefault(wanted.itemId(), List.of())) {
                     budget.node();
-                    if (ImmutableRecipeGraphProjector.matchesAlternative(recipe.output(), wanted, demand.nbtMatchMode())
+                    if (ImmutableRecipeGraphProjector.matchesAlternative(recipe.output(), wanted, demand.modeAt(i))
                             && accepted.add(recipe)) {
                         pending.addAll(recipe.inputs());
                     }
@@ -162,11 +163,11 @@ final class DynamicRecipeStateClosure {
         while (!pending.isEmpty()) {
             budget.check();
             IngredientRef demand = pending.removeFirst();
-            if (demand.nbtMatchMode() != NbtMatchMode.ANY) {
-                demand.alternatives().stream()
-                        .filter(material -> !material.nbt().isEmpty())
-                        .map(MaterialRef::itemId)
-                        .forEach(statefulDemands::add);
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                MaterialRef material = demand.alternatives().get(i);
+                if (demand.modeAt(i) != NbtMatchMode.ANY && !material.nbt().isEmpty()) {
+                    statefulDemands.add(material.itemId());
+                }
             }
             for (MaterialRef alternative : demand.alternatives()) {
                 if (!visitedItems.add(alternative.itemId())) continue;

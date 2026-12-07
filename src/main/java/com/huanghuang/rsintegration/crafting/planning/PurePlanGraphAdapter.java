@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.AllocationId;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
@@ -28,6 +29,7 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -37,6 +39,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
+import net.minecraftforge.common.crafting.PartialNBTIngredient;
+
+import javax.annotation.Nullable;
+import java.util.stream.Stream;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -167,6 +173,52 @@ public final class PurePlanGraphAdapter {
                 : CompoundIngredient.of(choices.toArray(Ingredient[]::new));
     }
 
+    private static Ingredient executionIngredient(IngredientRef demand, List<RootAllocation> supplies) {
+        if (!demand.mixedModes()) return exactIngredient(supplies);
+        Ingredient[] branches = new Ingredient[demand.alternatives().size()];
+        for (int i = 0; i < branches.length; i++) {
+            MaterialRef expected = demand.alternatives().get(i);
+            ItemStack template = stack(expected);
+            NbtMatchMode mode = demand.modeAt(i);
+            branches[i] = switch (mode) {
+                case ANY -> Ingredient.of(template.getItem());
+                case EXACT -> StrictNBTIngredient.of(template);
+                case PARTIAL -> PartialNBTIngredient.of(template.getItem(), parseTag(expected.nbt()));
+                case SLASHBLADE, STACK_IDENTITY -> new FrozenInputBranch(template, expected, mode);
+            };
+        }
+        // 执行图不序列化内部谓词，不经 Forge 的配方序列化器合并分支。
+        return new FrozenInputAlternatives(List.of(branches));
+    }
+
+    private static final class FrozenInputAlternatives extends CompoundIngredient {
+        private FrozenInputAlternatives(List<Ingredient> children) {
+            super(children);
+        }
+    }
+
+    private static final class FrozenInputBranch extends Ingredient implements IngredientMatcher.AuthoritativePredicate {
+        private final MaterialRef expected;
+        private final NbtMatchMode mode;
+
+        private FrozenInputBranch(ItemStack template, MaterialRef expected, NbtMatchMode mode) {
+            super(Stream.of(new ItemValue(template)));
+            this.expected = expected;
+            this.mode = mode;
+        }
+
+        @Override
+        public boolean test(@Nullable ItemStack actual) {
+            return actual != null && !actual.isEmpty() && ImmutableRecipeGraphProjector.matchesAlternative(
+                    ImmutableRecipeGraphProjector.material(actual, true), expected, mode);
+        }
+
+        @Override
+        public boolean isSimple() {
+            return false;
+        }
+    }
+
     private static final class Lot {
         private final MaterialKey material;
         private final MaterialSource source;
@@ -253,7 +305,7 @@ public final class PurePlanGraphAdapter {
                 List<RootAllocation> supply = catalyst
                         ? takeRecorded(pending.use().materials()) : take(pending.supply(), quantity);
                 InputPortId port = new InputPortId(node, entry.getKey());
-                demands.add(new InputDemand(port, exactIngredient(supply), quantity,
+                demands.add(new InputDemand(port, executionIngredient(demand, supply), quantity,
                         InputConsumption.fromDemandRole(demand.role()), supply.get(0).material().toStack(1), demand.slotBinding()));
                 for (RootAllocation allocation : supply) {
                     allocations.add(new MaterialAllocation(new AllocationId(nextAllocation++),
@@ -329,7 +381,10 @@ public final class PurePlanGraphAdapter {
                 ScaledIngredientSpec spec = terminalInputs.get(index);
                 if (spec.isEmpty()) continue;
                 List<RootAllocation> supply = bySlot.get(index);
-                roots.add(new RootDemand(exactIngredient(supply), spec.count(), 0,
+                IngredientRef original = spec.ingredient() instanceof CompoundIngredient
+                        ? ImmutableRecipeGraphProjector.projectIngredient(spec) : null;
+                roots.add(new RootDemand(original != null && original.mixedModes()
+                        ? executionIngredient(original, supply) : exactIngredient(supply), spec.count(), 0,
                         supply.get(0).material().toStack(1), supply, spec.role()));
             }
             if (remaining.stream().anyMatch(lot -> lot.remaining > 0L)) {
@@ -351,7 +406,7 @@ public final class PurePlanGraphAdapter {
                     quantity = supply.stream().mapToLong(RootAllocation::quantity).reduce(0L, Math::addExact);
                     if (quantity == 0L) throw new IllegalArgumentException("Additional output plan has no production");
                 }
-                roots.add(new RootDemand(exactIngredient(supply), quantity, 0L,
+                roots.add(new RootDemand(executionIngredient(demand, supply), quantity, 0L,
                         supply.get(0).material().toStack(1), supply, demand.role(), demand.slotBinding()));
             }
             return graph(roots);

@@ -21,6 +21,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.common.crafting.CompoundIngredient;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.items.IItemHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,6 +86,32 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
         }).when(session).insert(eq(player), any(ItemStack.class), eq(false));
         endpoint = () -> session;
         ledger = ExtractionLedger.external();
+    }
+
+    @Test
+    void mixedNbtReservationNeverUsesAnUntaggedStrictAlternative() {
+        ItemStack tagged = new ItemStack(Items.DIAMOND);
+        tagged.getOrCreateTag().putInt("level", 1);
+        ItemStack plain = new ItemStack(Items.DIAMOND);
+        ItemStack ordinary = new ItemStack(Items.EMERALD);
+        ordinary.getOrCreateTag().putInt("arbitrary", 2);
+        Ingredient mixed = CompoundIngredient.of(StrictNBTIngredient.of(tagged), Ingredient.of(Items.EMERALD));
+        when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(
+                new StorageSnapshot(backend, List.of(stored(plain)))));
+        assertTrue(ledger.reserveFromEndpoint(mixed, 1, endpoint, player).isEmpty());
+        verify(session, never()).extractMatching(any(), any(), anyLong(), eq(false));
+
+        for (ItemStack accepted : List.of(tagged, ordinary)) {
+            var inputLedger = ExtractionLedger.external();
+            when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(
+                    new StorageSnapshot(backend, List.of(stored(plain), stored(accepted)))));
+            when(session.extractMatching(player, mixed, 1, false))
+                    .thenReturn(StorageOperationResult.extracted(StorageOperationMode.PERFORM, 1, List.of(accepted)));
+            assertTrue(ItemStack.isSameItemSameTags(accepted, inputLedger.reserveFromEndpoint(mixed, 1, endpoint, player)));
+            assertTrue(inputLedger.commitToEndpoint(endpoint, player));
+            assertEquals(List.of(MaterialKey.of(accepted)),
+                    inputLedger.committedFragments().stream().map(MaterialKey::of).toList());
+        }
     }
 
     @Test

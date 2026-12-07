@@ -278,7 +278,8 @@ public final class PureDemandTreeInspector {
                     } else if (consumeAcrossAlternatives(ingredient) == 0L) {
                         return finish(Coverage.COVERED);
                     }
-                    alternatives = inventoryFirst(ingredient.alternatives());
+                    alternatives = ingredient.mixedModes() ? ingredient.alternatives()
+                            : inventoryFirst(ingredient.alternatives());
                 }
                 if (child == Coverage.COVERED) return finish(child);
                 if (child == Coverage.NODE_LIMIT) return failed(child);
@@ -289,10 +290,12 @@ public final class PureDemandTreeInspector {
                 }
                 if (cursor == alternatives.size()) return failed(best);
                 ledger.rollback(mark);
-                MaterialRef alternative = alternatives.get(cursor++);
+                int branch = cursor++;
+                MaterialRef alternative = alternatives.get(branch);
+                NbtMatchMode mode = ingredient.modeAt(branch);
                 long remaining = catalyst ? catalystMissing
-                        : consumeMatching(alternative, routingCount(ingredient.count()), ingredient.nbtMatchMode());
-                return new MaterialFrame(alternative, remaining, ingredient.nbtMatchMode(), catalyst);
+                        : consumeMatching(alternative, routingCount(ingredient.count()), mode);
+                return new MaterialFrame(alternative, remaining, mode, catalyst);
             }
 
             private InspectionFrame failed(Coverage coverage) {

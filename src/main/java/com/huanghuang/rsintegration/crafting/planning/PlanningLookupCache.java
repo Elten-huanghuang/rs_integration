@@ -41,8 +41,10 @@ final class PlanningLookupCache {
     private final Map<ImmutableRecipeGraph, RecipeProducerIndex>
             producerIndexes = new IdentityHashMap<>();
     // 数量、消费角色与递归权限不参与 matchesIngredient；withCount 不应丢掉相同匹配语义。
-    record MatchKey(List<MaterialRef> alternatives, NbtMatchMode mode) {
-        static MatchKey of(IngredientRef ingredient) { return new MatchKey(ingredient.alternatives(), ingredient.nbtMatchMode()); }
+    record MatchKey(List<MaterialRef> alternatives, NbtMatchMode mode, List<NbtMatchMode> branchModes) {
+        static MatchKey of(IngredientRef ingredient) {
+            return new MatchKey(ingredient.alternatives(), ingredient.nbtMatchMode(), ingredient.branchModes());
+        }
     }
     private final Map<MatchKey, Map<MaterialRef, Boolean>> ingredientMatches = new HashMap<>();
     private final List<PreparedGraph> preparedGraphs = new ArrayList<>();

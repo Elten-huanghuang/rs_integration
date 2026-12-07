@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
@@ -16,6 +17,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.common.crafting.CompoundIngredient;
+import net.minecraftforge.common.crafting.PartialNBTIngredient;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +53,31 @@ class SlashBladePlanningTest extends BootstrapTest {
                 new MaterialKey(Items.DIAMOND, richer.getTag().toString())));
         assertFalse(SlashBladeRecipeHandler.matchesMaterialKey(required, new MaterialKey(Items.IRON_SWORD, null)));
         assertSame(projected, ImmutableRecipeGraphProjector.bindIngredient(projected, Map.of(material(richer), 1)));
+    }
+
+    @Test
+    void nestedCustomBranchKeepsItsThresholdInTheExecutionGraph() {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("level", 2);
+        Ingredient mixed = new CompoundIngredient(List.of(
+                new CompoundIngredient(List.of(ingredient("ak:rage", 1000, 10),
+                        PartialNBTIngredient.of(Items.DIAMOND, tag))) {},
+                Ingredient.of(Items.EMERALD))) {};
+        var frozen = project(mixed);
+        assertTrue(frozen.mixedModes());
+        ItemStack output = new ItemStack(Items.BEACON);
+        var recipe = new RecipeNode(new ResourceLocation("test:mixed_blade"), material(output), 1, List.of(frozen));
+        ItemStack valid = blade("ak:rage", 1200, 15);
+        Map<StackKey, Long> stock = Map.of(StackKey.of(valid, true), 1L);
+        var result = PureRecipePlanner.resolve(graph(recipe), ImmutableRecipeGraphProjector.projectAvailability(stock),
+                List.of(new IngredientRef(List.of(material(output)), 1)), 20);
+        assertTrue(result.feasible(), result.toString());
+        var execution = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        Ingredient predicate = execution.nodes().get(0).inputs().get(0).ingredient();
+        assertTrue(IngredientMatcher.test(predicate, MaterialKey.of(valid)));
+        assertFalse(IngredientMatcher.test(predicate, MaterialKey.of(blade("ak:rage", 999, 15))));
+        assertFalse(IngredientMatcher.test(predicate, MaterialKey.of(new ItemStack(Items.DIAMOND))));
+        assertTrue(IngredientMatcher.test(predicate, MaterialKey.of(new ItemStack(Items.EMERALD))));
     }
 
     @Test

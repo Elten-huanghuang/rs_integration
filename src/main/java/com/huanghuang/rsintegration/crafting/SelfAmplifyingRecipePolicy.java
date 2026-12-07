@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-/** Scales terminal inputs while preserving the seed of a self-amplifying recipe. */
+/** 按加工次数缩放终端输入，保留自增配方的种子。 */
 public final class SelfAmplifyingRecipePolicy {
     private SelfAmplifyingRecipePolicy() {}
 
@@ -25,23 +25,18 @@ public final class SelfAmplifyingRecipePolicy {
         boolean amplification = isSelfAmplifying(target);
         List<IngredientRef> scaled = new ArrayList<>(target.inputs().size());
         for (IngredientRef input : target.inputs()) {
-            List<MaterialRef> alternatives = input.alternatives();
             boolean selfInput = input.role() != DemandRole.CATALYST
                     && referencesOutput(input, target.output());
             if (input.role() != DemandRole.CATALYST
-                    && !amplification && alternatives.size() > 1
-                    && alternatives.contains(target.output())) {
-                alternatives = alternatives.stream()
-                        .filter(material -> !material.equals(target.output()))
-                        .toList();
+                    && !amplification && input.alternatives().stream().anyMatch(
+                            material -> !material.equals(target.output()))
+                    && input.alternatives().contains(target.output())) {
+                input = input.withoutAlternative(target.output());
             }
             long count = input.role() == DemandRole.CATALYST
                     || amplification && selfInput
                     ? input.count() : saturatingMultiply(input.count(), multiplier);
-            scaled.add(input.slotBinding() == null
-                    ? new IngredientRef(alternatives, count, input.nbtMatchMode(), input.role())
-                    : new IngredientRef(alternatives, count, input.nbtMatchMode(),
-                            input.role(), input.recursive(), input.slotBinding()));
+            scaled.add(input.withCount(count));
         }
         return List.copyOf(scaled);
     }

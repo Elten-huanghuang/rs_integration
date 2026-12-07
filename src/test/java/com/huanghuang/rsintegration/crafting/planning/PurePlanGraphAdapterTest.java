@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
@@ -42,6 +43,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
+import net.minecraftforge.common.crafting.CompoundIngredient;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -713,6 +715,51 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         assertEquals(3, replayed.rootDemands().size());
         assertTrue(replayed.allocations().stream().anyMatch(allocation ->
                 allocation.source() instanceof MaterialSource.ProducerOutput));
+    }
+
+    @Test
+    void mixedNbtPlanningAndExecutionGraphOnlyAllocateValidBranches() {
+        ItemStack tagged = new ItemStack(Items.DIAMOND);
+        tagged.getOrCreateTag().putInt("level", 1);
+        ItemStack plain = new ItemStack(Items.DIAMOND);
+        ItemStack ordinary = new ItemStack(Items.EMERALD);
+        ordinary.getOrCreateTag().putInt("irrelevant", 9);
+        Ingredient predicate = CompoundIngredient.of(StrictNBTIngredient.of(tagged), Ingredient.of(Items.EMERALD));
+        var spec = new ScaledIngredientSpec(predicate, 1, InputConsumption.consumed());
+        IngredientRef mixed = ImmutableRecipeGraphProjector.projectIngredient(spec);
+        RecipeNode consumer = recipe("mixed_consumer", new ItemStack(Items.BEACON), 1, mixed);
+        RecipeNode taggedSource = recipe("mixed_tagged_source", tagged, 1, demand(Items.COAL, 1));
+        var target = List.of(demand(Items.BEACON, 1));
+
+        var wrong = Map.of(StackKey.of(plain, true), 1L);
+        for (var recipes : List.of(graph(consumer), graph(consumer, taggedSource))) {
+            assertFalse(PureRecipePlanner.resolve(recipes, ImmutableRecipeGraphProjector.projectAvailability(wrong),
+                    target, 30).feasible());
+        }
+        assertFalse(IngredientMatcher.test(predicate, MaterialKey.of(plain)));
+
+        for (var selected : List.of(tagged, ordinary)) {
+            var stock = Map.of(StackKey.of(selected, true), 1L);
+            var result = plan(graph(consumer), stock, target);
+            var execution = PurePlanGraphAdapter.toOutputGraph(result, stock);
+            var input = execution.nodes().get(0).inputs().get(0);
+            assertInstanceOf(CompoundIngredient.class, input.ingredient());
+            assertFalse(IngredientMatcher.test(input.ingredient(), MaterialKey.of(plain)));
+            assertTrue(IngredientMatcher.test(input.ingredient(), MaterialKey.of(tagged)));
+            assertTrue(IngredientMatcher.test(input.ingredient(), MaterialKey.of(ordinary)));
+            assertEquals(MaterialKey.of(selected), execution.allocations().get(0).material());
+        }
+
+        var stock = Map.of(key(Items.COAL), 1L, StackKey.of(plain, true), 1L);
+        var result = plan(graph(consumer, taggedSource), stock, target);
+        var execution = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        assertEquals(List.of(taggedSource.recipeId(), consumer.recipeId()),
+                execution.nodes().stream().map(node -> node.recipeId()).toList());
+        assertTrue(execution.allocations().stream().anyMatch(allocation ->
+                allocation.source() instanceof MaterialSource.ProducerOutput
+                        && allocation.material().equals(MaterialKey.of(tagged))));
+        assertFalse(execution.allocations().stream().anyMatch(allocation ->
+                allocation.material().equals(MaterialKey.of(plain))));
     }
 
     private static RecipeNode joint(String name, Item selected, Map<MaterialRef, Long> outputs,

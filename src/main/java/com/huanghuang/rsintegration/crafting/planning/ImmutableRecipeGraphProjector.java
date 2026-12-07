@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 
 /** 纯图与同代配方索引一起发布。 */
@@ -587,7 +588,7 @@ public final class ImmutableRecipeGraphProjector {
             IngredientRef ingredient,
             Map<ResourceLocation, List<MaterialRef>> availableByItem) {
         // 这些 alternatives 保存条件，不是整份物品快照；追加库存会错误抬高门槛。
-        if (ingredient.nbtMatchMode().custom()) return ingredient;
+        if (ingredient.mixedModes() || ingredient.nbtMatchMode().custom()) return ingredient;
         Set<MaterialRef> alternatives = new LinkedHashSet<>(ingredient.alternatives());
         for (MaterialRef expected : ingredient.alternatives()) {
             for (MaterialRef actual : availableByItem.getOrDefault(
@@ -620,8 +621,8 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     private static boolean matchesIngredientUncached(MaterialRef actual, IngredientRef ingredient) {
-        for (MaterialRef expected : ingredient.alternatives()) {
-            if (matchesAlternative(actual, expected, ingredient.nbtMatchMode())) return true;
+        for (int i = 0; i < ingredient.alternatives().size(); i++) {
+            if (matchesAlternative(actual, ingredient.alternatives().get(i), ingredient.modeAt(i))) return true;
         }
         return false;
     }
@@ -747,20 +748,25 @@ public final class ImmutableRecipeGraphProjector {
         if (ingredient instanceof CompoundIngredient compound) {
             // OR 材料必须逐个冻结子条件。直接展开 getItems 会把部分 NBT 当成
             // 精确匹配，或因某个普通物品分支而丢掉其他分支的 NBT 约束。
-            Set<MaterialRef> alternatives = new LinkedHashSet<>();
-            NbtMatchMode sharedMode = null;
+            Map<MaterialRef, Set<NbtMatchMode>> branches = new LinkedHashMap<>();
             for (Ingredient child : compound.getChildren()) {
                 IngredientRef projected = projectIngredient(child, count, role);
                 if (projected == null) return null;
-                if (sharedMode != null && sharedMode != projected.nbtMatchMode()) {
-                    // 当前 IngredientRef 的匹配规则作用于所有候选，混合规则不能降级。
-                    return null;
+                for (int i = 0; i < projected.alternatives().size(); i++) {
+                    branches.computeIfAbsent(projected.alternatives().get(i),
+                            ignored -> EnumSet.noneOf(NbtMatchMode.class)).add(projected.modeAt(i));
                 }
-                sharedMode = projected.nbtMatchMode();
-                alternatives.addAll(projected.alternatives());
             }
-            return alternatives.isEmpty() ? null
-                    : new IngredientRef(List.copyOf(alternatives), count, sharedMode, role);
+            if (branches.isEmpty()) return null;
+            List<MaterialRef> alternatives = new ArrayList<>();
+            List<NbtMatchMode> modes = new ArrayList<>();
+            branches.forEach((material, branchModes) -> {
+                for (NbtMatchMode mode : branchModes) {
+                    alternatives.add(material);
+                    modes.add(mode);
+                }
+            });
+            return new IngredientRef(alternatives, count, modes.get(0), role, true, null, modes);
         }
         var custom = CustomNbtMatcher.ruleFor(ingredient);
         if (custom != null) {

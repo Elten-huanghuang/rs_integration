@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Merges equivalent immutable demands before bounded recipe traversal. */
 final class PureDemandNormalizer {
     private PureDemandNormalizer() {}
 
@@ -22,7 +21,7 @@ final class PureDemandNormalizer {
         Map<DemandKey, AccumulatedDemand> merged = new LinkedHashMap<>();
         for (IngredientRef demand : demands) {
             // 保留机器整张槽位布局，不能合并相邻的同谓词端口。
-            if (demand.slotBinding() != null) return List.copyOf(demands);
+            if (demand.slotBinding() != null || demand.mixedModes()) return List.copyOf(demands);
             DemandKey key = new DemandKey(Set.copyOf(demand.alternatives()),
                     demand.nbtMatchMode(), demand.role(), demand.recursive());
             AccumulatedDemand accumulated = merged.get(key);

@@ -161,14 +161,45 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
 
     public record IngredientRef(List<MaterialRef> alternatives, long count,
                                 NbtMatchMode nbtMatchMode, DemandRole role,
-                                boolean recursive, @Nullable MachineSlotBinding slotBinding) {
+                                boolean recursive, @Nullable MachineSlotBinding slotBinding,
+                                List<NbtMatchMode> branchModes) {
+        public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
+                             DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding) {
+            this(alternatives, count, nbtMatchMode, role, recursive, slotBinding, List.of());
+        }
+
+        public boolean mixedModes() {
+            return !branchModes.isEmpty();
+        }
+
+        public NbtMatchMode modeAt(int branch) {
+            return mixedModes() ? branchModes.get(branch) : nbtMatchMode;
+        }
+
+        public IngredientRef withoutAlternative(MaterialRef removed) {
+            if (!mixedModes()) return withAlternatives(alternatives.stream()
+                    .filter(material -> !material.equals(removed)).toList());
+            List<MaterialRef> kept = new ArrayList<>();
+            List<NbtMatchMode> modes = new ArrayList<>();
+            for (int i = 0; i < alternatives.size(); i++) {
+                if (alternatives.get(i).equals(removed)) continue;
+                kept.add(alternatives.get(i));
+                modes.add(modeAt(i));
+            }
+            return new IngredientRef(kept, count, modes.get(0), role, recursive, slotBinding, modes);
+        }
+
+        public IngredientRef withPolicy(boolean allowRecursion, @Nullable MachineSlotBinding binding) {
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, allowRecursion, binding, branchModes);
+        }
+
         public IngredientRef(List<MaterialRef> alternatives, long count,
                              NbtMatchMode nbtMatchMode, DemandRole role, boolean recursive) {
             this(alternatives, count, nbtMatchMode, role, recursive, null);
         }
 
         public IngredientRef withSlotBinding(MachineSlotBinding binding) {
-            return new IngredientRef(alternatives, count, nbtMatchMode, role, recursive, binding);
+            return withPolicy(recursive, binding);
         }
 
         IngredientRef bindSlot(MaterialRef variant) {
@@ -176,6 +207,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         }
 
         IngredientRef withAlternatives(List<MaterialRef> variants) {
+            if (mixedModes()) throw new IllegalStateException("混合配料不能替换条件列表");
             return new IngredientRef(variants, count, nbtMatchMode, role, recursive, slotBinding);
         }
         public IngredientRef(List<MaterialRef> alternatives, long count) {
@@ -195,6 +227,12 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         public IngredientRef {
             alternatives = List.copyOf(alternatives);
             nbtMatchMode = nbtMatchMode == null ? NbtMatchMode.EXACT : nbtMatchMode;
+            branchModes = List.copyOf(branchModes);
+            if (!branchModes.isEmpty()) {
+                if (branchModes.size() != alternatives.size()) throw new IllegalArgumentException("配料分支模式数量不一致");
+                nbtMatchMode = branchModes.get(0);
+                if (branchModes.stream().distinct().limit(2).count() == 1L) branchModes = List.of();
+            }
             role = role == null ? DemandRole.CONSUMED : role;
             if (alternatives.isEmpty() || count <= 0) throw new IllegalArgumentException("empty ingredient");
             ResourceKind kind = alternatives.get(0).kind();
@@ -204,7 +242,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         }
 
         public IngredientRef withCount(long newCount) {
-            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding);
+            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding, branchModes);
         }
     }
 

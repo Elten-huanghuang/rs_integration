@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -851,6 +852,8 @@ public final class PureRecipePlanner {
             private Map<MaterialRef, Long> matchedStock;
             private boolean assignedFromStock;
             private List<MaterialRef> wantedAlternatives;
+            private List<Integer> wantedBranches;
+            private NbtMatchMode wantedMode;
             private List<RecipeNode> producers = List.of();
             private RecipeNode directProducer;
             private MaterialRef wanted;
@@ -916,7 +919,9 @@ public final class PureRecipePlanner {
                 boolean catalyst = ingredient.role() == DemandRole.CATALYST || demand.supplyOnly();
                 if (phase == DemandPhase.MATCHING_STOCK) {
                     phase = DemandPhase.SINGLE_STOCK;
-                    stockAlternatives = inventoryFirst(ingredient.alternatives());
+                    stockAlternatives = ingredient.mixedModes()
+                            ? inventoryFirst(matchingStock(ingredient).toList())
+                            : inventoryFirst(ingredient.alternatives());
                     if (catalyst) {
                         if (stockAcross(ingredient) >= ingredient.count()) {
                             Map<MaterialRef, Long> borrowed = new LinkedHashMap<>();
@@ -929,7 +934,7 @@ public final class PureRecipePlanner {
                             }
                             return use(demand, borrowed, () -> {});
                         }
-                    } else if (ingredient.nbtMatchMode() != NbtMatchMode.EXACT
+                    } else if (ingredient.mixedModes() || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
                             || ingredient.alternatives().stream().anyMatch(material -> !material.nbt().isEmpty())) {
                         Map<MaterialRef, Long> previous = consumeMatchingVariants(ingredient, rest);
                         if (previous != null) {
@@ -954,7 +959,8 @@ public final class PureRecipePlanner {
                 }
                 if (phase == DemandPhase.COMBINED_STOCK) {
                     phase = DemandPhase.PRODUCTION;
-                    Map<MaterialRef, Long> previous = catalyst ? null : consumeAcrossAlternatives(ingredient, rest);
+                    Map<MaterialRef, Long> previous = catalyst || ingredient.mixedModes()
+                            ? null : consumeAcrossAlternatives(ingredient, rest);
                     if (previous != null) {
                         Map<MaterialRef, Long> used = consumedAmounts(previous);
                         if (!used.equals(matchedStock)) {
@@ -964,7 +970,18 @@ public final class PureRecipePlanner {
                     }
                 }
                 if (!ingredient.recursive()) return deferForCoProduct(demand);
-                if (wantedAlternatives == null) wantedAlternatives = productionFirst(ingredient.alternatives());
+                if (wantedAlternatives == null) {
+                    if (ingredient.mixedModes()) {
+                        wantedBranches = new ArrayList<>(ingredient.alternatives().size());
+                        for (int i = 0; i < ingredient.alternatives().size(); i++) wantedBranches.add(i);
+                        wantedBranches.sort(Comparator
+                                .comparingInt((Integer i) -> variantPreferences.rank(ingredient.alternatives().get(i).itemId()))
+                                .thenComparingInt(i -> stockAlternativeRank(ingredient.alternatives().get(i))));
+                        wantedAlternatives = ingredient.alternatives();
+                    } else {
+                        wantedAlternatives = productionFirst(ingredient.alternatives());
+                    }
+                }
                 while (true) {
                     while (candidateCursor < producers.size()) {
                         checkBudget();
@@ -975,7 +992,7 @@ public final class PureRecipePlanner {
                         long scheduledBatches = batches;
                         if (partialProduction) {
                             if (!splittable.contains(candidate) || selfConsumed > 0 || batches <= 1L
-                                    || candidates(wanted, ingredient.nbtMatchMode()).size() == 1
+                                    || candidates(wanted, wantedMode).size() == 1
                                     && ingredient.alternatives().size() == 1
                                     && candidate.guaranteedOutputs().size() == 1
                                     && !canSplitMachineOperations(candidate)) {
@@ -1051,7 +1068,10 @@ public final class PureRecipePlanner {
                         wantedCursor = 0;
                     }
                     checkBudget();
-                    wanted = wantedAlternatives.get(wantedCursor++);
+                    int branch = wantedBranches == null ? wantedCursor : wantedBranches.get(wantedCursor);
+                    wantedCursor++;
+                    wanted = wantedAlternatives.get(branch);
+                    wantedMode = ingredient.modeAt(branch);
                     if (preferences.isNoRecipe(wanted)) {
                         noRecipeBlocked = true;
                         continue;
@@ -1069,7 +1089,7 @@ public final class PureRecipePlanner {
                     needed = Math.max(0L, ingredient.count() - present);
                     if (needed <= 0L) continue;
                     directProducer = directStockFirst && !partialProduction && !broadFamily
-                            ? uniqueStockedProducer(wanted, ingredient.nbtMatchMode(), needed, rest) : null;
+                            ? uniqueStockedProducer(wanted, wantedMode, needed, rest) : null;
                     if (directProducer == null) {
                         loadProducers(ingredient, null);
                         continue;
@@ -1127,7 +1147,7 @@ public final class PureRecipePlanner {
 
             private void loadProducers(IngredientRef ingredient, @Nullable RecipeNode alreadyTried) {
                 var raw = inventoryFirstCandidates(wanted, ingredient.alternatives().size() == 1,
-                        ingredient.nbtMatchMode(), needed, rest);
+                        wantedMode, needed, rest);
                 producers = preferNonCyclicCandidates(raw);
                 if (producers.size() < raw.size()) {
                     cycleBlocked = true;
@@ -1226,10 +1246,11 @@ public final class PureRecipePlanner {
                 }
                 if (!input.recursive()) return available;
                 if (!DeterministicRecipePlanner.supported(input)) {
-                    for (MaterialRef alternative : input.alternatives()) {
+                    for (int i = 0; i < input.alternatives().size(); i++) {
+                        MaterialRef alternative = input.alternatives().get(i);
                         checkBudget();
                         if (!preferences.isNoRecipe(alternative)
-                                && !candidates(alternative, input.nbtMatchMode()).isEmpty()) return Long.MAX_VALUE;
+                                && !candidates(alternative, input.modeAt(i)).isEmpty()) return Long.MAX_VALUE;
                     }
                     return available;
                 }
@@ -1466,12 +1487,14 @@ public final class PureRecipePlanner {
             outer: while (!pending.isEmpty()) {
                 IngredientRef input = pending.removeFirst();
                 if (!input.recursive()) continue;
-                for (MaterialRef material : input.alternatives()) {
+                for (int i = 0; i < input.alternatives().size(); i++) {
+                    MaterialRef material = input.alternatives().get(i);
+                    NbtMatchMode mode = input.modeAt(i);
                     chargeCoProductWork();
                     if (++work > 1024) { complete = false; break outer; }
-                    if (!visited.add(new CandidateLookup(material, input.nbtMatchMode()))
+                    if (!visited.add(new CandidateLookup(material, mode))
                             || preferences.isNoRecipe(material)) continue;
-                    for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, input.nbtMatchMode()))) {
+                    for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, mode))) {
                         chargeCoProductWork();
                         if (++work > 1024) { complete = false; break outer; }
                         if (preferences.excludes(recipe.recipeId())) continue;
@@ -1580,11 +1603,13 @@ public final class PureRecipePlanner {
                 checkBudget();
                 IngredientRef input = pending.removeFirst();
                 if (!input.recursive()) continue;
-                for (MaterialRef material : input.alternatives()) {
-                    if (!visited.add(new CandidateLookup(material, input.nbtMatchMode()))
+                for (int i = 0; i < input.alternatives().size(); i++) {
+                    MaterialRef material = input.alternatives().get(i);
+                    NbtMatchMode mode = input.modeAt(i);
+                    if (!visited.add(new CandidateLookup(material, mode))
                             || preferences.isNoRecipe(material)) continue;
                     if (++expandedStates > maxSearchStates) throw new SearchLimitException();
-                    for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, input.nbtMatchMode()))) {
+                    for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, mode))) {
                         checkBudget();
                         if (++expandedStates > maxSearchStates) throw new SearchLimitException();
                         if (preferences.excludes(recipe.recipeId())) continue;
@@ -2236,8 +2261,10 @@ public final class PureRecipePlanner {
         private boolean hasLocalSeedPath(RecipeNode candidate, Set<MaterialRef> visiting,
                                          int[] remainingNodes) {
             for (IngredientRef input : normalizedInputs(candidate)) {
-                boolean satisfied = input.alternatives().stream().anyMatch(material ->
-                        hasLocalSeed(material, input.nbtMatchMode(), visiting, remainingNodes));
+                boolean satisfied = false;
+                for (int i = 0; i < input.alternatives().size() && !satisfied; i++) {
+                    satisfied = hasLocalSeed(input.alternatives().get(i), input.modeAt(i), visiting, remainingNodes);
+                }
                 if (!satisfied) return false;
             }
             return true;
@@ -2905,10 +2932,10 @@ public final class PureRecipePlanner {
         private List<PartialChoice> choicesFor(IngredientRef ingredient, long remaining) {
             List<PartialChoice> choices = new ArrayList<>();
             Map<RecipeNode, Boolean> zeroGainCycles = new HashMap<>();
-            for (MaterialRef alternative : ingredient.alternatives()) {
+            for (int i = 0; i < ingredient.alternatives().size(); i++) {
+                MaterialRef alternative = ingredient.alternatives().get(i);
                 budgetCheck.run();
-                List<RecipeNode> candidates = partialCandidates(alternative,
-                        ingredient.nbtMatchMode()).stream()
+                List<RecipeNode> candidates = partialCandidates(alternative, ingredient.modeAt(i)).stream()
                         .filter(recipe -> !preferences.excludes(recipe.recipeId()))
                         .toList();
                 ResourceLocation forced = ForcedRecipeGraphProjector
@@ -3024,8 +3051,9 @@ public final class PureRecipePlanner {
         }
 
         private void noteMissing(IngredientRef ingredient, long count) {
-            MissingKey key = new MissingKey(Set.copyOf(ingredient.alternatives()),
-                    ingredient.nbtMatchMode(), ingredient.role());
+            MissingKey key = new MissingKey(ingredient.mixedModes() ? ingredient.alternatives()
+                    : Set.copyOf(ingredient.alternatives()), ingredient.nbtMatchMode(),
+                    ingredient.branchModes(), ingredient.role());
             IngredientRef previous = missing.get(key);
             if (previous != null) {
                 long combined = ingredient.role() == DemandRole.CATALYST
@@ -3037,8 +3065,8 @@ public final class PureRecipePlanner {
             }
         }
 
-        private record MissingKey(Set<MaterialRef> alternatives,
-                                  ImmutableRecipeGraph.NbtMatchMode nbtMatchMode,
+        private record MissingKey(Collection<MaterialRef> alternatives,
+                                  NbtMatchMode nbtMatchMode, List<NbtMatchMode> branchModes,
                                   DemandRole role) {}
 
         private record PartialChoice(MaterialRef output, RecipeNode recipe) {}
@@ -3252,8 +3280,9 @@ public final class PureRecipePlanner {
                 } else if (matching != null) {
                     IngredientRef input = matching.recipe().inputs().get(matching.port());
                     if (alternative == input.alternatives().size()) { matching = null; return; }
+                    int branch = alternative++;
                     if (ImmutableRecipeGraphProjector.matchesAlternative(material,
-                            input.alternatives().get(alternative++), input.nbtMatchMode())) {
+                            input.alternatives().get(branch), input.modeAt(branch))) {
                         satisfy(matching);
                         matching = null;
                     }
@@ -3347,16 +3376,18 @@ public final class PureRecipePlanner {
 
             private int ingredient(IngredientRef input, int level) {
                 boolean unknown = false;
-                for (MaterialRef alternative : input.alternatives()) {
+                for (int i = 0; i < input.alternatives().size(); i++) {
+                    MaterialRef alternative = input.alternatives().get(i);
                     tick();
                     for (MaterialRef seed : seeds.getOrDefault(alternative.itemId(), List.of())) {
                         tick();
-                        if (ImmutableRecipeGraphProjector.matchesAlternative(seed, alternative, input.nbtMatchMode())) return 0;
+                        if (ImmutableRecipeGraphProjector.matchesAlternative(seed, alternative, input.modeAt(i))) return 0;
                     }
                     if (alternative.runtimeNbt() || alternative.constrainedNbt()) unknown = true;
                 }
                 RecipeProducerIndex index = PlanningLookupCache.producerIndex(graph, requestCheck);
-                for (MaterialRef alternative : input.alternatives()) {
+                for (int i = 0; i < input.alternatives().size(); i++) {
+                    MaterialRef alternative = input.alternatives().get(i);
                     tick();
                     for (List<RecipeNode> producers : List.of(index.producers(alternative.itemId()),
                             index.coProductProducers(alternative.itemId()))) {
@@ -3369,7 +3400,7 @@ public final class PureRecipePlanner {
                                         || !output.itemId().equals(alternative.itemId())) continue;
                                 if (output.runtimeNbt() || output.constrainedNbt()
                                         || "smithing".equals(producer.modTypeId())) unknown = true;
-                                if (ImmutableRecipeGraphProjector.matchesAlternative(output, alternative, input.nbtMatchMode())) matches = true;
+                                if (ImmutableRecipeGraphProjector.matchesAlternative(output, alternative, input.modeAt(i))) matches = true;
                             }
                             if (!matches) continue;
                             int result = recipe(producer, level + 1);

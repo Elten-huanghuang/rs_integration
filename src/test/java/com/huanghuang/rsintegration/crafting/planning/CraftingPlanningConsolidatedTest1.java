@@ -291,10 +291,15 @@ class CraftingPlanningConsolidatedTest1 {
         void mixedMatchRulesCannotSilentlyLoseConstraints() {
             Ingredient strict = StrictNBTIngredient.of(stack(Items.DIAMOND, 1));
             Ingredient partial = PartialNBTIngredient.of(Items.EMERALD, tag(2));
-            assertNull(ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
-                    CompoundIngredient.of(strict, partial), 1)));
-            assertNull(ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
-                    CompoundIngredient.of(Ingredient.of(Items.IRON_INGOT), partial), 1)));
+            var projected = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
+                    CompoundIngredient.of(CompoundIngredient.of(strict, partial), Ingredient.of(Items.IRON_INGOT)), 1));
+            assertTrue(projected.mixedModes());
+            assertEquals(Set.of(NbtMatchMode.EXACT, NbtMatchMode.PARTIAL, NbtMatchMode.ANY),
+                    Set.copyOf(projected.branchModes()));
+            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.DIAMOND, 1, true), projected));
+            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.EMERALD, 1, true), projected));
+            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.EMERALD, 2, true), projected));
+            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.IRON_INGOT, 3, true), projected));
         }
 
         @Test

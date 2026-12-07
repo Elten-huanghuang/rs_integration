@@ -45,9 +45,9 @@ public final class IngredientMatcher {
 
     public static boolean hasCompleteItemList(Ingredient ingredient) {
         Class<?> type = ingredient.getClass();
-        if (type == CompoundIngredient.class) {
+        if (ingredient instanceof CompoundIngredient compound) {
             // 任选配方的清单只有在每个子条件都能完整列出物品时才可靠。
-            for (Ingredient child : ((CompoundIngredient) ingredient).getChildren()) {
+            for (Ingredient child : compound.getChildren()) {
                 if (!hasCompleteItemList(child)) return false;
             }
             return true;
@@ -91,6 +91,12 @@ public final class IngredientMatcher {
      */
     public static boolean test(Ingredient ingredient, MaterialKey actual) {
         Objects.requireNonNull(actual, "actual");
+        if (ingredient instanceof CompoundIngredient compound) {
+            for (Ingredient child : compound.getChildren()) {
+                if (test(child, actual)) return true;
+            }
+            return false;
+        }
         if (ingredient instanceof AuthoritativePredicate) return ingredient.test(actual.toStack(1));
         return test(ingredient, actual.toStack(1))
                 || SlashBladeRecipeHandler.matchesMaterialKey(ingredient, actual);
@@ -102,6 +108,12 @@ public final class IngredientMatcher {
     }
 
     public static boolean test(Ingredient ingredient, ItemStack actual) {
+        if (ingredient instanceof CompoundIngredient compound) {
+            for (Ingredient child : compound.getChildren()) {
+                if (test(child, actual)) return true;
+            }
+            return false;
+        }
         if (ingredient instanceof AuthoritativePredicate) return ingredient.test(actual);
         boolean statefulTool = false;
         for (ItemStack template : ingredient.getItems()) {
@@ -286,7 +298,13 @@ public final class IngredientMatcher {
      * from an ItemStack carrying damage or other tags.
      */
     public static boolean requiresNbt(Ingredient ingredient) {
-        if (ingredient instanceof StrictNBTIngredient) return true;
+        if (ingredient instanceof StrictNBTIngredient || ingredient instanceof PartialNBTIngredient) return true;
+        if (ingredient instanceof CompoundIngredient compound) {
+            for (Ingredient child : compound.getChildren()) {
+                if (requiresNbt(child)) return true;
+            }
+            return false;
+        }
         boolean hasTaggedCandidate = false;
         for (ItemStack candidate : ingredient.getItems()) {
             if (candidate.isEmpty()) continue;

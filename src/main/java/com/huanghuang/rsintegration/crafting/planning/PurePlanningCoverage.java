@@ -44,14 +44,15 @@ public final class PurePlanningCoverage {
             if (preferences.excludes(recipe.recipeId())) continue;
             for (var input : recipe.inputs()) {
                 if (!input.recursive()) continue;
-                for (MaterialRef material : input.alternatives()) {
+                for (int i = 0; i < input.alternatives().size(); i++) {
+                    MaterialRef material = input.alternatives().get(i);
                     if (++checkedMaterials > 4096 || System.nanoTime() >= deadlineNanos) return new Probe(material, Status.UNCERTAIN);
                     ResourceLocation forced = ForcedRecipeGraphProjector.forcedRecipeFor(material, forcedRecipes);
                     if (forced == null && preferences.isNoRecipe(material)) continue;
                     if (incompleteOutputs.contains(material.itemId())
                             && (forced == null || !graph.recipesById().containsKey(forced))) return new Probe(material, Status.GAP);
                     for (RecipeNode producer : ImmutableRecipeGraphProjector.candidates(
-                            graph, material, input.nbtMatchMode())) {
+                            graph, material, input.modeAt(i))) {
                         if ((forced == null || forced.equals(producer.recipeId()))
                                 && !preferences.excludes(producer.recipeId())
                                 && visited.add(producer.recipeId())) pending.addLast(producer);

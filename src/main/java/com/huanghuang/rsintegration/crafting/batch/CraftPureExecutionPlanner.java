@@ -207,9 +207,8 @@ final class CraftPureExecutionPlanner {
                     var original = replaced.get(port);
                     var projected = ImmutableRecipeGraphProjector.projectIngredient(nonEmpty.get(port));
                     if (projected == null) throw new UnsupportedSlotInput();
-                    replaced.set(port, new ImmutableRecipeGraph.IngredientRef(projected.alternatives(),
-                            original.count(), projected.nbtMatchMode(), original.role(),
-                            original.recursive(), original.slotBinding()));
+                    replaced.set(port, projected.withCount(original.count())
+                            .withPolicy(original.recursive(), original.slotBinding()));
                 }
                 return List.copyOf(replaced);
             });

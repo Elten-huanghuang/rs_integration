@@ -237,7 +237,7 @@ public final class CraftPlanDecisionRules {
         Map<ImmutableRecipeGraph.MaterialRef, Long> projected =
                 ImmutableRecipeGraphProjector.projectAvailability(availableItems);
         for (ImmutableRecipeGraph.IngredientRef demand : missing) {
-            if (demand.nbtMatchMode() == ImmutableRecipeGraph.NbtMatchMode.ANY) continue;
+            if (!demand.mixedModes() && demand.nbtMatchMode() == ImmutableRecipeGraph.NbtMatchMode.ANY) continue;
             Set<ResourceLocation> itemIds = demand.alternatives().stream()
                     .map(ImmutableRecipeGraph.MaterialRef::itemId)
                     .collect(Collectors.toSet());
