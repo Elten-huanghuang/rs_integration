@@ -39,7 +39,7 @@ import java.util.NavigableSet;
 import java.util.TreeSet;
 import java.util.function.LongSupplier;
 
-/** Pure bounded backtracking search over immutable recipe and inventory values. */
+/** 只依赖冻结配方及库存值的有界回溯。 */
 public final class PureRecipePlanner {
     private static final int MAX_REPORTED_MISSING = 64;
     private static final int REACHABILITY_PRECHECK_MIN_CANDIDATES = 5;
@@ -254,8 +254,7 @@ public final class PureRecipePlanner {
                     previewTrace = partial.trace();
                 }
             } catch (TimeLimitException ignored) {
-                // Feasibility is already known. Keep the search trace when the optional
-                // display-oriented partial expansion exhausts the remaining time budget.
+                // 可行性已经确定；补充展示轨迹超时也须保留已有求解结果。
             } catch (DiagnosticLimitException ignored) {
                 PartialTrace partial = partialBuilder.snapshot();
                 if (!partial.missing().isEmpty()) {
@@ -703,12 +702,7 @@ public final class PureRecipePlanner {
         private SeededReachability reachability;
         private final Map<List<MaterialRef>, BroadFamilyAnalysis> broadFamilyAnalyses =
                 new HashMap<>();
-        /**
-         * Cached lower-bound dependency depth used only to make equivalent producers
-         * deterministic.  A direct decomposition (one input -> many particles)
-         * should beat a longer tool/processing chain, while feasibility remains
-         * decided by the normal recursive search below.
-         */
+        /** 依赖深度下界只用于稳定排序，让直接拆解优先；可行性仍由主搜索决定。 */
         private final Map<MaterialRef, Integer> producerDepthCache = new HashMap<>();
         private final Set<MaterialRef> producerDepthVisiting = new HashSet<>();
         private final Map<CandidateLookup, List<RecipeNode>> candidateCache = new HashMap<>();
@@ -1659,11 +1653,7 @@ public final class PureRecipePlanner {
                     rejectedRecipe == null ? List.of() : List.of(rejectedRecipe.recipeId()), List.of());
         }
 
-        /**
-         * A tag ingredient is satisfied by the aggregate stock of all matching variants.
-         * Keep singleton demands in the remaining task list reserved where possible so a
-         * broad tag (for example wool or fuels) does not consume a later exact material.
-         */
+        /** 标签可合并多种库存；尽量留出后续精确需求，避免被宽泛标签先消耗。 */
         private Map<MaterialRef, Long> consumeAcrossAlternatives(
                 IngredientRef ingredient, PersistentTaskQueue<Task> rest) {
             List<MaterialRef> stocked = ingredient.alternatives().stream()
@@ -1750,8 +1740,7 @@ public final class PureRecipePlanner {
                 PersistentTaskQueue<Task> rest) {
             long remaining = count;
             Map<MaterialRef, Long> previous = new HashMap<>();
-            // Consume only stock above later exact demands first. This makes the soft
-            // preference subordinate to plan feasibility instead of stealing a required item.
+            // 偏好只作用于后续精确需求之外的余量，不能牺牲计划可行性。
             for (int pass = 0; pass < 2 && remaining > 0; pass++) {
                 for (MaterialRef material : stocked) {
                     long have = stock.getOrDefault(material, 0L);
@@ -1870,16 +1859,11 @@ public final class PureRecipePlanner {
                     && stockAcross(input) < input.count();
         }
 
-        /**
-         * Broad tag ingredients can expose hundreds of variants. Variants already present in
-         * inventory are the best recursive production seed and are attempted before absent ones.
-         */
+        /** 标签先尝试有库存的变体，避免先扩展还需生产的候选。 */
         private List<MaterialRef> inventoryFirst(List<MaterialRef> alternatives) {
             if (alternatives.size() < 2) return alternatives;
             List<MaterialRef> ordered = new ArrayList<>(alternatives);
-            // Do not probe reachability for every member just to sort a broad tag.
-            // A large tag (logs, chests, fuels, ...) can contain hundreds of entries;
-            // reachability is lazy and will be queried only as each branch is visited.
+            // 大标签可能有数百个候选；到访分支时再检查可达性。
             ordered.sort(Comparator.comparingInt(this::stockAlternativeRank)
                     .thenComparingInt(material -> variantPreferences.rank(material.itemId())));
             return ordered;
@@ -2079,12 +2063,7 @@ public final class PureRecipePlanner {
             }
         }
 
-        /**
-         * Returns a conservative lower bound for the number of recipe layers needed
-         * to seed this candidate from the current inventory.  Cycles, runtime-NBT
-         * outputs and unknown branches are treated as a large finite cost so this
-         * method can never reject a recipe or change feasibility.
-         */
+        /** 用现货计算候选依赖层数的下界。循环或未知产物只增加排序代价，不得据此拒绝候选。 */
         private int dependencyDepth(RecipeNode candidate, Set<MaterialRef> visiting) {
             checkBudget();
             int best = Integer.MAX_VALUE / 4;
@@ -2204,11 +2183,7 @@ public final class PureRecipePlanner {
                             stock.getOrDefault(material, 0L) > 0L));
         }
 
-        /**
-         * Conservative reachability check for a tiny producer set. Unlike
-         * {@link SeededReachability}, this follows only the candidate's local
-         * dependency closure and never indexes the complete scoped graph.
-         */
+        /** 只检查少数候选的局部依赖，不读取整张请求图。 */
         private boolean hasLocalSeedPath(RecipeNode candidate, Set<MaterialRef> visiting,
                                          int[] remainingNodes) {
             for (IngredientRef input : normalizedInputs(candidate)) {
@@ -2224,9 +2199,7 @@ public final class PureRecipePlanner {
             var seed = new IngredientRef(List.of(material), 1, mode, DemandRole.CONSUMED);
             // 后续需求可能产出保证副产物，留给主搜索验证供料和执行顺序。
             if (stockAcross(seed) > 0 || canReceiveCoProduct(seed)) return true;
-            // Cycles and runtime-NBT outputs are left for the main
-            // planner; this helper must never turn an uncertain route into a
-            // false shortage.
+            // 循环和动态产物交给主求解器；这里不能把不确定路径判成缺料。
             if (material.runtimeNbt() || remainingNodes[0]-- <= 0
                     || !visiting.add(material)) return true;
             try {
@@ -2335,7 +2308,6 @@ public final class PureRecipePlanner {
             return itemIds;
         }
 
-        /** Restricts NBT matching to inventory variants with a compatible item id. */
         private Stream<MaterialRef> matchingStock(IngredientRef ingredient) {
             StockMatch match = stockMatch(ingredient);
             if (match != null) return match.members.keySet().stream()
@@ -2447,13 +2419,7 @@ public final class PureRecipePlanner {
             }
         }
 
-        /**
-         * Rejects neutral compression/conversion rings while resolving a broad tag. For example,
-         * log -> board -> another log has no net gain in the logs family and should not be tried
-         * once the aggregate log stock is short. A genuinely amplifying recipe (one family item
-         * producing two) remains eligible. Missing non-family leaves are treated as zero-cost so
-         * the normal planner can still report them as missing instead of this guard hiding them.
-         */
+        /** 拒绝标签族内无净增益的循环，保留确实增产的路线。族外缺料交主求解器报告。 */
         private boolean isNonProductiveBroadFamilyConversion(
                 RecipeNode candidate, List<MaterialRef> familyAlternatives, long batches) {
             if (familyAlternatives.size() < 2
@@ -2479,7 +2445,7 @@ public final class PureRecipePlanner {
 
         private record FamilyCostKey(MaterialRef material, long quantity) {}
 
-        /** Inventory-independent family cost, shared by every candidate of one broad tag. */
+        /** 同一标签的候选共用不依赖现货的族内成本。 */
         private final class BroadFamilyAnalysis {
             private final Set<MaterialRef> family;
             private final Map<FamilyCostKey, Long> memo = new HashMap<>();
@@ -2514,7 +2480,7 @@ public final class PureRecipePlanner {
                 try {
                     List<RecipeNode> producers = graph.recipesByOutput()
                             .getOrDefault(material, List.of());
-                    // A leaf outside the family is an external cost, not consumed family stock.
+                    // 族外叶子只算外部成本，不消耗标签族库存。
                     if (producers.isEmpty()) {
                         memo.put(key, 0L);
                         return 0L;
@@ -2617,7 +2583,7 @@ public final class PureRecipePlanner {
         }
     }
 
-    /** Builds a deterministic partial recipe trace after feasibility search finds raw shortages. */
+    /** 主搜索确认缺料后，生成稳定的部分配方轨迹。 */
     private static final class PartialPlanBuilder {
         private static final long COST_UNKNOWN = Long.MAX_VALUE / 4L;
 

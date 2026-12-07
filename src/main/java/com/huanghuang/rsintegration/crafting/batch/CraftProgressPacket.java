@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** S2C progress update for one running or terminal craft. */
 public final class CraftProgressPacket {
 
     static final int MAX_NODES = CraftProgressSnapshot.MAX_NODE_DETAILS;

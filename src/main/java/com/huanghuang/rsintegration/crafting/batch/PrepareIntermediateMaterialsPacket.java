@@ -6,7 +6,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-/** Explicit C2S request that can only execute independently craftable intermediates. */
+/** 客户端显式请求，只执行可独立合成的中间材料。 */
 public final class PrepareIntermediateMaterialsPacket {
 
     private final GenericCraftPacket request;

@@ -11,7 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Stable declaration of every physical or virtual output channel of one operation. */
+/** 描述一次操作的实体和虚拟产物通道。 */
 public record OutputContract(List<Port> ports) {
     public enum Source {
         SLOT,
@@ -48,7 +48,7 @@ public record OutputContract(List<Port> ports) {
         return !ports.isEmpty() && ports.stream().allMatch(Port::permitsEmptyResult);
     }
 
-    /** Builds the runtime accounting declaration for one already-planned buffered dispatch. */
+    /** 缓冲派发已有发料计划时，按该计划建立产物账目。 */
     public static OutputContract fromPlan(InputBufferPlan plan) {
         if (plan == null || plan.outputs().isEmpty()) return none();
         return new OutputContract(plan.outputs());

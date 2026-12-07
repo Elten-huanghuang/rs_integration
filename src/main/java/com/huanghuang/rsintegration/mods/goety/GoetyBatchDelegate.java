@@ -64,15 +64,14 @@ import java.util.function.BiPredicate;
 import java.util.Optional;
 import java.util.Set;
 
-/** Batch delegate for Goety Dark Altar and Necro Brazier rituals. */
+/** 执行 Goety 黑暗祭坛与死灵火盆的仪式。 */
 public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
-    // ── Instance state ───────────────────────────────────────────
     private ServerPlayer player;
     private ResourceKey<Level> myDim;
     private BlockPos myPos;
-    private Object altar;                 // DarkAltarBlockEntity
-    private Object ritualRecipe;          // RitualRecipe
+    private Object altar;                 // 反射类型：DarkAltarBlockEntity
+    private Object ritualRecipe;          // 反射类型：RitualRecipe
     private List<PlacedPedestal> filledPedestals;
     private final List<ItemStack> unplacedRitualInputs = new ArrayList<>();
     private ItemStack ritualActivationTemplate = ItemStack.EMPTY;
@@ -82,35 +81,34 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     @Nullable
     private GoetySoulCraftingTask soulTask;
     private boolean ritualEverSeenActive;
-    /** True after startRitual accepted the operation; the ritual may still fail before becoming active. */
+    /** 仪式请求已接收，机器可能尚未真正开始。 */
     private boolean ritualStartRequested;
     private boolean prerequisiteBlocked;
     private boolean prerequisiteFailurePermanent;
     private PreparationResult soulPreparationFailure;
     private long ritualIdleSinceGameTime = -1L;
-    /** Tracks a ritual that stopped before yielding an output. */
+    /** 已停转但尚未收到产物时，记录观察起点。 */
     private long ritualStoppedSinceGameTime = -1L;
     private static final int RITUAL_IDLE_STABILITY_TICKS = 20;
     private ItemStack activationExtractedFromPlayer;
-    /** Activation item held until the manual ritual handoff is observed. */
+    /** 观察到手动仪式交接前暂存激活物。 */
     private ItemStack pendingManualActivation = ItemStack.EMPTY;
-    /** Result claimed atomically when completion is first observed. */
+    /** 首次观察到完成时领取的产物，避免后续重复领取。 */
     private ItemStack pendingRitualResult = ItemStack.EMPTY;
-    /** Activation stack whose item type becomes the GoeticLegacy substitute result. */
+    /** 激活物的物品类型用于确定奥秘替代产物。 */
     private ItemStack substituteActivationTemplate = ItemStack.EMPTY;
     private boolean ritualPreparedForManualStart;
 
     record PlacedPedestal(Object pedestal, ItemStack template) {}
 
-    // Brazier-mode state
+    // 死灵火盆状态
     private boolean isBrazier;
     private OperationInputRecovery brazierInputRecovery = new OperationInputRecovery();
-    private Object brazier;               // NecroBrazierBlockEntity
-    private Object brazierRecipeObj;      // BrazierRecipe
+    private Object brazier;               // 反射类型：NecroBrazierBlockEntity
+    private Object brazierRecipeObj;      // 反射类型：BrazierRecipe
     private int brazierSoulCost;
     private boolean brazierCraftStarted;
 
-    // ── IBatchDelegate impl ───────────────────────────────────────
 
     @Override
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
@@ -157,11 +155,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         this.prerequisiteFailurePermanent = false;
         this.soulPreparationFailure = null;
         closeSoulTask();
-        // Set machineDim NOW so resolveMachineLevel() resolves the machine's own
-        // dimension during validation (e.g. checkStructureRequirements). The chain
-        // otherwise calls setMachineDim only AFTER validateAndInit returns true, so
-        // cross-dimension crafts would read the structure in the player's dimension
-        // and spuriously fail with "ritual structure mismatch".
+        // 验证前先保存机器维度；链路会在验证成功后才设置维度，跨维度时不能用玩家所在世界校验结构。
         this.machineDim = level.dimension().location();
 
         if (!level.isLoaded(pos)) {
@@ -179,7 +173,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [3/9] BE found: class={} at {}",
                 be.getClass().getSimpleName(), pos);
 
-        // ── Brazier path ───────────────────────────────────
         if (GoetyReflection.necroBrazierBEClass != null && GoetyReflection.necroBrazierBEClass.isInstance(be)) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [BRANCH] Brazier path: recipe={}", recipeId);
             boolean ok = validateAndInitBrazier(be, recipeId, level);
@@ -191,7 +184,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return ok;
         }
 
-        // ── Dark Altar path (original) ─────────────────────
         if (GoetyReflection.darkAltarBEClass == null || !GoetyReflection.darkAltarBEClass.isInstance(be)) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-Goety] validateAndInit [FAIL-4] BE is not DarkAltar (got {} class={}) at {}",
                     be.getClass().getSimpleName(), be.getClass().getName(), pos);
@@ -221,9 +213,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
         this.soulCost = GoetySoulTotemCrafting.ritualSoulCost(ritualRecipe);
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [6/9] totalSoulCost={}", soulCost);
-        // Machine selection probes every bound altar before reserving materials.
-        // Reject an altar whose own cage cannot fund the ritual here, otherwise
-        // the graph can choose it and discover the shortage only after commit.
+        // 预留前检查每座候选祭坛自身的灵魂来源，避免先提交材料才发现所选祭坛付不起。
         if (!validateSoulsAvailable(soulCost, false)) return false;
 
         Object ritualObj = Reflect.invoke(ritualRecipe, GoetyReflection.M_GET_RITUAL).orElse(null);
@@ -253,7 +243,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         }
         RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [8/9] altar idle confirmed");
 
-        // Verify all pedestals are empty.
         if (ritualObj != null) {
             try {
                 @SuppressWarnings("unchecked")
@@ -286,9 +275,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] validateAndInit [9/9] pedestal scan skipped (ritual is null)");
         }
 
-        // Full preflight runs while the chain is only probing machines, before its
-        // shared material ledger reserves or commits anything. It is repeated at
-        // start time to catch research/structure/player-state changes after preview.
+        // 探测候选时先完整预检，启动前再复核研究、结构和玩家状态，避免用旧预览发料。
         if (!checkRitualPrerequisites(ritualRecipe, ritualObj)) {
             prerequisiteBlocked = true;
             return false;
@@ -321,7 +308,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         this.brazierRecipeObj = foundRecipe;
         this.brazierSoulCost = Reflect.<Integer>invoke(brazierRecipeObj, GoetyReflection.M_GET_SOUL_COST).orElse(0);
 
-        // Idle check: currentTime must be 0 and no active recipe
         int ct = Reflect.getIntField(brazier, GoetyReflection.F_CURRENT_TIME).orElse(1);
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         if (ct > 0 || recipe != null) {
@@ -329,13 +315,11 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Inventory must be empty
         if (!Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(true)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
         }
 
-        // Deep Dark biome check
         ResourceKey<Biome> deepDark = ResourceKey.create(Registries.BIOME,
                 new ResourceLocation("minecraft", "deep_dark"));
         if (!level.getBiome(myPos).is(deepDark)) {
@@ -343,7 +327,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Soul candlestick check
         List<Object> candlesticks = findNearbyCandlesticks(level, myPos);
         if (candlesticks.isEmpty()) {
             // RSI 递归合成会注入仅任务期间存在的内存烛台；手动合成仍由原版逻辑拦截。
@@ -466,17 +449,15 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return startRitualWithPedestals(ritual, activationItemStack, specList);
     }
 
-    /** Fill pedestals and hand the activation item to the player without starting the ritual. */
+    /** 摆放底座材料并交付激活物，由玩家手动启动仪式。 */
     private boolean prepareManualRitual(Ingredient activationIng, List<IngredientSpec> specList) {
-        // 1. Reserve activation item in ledger (template — not yet extracted from RS)
         ItemStack activationItem = extractActivation(activationIng);
         if (activationItem == null) {
             ledger.rollback(player);
             return false;
         }
 
-        // 2. Reserve pedestal items in ledger (templates — no physical placement yet).
-        //    Commit BEFORE placing so a commit failure leaves the machine untouched.
+        // 先预留并提交，再实际摆料，提交失败时不能改变祭坛。
         List<Object> availablePedestals = null;
         List<ItemStack> reservedStacks = new ArrayList<>();
         if (!specList.isEmpty()) {
@@ -502,7 +483,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        // 3. Commit all extractions together — items are now physically extracted
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
             RSIntegrationMod.LOGGER.error("[RSI-Batch-Goety] Ledger commit failed for manual ritual prep");
             refundActivationToPlayer();
@@ -510,7 +490,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         }
         rememberCommittedRitualInputs(activationItem, reservedStacks);
 
-        // 4. Place REAL items (post-commit) on pedestals
         if (availablePedestals != null) {
             for (int i = 0; i < reservedStacks.size(); i++) {
                 Object ped = availablePedestals.get(i);
@@ -525,15 +504,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        // 5. Defer the handoff until the delegate is observed by the chain.
-        // This keeps a committed ledger authoritative if the player disconnects
-        // between preparation and the next server tick.
+        // 等链路观察到委托后才交出激活物，玩家在下个刻之前离线时仍由已提交账本负责回收。
         this.pendingManualActivation = activationItem.copy();
         this.ritualPreparedForManualStart = true;
         return true;
     }
 
-    /** Extract the activation item, trying RS first then player inventory. Returns null on failure. */
+    /** 先从 RS 取激活物，再查玩家库存；失败返回 null。 */
     private ItemStack extractActivation(Ingredient activationIng) {
         if (activationIng == null || activationIng.isEmpty()) return ItemStack.EMPTY;
         ItemStack stack = MaterialAccess.ensureMaterialAvailable(
@@ -685,7 +662,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Re-verify idle
         int ct = Reflect.getIntField(brazier, GoetyReflection.F_CURRENT_TIME).orElse(1);
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         boolean empty = Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(false);
@@ -717,12 +693,10 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Physical placement AFTER commit — refund if setup fails
+        // 提交后才摆料；准备失败须退款。
         rememberBrazierPlacement(toPlace);
         Reflect.invoke(brazier, GoetyReflection.M_SET_ITEMS, toPlace);
-        // Set recipe directly (bypass updateRecipe) — yzzzfix overrides
-        // updateRecipe to call stopBrazier(false) when recipe is null,
-        // which ejects items prematurely.
+        // 直接写配方以绕过 yzzzfix 的 updateRecipe；空配方会触发停炉并提前弹出材料。
         Reflect.setField(brazier, GoetyReflection.F_RECIPE_ID, ((Recipe<?>) brazierRecipeObj).getId());
         Reflect.setField(brazier, GoetyReflection.F_RECIPE, brazierRecipeObj);
         if (brazier instanceof BlockEntity be) {
@@ -741,7 +715,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Start the brazier — activate() validates soul energy and begins processing
         if (!beginBrazierSoulTask()) {
             refundBrazierInputs((BlockEntity) brazier, player);
             return false;
@@ -776,19 +749,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return specs.isEmpty() ? null : specs;
         }
         if (ritualRecipe == null) return null;
-        // Build the ritual's material list self-contained: raw ingredients plus
-        // the activation item. startPreparedOperation() consumes the activation
-        // (getActivationItem), so recipeSlots() MUST reserve it too.
-        //
-        // We deliberately do NOT route through collectIngredients()/the recipe
-        // handler here: ModRecipeHandlers caches its dispatch decision per
-        // recipe *class*, but GoetyRecipeHandler.canHandle() filters per
-        // *instance* (Convert/Teleport/sacrifice rituals share RitualRecipe.class
-        // yet return false). A filtered ritual queried first poisons the cache to
-        // NO_HANDLER for the whole class, so the handler-appended activation would
-        // silently vanish here — leaving execution to fail with "missing
-        // activation" because the activation was never reserved. Reconstructing
-        // the list from the recipe directly makes this deterministic.
+        // 实际启动会消耗激活物，须与底座材料一并预留。配方处理器按类缓存，但 Goety 按实例筛选；直接提取避免同类的其他仪式导致漏算激活物。
         Recipe<?> r = (Recipe<?>) ritualRecipe;
         if (GoetyDynamicRitualRecipe.isSupported(r)) {
             List<IngredientSpec> dynamic = GoetyDynamicRitualRecipe.buildMaterials(r, targetOutput);
@@ -811,8 +772,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                                          ExtractionLedger sharedLedger) {
         this.player = player;
         useSharedLedger(sharedLedger);
-        // Keep the chain-selected endpoint.  Re-resolving here would make a
-        // BD graph node fail simply because no RS INetwork exists at the altar.
+        // 沿用链路选定的后端，避免把无 RS 网络的更高维度节点当作失败。
         if (storageEndpoint() == null) {
             setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
@@ -830,20 +790,18 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         this.altarStartAttempted = false;
         this.activationPlacedInAltar = false;
 
-        // Verify the cached BlockEntity is still valid
         ServerLevel machineLevel = resolveMachineLevel(player);
         if (myPos != null && machineLevel != null && machineLevel.isLoaded(myPos)) {
             BlockEntity current = machineLevel.getBlockEntity(myPos);
             if (current == null || current.isRemoved()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-                // abort() in the chain framework refunds the shared ledger
+                // 共享账本由外层合成链结算退款。
                 return false;
             }
         }
 
         if (isBrazier) return tryStartBrazierWithMaterials(materials);
 
-        // ── Dark Altar path ────────────────────────────────
         if (Reflect.getField(altar, GoetyReflection.F_CURRENT_RITUAL_RECIPE).orElse(null) != null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.warn.altar_busy"));
             return false;
@@ -992,9 +950,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
         rememberBrazierPlacement(toPlace);
         Reflect.invoke(brazier, GoetyReflection.M_SET_ITEMS, toPlace);
-        // Set recipe directly (bypass updateRecipe) — yzzzfix overrides
-        // updateRecipe to call stopBrazier(false) when recipe is null,
-        // which ejects items prematurely.
+        // 直接写配方以绕过 yzzzfix 的 updateRecipe；空配方会触发停炉并提前弹出材料。
         Reflect.setField(brazier, GoetyReflection.F_RECIPE_ID, ((Recipe<?>) brazierRecipeObj).getId());
         Reflect.setField(brazier, GoetyReflection.F_RECIPE, brazierRecipeObj);
         if (brazier instanceof BlockEntity be) {
@@ -1014,7 +970,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        // Start the brazier — activate() validates soul energy and begins processing
         if (!beginBrazierSoulTask()) {
             refundBrazierInputs((BlockEntity) brazier, player);
             return false;
@@ -1039,9 +994,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
         if (ritualPreparedForManualStart && pendingManualActivation.isEmpty()) return true;
 
-        // Use the public field directly — getCurrentRitualRecipe() has a side
-        // effect: it re-populates currentRitualRecipe from currentRitualRecipeId
-        // via recipe-manager lookup, which defeats null-after-completion detection.
+        // 直接读字段；取值方法会按 ID 重新填充字段，妨碍用字段清空判断仪式结束。
         if (Reflect.getField(altar, GoetyReflection.F_CURRENT_RITUAL_RECIPE).orElse(null) != null) {
             ritualEverSeenActive = true;
             ritualStartRequested = true;
@@ -1094,8 +1047,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     protected CraftObservation observeMachineCraft(ServerLevel level, BlockEntity be) {
         if (ritualPreparedForManualStart) return doneObservation();
         if (isMachineCraftFinished(level, be)) return doneObservation();
-        // Give event-driven substitute result handlers a wider completion
-        // window after Goety clears its current-ritual field.
+        // 原仪式字段清空后，给事件驱动的替代产物额外留出完成时间。
         long stabilityTicks = isDeferredSubstituteRitual()
                 ? Math.max(RITUAL_IDLE_STABILITY_TICKS, 100L)
                 : RITUAL_IDLE_STABILITY_TICKS;
@@ -1227,7 +1179,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
     private boolean isBrazierCraftComplete(ServerLevel level) {
         if (!brazierCraftStarted) return false;
-        // Recipe was non-null (processing), now null (finished — success or failure)
+        // 配方清空代表仪式结束，仍须核对实际产物。
         Object recipe = Reflect.getField(brazier, GoetyReflection.F_RECIPE).orElse(null);
         int ct = Reflect.getIntField(brazier, GoetyReflection.F_CURRENT_TIME).orElse(1);
         boolean empty = Reflect.<Boolean>invoke(brazier, GoetyReflection.M_IS_EMPTY, "m_7962_").orElse(true);
@@ -1258,7 +1210,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         ItemStack expected = expectedRitualOutput(player.serverLevel());
         if (expected.isEmpty()) return ItemStack.EMPTY;
 
-        // 1. Check altar's own inventory (slot 0 is where Ritual.finish() places the result)
+        // 仪式通常将产物放在祭坛第 0 槽。
         try {
             var handlerOpt = Reflect.<Object>getField(altar, "itemStackHandler");
             if (handlerOpt.isPresent()) {
@@ -1284,7 +1236,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] Altar inventory read failed", e);
         }
 
-        // 2. Scan for ItemEntity near the altar
         ServerLevel machineLevel = resolveMachineLevel(player);
         if (myPos != null && machineLevel != null && machineLevel.isLoaded(myPos)) {
             var entities = machineLevel.getEntitiesOfClass(
@@ -1313,8 +1264,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 (Recipe<?>) brazierRecipeObj, player.serverLevel().registryAccess());
         if (expected.isEmpty()) return ItemStack.EMPTY;
 
-        // stopBrazier(true) drops the result at (x, y+1, z)
-        // including an offset for the random scatter in dropItemStack
+        // 火盆在上方一格生成产物，捕获范围须包含随机散落偏移。
         ServerLevel brazierLevel = resolveMachineLevel(player);
         if (myPos != null && brazierLevel != null && brazierLevel.isLoaded(myPos)) {
             var entities = brazierLevel.getEntitiesOfClass(
@@ -1392,8 +1342,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             ritualStoppedSinceGameTime = -1L;
             ritualIdleSinceGameTime = -1L;
             if (ritualPreparedForManualStart) {
-                // Ownership has deliberately been handed to the player/altar.
-                // Do not clear the pedestals that the player must activate.
+                // 所有权已交给玩家与祭坛，勿清除留给玩家启动仪式的底座材料。
                 filledPedestals = null;
             } else {
                 clearFilledPedestals();
@@ -1536,12 +1485,10 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public boolean canCollectResultWithoutWorldCapture() {
-        // Dark Altar craft results are normally written to its item handler and
-        // takeResult() extracts that slot. The brazier only ejects an entity.
+        // 祭坛通常把产物写入物品槽；火盆只生成掉落物。
         return !isBrazier;
     }
 
-    // ── Brazier helpers ─────────────────────────────────────────
 
     private static final int CANDLESTICK_SEARCH_RANGE = 8;
 
@@ -1561,7 +1508,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return result;
     }
 
-    // ── Soul energy ──────────────────────────────────────────────
+    // 灵魂资源
 
     private boolean validateSoulsAvailable(int cost, boolean notifyPlayer) {
         if (cost <= 0) return true;
@@ -1668,7 +1615,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                         "rsi.goety.error.insufficient_souls", safeRequired, safeAvailable));
     }
 
-    // ── Recipe ingredient collection ─────────────────────────────
 
     @SuppressWarnings("unchecked")
     private static List<IngredientSpec> collectIngredients(Object recipe) {
@@ -1697,7 +1643,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return result;
     }
 
-    // ── Pedestal helpers ─────────────────────────────────────────
+    // 祭坛底座操作
 
     @SuppressWarnings("unchecked")
     private static ItemStack readPedestalItem(Object pedestal) {
@@ -1978,7 +1924,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         }
     }
 
-    // ── Prerequisite validation ─────────────────────────────────
+    // 仪式前置条件
 
     private boolean checkRitualPrerequisites(Object recipe, Object ritual) {
         if (!checkResearchRequirement(recipe)) return false;
@@ -2271,10 +2217,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return result;
     }
 
-    // ── Reflection helpers ───────────────────────────────────────
 
-    /** Start a ritual on the altar via reflection (DarkAltarBlockEntity.startRitual).
-     * @return true if the ritual started successfully */
     private boolean startAltarRitual(Object altar, ServerPlayer player, ItemStack activation, Object recipe) {
         int before = activation.getCount();
         try {
@@ -2301,7 +2244,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         }
     }
 
-    // ── Plan-time validation ─────────────────────────────────────
+    // 计划预览检查
 
     public record PlanPrerequisiteCheck(List<Component> warnings, boolean blocked) {
         public PlanPrerequisiteCheck {
@@ -2329,8 +2272,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     static PlanStructureOutcome summarizePlanStructureProbes(List<PlanStructureProbe> probes) {
         if (probes == null || probes.isEmpty()) return PlanStructureOutcome.NO_BINDING;
         if (probes.contains(PlanStructureProbe.VERIFIED)) return PlanStructureOutcome.VERIFIED;
-        // An unloaded bound altar may be perfectly valid. Execution performs the
-        // authoritative preflight again before reserving any material.
+        // 未加载的绑定祭坛仍可能有效。启动时须在预留任何材料前重新完整检查。
         if (probes.contains(PlanStructureProbe.UNLOADED)) {
             return PlanStructureOutcome.DEFERRED_UNLOADED;
         }
@@ -2343,7 +2285,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return PlanStructureOutcome.INVALID_BINDING;
     }
 
-    /** Builds the target-recipe machine list shown in the crafting plan. */
     public static List<MachineCandidateView> getPlanMachineCandidates(
             ServerPlayer player, Recipe<?> recipe,
             @Nullable CraftStorageEndpoint endpoint) {
@@ -2465,7 +2406,6 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             return new PlanPrerequisiteCheck(warnings, false);
         }
 
-        // Research check
         String researchId = null;
         try {
             Object value = recipe.getClass().getMethod("getResearch").invoke(recipe);
@@ -2547,9 +2487,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             blocked = true;
         }
 
-        // Structure/craftType check. Do not treat an unloaded remote altar as
-        // structurally invalid: preview is advisory, while execution repeats the
-        // full check before its material ledger reserves or commits anything.
+        // 远程祭坛未加载时不能在预览里判为结构无效；执行会在扣料前重新核对。
         try {
             Object craftTypeValue = recipe.getClass().getMethod("getCraftType").invoke(recipe);
             String craftType = craftTypeValue instanceof String string ? string : null;
@@ -2695,22 +2633,13 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         }
     }
 
-    /**
-     * Goety's craftType label. Returned as a Component with the raw id as fallback
-     * text so the client resolves it: this runs server-side, where neither Goety's
-     * nor our own lang table is loaded.
-     */
+    /** 服务端只返回附带原始 ID 兜底的组件，由客户端翻译仪式类型。 */
     private static Component resolveCraftTypeName(String craftType) {
         return Component.translatableWithFallback(
                 "jei.goety.craftType." + craftType, craftType);
     }
 
-    /**
-     * Resolves a research id to the matching research-scroll item's name.
-     *
-     * <p>Returns the item's Component rather than its rendered text: this runs
-     * server-side, and only the client can resolve item translation keys.</p>
-     */
+    /** 用对应研究卷轴的名称组件作为提示，由客户端解析物品翻译键。 */
     private static Component resolveResearchName(String researchId) {
         try {
             ResourceLocation rl = ResourceLocation.tryParse(researchId);

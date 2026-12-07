@@ -4,7 +4,7 @@ import net.minecraft.core.BlockPos;
 
 import java.util.List;
 
-/** Safety contract used before admitting a delegate to cross-node concurrency. */
+/** 委托参与跨节点并发前必须满足的安全契约。 */
 public record BatchConcurrencyCapabilities(
         MaterialOwnership materials,
         OutputOwnership outputOwnership,
@@ -69,7 +69,7 @@ public record BatchConcurrencyCapabilities(
                 List.of());
     }
 
-    /** Main output stays in the leased machine; recipe remainders may drop nearby but are not DAG assets. */
+    /** 主产物留在租用的机器中；附近掉落的配方剩余物不计入 DAG 资产。 */
     public static BatchConcurrencyCapabilities machineSlotWithLocalWorldItems() {
         return new BatchConcurrencyCapabilities(
                 MaterialOwnership.CHAIN_RESERVED,

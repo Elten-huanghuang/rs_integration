@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import net.minecraft.world.item.ItemStack;
 
-/** Accumulates repeated recipe outputs without accepting stale or mixed variants. */
+/** 累计重复合成结果，拒绝过时结果及不同产物变体混入。 */
 final class RepeatedCraftingOutputAccumulator {
 
     private ItemStack combined = ItemStack.EMPTY;

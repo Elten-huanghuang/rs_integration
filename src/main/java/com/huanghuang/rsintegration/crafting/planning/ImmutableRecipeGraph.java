@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Value-only recipe projection safe to traverse outside the server thread. */
+/** 只包含冻结值，后台线程可以安全遍历。 */
 public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                    Map<ResourceLocation, RecipeNode> recipesById,
                                    Map<ResourceLocation, Set<MaterialRef>> coProductsByItem,

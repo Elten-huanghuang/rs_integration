@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** S2C changes to an already-known craft progress snapshot. */
+/** 服务端对客户端已有进度快照的增量更新。 */
 public final class CraftProgressDeltaPacket {
     private static final int MAX_NODES = CraftProgressPacket.MAX_NODES;
     private static final int MAX_DETAIL = 1024;

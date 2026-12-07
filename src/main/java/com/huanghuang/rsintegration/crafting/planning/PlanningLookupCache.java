@@ -21,9 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class PlanningLookupCache {
     private static final int COMPACT_INDEX_THRESHOLD = 4_096;
-    // Large networks can contain thousands of distinct NBT variants. Keeping only the
-    // first 512 tags makes later variants fall back to TagParser on every comparison.
-    // This cache is scoped to one request and is released after planning.
+    // 单次请求可能遇到数千种 NBT；按变体数和字符量限制缓存，避免重复解析拖慢匹配。
     static final Limits DEFAULT_LIMITS = new Limits(8_192, 4 * 1024 * 1024, 4, 65_536);
     private static volatile SharedNbtCache sharedNbtCache;
     // 未发布的派生图最多四张，按访问顺序排列；用 == 匹配，不能调用图的值相等比较。
@@ -299,7 +297,7 @@ final class PlanningLookupCache {
         }
     }
 
-    /** Replaces generation-scoped immutable NBT parsing state after a recipe rebuild. */
+    /** 配方重建后替换当代 NBT 解析缓存。 */
     static void replaceSharedNbtCache(ImmutableRecipeGraph graph) {
         publishSharedNbtCache(prepareSharedNbtCache(graph));
     }
@@ -514,7 +512,7 @@ final class PlanningLookupCache {
 
     private record ParsedNbt(CompoundTag tag, boolean valid) {}
 
-    /** Atomically replaced on recipe reload; old requests may safely finish on the old instance. */
+    /** 重载时原子替换；已开始的请求可继续持有旧实例。 */
     static final class SharedNbtCache {
         private final Map<String, ParsedNbt> tags = new ConcurrentHashMap<>();
         private int retainedCharacters;

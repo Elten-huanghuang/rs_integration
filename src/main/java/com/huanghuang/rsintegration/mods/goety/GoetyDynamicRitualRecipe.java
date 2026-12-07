@@ -81,7 +81,7 @@ public final class GoetyDynamicRitualRecipe {
                 .map(Enchantment.class::isInstance).orElse(false);
     }
 
-    /** Returns the clicked level, or level one when no concrete output was supplied. */
+    /** 未指定具体产物时按一级处理。 */
     public static int inferTargetLevel(Recipe<?> recipe, @Nullable ItemStack requestedOutput) {
         if (!isSupported(recipe)) return 0;
         return inferTargetLevel(enchantment(recipe), requestedOutput);
@@ -96,7 +96,6 @@ public final class GoetyDynamicRitualRecipe {
         return level >= 1 && level <= enchantment.getMaxLevel() ? level : 0;
     }
 
-    /** Rebuilds Goety's deterministic enchanted-book output for a level. */
     public static ItemStack buildOutput(Recipe<?> recipe, int level) {
         if (!isSupported(recipe)) return ItemStack.EMPTY;
         return buildOutput(enchantment(recipe), level);
@@ -108,7 +107,6 @@ public final class GoetyDynamicRitualRecipe {
         return EnchantedBookItem.createForEnchantment(new EnchantmentInstance(enchantment, level));
     }
 
-    /** Builds the exact centre stack consumed to produce the requested level. */
     public static ItemStack buildInput(Recipe<?> recipe, int level,
                                        @Nullable ItemStack requestedOutput) {
         if (!isSupported(recipe) || level < 1) return ItemStack.EMPTY;
@@ -129,7 +127,6 @@ public final class GoetyDynamicRitualRecipe {
         return input;
     }
 
-    /** Validates a JEI target and returns the canonical output selected for execution. */
     public static ItemStack validatedOutput(Recipe<?> recipe, @Nullable ItemStack requestedOutput) {
         int level = inferTargetLevel(recipe, requestedOutput);
         if (level == 0) return ItemStack.EMPTY;
@@ -140,7 +137,7 @@ public final class GoetyDynamicRitualRecipe {
                 ? canonical : ItemStack.EMPTY;
     }
 
-    /** Returns the concrete level of this shared recipe that satisfies a resolver demand. */
+    /** 同一配方可满足不同等级的精确需求。 */
     public static ItemStack matchingOutput(Recipe<?> recipe, Ingredient demand) {
         if (!isSupported(recipe) || demand == null || demand.isEmpty()) return ItemStack.EMPTY;
         return matchingOutput(enchantment(recipe), demand);
@@ -157,7 +154,7 @@ public final class GoetyDynamicRitualRecipe {
         return ItemStack.EMPTY;
     }
 
-    /** Material specs in the order expected by GoetyBatchDelegate. */
+    /** 中心物品排在第一槽，其余为底座配料。 */
     public static List<IngredientSpec> buildMaterials(Recipe<?> recipe,
                                                        @Nullable ItemStack requestedOutput) {
         if (!isSupported(recipe)) return List.of();
@@ -176,7 +173,6 @@ public final class GoetyDynamicRitualRecipe {
         return List.copyOf(specs);
     }
 
-    /** Exact activation ingredient used by the altar delegate. */
     public static Ingredient activationIngredient(Recipe<?> recipe,
                                                    @Nullable ItemStack requestedOutput) {
         if (!isSupported(recipe)) return Ingredient.EMPTY;

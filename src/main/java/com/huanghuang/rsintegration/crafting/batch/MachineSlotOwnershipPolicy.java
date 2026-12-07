@@ -3,14 +3,10 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import net.minecraft.world.item.ItemStack;
 
-/** Pure slot-delta accounting shared by machine delegates. */
 public final class MachineSlotOwnershipPolicy {
     private MachineSlotOwnershipPolicy() {}
 
-    /**
-     * Returns the recorded operation-owned count still present above the slot's
-     * pre-operation baseline. A type or NBT change revokes removal permission.
-     */
+    /** 只允许移除高于操作前基线、且归本次操作的数量。物品类型或 NBT 变化后不再允许移除。 */
     public static int removableAddedCount(ItemStack baseline, ItemStack supplied,
                                           int addedCount, ItemStack current) {
         if (addedCount <= 0 || supplied == null || supplied.isEmpty()

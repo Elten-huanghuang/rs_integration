@@ -2,16 +2,13 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import net.minecraft.world.item.ItemStack;
 
-/**
- * Shared bounded batching contract for machines that complete every recipe
- * execution without a native processing tick.
- */
+/** 供无需等待机器刻就能完成配方的委托复用。 */
 public abstract class InstantBatchDelegate extends AbstractBatchDelegate {
     protected static final int MAX_INSTANT_BATCH = 64;
 
     private int preparedExecutions = 1;
 
-    /** Machines with conditional modes override this instead of duplicating all three batch hooks. */
+    /** 批量能力因模式而异时，仅需覆盖此方法。 */
     protected boolean supportsInstantBatch() {
         return true;
     }

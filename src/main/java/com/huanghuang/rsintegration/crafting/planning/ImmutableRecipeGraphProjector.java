@@ -43,7 +43,7 @@ import java.util.Set;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 
-/** Immutable pure-planning projection published with the matching recipe index generation. */
+/** 纯图与同代配方索引一起发布。 */
 public final class ImmutableRecipeGraphProjector {
     private static volatile CachedProjection cachedProjection;
     private static volatile CompiledIndexes compiledIndexes;
@@ -76,7 +76,7 @@ public final class ImmutableRecipeGraphProjector {
         }
     }
 
-    /** Publishes a graph captured during the same pass that built the recipe index. */
+    /** 发布与配方索引在同一趟采集构建的图。 */
     public static synchronized void publishCompiled(RecipeManager source, long revision,
                                                      ImmutableRecipeGraph graph,
                                                      long buildNanos) {
@@ -111,7 +111,7 @@ public final class ImmutableRecipeGraphProjector {
         }
     }
 
-    /** Returns the generation-level producer index, or null for an uncompiled test graph. */
+    /** 返回代际产出者索引；未编译的测试图返回 null。 */
     @Nullable
     static RecipeProducerIndex publishedProducerIndex(ImmutableRecipeGraph graph) {
         CompiledIndexes indexes = compiledIndexes;
@@ -136,7 +136,7 @@ public final class ImmutableRecipeGraphProjector {
         return graphIndexes == null ? null : graphIndexes.producers().outputs(graph, recipeId);
     }
 
-    /** Returns the generation-level output-variant index, or null for an uncompiled test graph. */
+    /** 返回代际产物变体索引；未编译的测试图返回 null。 */
     @Nullable
     static List<MaterialRef> publishedOutputVariants(ImmutableRecipeGraph graph,
                                                      ResourceLocation itemId) {
@@ -146,7 +146,7 @@ public final class ImmutableRecipeGraphProjector {
                 : graphIndexes.outputs().getOrDefault(itemId, List.of());
     }
 
-    /** Captures one ordinary crafting recipe without invoking generic reflective extraction. */
+    /** 直接采集普通工作台配方，不走通用反射解析。 */
     @Nullable
     public static RecipeNode projectCraftingRecipe(CraftingRecipe recipe, ItemStack output) {
         return projectCraftingRecipe(recipe, output,
@@ -276,7 +276,7 @@ public final class ImmutableRecipeGraphProjector {
         }
     }
 
-    /** Small generation-scoped LRU. Entries contain only immutable graph values and indexes. */
+    /** 当代的有界缓存，只保存不可变图及其索引。 */
     private static final class DependencyGraphCache {
         private static final int MAX_ENTRIES = 32;
 
@@ -369,11 +369,7 @@ public final class ImmutableRecipeGraphProjector {
         return Long.MAX_VALUE - left < right ? Long.MAX_VALUE : left + right;
     }
 
-    /**
-     * Bind value-only ingredient predicates to the concrete inventory variants in this snapshot.
-     * Stock is kept one-to-one with physical item/NBT identities, so a tagged stack cannot be
-     * counted once as an exact ingredient and again through a tagless alias.
-     */
+    /** 按快照中的实际物品与 NBT 绑定谓词；同一库存不能既按精确变体、又按无标签别名计数。 */
     public static ImmutableRecipeGraph bindAvailability(
             ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> supplied) {
         return PlanningLookupCache.run(() -> PlanningLookupCache.reusePreparation(
@@ -381,11 +377,7 @@ public final class ImmutableRecipeGraphProjector {
                 () -> bindAvailabilityInScope(graph, supplied)));
     }
 
-    /**
-     * Keeps only producers that can contribute to one target recipe's item
-     * dependency closure. The catalog remains global, but planning no longer
-     * prepares unrelated recipes from the whole modpack.
-     */
+    /** 只保留目标可能用到的上游产出者，避免按整个整合包准备请求。 */
     public static ImmutableRecipeGraph restrictToDependencies(ImmutableRecipeGraph graph,
                                                               ResourceLocation targetRecipeId) {
         PlanningThreadContext.throwIfCancelled();
@@ -615,8 +607,7 @@ public final class ImmutableRecipeGraphProjector {
         return PlanningLookupCache.matchesNbt(expectedSnbt, actualSnbt, true);
     }
 
-    /** Exact matching counterpart that accepts the two vanilla/CraftTweaker
-     * serializations of a pristine unbreakable tool. */
+    /** 精确匹配同时兼容原版和 CraftTweaker 未损坏耐久工具的两种标记形式。 */
     static boolean exactNbtMatches(String expectedSnbt, String actualSnbt) {
         return PlanningLookupCache.matchesNbt(expectedSnbt, actualSnbt, false);
     }
@@ -680,8 +671,7 @@ public final class ImmutableRecipeGraphProjector {
             if (wanted.runtimeNbt()) return List.of();
             List<RecipeNode> direct = graph.recipesByOutput().getOrDefault(wanted, List.of());
             List<RecipeNode> combined = null;
-            // Preserve the constant-time tagless lookup. Only smithing can prove
-            // a tagless result from an unknown output by constraining its base.
+            // 无 NBT 查询走常量时间路径。锻造可通过约束底材证明无标签产物。
             for (RecipeNode recipe : graph.recipesByOutput().getOrDefault(
                     new MaterialRef(wanted.kind(), wanted.resourceId(),
                             "", true, false), List.of())) {
@@ -745,10 +735,7 @@ public final class ImmutableRecipeGraphProjector {
 
     private static IngredientRef projectIngredient(
             Ingredient ingredient, long count, DemandRole role) {
-        // Replacement containers still consume one full input per execution; their
-        // remainder is emitted by the real crafting executor. Catalysts are retained as
-        // non-consuming demands by the immutable planner. Transformed inputs still need
-        // typed execution semantics and therefore cannot be projected.
+        // 容器每次照常扣料，由执行器归还；催化剂保留为非消耗需求，变换型输入暂不投影。
         if (role != DemandRole.CONSUMED
                 && role != DemandRole.CONTAINER_RETURNING
                 && role != DemandRole.CATALYST) return null;
@@ -805,7 +792,7 @@ public final class ImmutableRecipeGraphProjector {
         }
     }
 
-    /** Determines the immutable planner's NBT semantics for one live ingredient. */
+    /** 把实物配料的 NBT 匹配语义冻结到图中。 */
     public static NbtMatchMode nbtMatchMode(Ingredient ingredient) {
         var custom = CustomNbtMatcher.ruleFor(ingredient);
         if (custom != null && custom.requirement().freeze(ingredient) != null) return custom.mode();

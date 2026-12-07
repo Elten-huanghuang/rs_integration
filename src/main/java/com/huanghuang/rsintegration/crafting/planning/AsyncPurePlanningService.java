@@ -22,7 +22,6 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-/** Executes the value-only planner and hands its result back to the server executor. */
 public final class AsyncPurePlanningService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long COVERAGE_GAP_PROBE_NANOS = 3_000_000_000L;
@@ -290,9 +289,7 @@ public final class AsyncPurePlanningService {
             ImmutableRecipeGraph scopedGraph =
                     ImmutableRecipeGraphProjector.restrictToDependencies(
                             snapshot.recipeGraph(), snapshot.recipeId());
-            // Inventory matching is performed lazily against the request-local stock buckets.
-            // Only smithing needs a derived graph because its output inherits the base NBT;
-            // PureRecipePlanner creates that single specialization layer.
+            // 库存按请求惰性匹配，配方状态由求解器按需特化。
             planningGraph = ForcedRecipeGraphProjector.apply(
                     scopedGraph, snapshot.forcedRecipes());
         }
@@ -414,7 +411,7 @@ public final class AsyncPurePlanningService {
         return CooperativePlanningExecutor.deadline(deadline < startedNanos ? Long.MAX_VALUE : deadline);
     }
 
-    /** Keeps a background result inseparable from the immutable state that produced it. */
+    /** 结果始终携带生成它的冻结状态，供主线程校验。 */
     public record CompletedPlan(PlanningSnapshot snapshot, PureRecipePlanner.Result result) {}
 
     public record RouteInputs(Map<ImmutableRecipeGraph.MaterialRef, Long> available,

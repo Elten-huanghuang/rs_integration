@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import javax.annotation.Nullable;
 import java.util.function.Supplier;
 
-/** Suppresses user-facing chat while the scheduler repeatedly probes machine readiness. */
+/** 调度器反复探测机器时暂不发送玩家聊天提示。 */
 public final class PreparationMessageScope {
     private static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
 

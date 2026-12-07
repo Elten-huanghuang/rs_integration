@@ -21,11 +21,7 @@ public interface IBatchDelegate {
 
     MachineOperation machineOperation();
 
-    /**
-     * Match a physically produced stack against a recipe-output template.
-     * Runtime NBT (enchantments, durability, capabilities) may legitimately be
-     * added by the machine, so production auditing compares item identity only.
-     */
+    /** 产物审计只比较物品类型，保留机器写入的附魔、耐久和能力等实际 NBT。 */
     static boolean matchesProducedItem(@Nullable ItemStack actual, @Nullable ItemStack expected) {
         return actual != null && expected != null
                 && !actual.isEmpty() && !expected.isEmpty()
@@ -92,32 +88,26 @@ public interface IBatchDelegate {
     /** 返回最近一次执行观察得到的本轮计时；不得为显示进度额外轮询或推进机器。 */
     default MachineCycleProgress monitorCycleProgress() { return MachineCycleProgress.UNKNOWN; }
 
-    /** Number of repeated flat-plan operations this delegate can execute as one physical batch. */
+    /** 单次物理启动可处理的平面计划重复次数。 */
     default int prepareFlatBatch(int remainingOperations) {
         return remainingOperations > 0 ? 1 : 0;
     }
 
-    /**
-     * Maximum logical operations admitted to one flat dispatch after this
-     * delegate has inspected its physical machine. Most machines retain the
-     * configured server-work bound. A delegate may raise it only to expose one
-     * bounded native machine batch that it processes under a single operation
-     * lease, such as a multi-lane furnace factory.
-     */
+    /** 通常采用服务端配置的单次工作上限；只有机器能在同一操作租约内完成有界原生批次，才可提高上限。 */
     default int flatBatchOperationLimit(int configuredLimit) {
         return Math.max(1, configuredLimit);
     }
 
-    /** Whether flat multi-machine dispatch should probe prepared delegates for a larger native batch. */
+    /** 允许平面多机派发在完成准备后探测原生批量上限。 */
     default boolean expandsFlatBatchOperationLimit() {
         return false;
     }
 
-    /** Announces the aggregate execution count before graph output capture is armed. */
+    /** 在启用执行图产物捕获前告知本次派发的合成次数。 */
     default void prepareGraphBatch(int executions) {
     }
 
-    /** Announces the total number of operations in the surrounding graph node. */
+    /** 告知执行图节点的合成总次数，不是当前派发次数。 */
     default void prepareOperationCount(int totalOperations) {
     }
 
@@ -125,47 +115,30 @@ public interface IBatchDelegate {
     default boolean usesAtomicMaterialBatch() { return false; }
 
     /**
-     * Preferred number of recipe executions assigned to one physical worker start.
-     * The default preserves the one-operation transaction used by ordinary machines.
-     * Delegates opting in must accept aggregated material counts and report the
-     * matching aggregate expected output after {@link #prepareGraphBatch(int)}.
+     * 默认每次只执行一份配方。批量委托须接收汇总后的材料数量，
+     * 并在 {@link #prepareGraphBatch(int)} 后报告对应的总产量。
      */
     default int preferredParallelBatchSize(int totalOperations, int workerCount) {
         return 1;
     }
 
-    /**
-     * Opt in only when one physical start accepts one reusable input together
-     * with several operations' consumables and returns the reusable input once.
-     */
+    /** 仅当机器单次启动能处理多次耗材，同时只安装并归还一份可复用输入时启用。 */
     default boolean supportsReusableBatchAggregation() {
         return false;
     }
 
-    /**
-     * Explicit opt-in for machines that can preload multiple operations while
-     * still consuming one operation per processing cycle. Legacy delegates stay
-     * on the existing one-by-one placement path.
-     */
+    /** 仅允许可一次预装多份材料、每个周期仍逐份消耗的机器启用；默认逐次发料。 */
     default boolean supportsInputBuffer() {
         return false;
     }
 
-    /**
-     * Stable declaration for buffered multi-input and multi-output machines.
-     * Existing delegates remain unbuffered until a machine has verified its
-     * placement, autonomous processing, output capacity, and recovery rules.
-     */
+    /** 只有确认发料、自主加工、产物容量和失败回收规则的机器，才声明缓冲能力。 */
     @Nonnull
     default InputBufferContract inputBufferContract() {
         return InputBufferContract.none();
     }
 
-    /**
-     * Describe the physical input slots and output ports for one buffered start.
-     * The chain must only call this after {@link #supportsInputBuffer()} returns
-     * true; the default is deliberately disabled for compatibility.
-     */
+    /** 只有 {@link #supportsInputBuffer()} 为真时，才查询本次发料的实际槽位与产物端口。 */
     default InputBufferPlan inputBufferPlan(int requestedOperations) {
         return InputBufferPlan.none();
     }
@@ -182,10 +155,7 @@ public interface IBatchDelegate {
     boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                             @Nullable ResourceLocation dim, @Nonnull BlockPos pos);
 
-    /**
-     * Classify preparation without forcing callers to infer permanence from a boolean.
-     * Legacy delegates remain conservatively retryable when validation returns false.
-     */
+    /** 区分临时与永久的准备失败；旧委托仅返回 false 时，保守按可重试处理。 */
     default PreparationResult prepare(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                       @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
         return validateAndInit(player, recipeId, dim, pos)
@@ -193,36 +163,23 @@ public interface IBatchDelegate {
                 : PreparationResult.retry("delegate validation did not accept the machine yet");
     }
 
-    /** Revalidate non-material requirements before commit and output publication. */
+    /** 在提交材料和发布产物前重新核对非材料条件。 */
     default boolean validateExecutionContext(@Nullable ServerPlayer player) {
         return true;
     }
 
-    /**
-     * Optional one-shot preflight for outputs that require a storage capability
-     * beyond ordinary item storage, such as a fluid disk. Returning a message
-     * rejects the operation before materials are committed.
-     */
+    /** 可在扣料前核实额外的产物存储能力，例如流体磁盘；返回原因即拒绝本次执行。 */
     @Nullable
     default Component validateOutputStorage(@Nonnull ServerPlayer player) {
         return null;
     }
 
-    /**
-     * Whether a bound block without a block entity is a valid idle form for this delegate.
-     * Most machines require a block entity; world-interaction machines may opt in after
-     * validating the concrete block at the bound position.
-     */
+    /** 通常要求绑定处存在方块实体。直接与世界交互的委托可在核实具体方块后放宽。 */
     default boolean acceptsMachineWithoutBlockEntity(@Nonnull ServerLevel level, @Nonnull BlockPos pos) {
         return false;
     }
 
-    /**
-     * Optional exact material requirements for one prepared flat batch.
-     * Returning a list means its counts already cover {@code executions}; the
-     * chain must not scale them a second time. Returning null preserves the
-     * legacy per-operation material contract.
-     */
+    /** 返回清单时，其数量已包含 {@code executions} 次，不得再次相乘；null 沿用按单次配方计算的契约。 */
     @Nullable
     default List<IngredientSpec> getFlatBatchRequiredMaterials(int executions) {
         return null;
@@ -243,22 +200,17 @@ public interface IBatchDelegate {
         return MaterialPlan.privateExtraction();
     }
 
-    /** Configure source preferences before this delegate's materials are reserved. */
+    /** 先设置材料来源偏好，再预留材料。 */
     default void configureMaterialReservation(@Nonnull ExtractionLedger ledger,
                                               @Nonnull ServerPlayer player) {
     }
 
-    /** Optional specific message when this delegate's material reservation fails. */
     @Nullable
     default Component materialReservationFailureMessage(@Nonnull ServerPlayer player) {
         return null;
     }
 
-    /**
-     * Return reusable materials that were intentionally left installed between
-     * operations. Called once after a standalone node or parallel worker group
-     * reaches successful terminal completion.
-     */
+    /** 独立节点或并行执行组成功结束后，仅归还一次留在机器内的可复用材料。 */
     default void releaseReusableMaterials(@Nonnull ServerPlayer player) {}
 
     /**
@@ -287,12 +239,7 @@ public interface IBatchDelegate {
         return stock.size() <= 1;
     }
 
-    /**
-     * Whether graph dispatch must call {@code startSingleOperation}
-     * with the delegate's private extraction ledger. This is required by
-     * machines that consume inputs across multiple internal runs and cannot
-     * safely accept one shared graph checkout.
-     */
+    /** 机器内部多轮取料且不能共享一次领料时，必须以委托自己的账本调用 {@code startSingleOperation}。 */
     default boolean requiresPrivateLedgerGraphDispatch() {
         return false;
     }
@@ -325,22 +272,17 @@ public interface IBatchDelegate {
         return BatchConcurrencyCapabilities.machineSlot();
     }
 
-    /** True when a FAILED observation happened after the operation consumed its inputs. */
+    /** 仅当观察到失败前本次操作已消耗输入时为真。 */
     default boolean failureConsumesInputs(@Nonnull MachineOperation.CraftObservation observation) {
         return false;
     }
 
-    /**
-     * Exact physical inputs removed during failure cleanup. A null result means
-     * the delegate has not implemented recovery accounting; an empty list means
-     * cleanup was audited and recovered nothing.
-     */
+    /** 返回失败清理实际移出的精确物料。null 表示委托未实现回收核算，空列表表示已核算且没有可回收物。 */
     @Nullable
     default List<ItemStack> failureRecoveredInputs() {
         return null;
     }
 
-    /** Optional translated reason for a terminal craft failure. */
     @Nullable
     default Component craftFailureMessage(@Nonnull MachineOperation.CraftObservation observation) {
         return null;
@@ -366,73 +308,46 @@ public interface IBatchDelegate {
     ) {
     }
 
-    /**
-     * Expected item production for external-extraction detection. Return null
-     * for entity, fluid, dynamic, or synchronous outputs that cannot be counted safely.
-     * Counts are matched by item type; physical output keeps its real runtime NBT.
-     */
+    /** 供外部取走产物的检测使用。实体、流体、动态或同步产物无法安全计数时返回 null；按物品类型核对数量，保留实际 NBT。 */
     @Nullable
     default ExpectedProduction getExpectedProduction() {
         return null;
     }
 
-    /**
-     * Whether graph output declarations describe physical item stacks that this
-     * operation must publish. Return {@code false} for recipes whose displayed
-     * result is only a UI handle for a world-state change, such as upgrading an
-     * already placed machine.
-     */
+    /** 产物声明用于描述需发布的实际物品。若界面只借物品表示世界状态变化（如升级已放置的机器），返回 false。 */
     default boolean publishesDeclaredGraphOutputs() {
         return true;
     }
 
-    /** Release resources acquired during preparation when this candidate is discarded. */
+    /** 候选被丢弃时，释放准备阶段获取的资源。 */
     default void releasePreparationResources() {
     }
 
-    /** The machine position this delegate is operating on. */
     @Nonnull
     BlockPos getMachinePos();
 
-    /**
-     * Physical machine position used for operation leases. A binding may point at
-     * a support block, such as a Botania catalyst below the actual Mana Pool.
-     */
+    /** 物理机器的操作租约坐标；绑定可能落在辅助方块而非机器本体，例如魔力池下方的催化器。 */
     default BlockPos getOperationMachinePos(@Nonnull BlockPos boundPos) {
         BlockPos machinePos = getMachinePos();
         return (machinePos == null ? boundPos : machinePos).immutable();
     }
 
-    /**
-     * The concrete output this craft produces, used by {@code CraftOutputInterceptor}
-     * to recognise the product the instant it drops as a world item entity.
-     * <p>
-     * Non-null only for delegates whose output spawns in the world (altar/crucible
-     * types) and therefore needs protecting from other mods' magnets. Machine-slot
-     * delegates leave this null and opt out of interception. Matching is by item
-     * type only, so a bare recipe result is fine even for dynamic-NBT outputs.
-     */
+    /** 只拦截机器生成到世界中的产物，以免被磁铁吸走。槽内产物返回 null；掉落物按物品类型匹配，模板无须带动态 NBT。 */
     @Nullable
     default ItemStack getExpectedOutput() {
         return null;
     }
 
     /**
-     * The world box where {@link #getExpectedOutput} is expected to drop. Only
-     * consulted when {@code getExpectedOutput()} is non-null. {@code AbstractBatchDelegate}
-     * defaults it to a tight box around {@link #getMachinePos()}; delegates whose
-     * output spawns at an offset (e.g. above the block) should override.
+     * 仅在 {@link #getExpectedOutput()} 非空时使用。
+     * 默认范围靠近机器中心；产物在偏移位置生成的委托应覆盖此方法。
      */
     @Nullable
     default AABB getOutputCaptureRegion() {
         return null;
     }
 
-    /**
-     * Whether capture regions from different machine origins may overlap.
-     * The interceptor assigns a newborn item to the nearest region. Keep this
-     * false unless the delegate's output position is tied to its machine.
-     */
+    /** 重叠范围由拦截器按最近机器分配新掉落物；仅在产物生成位置与机器固定相关时允许重叠。 */
     default boolean allowsOverlappingOutputCaptureOrigins() {
         return false;
     }

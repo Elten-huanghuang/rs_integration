@@ -1008,9 +1008,7 @@ public final class CraftPlanningApplicationService {
                 ? PlanningPreferences.empty() : preferences;
         if (QuestSubmissionTargetIds
                 .isQuestSubmission(recipeId)) {
-            // FTB quest targets are synthetic JEI entries. Their dedicated
-            // request already built the plan; never send them through the
-            // ordinary recipe resolver during repeat-count refreshes.
+            // 任务目标是 JEI 虚拟条目，已有专门的计划；刷新数量时不能走普通配方解析。
             RSIntegrationMod.debug("[RSI-Generic] Skipping synthetic FTB quest plan refresh: {}",
                     recipeId);
             return;
@@ -1057,10 +1055,7 @@ public final class CraftPlanningApplicationService {
             return;
         }
 
-        // FA ApplyModifierRecipe: if JEI provides a base item, build a full
-        // recursive plan so the player can see what materials are needed.
-        // Without a base item (e.g. manual /craft command), redirect to the
-        // smithing table GUI instead.
+        // 修饰配方需要 JEI 提供底材；未指定时打开锻造台让玩家选择。
         boolean faRecipe = OpenBoundMachineGuiPacket.isFaApplyModifier(recipe);
         if (faRecipe && (baseItem == null || baseItem.isEmpty())) {
             sink.error(PlanOutcome.NO_RECIPE,
@@ -1102,29 +1097,22 @@ public final class CraftPlanningApplicationService {
             return;
         }
 
-        // Determine ingredients, output, and mod type for both vanilla and mod recipes
         List<ScaledIngredientSpec> recipeSpecs;
         ItemStack targetOutput;
         ModType recipeModType = previewModType;
         CraftPlanStorageService.Context storageContext = null;
 
-        // Arcane Iterator per-level chain: when the player clicks a level-N enchant
-        // book (N>=2), the machine reaches it by leveling a book one step per craft
-        // (plain → I → ... → N). levelBooks[k] holds the book at level k+1; a non-null
-        // array here drives the target-step block to emit N chained PlanSteps so the
-        // plan tree shows the full leveling chain. Null for every other recipe.
+        // 奥术迭代器逐级升级；数组索引加一即附魔等级，用于生成逐级预览。
         ItemStack[] levelBooks = null;
         ItemStack selectedSmithingBase = ItemStack.EMPTY;
-        // Highest matching intermediate book already present in RS/player storage.
-        // Zero means the chain must start from a plain book.
+        // 0 表示库存没有匹配的附魔书，从空白书开始。
         int iteratorStartLevel = 0;
 
-        // Un-expanded ingredients for PlanStep display (avoids 64× icon spam).
+        // 配方卡每个槽只显示一个图标，不随批量展开。
         List<Ingredient> displayIngredients;
         List<DemandRole> displayInputRoles;
 
         if (faRecipe) {
-            // Build ingredient specs from FA recipe: template + baseItem + addition
             try {
                 Method getTemplate = recipe.getClass().getMethod("getTemplate");
                 Method getAddition = recipe.getClass().getMethod("getAddition");
@@ -1145,9 +1133,7 @@ public final class CraftPlanningApplicationService {
                 displayIngredients = perRecipe;
                 displayInputRoles = CraftIngredientPlanMath.nonEmptyInputRoles(specs);
                 recipeSpecs = CraftIngredientPlanMath.scaleIngredientSpecs(specs, repeatCount);
-                // Apply modifier to the JEI-provided base item so the plan
-                // shows the actual modified output (e.g. sword + eternal),
-                // not the unmodified base material.
+                // 预览显示应用修饰后的底材，而不是未加工的 JEI 底材。
                 targetOutput = baseItem.copy();
                 try {
                     Method getModifier = recipe.getClass().getMethod("getModifier");
@@ -1222,13 +1208,11 @@ public final class CraftPlanningApplicationService {
                 return;
             }
             if (cr instanceof ShapedRecipe) {
-                // Preserve empty slots for the shaped-grid renderer.
+                // 保留有形配方的空槽，供界面还原网格。
                 displayIngredients = raw;
                 displayInputRoles = CraftIngredientPlanMath.alignInputRoles(raw, extractedSpecs);
             } else {
-                // Some mod recipes implement CraftingRecipe for JEI integration but
-                // their handler supplies semantic inputs absent from getIngredients(),
-                // such as Goety's activation item or Botania's reagent.
+                // 有些模组仅为 JEI 实现 CraftingRecipe；激活物或试剂等实际用料由处理器补充。
                 displayIngredients = extractedSpecs.stream()
                         .filter(spec -> !spec.isEmpty())
                         .map(IngredientSpec::ingredient)
@@ -1319,16 +1303,7 @@ public final class CraftPlanningApplicationService {
                     player, recipe, dim, pos, recipeSpecs);
         }
 
-        // ── Arcane Iterator per-level chain detection ──
-        // All levels of one enchant share this recipeId and declare no static output,
-        // so tryGetResultItem above returned the level-I book. If the player clicked a
-        // higher level (Curse V), rebuild targetOutput to that level and record the
-        // book at every level 1..N so the target-step block can emit N chained steps
-        // (each level-k book crafted from the level-(k-1) book + one side set). This
-        // makes PlanTreeModel auto-nest the full leveling chain. Guards: WR must be
-        // present (buildEnchantedBookOutput returns EMPTY otherwise), the clicked stack
-        // must resolve to N>=2, and the recipe must actually be an enchant recipe
-        // (arcanum_lens etc. return EMPTY at level 1 → no chain).
+        // 奥术迭代器各附魔等级共用配方 ID，且无静态产物。点击高等级书时按实际等级重建目标和逐级产物，非附魔配方不展开。
         if (clickedOutput != null && !clickedOutput.isEmpty()
                 && recipe.getClass().getName().endsWith("ArcaneIteratorRecipe")) {
             int targetLevel = WRRecipeHandler.inferTargetLevel(recipe, clickedOutput);
@@ -1760,8 +1735,7 @@ public final class CraftPlanningApplicationService {
                     CraftPlanDecisionRules.summarizePureDemands(precomputedPlan.missing()),
                     precomputedPlan.expandedStates(),
                     precomputedPlan.backtracks(), precomputedPlan.memoHits());
-            // UNKNOWN means the planner did not prove feasibility. Its
-            // diagnostic trace is not an authoritative shortage report.
+            // 未证明可行性时，诊断轨迹不能当作缺料清单。
             sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,
                     baseItem, clickedOutput, planStorageReference, PlanGraphProjection.pendingRoots(recipeSpecs), available,
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
@@ -1817,10 +1791,7 @@ public final class CraftPlanningApplicationService {
                     PlanningProgressSnapshot.Phase.SPECIAL_RECIPE);
         }
 
-        // Arcane Iterator plans should start from the highest matching enchanted
-        // book the player already owns, rather than always rebuilding from a plain
-        // book. Use the NBT-aware availability snapshot so a different enchantment
-        // (or a different level) can never satisfy this shortcut.
+        // 优先用库存中等级最高且 NBT 匹配的书，其他附魔不能顶替。
         if (levelBooks != null) {
             for (int lvl = levelBooks.length - 1; lvl >= 1; lvl--) {
                 ItemStack wanted = levelBooks[lvl - 1];
@@ -1981,7 +1952,6 @@ public final class CraftPlanningApplicationService {
         boolean usedTypedResolver = selectedTypedResolver
                 && resolutionSteps != null && !resolutionSteps.isEmpty();
 
-        // ── OR debug: log resolution results ──
         RSIntegrationMod.debug("[RSI-OR] tryBuildPlan recipe={} typedResolver={} steps={} alts={}",
                 recipeId, usedTypedResolver,
                 resolutionSteps != null ? resolutionSteps.size() : -1,
@@ -2003,30 +1973,20 @@ public final class CraftPlanningApplicationService {
             throw new IllegalStateException("No crafting planner selected for " + recipeId);
         }
 
-        // Diagnostic: log stepId distribution before dedup
         Map<ResourceLocation, Integer> diagStepCounts = new LinkedHashMap<>();
         for (ResourceLocation id : stepIds) diagStepCounts.merge(id, 1, Integer::sum);
         RSIntegrationMod.debug("[RSI-plan] stepIds: total={} unique={} | {}",
                 stepIds.size(), diagStepCounts.size(), diagStepCounts);
 
-        // Build modType lookup from typed resolution results and recipe dimensions
-        // Pure planning intentionally projects only ordinary crafting recipes. Restore
-        // same-output machine recipes from the complete server index so the plan tree can
-        // offer a bound machine path even when crafting was selected as the primary path.
+        // 从完整目录补充同产物的机器路线，供计划树切换。
         Map<Item, List<RecipeIndex.Entry>> recipeIndex = RecipeIndex.get(player.serverLevel());
         if (resolutionSteps != null) {
             resolutionSteps = CraftDisplayMaterials.attachIndexedAlternatives(
                     resolutionSteps, recipeIndex, player.serverLevel().registryAccess());
         }
 
-        // Compute itemAvailable early — needed for ingredient matching in both
-        // PlanStep display and material calculation.
         Map<Item, Long> itemAvailable = aggregateAvailableItems(available);
-        // RecipeIndex for OR alternative material checks — allows alternatives
-        // whose ingredients are craftable (not just directly available).
-        // Display copy: decremented on each match so the same tag ingredient
-        // showing up N times doesn't pick the same item N times (e.g. 1 cherry
-        // + 1 acacia shown as 2 acacia when both are logs).
+        // 来源检查允许可递归合成的材料。展示时逐项扣减库存副本，避免多个标签槽重复选中同一份现货。
         Map<Item, Long> displayAvailable = new HashMap<>(itemAvailable);
 
         if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
@@ -2098,7 +2058,7 @@ public final class CraftPlanningApplicationService {
                 if (scr instanceof ShapedRecipe shaped) {
                     recipeW = shaped.getWidth();
                     recipeH = shaped.getHeight();
-                    // Preserve grid positions — include empty slots as ItemStack.EMPTY
+                    // 保留空槽占位以还原配方网格。
                     for (int inputIndex = 0; inputIndex < craftingIngredients.size(); inputIndex++) {
                         Ingredient ing = craftingIngredients.get(inputIndex);
                         if (ing.isEmpty()) {
@@ -2128,9 +2088,7 @@ public final class CraftPlanningApplicationService {
                     }
                 }
             } else {
-                // Multi-block recipe: use extractIngredientSpecs to preserve
-                // per-ingredient counts (extractIngredients drops counts and
-                // returns empty for wrappers like FaRitualWrapper).
+                // 多方块配方须保留每种材料的数量，祭坛等包装配方也不能退回原版提取。
                 var stepTarget = stepProvider == null ? null : stepProvider.freeze(stepRecipe, output);
                 List<IngredientSpec> modSpecs = stepTarget == null
                         ? RecipeIngredients.extractIngredientSpecs(stepRecipe) : stepTarget.terminalInputs();
@@ -2166,9 +2124,7 @@ public final class CraftPlanningApplicationService {
                 }
             }
 
-            // Extract alternatives from the resolver's own candidate analysis.
-            // Missing materials do not hide a route: choosing it triggers a new
-            // recursive plan that may craft those inputs.
+            // 缺现货不隐藏候选路线；用户选中后重新递归规划。
             List<ResourceLocation> alternatives = new ArrayList<>();
             List<String> alternativeModTypes = new ArrayList<>();
             ResolutionStep rs = mergedRs;
@@ -2183,12 +2139,7 @@ public final class CraftPlanningApplicationService {
                         RSIntegrationMod.debug("[RSI-OR]   alt {} NOT FOUND in recipe manager", altId);
                         continue;
                     }
-                    // Machine gating must match the resolver's own candidate check
-                    // (CandidateEngine.isMachineAvailable → hasBindingForRecipe).
-                    // hasBindingForRecipe compares the bound machine types against the
-                    // type recorded on the step, so the type must already be the concrete
-                    // one (vanilla_blast_furnace / vanilla_stonecutter), not the family
-                    // fallback vanilla_furnace that the vanilla handler declares.
+                    // 绑定匹配使用高炉、切石机等具体机器类型，不能使用处理器声明的通用熔炉类型。
                     boolean hasMachine = AltarBindingRegistry.hasBindingForRecipe(
                             player, altRecipe, ModType.byId(altMod));
                     boolean runtimeAvailable = CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, altRecipe);
@@ -2227,10 +2178,7 @@ public final class CraftPlanningApplicationService {
             }
         }
 
-        // ── Compute tree depths ────────────────────────────────────
-        // BFS depth assignment starting from target recipe ingredients.
-        // Also seed raw materials (leaf items not produced by any step) as depth 0
-        // so steps that consume them can propagate depth correctly.
+        // 从目标配方的输入广度遍历；原料叶子从第 0 层开始，供消费它们的步骤继续传播深度。
         Map<Item, Integer> depthByItem = new HashMap<>();
         for (ScaledIngredientSpec spec : recipeSpecs) {
             if (spec.isEmpty()) continue;
@@ -2246,13 +2194,12 @@ public final class CraftPlanningApplicationService {
                 if (!outputs.contains(it)) depthByItem.putIfAbsent(it, 0);
             }
         }
-        // Propagate depths: each step's output gets depth = max(its ingredient depths) + 1
         boolean changed = true;
         while (changed) {
             changed = false;
             for (int i = 0; i < steps.size(); i++) {
                 PlanStep step = steps.get(i);
-                if (step.depth() > 0) continue; // already assigned
+                if (step.depth() > 0) continue;
                 int maxIngredientDepth = -1;
                 for (ItemStack in : step.inputs()) {
                     Integer d = depthByItem.get(in.getItem());
@@ -2274,17 +2221,13 @@ public final class CraftPlanningApplicationService {
         int terminalIndex = steps.size();
         int firstStandalone = planGraph == null ? 0 : terminalIndex;
         // 图外的终端与额外阶段单列；已嵌入的终端从节点投影生成。
-        // Components, not Strings: a dedicated server cannot resolve rsi.* keys.
+        // 翻译键随响应发给客户端；专服不能解析客户端语言。
         List<Component> modWarnings = new ArrayList<>();
         if (timedOutMissingRoute) {
             modWarnings.add(Component.translatable("rsi.plan.failure.complexity_limit"));
         }
         boolean blockingPrerequisiteFailure = false;
-        // Items the plan's intermediate steps actually produce. When the target's
-        // ingredient is a tag with no member in stock (e.g. a wood-tag gun slot),
-        // the display representative should be whichever member the plan crafts
-        // (oak_log via the timber chain) so the target card matches the tree below,
-        // instead of the arbitrary first tag entry (dark_oak_log).
+        // 标签候选没有库存时，目标卡优先显示计划实际生产的材料。
         Set<Item> plannedOutputs = new HashSet<>();
         for (PlanStep s : steps) {
             if (!s.output().isEmpty()) plannedOutputs.add(s.output().getItem());
@@ -2294,9 +2237,7 @@ public final class CraftPlanningApplicationService {
             List<DemandRole> targetInputRoles = new ArrayList<>();
             int targetW = 0, targetH = 0;
             if (faRecipe || arsDynamic || dynamicTarget != null) {
-                // Contextual recipes use the already validated concrete input
-                // list so the target card shows the same NBT-bearing item that
-                // execution will extract.
+                // 目标卡显示已经校验过的具体 NBT，与扣料一致。
                 for (int inputIndex = 0; inputIndex < displayIngredients.size(); inputIndex++) {
                     Ingredient ing = displayIngredients.get(inputIndex);
                     if (ing.isEmpty()) continue;
@@ -2334,8 +2275,7 @@ public final class CraftPlanningApplicationService {
                     targetInputRoles.add(displayInputRoles.get(inputIndex));
                 }
             } else {
-                // Mod recipe: linear layout — re-read specs for per-ingredient counts
-                // (displayIngredients is no longer unrolled per-unit).
+                // 模组配方的线性展示不再按单件展开，须从配方规格读取每项数量。
                 List<IngredientSpec> targetSpecs = RecipeIngredients.extractIngredientSpecs(recipe);
                 targetSpecs = RecipeIngredients.applyPlanningIngredientContext(recipe, player, targetSpecs, inferMode);
                 targetSpecs = MaterialLocks.narrowSpecs(recipeId, targetSpecs, materialLocks);
@@ -2368,10 +2308,7 @@ public final class CraftPlanningApplicationService {
             int targetDepth = 0;
             for (PlanStep s : steps) targetDepth = Math.max(targetDepth, s.depth() + 1);
 
-            // Collect OR alternatives for the target recipe itself from RecipeIndex.
-            // Must check NBT so tacz:attachment variants (bracelet_zenith vs
-            // muzzle_brake_pioneer) aren't cross-contaminated — they share the
-            // same base Item but have different NBT and are different products.
+            // 查找目标配方的替代路线时必须匹配 NBT，同一物品类型的不同变体不能混用。
             List<ResourceLocation> targetAlts = new ArrayList<>();
             List<String> targetAltModTypes = new ArrayList<>();
             List<RecipeIndex.Entry> targetEntries = recipeIndex.get(planTargetOutput.getItem());
@@ -2391,13 +2328,7 @@ public final class CraftPlanningApplicationService {
                         if (!CraftDisplayMaterials.sameRecipeOutput(altOut, planTargetOutput)
                                 && !crownVariant) continue;
                     }
-                    // Gate by machine binding too — same rule the resolver and the
-                    // intermediate-step alternatives use (hasBindingForRecipe: vanilla
-                    // machines are always available, mod machines need a binding). Without
-                    // this the target offered recipes for unbound machines (cooking pot,
-                    // forge ritual, spirit crucible…) that the player can't actually run.
-                    // Selecting this branch performs a fresh recursive plan, so
-                    // current inventory must not decide whether the button exists.
+                    // 目标候选与中间步骤采用同一绑定规则。选中后会重新规划，当前库存不决定是否显示路线。
                     if (CraftExecutionPolicy.isSmithingRecipe(e.recipe())
                             || AltarBindingRegistry.hasBindingForRecipe(
                                     player, e.recipe(), e.modType())) {
@@ -2418,10 +2349,7 @@ public final class CraftPlanningApplicationService {
                 blockingPrerequisiteFailure |= warningResult.blocked();
             }
 
-            // Arcane Iterator per-level chain: rewrite the target step's center
-            // input (index 0, the plain book prepended by filterWRCrystal) to the
-            // level-(N-1) book, and snapshot the side materials so the synthesized
-            // lower-level steps below reuse the identical side set.
+            // 把目标步骤的中心槽换成前一级附魔书，低级步骤复用同一份辅料规格。
             List<ItemStack> iteratorSideDisplays = null;
             List<DemandRole> iteratorSideRoles = null;
             if (levelBooks != null && !targetInputs.isEmpty()) {
@@ -2441,9 +2369,7 @@ public final class CraftPlanningApplicationService {
                         cacheKey.embersInference(), null));
             }
 
-            // Emit only the still-required levels. If a matching level-S book is
-            // already available, it is a leaf input and the chain begins at S+1;
-            // otherwise S=0 and level I starts from a plain book.
+            // 库存中最高可用的低级书作为叶子，只展开尚缺的等级；没有低级书时从空白书起步。
             if (levelBooks != null && iteratorSideDisplays != null) {
                 for (int k = levelBooks.length - 1; k > iteratorStartLevel; k--) {
                     List<ItemStack> lvlInputs = new ArrayList<>();
@@ -2480,13 +2406,7 @@ public final class CraftPlanningApplicationService {
                     !terminalEmbedded && levelBooks == null ? terminalIndex : -1);
         }
 
-        // Compute material availability for ALL items in the plan.
-        // neededCounts: displayItem → how many needed (negative if produced > consumed)
-        // itemSource: displayItem → original Ingredient (may be a tag, for aggregate counting)
-        // Use a FRESH copy of itemAvailable — displayAvailable was already
-        // mutated by the step/target display pass above, and reusing it here
-        // causes matchBestAvailable fallback to return arbitrary items from
-        // the ingredient array, producing bizarre material requirements.
+        // 计算材料需求必须另取库存副本；展示过程已扣减原副本，复用会让标签材料退回任意候选。
         Map<Item, Long> matAvailable = new HashMap<>(itemAvailable);
         Map<Item, Long> neededCounts = new LinkedHashMap<>();
         Map<Item, Ingredient> itemSource = new HashMap<>();
@@ -2501,12 +2421,9 @@ public final class CraftPlanningApplicationService {
             }
         }
         for (PlanStep step : steps) {
-            // Target recipe: only subtract its output (inputs already counted
-            // in the recipe-spec loop above, don't double-count)
+            // 目标输入已从配方规格计入，这里只抵扣产物，避免重复计入输入。
             if (step.recipeId().equals(recipeId)) {
-                // A self-amplifying terminal needs one seed before its first
-                // execution. Its later outputs may feed later executions, but
-                // the final output cannot erase that startup requirement.
+                // 自增配方首次执行需要种料；后续产物可供下一次使用，最终产物不能抵销首轮需求。
                 if (!CraftExecutionPolicy.isSelfAmplifyingRecipe(recipe, player.serverLevel().registryAccess())) {
                     neededCounts.merge(step.output().getItem(), -step.totalOutputCount(),
                             SaturatingLongMath::signedAdd);
@@ -2538,16 +2455,14 @@ public final class CraftPlanningApplicationService {
                 }
             }
         }
-        // Subtract what intermediate steps produce (skip target — already done above).
+        // 目标产物已抵扣，此处仅处理此前步骤的产物。
         for (PlanStep step : steps) {
             if (step.recipeId().equals(recipeId)) continue;
             neededCounts.merge(step.output().getItem(), -step.totalOutputCount(),
                     SaturatingLongMath::signedAdd);
         }
 
-        // FA smithing: the target output shares the baseItem's Item type, so the
-        // target-output subtraction above canceled out the baseItem.  Add it back
-        // so the material panel shows the base item as a required material.
+        // 修饰锻造的产物与底材是同一物品类型，须补回被抵销的底材需求。
         if (faRecipe && baseItem != null && !baseItem.isEmpty()) {
             neededCounts.merge(baseItem.getItem(), (long) repeatCount,
                     SaturatingLongMath::signedAdd);
@@ -2669,8 +2584,7 @@ public final class CraftPlanningApplicationService {
         Set<String> boundMachineTypes = machineAvailability.boundMachineTypes();
         boolean missingExecutionMachineType = requiresExecutionBinding && recipeModType != null
                 && !boundMachineTypes.contains(recipeModType.id());
-        // A plan may still be displayed without a bound physical machine, but
-        // it must never be advertised as executable in that state.
+        // 缺少机器绑定时可以预览，但不能确认执行。
         if (missingExecutionBinding) feasible = false;
 
         if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
@@ -2679,13 +2593,10 @@ public final class CraftPlanningApplicationService {
                     recipeId, steps.size(), feasible, usedTypedResolver ? "typed" : "pure",
                     missing.size(), shortageCount);
         }
-        // Dedup missing items — the resolver may add the same ingredient
-        // name for every step that references it, producing an unreadable wall.
         List<String> dedupedMissing = missing.stream().distinct().toList();
 
         String targetName = ItemStackUtils.registryId(planTargetOutput);
 
-        // ── Embers Alchemy: lookup cached codes from prior inference ──
         EmbersPlanInfo embersInfo = EmbersPlanInfo.build(
                 player, recipe, planningEndpoint, recipeId,
                 recipeModType != null ? recipeModType.id() : null,
@@ -2870,7 +2781,7 @@ public final class CraftPlanningApplicationService {
                         || "crockpot".equals(step.modType().id())));
     }
 
-    /** Projects each physical stack once so broad and exact-NBT demands cannot reuse it. */
+    /** 每份实际库存只计一次，防止宽松需求与精确 NBT 需求重复占用。 */
     private static Map<ImmutableRecipeGraph.MaterialRef, Long> routingAvailability(
             Map<StackKey, Long> available) {
         return ImmutableRecipeGraphProjector.projectAvailability(available);

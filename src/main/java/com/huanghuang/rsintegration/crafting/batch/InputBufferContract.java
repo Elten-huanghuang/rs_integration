@@ -11,11 +11,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Stable multi-slot input and multi-port output capability declaration.
- *
- * <p>This describes a machine's physical layout, not an individual start. The
- * planner derives a concrete {@link InputBufferPlan} for each requested batch.
- * Legacy delegates return {@link #none()} and retain their existing start path.</p>
+ * 描述机器固定的输入槽和产物端口。每次派发另算 {@link InputBufferPlan}；
+ * 未接入的委托返回 {@link #none()}，沿用原发料路径。
  */
 public record InputBufferContract(
         int operationLimit,

@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Immutable physical layout for one input-buffer dispatch. */
 public record InputBufferPlan(
         int operations,
         List<InputSlot> inputs,
@@ -28,10 +27,7 @@ public record InputBufferPlan(
         return new InputBufferPlan(0, List.of(), List.of());
     }
 
-    /**
-     * Binds a planned physical layout to the exact stacks reserved by the
-     * chain. The caller must keep the stable input-entry ordering intact.
-     */
+    /** 把实际预留的堆叠绑定到发料槽位，调用者须保持材料条目顺序。 */
     public InputBufferPlan withResolvedInputs(List<ItemStack> resolved) {
         if (resolved == null || resolved.size() != inputs.size()) return none();
         List<InputSlot> bound = new ArrayList<>(inputs.size());
@@ -73,7 +69,7 @@ public record InputBufferPlan(
         return new InputBufferPlan(operations, bound, outputs);
     }
 
-    /** One physical input slot. The stack count is the amount placed before start. */
+    /** 槽位堆叠数量是启动前实际放入的数量。 */
     public record InputSlot(String entryId, int slot, ItemStack stack,
                             int perOperation, InputConsumption consumption) {
         public InputSlot {

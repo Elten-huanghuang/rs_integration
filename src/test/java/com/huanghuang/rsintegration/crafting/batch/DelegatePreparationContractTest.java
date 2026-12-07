@@ -90,29 +90,20 @@ class DelegatePreparationContractTest {
         assertEquals(binding, delegate.getOperationMachinePos(binding));
     }
 
-    /**
-     * A repeat terminal callback must not reach {@code clearMachineState}.
-     * It would be actively harmful rather than merely redundant: cleanup ends in
-     * {@code resetState()}, which clears {@code usingSharedLedger}, so a second
-     * pass would refund physical machine items that the chain ledger already
-     * covered — a dupe.
-     */
+    /** 清理后共享账本标记会重置；允许第二次结算就可能重复退款。 */
     @Test
     void repeatOnBatchFailedIsIgnored() {
         CountingDelegate delegate = new CountingDelegate();
 
-        // markTerminalCleanup is the gate recover consults; assert it
-        // directly so the test needs no Minecraft/logger bootstrap.
+        // 直接验证回收使用的防重入口，无须启动游戏和日志系统。
         assertTrue(delegate.claimTerminal(), "first settle must win");
         assertFalse(delegate.claimTerminal(), "second settle must be rejected");
         assertFalse(delegate.claimTerminal(), "third settle must be rejected");
     }
 
-    /** Machine-less delegate: recover routes to clearMissingMachineState. */
     private static class CountingDelegate extends AbstractBatchDelegate {
         int missingStateCleanups;
 
-        /** Exposes the protected exactly-once gate for assertion. */
         boolean claimTerminal() {
             return markTerminalCleanup();
         }
@@ -145,7 +136,7 @@ class DelegatePreparationContractTest {
             return OperationOutputSource.single(player -> ItemStack.EMPTY, outputContract());
         }
         @Override public void cleanup(ServerPlayer player) {}
-        // Non-null so recover does not short-circuit on the virtual-delegate path.
+        // 返回坐标，让回收走物理机器分支。
         @Override public BlockPos getMachinePos() { return BlockPos.ZERO; }
     }
 

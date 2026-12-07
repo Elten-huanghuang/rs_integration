@@ -7,7 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.util.List;
 
-/** Exact identity and quantity checks used before refunding physically placed inputs. */
+/** 实体输入退款前核对精确物品身份及数量。 */
 public final class PhysicalInputRecovery {
     private PhysicalInputRecovery() {}
 

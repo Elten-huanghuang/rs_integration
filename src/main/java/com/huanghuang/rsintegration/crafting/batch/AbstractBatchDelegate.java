@@ -32,24 +32,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/**
- * Shared base for all batch-craft delegates.
- *
- * <p>Provides template methods with lifecycle guards that subclasses must not override:</p>
- * <ul>
- *   <li>{@link #observe(ServerLevel)} — {@code final}, with {@code isLoaded} guard</li>
- *   <li>{@link #recover(ServerPlayer, String)} — {@code final}, with shared-ledger guard</li>
- * </ul>
- *
- * <p>Subclasses override the hook methods instead:</p>
- * <ul>
- *   <li>{@link #isMachineCraftFinished(ServerLevel, BlockEntity)} — completion check</li>
- *   <li>{@link #clearMachineState(BlockEntity, ServerPlayer)} — machine cleanup</li>
- * </ul>
- *
- * <p>{@link #warnOnce(String, String, Object...)} provides tick-safe rate-limited logging
- * via a {@link HashSet} of seen state keys, cleared on {@link #resetState()}.</p>
- */
+/** 机器委托的公共生命周期。子类通过完成检查和清理钩子接入，区块检查及失败结算由基类负责。 */
 public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOperation {
     @Override public MachineOperation machineOperation() { return this; }
 
@@ -82,54 +65,34 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     @Nullable
     protected MagicResourceTaskReservation magicResourceTaskReservation;
 
-    /**
-     * Set by the first terminal callback ({@code recover} or
-     * {@code cleanup}). Deliberately NOT cleared by {@link #resetState()}:
-     * a delegate instance owns exactly one operation, so the flag must outlive
-     * the state reset that its own cleanup performs.
-     */
+    /** 每个委托只负责一次操作；终结标记不能随本次清理重置。 */
     private boolean terminalCleanupDone;
-    /** True only when a loaded machine was actually given its failure cleanup hook. */
+    /** 只有已加载的机器确实执行过失败清理钩子，才置为真。 */
     private boolean physicalFailureCleanupCompleted;
     @Nullable
     private List<ItemStack> failureRecoveredInputs;
 
-    /**
-     * A forced-chunk ticket is owned by the delegate operation, not by the
-     * machine block entity. Keep its identity here so failure cleanup can
-     * release it even when the block entity disappeared.
-     */
+    /** 区块票据归本次操作所有。即使方块实体消失，失败清理仍需用保存的身份释放票据。 */
     @Nullable
     private ServerLevel forcedChunkLevel;
     @Nullable
     private BlockPos forcedChunkOwner;
     private boolean machineChunkForced;
 
-    /** The dimension the target machine lives in. Set by {@link #validateAndInit}. */
     @Nullable
     protected ResourceLocation machineDim;
 
-    /** Fallback server reference for dimension resolution when player is offline. */
+    /** 玩家离线时用此服务端引用解析机器所在维度。 */
     @Nullable
     protected MinecraftServer machineServer;
 
-    /**
-     * The concrete output the player asked for, captured from the JEI ghost
-     * output slot at click time and threaded through the async chain. Non-null
-     * only when the client supplied it. Lets a delegate distinguish between
-     * outputs that share one recipe id but differ by NBT — e.g. WR arcane
-     * iterator "Curse II" vs "Curse I" both resolve to the same recipe.
-     */
+    /** 玩家在 JEI 点击的具体产物，用于区分共用配方 ID 的不同 NBT 结果；客户端未传时为 null。 */
     @Nullable
     protected ItemStack targetOutput;
 
     private final Set<String> seenWarnStates = new HashSet<>();
 
-    /**
-     * Rate-limited warning — each distinct {@code state} key is logged at most once
-     * per batch lifecycle. The set is cleared in {@link #resetState()}.
-     * Safe against alternating error states (e.g. A→B→A won't re-log A).
-     */
+    /** 每个状态键在一次批处理内最多告警一次，即使多个错误交替出现。 */
     protected void warnOnce(String state, String format, Object... args) {
         if (seenWarnStates.add(state)) {
             RSIntegrationMod.LOGGER.warn(format, args);
@@ -196,8 +159,6 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return startSingleOperation(player);
     }
 
-    // ── Template methods (final — subclasses override hooks instead) ──
-
     @Nonnull
     @Override
     public final CraftObservation observe(@Nonnull ServerLevel playerLevel) {
@@ -218,18 +179,16 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return observed != null ? observed : new CraftObservation(phase);
     }
 
-    /** Machine-specific observation when normal operation removes or replaces the block entity. */
+    /** 用于运行时会移除或替换方块实体的机器。 */
     @Nonnull
     protected CraftObservation observeMissingMachineCraft(@Nonnull ServerLevel level, @Nonnull BlockPos pos) {
         return failObservation("machine block entity missing");
     }
 
-    /** Machine-specific phase observation. New slot delegates should override. */
+    /** 按槽位跟踪加工阶段的委托应覆盖此钩子。 */
     @Nonnull
     protected CraftObservation observeMachineCraft(@Nonnull ServerLevel level, @Nonnull BlockEntity be) {
-        // The first observation only establishes that the machine was seen after
-        // placement. This prevents a pre-existing output or an already-empty input
-        // slot from completing a craft before it has entered WORKING.
+        // 发料后首次观察只确认机器出现，避免旧产物或已空的输入槽在进入工作阶段前被判为完成。
         if (phase == CraftPhase.WAITING_FOR_START) {
             phase = CraftPhase.WORKING;
             return new CraftObservation(phase);
@@ -262,33 +221,18 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return new CraftObservation(phase, detail);
     }
 
-    /**
-     * Machine-specific completion check. Called by {@link #observe(ServerLevel)}
-     * after the chunk-load and null/removed guards. Both {@code level} and {@code be}
-     * are guaranteed non-null and loaded.
-     */
+    /** 调用时区块已加载，方块实体存在且未被移除。 */
     protected boolean isMachineCraftFinished(@Nonnull ServerLevel level, @Nonnull BlockEntity be) {
         return false;
     }
 
     /**
-     * Batch-failure handler.
-     * Subclasses must NOT override this; override {@link #clearMachineState} instead.
-     * When {@code player} is null (offline), resolves the machine level via
-     * {@link #machineServer} and drops refund items in-world.
-     * <p>
-     * Always calls {@link #clearMachineState} even for shared-ledger delegates:
-     * the chain's abort refunds the ledger, but the physical items on the machine
-     * still need to be removed. The {@code clearMachineState} implementations
-     * already guard against double-refund via {@code usingSharedLedger} /
-     * {@code refundToRS} checks.
+     * 玩家离线时，按机器所在维度把退款掉在世界中。
+     * 链路账本负责退款；委托仍须清理机器中的实体物料，并避免二次退款。
      */
     @Override
     public final void recover(@Nullable ServerPlayer player, String reason) {
-        // Exactly-once. A second call would be actively harmful, not merely
-        // redundant: clearMachineState ends in resetState(), which clears
-        // usingSharedLedger, so the repeat would see the shared-ledger guard
-        // disarmed and refund physical items the chain ledger already covered.
+        // 清理会重置共享账本标记，重复调用会再次退还链路已覆盖的实体物料。
         if (!markTerminalCleanup()) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-Delegate] {} received a repeat terminal callback (recover: {}); ignoring. "
@@ -301,8 +245,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         try {
             releasePreparationResources();
             BlockPos pos = getMachinePos();
-            // Virtual delegates may still own transient output or preparation state.
-            // Their hook must not claim ownership of the outer transaction ledger.
+            // 虚拟委托也可能持有临时产物或准备状态，但清理钩子不能接管外层账本。
             if (pos == null) {
                 clearVirtualState(player);
                 return;
@@ -336,12 +279,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         }
     }
 
-    /**
-     * Resolve the {@link ServerLevel} where the target machine lives.
-     * Falls back to the player's current level when {@link #machineDim} is not set
-     * (e.g. virtual delegates like Market that have no physical machine).
-     * When {@code playerLevel} is null (player offline), uses {@link #machineServer}.
-     */
+    /** 优先使用机器所在维度。无物理机器时用玩家维度；玩家离线时用保存的服务端解析。 */
     protected ServerLevel resolveMachineLevel(@Nullable ServerLevel playerLevel) {
         if (machineDim == null) return playerLevel;
         try {
@@ -360,18 +298,15 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         }
     }
 
-    /** Convenience overload: resolve machine level from a player reference. */
     protected ServerLevel resolveMachineLevel(@Nullable ServerPlayer player) {
         return resolveMachineLevel(player != null ? player.serverLevel() : null);
     }
 
-    /** Exposed for {@code ParallelCraftGroup} and chain-level dimension resolution. */
     @Nullable
     public ResourceLocation getMachineDim() {
         return machineDim;
     }
 
-    /** Mark this delegate as using the chain-owned committed ledger. */
     public final void useSharedLedger(@Nonnull ExtractionLedger sharedLedger) {
         this.sharedLedger = sharedLedger;
         CraftStorageEndpoint selected = sharedLedger.storageEndpoint();
@@ -381,7 +316,6 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
 
     protected void onStorageEndpointChanged() {}
 
-    /** Attach the chain-selected storage backend before private-ledger starts. */
     public final void setStorageEndpoint(@Nullable CraftStorageEndpoint endpoint) {
         if (storageEndpoint != endpoint) onStorageEndpointChanged();
         this.storageEndpoint = endpoint;
@@ -396,7 +330,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         setStorageEndpoint(Objects.requireNonNull(resolver, "resolver").get());
     }
 
-    /** Attach the recursion-wide shared magic reservation to this physical node. */
+    /** 复用整条递归链的魔力预留。 */
     public void setMagicResourceTaskReservation(
             @Nullable MagicResourceTaskReservation reservation) {
         this.magicResourceTaskReservation = reservation;
@@ -407,37 +341,21 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return magicResourceTaskReservation;
     }
 
-    /** Called by the chain after {@link #validateAndInit} succeeds. */
     public void setMachineDim(@Nonnull ResourceLocation dim) {
         this.machineDim = dim;
     }
 
-    /** Fallback server for dimension resolution when the player is offline. */
     public void setMachineServer(@Nonnull MinecraftServer server) {
         this.machineServer = server;
     }
 
-    /**
-     * Default capture box for the output interceptor: a tight cube around the
-     * machine centre. The interceptor now uses position-only matching + newborn
-     * filtering ({@code tickCount == 0}), so false captures are naturally rare;
-     * the AABB just needs to cover the machine's typical output spawn point.
-     * Delegates whose output drops at a known offset (e.g. TLM altar 2 blocks
-     * up) should override this with a precise box.
-     * <p>
-     * Returns null for virtual delegates with no physical machine.
-     */
+    /** 默认捕获范围是机器中心附近。拦截器按位置匹配新生成的掉落物；有固定产物偏移的机器应覆盖此范围。虚拟委托返回 null。 */
     @Override
     public AABB getOutputCaptureRegion() {
         BlockPos pos = getMachinePos();
         return pos == null ? null : new AABB(pos).inflate(1.5);
     }
 
-    /**
-     * Set the concrete output the player asked for (from the JEI ghost slot).
-     * Called by the chain after {@link #validateAndInit} succeeds, mirroring
-     * {@link #setMachineDim}. Delegates that don't need it simply ignore it.
-     */
     public void setTargetOutput(@Nullable ItemStack target) {
         this.targetOutput = target != null && !target.isEmpty() ? target.copy() : null;
     }
@@ -448,30 +366,19 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         // 旧执行器只支持物品目标，需要流体目标的适配器自行覆盖。
     }
 
-    /** The concrete output the player asked for, or null if none was supplied. */
     @Nullable
     public ItemStack getTargetOutput() {
         return targetOutput;
     }
 
-    /**
-     * Machine-specific cleanup. Called by {@link #recover(ServerPlayer, String)}
-     * after the shared-ledger and chunk-load guards.
-     */
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        // no-op; subclasses with inventory-based machines should override
     }
 
-    /**
-     * Whether failure cleanup recovered or invalidated every physical input that
-     * the shared ledger would refund. Inventory delegates should return false
-     * when an expected input disappeared before cleanup.
-     */
+    /** 判断本次清理是否已回收或作废共享账本将退款的所有实体输入。槽内缺少预期材料时应返回 false。 */
     protected boolean isFailureRefundSafe() {
         return false;
     }
 
-    /** Record the exact stacks physically removed by an audited cleanup hook. */
     protected final void recordFailureRecoveredInputs(
             @Nonnull List<ItemStack> recovered) {
         ArrayList<ItemStack> copy = new ArrayList<>();
@@ -500,7 +407,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return failureRecoveredInputs;
     }
 
-    /** Release delegate-owned state when the prepared block entity no longer exists. */
+    /** 已准备的方块实体消失时，释放委托自身持有的状态。 */
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
     }
 
@@ -512,44 +419,30 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
     }
 
-    /** Clear delegate-local transient state when there is no physical machine to clean. */
     protected void clearVirtualState(@Nullable ServerPlayer player) {
     }
 
-    // ── Shared state lifecycle ─────────────────────────────────────
-
-    /**
-     * Marks this delegate's operation as terminally settled and reports whether
-     * the caller is the first to do so.
-     *
-     * <p>{@code recover} is guarded centrally because it is {@code final}.
-     * {@code cleanup} is implemented per subclass, so a subclass whose
-     * completion path is not naturally idempotent should gate on this:
-     * {@code if (!markTerminalCleanup()) return;}</p>
-     */
+    /** 尝试标记首次结算。失败回收由基类统一防重；成功清理若非幂等，子类也须先调用此方法。 */
     protected final boolean markTerminalCleanup() {
         if (terminalCleanupDone) return false;
         terminalCleanupDone = true;
         return true;
     }
 
-    /** True once a terminal callback has run for this operation. */
     protected final boolean isTerminalCleanupDone() {
         return terminalCleanupDone;
     }
 
-    /** Returns the storage boundary for this delegate. */
     @Nullable
     protected final CraftStorageEndpoint storageEndpoint() {
         return storageEndpoint;
     }
 
-    /** True when this operation has a selected backend, RS or otherwise. */
     protected final boolean hasStorageAccess() {
         return storageEndpoint() != null;
     }
 
-    /** Insert into the selected storage backend and return any remainder. */
+    /** 返回插入后剩余的物品。 */
     @Nonnull
     protected final ItemStack insertIntoStorage(
             @Nullable ServerPlayer player,
@@ -567,7 +460,6 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         if (!leftover.isEmpty() && player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
     }
 
-    /** Extract an exact item count through the selected storage backend. */
     @Nonnull
     protected final ItemStack extractExactFromStorage(
             @Nullable ServerPlayer player,
@@ -589,20 +481,12 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return combined;
     }
 
-    /**
-     * Whether failure cleanup reached a loaded machine and ran its inventory
-     * cleanup hook. Graph execution uses this to distinguish recoverable
-     * in-machine inputs from items that may still be inside an unavailable block.
-     */
+    /** 用于区分已执行库存清理和区块不可用；后者的材料可能仍留在机器里。 */
     public final boolean physicalFailureCleanupCompleted() {
         return physicalFailureCleanupCompleted;
     }
 
-    /**
-     * Acquire or release this operation's machine chunk ticket. Repeated calls
-     * are idempotent, and release uses the exact level/owner captured at
-     * acquisition time rather than mutable subclass fields.
-     */
+    /** 重复获取或释放均幂等；释放使用获取时记录的维度和所有者。 */
     protected final void forceMachineChunk(@Nullable ServerLevel level,
                                            @Nullable BlockPos owner,
                                            boolean load) {
@@ -617,8 +501,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
             if (machineChunkForced) return;
         }
 
-        // Never use a Forge ticket to revive an unloaded target. A ticket may
-        // only keep an already-loaded machine chunk resident after start.
+        // 票据只能维持已加载的机器区块，不得用它唤醒尚未加载的区块。
         if (!level.hasChunkAt(owner)) return;
         if (ForcedChunkTicketManager.retain(level, owner)) {
             forcedChunkLevel = level;
@@ -627,7 +510,6 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         }
     }
 
-    /** Release the exact ticket acquired by {@link #forceMachineChunk}. */
     protected final void releaseMachineChunk() {
         if (!machineChunkForced) return;
         ServerLevel level = forcedChunkLevel;
@@ -686,7 +568,6 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
         return recipeType.cast(recipe);
     }
 
-    /** Call at end of recover and cleanup — resets all shared state. */
     protected void resetState() {
         releaseMachineChunk();
         if (ledger != null) {

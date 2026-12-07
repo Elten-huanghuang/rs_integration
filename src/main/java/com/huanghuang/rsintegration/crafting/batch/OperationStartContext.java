@@ -15,10 +15,8 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
 /**
- * Structured handoff from the chain-owned reservation to a delegate start.
- *
- * <p>Existing delegates are reached through {@link IBatchDelegate#start}
- * while new delegates can consume the stable material and slot identities directly.</p>
+ * 将链路已预留的材料与槽位身份交给委托。旧委托仍从 {@link IBatchDelegate
+ * start} 接入。
  */
 public record OperationStartContext(
         ServerPlayer player,
@@ -125,7 +123,7 @@ public record OperationStartContext(
                 plan, reserved, buffer, null);
     }
 
-    /** Unified outer-group handoff for an operation-major material matrix. */
+    /** 材料矩阵先按操作次序，再按该次操作的材料条目排列。 */
     public static OperationStartContext repeatedChainReserved(
             ServerPlayer player, ExtractionLedger ledger, MaterialPlan perOperationPlan,
             int operations, List<ItemStack> flatMaterials) {
@@ -134,7 +132,7 @@ public record OperationStartContext(
                 new RepeatedOperationPlan(perOperationPlan, operations, flatMaterials));
     }
 
-    /** Unified start context for delegates that intentionally acquire their own materials. */
+    /** 用于由委托自行取料的启动方式。 */
     public static OperationStartContext delegateExtracted(
             ServerPlayer player, ExtractionLedger ledger) {
         return new OperationStartContext(player, ledger, MaterialOwnership.DELEGATE_EXTRACTED,

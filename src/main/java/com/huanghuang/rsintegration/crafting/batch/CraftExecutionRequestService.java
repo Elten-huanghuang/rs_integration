@@ -150,7 +150,6 @@ final class CraftExecutionRequestService {
     private record DirectReservationCheck(boolean available, String missingMaterial,
                                           String nbtMode) {}
 
-    /** Budget for the typed live-object resolver. */
     private static int typedResolverBudgetMs() {
         try {
             return typedResolverBudgetMs(
@@ -462,8 +461,7 @@ final class CraftExecutionRequestService {
         }
         ModType modType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
 
-        // FA ApplyModifierRecipe: no fixed base item, so auto-crafting is impossible.
-        // Redirect to opening the smithing table GUI with template & addition pre-filled.
+        // 禁忌与奥秘的修饰配方没有固定底材，转到锻造台让玩家选择。
         if (OpenBoundMachineGuiPacket.isFaApplyModifier(recipe)) {
             OpenBoundMachineGuiPacket.openSmithingForFaModifier(player, recipeId, baseItem);
             return;
@@ -513,7 +511,6 @@ final class CraftExecutionRequestService {
             specs = SmithingRecipeHandler.requireExactBase(smithingRecipe, specs, baseItem);
         }
 
-        // Group non-empty ingredients by item type with total count
         Map<String, IngredientNeed> grouped = new LinkedHashMap<>();
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty()) continue;
@@ -532,10 +529,7 @@ final class CraftExecutionRequestService {
                 && CraftExecutionPolicy.requiresBoundMachine(recipe, modType)
                 && !CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, modType)) {
             CraftMachineBindingSupport.logBindingRejection("execute-entry", player, recipe, modType, dim, pos);
-            // A wrapped smithing recipe can still reach this guard if a
-            // third-party classifier misses it. Keep the binding failure
-            // user-facing instead of dereferencing a nullable type while
-            // constructing the error message.
+            // 第三方分类器可能漏掉包装过的锻造配方；报告绑定失败时不能解引用为空的机器类型。
             String bindingTypeId = modType != null
                     ? modType.id()
                     : CraftExecutionPolicy.isSmithingRecipe(recipe) ? "smithing" : "unknown";
@@ -552,11 +546,7 @@ final class CraftExecutionRequestService {
                 return;
             }
         }
-        // Input storage and output destination are independent. Even when the
-        // result is sent to the player's inventory, ingredients may still be
-        // reserved from the resolved RS/backend network.
-        // RS is an optional storage backend. Standalone inventory crafting must
-        // never link or invoke its NetworkItem classes when RS is absent.
+        // 入料后端与产物去向独立。即使产物进背包，也可从选定后端预留材料；未安装 RS 时，背包路径不得触及其类型。
         CraftStorageEndpoint storageEndpoint;
         StorageReference selectedStorageReference = storageReference;
         if (storageReference != null) {
@@ -586,15 +576,7 @@ final class CraftExecutionRequestService {
                 storageEndpoint == null ? "none" : storageEndpoint.session().reference().backendId(),
                 selectedStorageReference == null ? "default" : selectedStorageReference,
                 outputDestination);
-        // The preview snapshot is fingerprinted with the canonical selected
-        // backend reference.  Execution may arrive with a legacy/null packet
-        // reference, so validate against the endpoint actually selected above
-        // or the cache will be rejected on every confirmation.
-
-        // Auto-select a bound machine for mod recipes when dim/pos are not
-        // explicitly provided (e.g. triggered from RS terminal instead of
-        // a specific machine's JEI page).  Without this, mod recipes fall
-        // bypass the machine entirely and may fail or give results for free.
+        // 从终端发来的请求可能没指定坐标；先找已绑定的机器，再建立执行图。
         ResourceLocation effectiveDim = dim;
         BlockPos effectivePos = pos;
         if ((effectiveDim == null || effectivePos == null) && modType != null && modType.isVirtual()) {
@@ -652,9 +634,7 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        // Explicit preparation mode is deliberately handled before every
-        // terminal/direct-extraction path. It resolves only the terminal's
-        // input graph, so the requested recipe can never be executed here.
+        // 备料只提交输入图，必须在任何会执行终端配方的分支前结束。
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
                 CraftChatNotifier.sendError(player, Component.translatable(
@@ -715,13 +695,7 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        // Smithing is authorized by its bound table above, then dispatched by its
-        // own terminal block below (it is deliberately excluded here). Physical
-        // machines and logical virtual recipes both need their typed terminal
-        // delegate: the latter have no block, but may still depend on recursively
-        // crafted inputs (for example Malum void favor consuming a craftable relic).
-        // The auto-crafting flag controls intermediate resolution, not whether
-        // the terminal must still be represented by a typed graph node.
+        // 锻造台有独立入口。实体机器和虚拟配方都要保留对应的终端委托，关闭补料也一样。
         if (CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, modType)
                 && effectiveDim != null && effectivePos != null
                 && modType != ModType.byId("smithing")) {
@@ -731,18 +705,10 @@ final class CraftExecutionRequestService {
                     executionSpecs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
                     if (executionSpecs == null) return;
                 }
-                // The terminal executes repeatCount times, so its input DAG must
-                // cover the complete batch so every terminal run has a planned
-                // material allocation.
                 ItemStack recipeOutput = arsDynamic
                         ? ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput)
                         : ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
                 recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(modType, recipeOutput);
-                // Physical machine recipes used to ignore the preview DAG and
-                // always re-enter the bounded server-thread resolver. Reuse
-                // the authoritative graph when it is still valid; the final
-                // machine node remains typed, so Goety/Ars/etc. still execute
-                // through their normal delegates.
                 List<ScaledIngredientSpec> graphSpecs =
                         CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
                         recipe, executionSpecs, recipeOutput, repeatCount);
@@ -758,8 +724,7 @@ final class CraftExecutionRequestService {
                 logExecutionAvailability(recipeId, avail);
                 var activeRoot = new ActiveRootRecipe(recipeId, recipeOutput,
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
-                // Physical recipes are fully represented by immutable values.
-                // Queue dependency planning before the bounded typed resolver.
+                // 可冻结的配方先尝试后台规划，其余保留兼容求解。
                 boolean physicalPureQueued = false;
                 if (!graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()) {
                     physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
@@ -849,10 +814,7 @@ final class CraftExecutionRequestService {
             }
         }
 
-        // Pre-resolve: if intermediate steps are needed, execute them
-        // Pure crafting-table recursion can run from the player's inventory
-        // without an RS network. Machine-backed candidates still require a
-        // network and are filtered by the resolver as usual.
+        // 纯工作台递归可只用背包；机器候选仍由解析器按网络可用性过滤。
         if (RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get()
                 && recipe instanceof CraftingRecipe cr
                 && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
@@ -920,9 +882,7 @@ final class CraftExecutionRequestService {
             }
         }
 
-        // Unified resolution pass: use the same resolver as tryBuildPlan so the
-        // execute path sees the same recipe chain the preview showed. Only for
-        // CraftingRecipe (the typed resolver works with shaped/shapeless ingredients).
+        // 工作台共用预览的解析路径，避免执行选出另一条配方链。
         if (recipe instanceof CraftingRecipe cr2
                 && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
                 && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
@@ -987,7 +947,7 @@ final class CraftExecutionRequestService {
                     return;
                 }
             }
-            // planSteps=0 with missing=[] means everything is directly available; not a failure
+            // 无中间步骤且无缺料，表示现货已经足够。
             if (!missingCheck.isEmpty()) {
                 if (FAILURE_LOG_SAMPLER.allow("resolve:" + recipeId)) {
                     RSIntegrationMod.LOGGER.warn("[RSI-Generic] Unified resolver failed for {}: planSteps={} missing={}",
@@ -1001,9 +961,7 @@ final class CraftExecutionRequestService {
             RSIntegrationMod.debug("[RSI-Generic] Unified resolver: nothing to resolve for {}", recipeId);
         }
 
-        // Guard: physical machine recipes REQUIRE a bound machine before any
-        // terminal graph is built. Executing them without the machine would
-        // consume items without actually running the machine crafting.
+        // 物理机器配方必须先确认绑定，再建终端执行图，防止未运行机器就扣掉材料。
         if (CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
                 && (effectiveDim == null || effectivePos == null)) {
             CraftMachineBindingSupport.logBindingRejection("execute-context", player, recipe, modType,
@@ -1020,9 +978,7 @@ final class CraftExecutionRequestService {
                     player.blockPosition(), modType);
         }
 
-        // Resolve intermediate crafting steps for smithing recipes.
-        // Smithing skips the CraftingRecipe-only paths above, so intermediates
-        // (e.g. diamond from diamond block) would not be crafted otherwise.
+        // 锻造不走上面的工作台解析，因此在这里单独规划中间材料。
         // 没有存储端点时也必须继续：绑定锻造台后直接从背包锻造是合法路径，
         // 只有递归出现实体机器步骤时才需要网络（下方按需报 network_unavailable）。
         if (modType == ModType.byId("smithing")) {

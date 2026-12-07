@@ -90,12 +90,11 @@ public final class GoetyRSModule implements IModIntegration {
                 "goety", ModType.byId("goety_cursed_infuser"), RSIntegrationConfig.ENABLE_GOETY,
                 CURSED_INFUSER_BLOCK_CLASSES, CURSED_INFUSER_BLOCK_IDS,
                 "goety_cursed_infuser", false));
-        // NecroBrazier is an in-world ritual block, no container GUI.
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 "goety", ModType.byId(BRAZIER_TYPE_ID), RSIntegrationConfig.ENABLE_GOETY, List.of(
                 "com.Polarice3.Goety.common.blocks.NecroBrazierBlock"
         ), "goety", false));
-        // Dark Altar is in-world interaction (place items on top, wand-trigger), no container GUI.
+        // 黑暗祭坛在世界中摆料并用法杖触发，无容器界面。
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 "goety", ModType.byId("goety"), RSIntegrationConfig.ENABLE_GOETY, List.of(
                 "com.Polarice3.Goety.common.blocks.DarkAltarBlock"
@@ -130,7 +129,6 @@ public final class GoetyRSModule implements IModIntegration {
 
     @Override
     public void registerNetworkPackets() {
-        // Material status packets are registered by the common crafting channel.
     }
 
     @Override
@@ -139,14 +137,11 @@ public final class GoetyRSModule implements IModIntegration {
     }
 
     public void onJeiRuntimeAvailable(IJeiRuntime jeiRuntime) {
-        // no-op: Goety does not require JEI runtime integration
     }
 
     public void onJeiRuntimeUnavailable() {
-        // Common recipe availability is cleared by the client lifecycle.
     }
 
     public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
-        // no-op: Goety does not use recipe transfer handlers
     }
 }

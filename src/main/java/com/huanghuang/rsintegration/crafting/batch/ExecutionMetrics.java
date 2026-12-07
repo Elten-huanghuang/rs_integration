@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
-/** Bounded telemetry for completed recursive graph execution plans. */
+/** 记录已结算执行图的指标，限制留存数量。 */
 public final class ExecutionMetrics {
     public enum Reason {
         GRAPH_PLAN

@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Bounded inventory-aware check that pure planning covers the requested demand tree. */
+/** 按库存和预算判断当前纯图能否覆盖需求树。 */
 public final class PureDemandTreeInspector {
     private static final int LARGE_ALTERNATIVE_THRESHOLD = 16;
 
@@ -123,8 +123,7 @@ public final class PureDemandTreeInspector {
                 targetCoverage = coverage;
                 break;
             }
-            // Target inputs are AND branches. Keep inspecting after a raw shortage so a later
-            // typed-only dependency cannot be hidden by ingredient order.
+            // 材料都要满足。发现缺料仍检查其余输入，避免漏报仅能用兼容求解的分支。
             if (coverage == Coverage.UNPROJECTED_DEPENDENCY) {
                 targetCoverage = coverage;
             } else if (coverage == Coverage.MISSING_MATERIALS
@@ -180,11 +179,7 @@ public final class PureDemandTreeInspector {
             return status == Status.COMPLETE || status == Status.MISSING_MATERIALS;
         }
 
-        /**
-         * Whether the immutable graph is safe to hand to the background planner.
-         * NODE_LIMIT means this inexpensive routing probe stopped conservatively;
-         * it does not mean that typed/main-thread recipe semantics are required.
-         */
+        /** 探针达到节点上限不代表需要主线程兼容求解。 */
         public boolean backgroundCompatible() {
             return pureCompatible() || status == Status.NODE_LIMIT;
         }
@@ -529,7 +524,7 @@ public final class PureDemandTreeInspector {
                     .allMatch(material -> reusableCatalystOutputIds.contains(material.itemId()));
         }
 
-        /** Mutable inventory with rollback checkpoints; keys and item buckets are immutable. */
+        /** 库存可按检查点回滚，物品键和分组保持不可变。 */
         private static final class Ledger {
             private record Change(MaterialRef material, long previousCount) {}
             private record Mark(int stockChanges, int steps) {}

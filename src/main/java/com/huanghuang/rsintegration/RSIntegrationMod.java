@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapRecipeResolver;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
-// Campfire (no GUI)
 import com.huanghuang.rsintegration.mods.sophisticatedbackpacks.SophisticatedBackpacksItems;
 import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -148,12 +147,10 @@ import com.huanghuang.rsintegration.feature.villager.tradelock.VillagerTradeLock
 import com.huanghuang.rsintegration.feature.villager.tradelock.VillagerTradeLockSnapshotPacket;
 import com.huanghuang.rsintegration.api.RSIIntegrationApi;
 import com.huanghuang.rsintegration.api.RSIIntegrationServices;
-            // Stonecutter
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-            // Anvil (JEI-only, opens remote GUI)
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMenus;
@@ -234,18 +231,16 @@ public final class RSIntegrationMod {
     /** 魔法资源到存储后端的路由；内置后端在 onCommonSetup 里注册。 */
     public static final MagicResourceRouter MAGIC_ROUTER = new MagicResourceRouter();
 
-    // Cached to avoid a ConfigValue lookup on every diagnostic call.
+    // 缓存诊断开关，避免每条日志重复读取配置。
     private static volatile boolean verboseLogging;
 
     public static void refreshConfigCache() {
         verboseLogging = RSIntegrationConfig.DIAGNOSTIC_VERBOSE_LOGGING.get();
-        // Most legacy call sites use LOGGER.debug directly. Keep the logger
-        // itself at INFO unless diagnostics are explicitly enabled so those
-        // calls cannot flood debug.log while this migration is in progress.
+        // 未启用诊断时保持 INFO，避免尚未迁移的直接 debug 调用刷满日志。
         Configurator.setLevel(LOGGER.getName(), verboseLogging ? Level.DEBUG : Level.INFO);
     }
 
-    /** Emits only when diagnostic verbose logging is enabled in config. */
+    /** 仅当诊断详细日志已启用时输出。 */
     public static void debug(String format, Object... args) {
         if (verboseLogging) {
             LOGGER.debug(format, args);
@@ -393,7 +388,7 @@ public final class RSIntegrationMod {
         });
         ForgeChunkManager.setForcedChunkLoadingCallback(
                 MOD_ID, (level, ticketHelper) -> {});
-        // Registry contents cannot depend on a config that is loaded after mod construction.
+        // 配置在模组构建后才加载，不能决定注册内容。
         if (ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) {
             SophisticatedBackpacksItems.init(bus);
         }
@@ -604,12 +599,10 @@ public final class RSIntegrationMod {
                     () -> module.clientInitSupplier().get()::run);
         }
 
-        // --- FarmingForBlockheads Market (virtual exchange, no IModIntegration) ---
         if (enabled(RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS, ModIds.FARMINGFORBLOCKHEADS))
             FarmingForBlockheadsRSModule.initCommon();
 
-        // --- Confluence Workshop 閳?binding target registered by the module;
-        //     this fallback ensures it works even when the full module is disabled ---
+        // 模组功能关闭时仍允许绑定匠作台。
         if (ModList.get().isLoaded(ModIds.CONFLUENCE)
                 || ModList.get().isLoaded(ModIds.TERRA_CURIO)) {
             BindingEventHandler.registerTarget(
@@ -624,7 +617,6 @@ public final class RSIntegrationMod {
                     ));
         }
 
-        // --- CrabbersDelight Crab Trap (loot-table driven, needs dedicated delegate) ---
         if (ModList.get().isLoaded("crabbersdelight")) {
             CrabTrapRecipeResolver.registerLookup(VirtualRecipeCatalogs.server());
             ModType.register("crabbersdelight",
@@ -643,7 +635,6 @@ public final class RSIntegrationMod {
                     ));
         }
 
-        // --- Vanilla Machines (built-in, not IModIntegration) ----------
         if (RSIntegrationConfig.ENABLE_VANILLA_MACHINES.get()) {
             String delegateClass = "com.huanghuang.rsintegration.mods.vanilla.VanillaMachineBatchDelegate";
             String cookingDelegateClass = "com.huanghuang.rsintegration.mods.vanilla.CookingMachineBatchDelegate";
@@ -729,16 +720,7 @@ public final class RSIntegrationMod {
                 registerBdFurnaceBinding("vanilla_smoker", "NetSmokerBlock");
             }
 
-            // Campfire (no GUI)
-            // When FD is loaded, farmersdelight_skillet handles all
-            // CampfireCookingRecipe classification and campfire binding.
-            // Avoid registering vanilla_campfire at all 閳?if both it and
-            // farmersdelight_skillet are registered with the same recipe
-            // prefix, classifyRecipe's >= tiebreaker picks whichever was
-            // registered last (vanilla, since modules run first in
-            // onCommonSetup).  That would route campfire recipes to
-            // vanilla_campfire, whose bindings don't exist (campfires are
-            // bound under farmersdelight_skillet by FD's module).
+            // 农夫乐事负责营火配方和绑定。若同时注册原版营火，同前缀的后注册类型会胜出，导致按错误类型查绑定。
             if (!ModList.get().isLoaded("farmersdelight")) {
                 ModType.register("vanilla_campfire",
                         new String[]{"net.minecraft.world.item.crafting.CampfireCookingRecipe"},
@@ -756,7 +738,6 @@ public final class RSIntegrationMod {
                                 "vanilla_campfire", false));
             }
 
-            // Stonecutter
             ModType.register("vanilla_stonecutter",
                     new String[]{"net.minecraft.world.item.crafting.StonecutterRecipe"},
                     new String[]{"stonecutter"},
@@ -788,7 +769,7 @@ public final class RSIntegrationMod {
                             List.of("net.minecraft.world.level.block.BrewingStandBlock"),
                             "vanilla_brewing_stand"));
 
-            // Anvil (JEI-only, opens remote GUI)
+            // 铁砧仅提供 JEI 远程打开入口。
             ModType.register("vanilla_anvil",
                     new String[0],
                     new String[]{"anvil"},
@@ -801,7 +782,7 @@ public final class RSIntegrationMod {
                             List.of("net.minecraft.world.level.block.AnvilBlock"),
                             "vanilla_anvil"));
 
-            // Smithing table -> separate ModType so it shows as smithing, not furnace
+            // 锻造台使用独立类型，避免沿用熔炉族的展示和绑定。
             ModType.register("smithing",
                     new String[]{
                             "net.minecraft.world.item.crafting.SmithingTransformRecipe",
@@ -821,9 +802,7 @@ public final class RSIntegrationMod {
                     ));
         }
 
-        // Enchanting is player/seed driven rather than recipe driven. Register
-        // only its GUI so it can be bound and opened remotely without exposing
-        // a batch-crafting or recursive-crafting action.
+        // 附魔依赖玩家与种子，不是配方合成。仅注册可绑定、可远程打开的界面。
         BindingEventHandler.registerTarget(
                 new BindingEventHandler.MachineBindingTarget(
                         "minecraft", ModType.CUSTOM_GUI,
@@ -862,7 +841,6 @@ public final class RSIntegrationMod {
                             "custom_gui", true));
         }
 
-        // Subsystems
         if (RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC,
                 RSIntegrationConfig.ENABLE_CONTAINER_TRANSFER)
                 && (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
@@ -875,12 +853,10 @@ public final class RSIntegrationMod {
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> RSOptionalBootstrap::registerSidePanelClient);
-            // This registers the shared RS integration channel even when the
-            // side-panel UI itself is disabled.
+            // 关闭侧栏时仍须注册共享 RS 通道。
             RSOptionalBootstrap.registerSidePanelCommon();
         }
 
-        // Binding tooltip handler
         NearbyBindingRequestPacket.register();
         ExplicitMachineBindingPacket.register();
         MachineRenamePacket.register();
@@ -892,7 +868,6 @@ public final class RSIntegrationMod {
             MachineBindingSyncBridge.install(
                     player -> MachineNetworkHandler.sendCurrentState(player, true));
         }
-        // Crafting
         BatchCraftNetworkHandler.register();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftingStationModePacket.register();
@@ -902,8 +877,7 @@ public final class RSIntegrationMod {
             UnifiedGridUpdatePacket.register();
             RSBulkTransferPacket.register();
         }
-        // Resonance storage is shared by RS and Beyond Dimensions. Register
-        // its sync packet independently of either optional storage backend.
+        // 共振存储由 RS 和更高维度共用，同步包独立于可选后端注册。
         ResonanceNetworkHandler.register();
         VillagerRestockNetworkHandler.register();
         EnchantingRestockNetworkHandler.register();
@@ -938,7 +912,6 @@ public final class RSIntegrationMod {
         MinecraftForge.EVENT_BUS.register(JeiNetworkInventorySyncManager.class);
         MinecraftForge.EVENT_BUS.register(PreviewInventorySyncManager.class);
 
-        // Altar binding registry (BINDINGS cache + scan caches)
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
                 || ModList.get().isLoaded("beyonddimensions")) {
             MinecraftForge.EVENT_BUS.register(AltarBindingRegistry.class);
@@ -952,9 +925,7 @@ public final class RSIntegrationMod {
             RecipeIndex.invalidate();
         });
 
-        // Async craft chains
         MinecraftForge.EVENT_BUS.register(AsyncCraftManager.getInstance());
-        // Sync server config to client on login
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer sp) {
                 NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sp),
@@ -993,8 +964,7 @@ public final class RSIntegrationMod {
                     e.getServer());
             RecipeIndex.warmUp(e.getServer().overworld());
         });
-        // /reload fires this event after the new recipes have been applied and
-        // before they are sent to clients. Rebuild against that completed revision.
+        // 重载事件在新配方生效后、发往客户端前触发，此时按新代际重建索引。
         MinecraftForge.EVENT_BUS.addListener((OnDatapackSyncEvent e) -> {
             if (e.getPlayer() == null) {
                 CraftPlanningRevision.bump();
@@ -1019,8 +989,7 @@ public final class RSIntegrationMod {
                 CraftRequestCoordinator.tickWarmUpRequests(e.getServer());
             }
         });
-        // Cross-dimension: unpin the old dimension's IStorageCache listener
-        // and re-register against the new dimension's network.
+        // 玩家跨维度时从旧网络注销存储监听，再注册到新网络。
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerChangedDimensionEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer sp) {
                 if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
@@ -1030,8 +999,7 @@ public final class RSIntegrationMod {
             }
         });
 
-        // Server shutdown: abort all active async craft chains so committed
-        // materials are refunded rather than silently lost.
+        // 停服时中止活动合成链，退回已提交材料。
         MinecraftForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> {
             CraftRequestCoordinator.cancelAllPlanning();
             RecipeIndex.invalidate();
@@ -1050,13 +1018,9 @@ public final class RSIntegrationMod {
             VillagerTradeLockService.clear();
         });
 
-        // Chunk unload safety net: force-close remote GUI whose machine
-        // chunk is being unloaded. Primary prevention is ForgeChunkManager
-        // active-chunk retention in RemoteGuiAuth.authorize(); this catches edge cases
-        // (e.g. another mod force-unloading the chunk).
+        // 远程界面通常持有区块票据；若机器区块仍被卸载（如其他模组强制卸载），关闭界面。
         MinecraftForge.EVENT_BUS.addListener(RemoteGuiAuth::onChunkUnload);
 
-        // Auto-eat system
         AutoEatNetworkHandler.register();
         // 食物点单系统
         FoodOrderNetworkHandler.register();

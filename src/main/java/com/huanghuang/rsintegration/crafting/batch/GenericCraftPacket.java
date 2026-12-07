@@ -27,7 +27,7 @@ import javax.annotation.Nullable;
 public final class GenericCraftPacket {
     private ResourceLocation recipeId;
     private final boolean preview;
-    /** itemRegKey → forced recipeId (only for preview mode, empty when unused) */
+    /** 仅预览使用：物品注册键到指定配方 ID 的覆盖表。 */
     private final Map<String, String> forcedRecipes;
     private Map<String, ItemStack> materialLocks = Map.of();
     private PlanningPreferences planningPreferences = PlanningPreferences.empty();
@@ -35,39 +35,31 @@ public final class GenericCraftPacket {
     private final BlockPos pos;
     private final int repeatCount;
     private final boolean inferMode;
-    /** JEI-provided base item for FA ApplyModifierRecipe prefill */
+    /** JEI 提供的底材，用于修饰锻造预填。 */
     private final ItemStack baseItem;
-    /**
-     * JEI-provided concrete output (ghost slot) the player clicked. Lets the
-     * server distinguish NBT-variant outputs that share one recipe id — e.g. WR
-     * arcane iterator "Curse II" vs "Curse I" both resolve to the same recipe.
-     * Null when the client didn't supply it (backward compatible).
-     */
+    /** JEI 中点击的具体产物，用于区分共用配方 ID 的 NBT 变体；未传时为 null。 */
     private final ItemStack targetOutput;
-    /** Client-generated correlation id for preview responses; zero is legacy. */
+    /** 客户端关联预览请求和响应的编号；0 沿用旧请求语义。 */
     private long requestId;
     private long confirmedPreviewRequestId;
     private OutputDestination outputDestination = OutputDestination.RS_NETWORK;
-    /** Explicit backend-qualified target selected in the plan UI; null means server default. */
+    /** 计划界面显式指定的后端与机器目标；null 由服务端选择。 */
     @Nullable
     private StorageReference storageReference;
     private boolean maximize;
-    /** Execute only independently craftable intermediate materials. */
+    /** 只执行可独立合成的中间材料。 */
     private boolean partialPreparation;
     private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
 
-    /** Preview mode: compute plan and send GUI to client. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview) {
         this(recipeId, preview, Collections.emptyMap(), null, null, 1);
     }
 
-    /** Preview mode with forced recipe overrides (for OR-path selection). */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes) {
         this(recipeId, preview, forcedRecipes, null, null, 1);
     }
 
-    /** Convenience: without explicit machine binding. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -75,7 +67,6 @@ public final class GenericCraftPacket {
         this(recipeId, preview, forcedRecipes, dim, pos, 1);
     }
 
-    /** Convenience: with repeat count, no infer mode. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -84,7 +75,6 @@ public final class GenericCraftPacket {
         this(recipeId, preview, forcedRecipes, dim, pos, repeatCount, false);
     }
 
-    /** Convenience: with infer mode, no base item. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -93,7 +83,6 @@ public final class GenericCraftPacket {
         this(recipeId, preview, forcedRecipes, dim, pos, repeatCount, inferMode, null);
     }
 
-    /** All parameters, including JEI base item for FA smithing prefill. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -103,7 +92,6 @@ public final class GenericCraftPacket {
         this(recipeId, preview, forcedRecipes, dim, pos, repeatCount, inferMode, baseItem, null);
     }
 
-    /** Master constructor: adds the JEI ghost-output target for NBT-variant recipes. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -125,7 +113,6 @@ public final class GenericCraftPacket {
         this.storageReference = null;
     }
 
-    /** Full constructor with an explicit preview correlation id. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               Map<String, String> forcedRecipes,
                               @Nullable ResourceLocation dim,
@@ -138,8 +125,6 @@ public final class GenericCraftPacket {
         if (requestId < 0 || requestId > 0x7FFF_FFFF_FFFF_FFFFL) {
             throw new IllegalArgumentException("requestId out of range");
         }
-        // Constructors delegate through the legacy master constructor; assign
-        // the bounded id only after all common field normalization is complete.
         this.requestId = requestId;
     }
 
@@ -185,19 +170,16 @@ public final class GenericCraftPacket {
         return packet;
     }
 
-    /** Convenience: execute mode. */
     public GenericCraftPacket(ResourceLocation recipeId) {
         this(recipeId, false, Collections.emptyMap(), null, null, 1);
     }
 
-    /** JEI-initiated preview for a mod recipe with known machine location. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               @Nullable ResourceLocation dim,
                               @Nullable BlockPos pos) {
         this(recipeId, preview, Collections.emptyMap(), dim, pos, 1);
     }
 
-    /** JEI-initiated preview with repeat, inferMode, and specific base item. */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               @Nullable ResourceLocation dim,
                               @Nullable BlockPos pos,
@@ -206,7 +188,6 @@ public final class GenericCraftPacket {
         this(recipeId, preview, Collections.emptyMap(), dim, pos, repeatCount, inferMode, baseItem);
     }
 
-    /** JEI-initiated preview carrying the clicked ghost output (NBT-variant target). */
     public GenericCraftPacket(ResourceLocation recipeId, boolean preview,
                               @Nullable ResourceLocation dim,
                               @Nullable BlockPos pos,
@@ -272,7 +253,6 @@ public final class GenericCraftPacket {
         return this;
     }
 
-    /** Explicitly opt this execution into intermediate-material preparation. */
     public GenericCraftPacket withPartialPreparation(boolean enabled) {
         partialPreparation = enabled;
         return this;

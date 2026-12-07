@@ -43,7 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.world.item.Item;
 
-/** Read-only item-material check using the same recipe catalog and allocation as crafting. */
+/** 只读检查，复用合成目录与材料分配规则。 */
 public final class RecipeAvailabilityChecker {
     private RecipeAvailabilityChecker() {}
 
@@ -77,9 +77,7 @@ public final class RecipeAvailabilityChecker {
                 MaterialSources.toLongCounts(MaterialSources.countInventory(player)));
         if (endpoint != null) {
             if (!StorageRestockSupport.canExtract(endpoint, player)) return MaterialAvailability.UNKNOWN;
-            // Availability checks only need variants whose item type can satisfy
-            // one of this recipe's ingredients. Unknown custom predicates keep
-            // the complete-snapshot fallback so compatibility is not weakened.
+            // 只取能匹配配方输入的物品变体；遇到未知自定义谓词时仍使用完整库存快照。
             Set<Item> itemTypes = itemTypes(specs);
             var snapshot = itemTypes == null
                     ? endpoint.snapshot(player)

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** S2C reconciliation boundary for craft status requests. */
+/** 服务端回应状态查询时用于对齐客户端快照。 */
 public final class CraftStatusSyncPacket {
 
     public static final int MAX_CRAFTS = 4096;

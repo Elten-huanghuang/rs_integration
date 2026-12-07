@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-/** Shared arithmetic for assigning bounded physical batches to graph workers. */
 public final class ParallelBatchSizing {
     private ParallelBatchSizing() {}
 
