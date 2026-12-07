@@ -1,6 +1,14 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import net.minecraft.world.item.crafting.Ingredient;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
@@ -33,6 +41,8 @@ import net.minecraft.world.level.Level;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.TreeMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -149,6 +159,73 @@ final class FrozenMaterialPlanning {
                 ? null : PlanGraphProjection.fromPureDraft(plan, usable, searchable);
         budget.checkRevision(revision);
         return new Plan(result, plan.feasible() ? null : plan, draft == null ? PlanGraphProjection.from(result) : draft);
+    }
+
+    static List<CraftPlanningApplicationService.CandidateTrace> traceCandidates(
+            Ingredient ingredient, Level level, ServerPlayer player) {
+        var graph = ImmutableRecipeGraphProjector.capture(level);
+        var wanted = requireProjection(ScaledIngredientSpec.of(new IngredientSpec(ingredient, 1), 1));
+        var index = RecipeIndex.get(level);
+        var indexed = new TreeMap<ResourceLocation, ModType>();
+        for (ItemStack option : ingredient.getItems()) {
+            for (var entry : index.getOrDefault(option.getItem(), List.of())) {
+                indexed.put(entry.recipe().getId(), entry.modType());
+            }
+        }
+        var candidates = new HashMap<ResourceLocation, List<RecipeNode>>();
+        Set<ResourceLocation> itemIds = new HashSet<>();
+        wanted.alternatives().forEach(material -> itemIds.add(material.itemId()));
+        graph.recipesByOutput().values().forEach(nodes -> nodes.forEach(node -> {
+            if (node.guaranteedOutputs().keySet().stream().noneMatch(out -> itemIds.contains(out.itemId()))) return;
+            indexed.putIfAbsent(node.recipeId(), type(node));
+            candidates.computeIfAbsent(node.recipeId(), ignored -> new ArrayList<>()).add(node);
+        }));
+        var preferred = preferredOverrides(graph, Map.of());
+        var result = new ArrayList<CraftPlanningApplicationService.CandidateTrace>();
+        indexed.forEach((id, type) -> {
+            var nodes = candidates.getOrDefault(id, List.of());
+            String reason;
+            if (nodes.isEmpty()) reason = "无冻结保证产物";
+            else if (nodes.stream().flatMap(node -> node.guaranteedOutputs().keySet().stream())
+                    .noneMatch(out -> ImmutableRecipeGraphProjector.matchesIngredient(out, wanted))) {
+                reason = "产物不满足输入约束";
+            } else if (nodes.stream().flatMap(node -> node.guaranteedOutputs().keySet().stream())
+                    .filter(out -> ImmutableRecipeGraphProjector.matchesIngredient(out, wanted))
+                    .allMatch(out -> !id.equals(preferred.getOrDefault(out.itemId(), id)))) {
+                reason = "已指定其他生产配方";
+            } else {
+                var bound = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
+                reason = bound.requiresTypedPlanning() ? "上下文输入无法冻结"
+                        : !bound.graph().recipesById().containsKey(id) ? "当前执行上下文或机器绑定不可用" : "";
+            }
+            result.add(new CraftPlanningApplicationService.CandidateTrace(id, type, !reason.isEmpty(), reason));
+        });
+        return List.copyOf(result);
+    }
+
+    static List<ResolutionStep> traceSteps(Ingredient ingredient, Map<StackKey, ? extends Number> available,
+            ServerPlayer player, @Nullable CraftStorageEndpoint endpoint, List<String> missing) {
+        var root = ScaledIngredientSpec.of(new IngredientSpec(ingredient, 1), 1);
+        var sources = RevalidationStock.captureRevalidationStock(player, endpoint, PlanningPreferences.empty(), null);
+        var plan = plan(List.of(root), available, player.serverLevel(), player,
+                RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_RESOLVE_TIMEOUT_MS),
+                Map.of(), Map.of(), PlanningPreferences.empty(), sources);
+        collectMissing(plan, missing);
+        if (plan.diagnostic() == null) return ExecutionEquivalence.projectFlatSteps(plan.graph());
+        // 失败时仅返回诊断轨迹，调试命令不执行这些步骤。
+        var graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
+        return plan.diagnostic().steps().stream().map(step -> graph.recipesById().get(step.recipeId()) == null
+                ? null : diagnosticStep(graph.recipesById().get(step.recipeId()), step))
+                .filter(Objects::nonNull).toList();
+    }
+
+    private static ModType type(RecipeNode node) {
+        return Objects.requireNonNullElse(ModType.byId(node.modTypeId()), ModType.GENERIC);
+    }
+
+    private static ResolutionStep diagnosticStep(RecipeNode node, PureRecipePlanner.PlannedStep step) {
+        return new ResolutionStep(node.recipeId(), type(node), node.recipeTypeId(),
+                List.of(), List.of(), false, Math.toIntExact(step.batches()));
     }
 
     private static Plan withoutDraft(CraftPlanGraph graph) {

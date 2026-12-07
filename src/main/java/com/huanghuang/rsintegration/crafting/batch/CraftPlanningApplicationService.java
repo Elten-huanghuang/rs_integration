@@ -193,22 +193,16 @@ public final class CraftPlanningApplicationService {
         return ImmediateWorkbenchPlanning.planStacks(level, needed, available, missing);
     }
 
-    public record CandidateTrace(ResourceLocation recipeId, ModType modType, int score,
-                                 boolean skipped, String reason) {}
+    public record CandidateTrace(ResourceLocation recipeId, ModType modType, boolean skipped, String reason) {}
 
-    public static List<CandidateTrace> traceCandidates(Ingredient ingredient, Level level,
-            ServerPlayer player, Map<StackKey, ? extends Number> available) {
-        return CraftingResolver.traceCandidates(ingredient, level, player, available).stream()
-                .map(entry -> new CandidateTrace(entry.recipeId(), entry.modType(), entry.score(),
-                        entry.skipped(), entry.reason()))
-                .toList();
+    public static List<CandidateTrace> traceCandidates(Ingredient ingredient, Level level, ServerPlayer player) {
+        return FrozenMaterialPlanning.traceCandidates(ingredient, level, player);
     }
 
     public static List<ResolutionStep> traceMaterialSteps(Ingredient ingredient,
             Map<StackKey, ? extends Number> available, ServerPlayer player,
             @Nullable CraftStorageEndpoint endpoint, List<String> missing) {
-        return CraftingResolver.resolveStepsForIngredientsWithTypes(List.of(ingredient), available,
-                player.serverLevel(), player, endpoint, missing, null, true);
+        return FrozenMaterialPlanning.traceSteps(ingredient, available, player, endpoint, missing);
     }
 
     record BindingAwareGraph(

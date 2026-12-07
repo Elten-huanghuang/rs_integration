@@ -377,6 +377,40 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
+    void preparationShipsOnlyProducedMaterialsAndExcludesTheTerminalRecipe() {
+        var terminal = ResourceLocation.parse("test:only_prepare");
+        var dependency = ResourceLocation.parse("test:plank_prefix");
+        var wood = ImmutableRecipeGraphProjector.material(new ItemStack(Items.OAK_LOG), true);
+        var plank = ImmutableRecipeGraphProjector.material(new ItemStack(Items.OAK_PLANKS), true);
+        var nugget = ImmutableRecipeGraphProjector.material(new ItemStack(Items.IRON_NUGGET), true);
+        var prefix = new ImmutableRecipeGraph.RecipeNode(dependency, plank, 4,
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(wood), 1)));
+        var forbidden = new ImmutableRecipeGraph.RecipeNode(terminal, nugget, 1,
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(wood), 1)));
+        var level = mock(Level.class);
+        try (var projector = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
+            projector.when(() -> ImmutableRecipeGraphProjector.capture(level))
+                    .thenReturn(new ImmutableRecipeGraph(Map.of(plank, List.of(prefix), nugget, List.of(forbidden))));
+            var plan = FrozenMaterialPlanning.plan(List.of(
+                            ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.OAK_PLANKS), 2), 2),
+                            ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.IRON_NUGGET), 1), 1),
+                            ScaledIngredientSpec.of(new IngredientSpec(Ingredient.of(Items.COAL), 1), 1)),
+                    Map.of(new StackKey(Items.OAK_LOG, null), 2L, new StackKey(Items.COAL, null), 1L),
+                    level, null, 10_000, Map.of(), Map.of(), PlanningPreferences.empty(),
+                    RegisteredMaterialSources.StockSnapshot.EMPTY, terminal, null);
+            assertEquals(1, plan.graph().rootDemands().get(1).unresolvedQuantity());
+            var shipping = CraftPreparationPlans.pruneBlocked(plan.graph());
+            assertNotNull(shipping);
+            assertEquals(List.of(dependency), shipping.nodes().stream().map(CraftNode::recipeId).toList());
+            assertEquals(1, shipping.rootDemands().size());
+            assertEquals(4, shipping.rootDemands().get(0).quantity());
+            assertTrue(shipping.rootDemands().get(0).allocations().get(0).source() instanceof MaterialSource.ProducerOutput);
+            assertEquals(1, shipping.allocations().size());
+            assertEquals(Items.OAK_LOG, shipping.allocations().get(0).material().item());
+        }
+    }
+
+    @Test
     void preparationPrunesBlockedBranchAndKeepsIndependentDependencyChain() {
         NodeId rawNodeId = new NodeId(0);
         NodeId safeNodeId = new NodeId(1);

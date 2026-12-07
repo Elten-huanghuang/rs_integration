@@ -293,72 +293,6 @@ final class CraftExecutionRequestService {
                 forced, overrides == null ? Map.of() : overrides, locks, preferences);
     }
 
-    private static void tryPrepareIntermediateMaterials(
-            ServerPlayer player, ResourceLocation recipeId, Recipe<?> recipe,
-            @Nullable ModType modType, List<ScaledIngredientSpec> specs,
-            ItemStack recipeOutput,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            CraftStorageEndpoint storageEndpoint,
-            MachineSelectionMode machineSelectionMode,
-            @Nullable ResourceLocation dim, @Nullable BlockPos pos,
-            Map<String, ItemStack> materialLocks) {
-        Map<StackKey, Long> available = listAvailable(player, storageEndpoint);
-        List<String> missing = new ArrayList<>();
-        CraftPlanGraph graph;
-        try {
-            graph = CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
-                    ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
-                            specs, available, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, true, typedResolverBudgetMs(),
-                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks)
-                    : CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                            specs, available, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, true, typedResolverBudgetMs(),
-                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks);
-        } catch (CraftingPlanningTimeoutException timeout) {
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.preparation.failed", recipeId.toString()));
-            return;
-        }
-
-        Component unresolvedIntermediate = CraftPreparationPlans.summarizeUnresolvedInputs(graph);
-        Component stillMissing = CraftPreparationPlans.summarizePreparationMissing(graph);
-        if (stillMissing == null && !missing.isEmpty()) {
-            stillMissing = CraftingText.formatMissingSummary(missing);
-        }
-        CraftPlanGraph executableGraph = CraftPreparationPlans.pruneBlocked(graph);
-        if (!CraftPreparationPlans.isExecutable(executableGraph)) {
-            if (!graph.unresolvedDemands().isEmpty()) {
-                if (unresolvedIntermediate == null && !missing.isEmpty()) {
-                    unresolvedIntermediate = CraftingText.formatMissingSummary(missing);
-                }
-                if (unresolvedIntermediate == null) {
-                    unresolvedIntermediate = Component.translatable("rsi.plan.unknown_item");
-                }
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.generic.preparation.blocked", unresolvedIntermediate));
-                return;
-            }
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.preparation.none", recipeId.toString(),
-                    stillMissing == null ? Component.literal("-") : stillMissing));
-            return;
-        }
-
-        if (executableGraph.nodes().size() != graph.nodes().size()) {
-            RSIntegrationMod.LOGGER.info(
-                    "[RSI-Preparation] partial graph recipe={} keptNodes={} skippedNodes={} unresolvedInputs={}",
-                    recipeId, executableGraph.nodes().size(),
-                    graph.nodes().size() - executableGraph.nodes().size(),
-                    graph.unresolvedDemands().size());
-        }
-        Component products = CraftPreparationPlans.summarizePreparedOutputs(executableGraph);
-        if (products == null) products = Component.translatable("rsi.plan.unknown_item");
-        if (stillMissing == null) stillMissing = Component.literal("-");
-        CraftExecutionService.launchPreparation(player, executableGraph, recipeId, storageEndpoint,
-                dim, pos, machineSelectionMode, products, stillMissing, materialLocks, forcedOverrides);
-    }
-
     private static void launchGraphAsyncChain(ServerPlayer player, CraftPlanGraph graph,
                                                @Nullable CraftStorageEndpoint storageEndpoint,
                                                ResourceLocation recipeId,
@@ -700,9 +634,9 @@ final class CraftExecutionRequestService {
                         "rsi.generic.preparation.none", recipeId.toString(), "-"));
                 return;
             }
-            tryPrepareIntermediateMaterials(player, recipeId, recipe, modType,
-                    preparationSpecs, preparationOutput, forcedOverrides,
-                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks);
+            CraftPreparationPlans.prepare(player, recipe, preparationSpecs, forcedOverrides,
+                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks, safePreferences,
+                    typedResolverBudgetMs());
             return;
         }
 

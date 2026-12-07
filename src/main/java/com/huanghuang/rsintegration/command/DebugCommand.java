@@ -500,7 +500,7 @@ public final class DebugCommand {
                 ? Map.of()
                 : MaterialSources.listAllAvailable(player, endpoint);
         var diag = CraftPlanningApplicationService.traceCandidates(
-                ingredient, player.serverLevel(), player, available);
+                ingredient, player.serverLevel(), player);
 
         ctx.getSource().sendSuccess(() -> Component.literal("=== Trace: " + itemName + modeLabel + " ==="), false);
 
@@ -515,8 +515,8 @@ public final class DebugCommand {
                 "Candidates: " + fConsidered + " considered, " + fSkipped + " skipped"), false);
 
         for (var d : diag) {
-            String prefix = d.skipped() ? "  [SKIP] " : "  [USE]  ";
-            final String line = prefix + d.recipeId() + " (" + d.modType().id() + ") score=" + d.score()
+            String prefix = d.skipped() ? "  [排除] " : "  [候选] ";
+            final String line = prefix + d.recipeId() + " (" + d.modType().id() + ")"
                     + (d.skipped() ? " — " + d.reason() : "");
             ctx.getSource().sendSuccess(() -> Component.literal(line), false);
         }
@@ -595,7 +595,6 @@ public final class DebugCommand {
                 ctx.getSource().sendSuccess(() -> Component.literal(
                         "  [" + fi + "] " + step.recipeId() + " via " + step.modType().id() + extra), false);
 
-                // Show OR alternatives for this step's output
                 var stepRecipe = rm.byKey(step.recipeId()).orElse(null);
                 if (stepRecipe != null) {
                     ItemStack stepOut = ModRecipeHandlers.tryGetResultItem(stepRecipe, player.serverLevel().registryAccess());
