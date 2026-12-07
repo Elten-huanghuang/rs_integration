@@ -8,7 +8,7 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.Reserve
 import com.huanghuang.rsintegration.crafting.StackCopies;
 import com.huanghuang.rsintegration.crafting.consumption.DurabilityMath;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 

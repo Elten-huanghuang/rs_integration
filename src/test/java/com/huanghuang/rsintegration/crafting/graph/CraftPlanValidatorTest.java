@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.huanghuang.rsintegration.ModType;

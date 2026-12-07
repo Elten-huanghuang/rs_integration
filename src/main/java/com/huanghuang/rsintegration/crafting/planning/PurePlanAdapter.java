@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.ProductionTarget;
+import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;

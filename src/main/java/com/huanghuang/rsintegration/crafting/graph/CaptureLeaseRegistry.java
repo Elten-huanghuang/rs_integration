@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 

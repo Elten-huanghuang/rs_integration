@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
 import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;

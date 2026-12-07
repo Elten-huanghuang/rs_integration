@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 
 import java.util.ArrayList;

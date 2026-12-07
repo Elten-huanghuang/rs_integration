@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;

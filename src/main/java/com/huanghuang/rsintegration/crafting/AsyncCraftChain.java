@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
@@ -54,7 +55,7 @@ import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
 import com.huanghuang.rsintegration.crafting.graph.CaptureLeaseRegistry;
@@ -128,6 +129,8 @@ import java.util.HashSet;
 import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
+
+import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
 
 /**
  * Orchestrates execution of a crafting chain that may contain both vanilla
@@ -2030,7 +2033,7 @@ public final class AsyncCraftChain {
     void configureNodeTarget(NodeId id, AbstractBatchDelegate delegate) {
         OutputDeclaration output = nodeTargetDeclaration(graphNodes.get(id));
         if (output != null) {
-            ItemStack display = ProductionTarget.of(output.resource(), 1L).displayStack();
+            ItemStack display = displayProductionTarget(ProductionTarget.of(output.resource(), 1L));
             if (!display.isEmpty()) delegate.setTargetOutput(display);
             delegate.setTargetResource(output.resource());
         } else if (isGraphTerminalNode(id)) {
@@ -2051,7 +2054,7 @@ public final class AsyncCraftChain {
     /** 展示栈仅用于配方选择，不能用它推导流体目标的资源类型。 */
     static ItemStack graphNodeTargetOutput(@Nullable CraftNode node) {
         OutputDeclaration output = nodeTargetDeclaration(node);
-        return output == null ? ItemStack.EMPTY : ProductionTarget.of(output.resource(), 1L).displayStack();
+        return output == null ? ItemStack.EMPTY : displayProductionTarget(ProductionTarget.of(output.resource(), 1L));
     }
 
     static boolean shouldUseGraphOperationGroup(int executions, int availableOperations) {
@@ -2179,7 +2182,7 @@ public final class AsyncCraftChain {
         OutputDeclaration declaration = nodeTargetDeclaration(graphNodes.get(nodeId));
         IntegrationResourceKey resource = declaration == null ? null : declaration.resource();
         ItemStack display = !nodeTarget.isEmpty() ? nodeTarget
-                : step.productionTarget() != null ? step.productionTarget().displayStack()
+                : step.productionTarget() != null ? displayProductionTarget(step.productionTarget())
                 : step.syntheticOutput() != null ? step.syntheticOutput()
                 : isGraphTerminalNode(nodeId)
                         && targetOutput != null ? targetOutput : ItemStack.EMPTY;
@@ -3414,7 +3417,7 @@ public final class AsyncCraftChain {
                                        ServerPlayer player) {
         ItemStack output = step.syntheticOutput();
         if ((output == null || output.isEmpty()) && step.productionTarget() != null) {
-            output = step.productionTarget().displayStack();
+            output = displayProductionTarget(step.productionTarget());
         }
         if (output == null || output.isEmpty()) {
             Recipe<?> recipe = player.serverLevel().getRecipeManager()

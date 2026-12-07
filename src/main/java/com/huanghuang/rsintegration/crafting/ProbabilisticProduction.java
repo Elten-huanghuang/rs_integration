@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.recipe.ProductionCompletionPolicy;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -58,7 +59,7 @@ final class ProbabilisticProduction {
             List<CollectedOutput> observedProduction
     ) {
         for (ItemStack output : outputs) {
-            if (target.matchesItem(output)) {
+            if (target.material() != null && MaterialMatcher.matchesOutputDeclaration(target.material(), output)) {
                 produced = SaturatingLongMath.add(produced, output.getCount());
             }
         }

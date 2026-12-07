@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
-import com.huanghuang.rsintegration.crafting.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;

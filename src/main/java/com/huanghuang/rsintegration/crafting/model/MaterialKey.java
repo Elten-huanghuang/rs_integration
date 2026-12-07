@@ -1,6 +1,6 @@
-package com.huanghuang.rsintegration.crafting.graph;
+package com.huanghuang.rsintegration.crafting.model;
 
-import com.huanghuang.rsintegration.crafting.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;

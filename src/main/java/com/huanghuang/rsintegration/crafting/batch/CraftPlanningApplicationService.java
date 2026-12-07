@@ -6,6 +6,8 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 
+import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
+
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.PlannerAction;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteDecision;
@@ -2482,7 +2484,7 @@ final class CraftPlanningApplicationService {
                                 step.productionTarget().material().toStack(1));
                 if (!targeted) continue;
                 Component warning = Component.translatable("rsi.plan.probability.estimate",
-                        step.productionTarget().displayStack().getHoverName(),
+                        displayProductionTarget(step.productionTarget()).getHoverName(),
                         step.productionTarget().quantity());
                 stepIssues.put(step.recipeId(), new PlanResponse.StepIssue(List.of(warning), false));
                 modWarnings.add(warning);

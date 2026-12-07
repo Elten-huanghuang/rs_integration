@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.graph.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.reflection.probes.CrockPotReflection;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;

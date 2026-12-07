@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.model;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
