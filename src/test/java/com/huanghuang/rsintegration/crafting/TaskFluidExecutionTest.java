@@ -40,16 +40,36 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationBatchDelegate;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
+import com.huanghuang.rsintegration.crafting.graph.InputPortId;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
+import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
+import com.huanghuang.rsintegration.storage.StorageFluidSnapshot;
+import com.huanghuang.rsintegration.storage.StorageFluidSnapshotResult;
+import com.huanghuang.rsintegration.storage.StorageItemKey;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
+import com.huanghuang.rsintegration.storage.StorageSnapshot;
+import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
+import com.huanghuang.rsintegration.storage.StoredFluid;
+import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -57,12 +77,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
@@ -81,6 +104,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -145,6 +169,76 @@ class TaskFluidExecutionTest extends BootstrapTest {
         assertEquals(900, held());
         assertEquals(900L, account.heldFluids().get(TaskFluidKey.of(water(900))));
         verifyNoInteractions(session);
+    }
+
+    @Test void nativeAndCompatibilityStockAreOneLotFromPreviewThroughDebitAndRefund() throws Exception {
+        var field = ServerPlayer.class.getField("server");
+        field.setAccessible(true);
+        field.set(player, server);
+        when(player.getInventory()).thenReturn(new Inventory(player));
+        PlayerList players = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(players);
+        when(players.getPlayer(player.getUUID())).thenReturn(player);
+        StorageBackendId backend = session.reference().backendId();
+        FluidStack water = water(1);
+        var identity = new CompoundTag();
+        identity.putString("grade", "spring");
+        water.setTag(identity);
+        var token = FluidTokenItem.token(water);
+        var tokenKey = StorageItemKey.fromItemStack(backend, token);
+        var fluidKey = StorageFluidKey.fromStack(backend, water);
+        var stored = new AtomicLong(1000L);
+        when(session.itemKey(any())).thenAnswer(call -> StorageItemKey.fromItemStack(backend, call.getArgument(0)));
+        when(session.supports(StorageCapability.FLUID_STORAGE)).thenReturn(true);
+        StorageSnapshotResult compatibility = StorageSnapshotResult.success(
+                new StorageSnapshot(backend, List.of(new StoredItem(tokenKey, 1000L))));
+        when(session.snapshotItems(player)).thenReturn(compatibility);
+        when(session.snapshotItems(player, Set.of(token.getItem()))).thenReturn(compatibility);
+        when(session.snapshotFluids(player)).thenAnswer(call -> StorageFluidSnapshotResult.success(
+                new StorageFluidSnapshot(backend, List.of(new StoredFluid(fluidKey, stored.get())))));
+        when(session.extractFluidExact(player, fluidKey, 1000L, false)).thenAnswer(call -> {
+            stored.addAndGet(-1000L);
+            var debit = water.copy();
+            debit.setAmount(1000);
+            return StorageFluidOperationResult.extracted(StorageOperationMode.PERFORM, 1000L, List.of(debit));
+        });
+        when(session.insertFluid(eq(player), any(), eq(false))).thenAnswer(call -> {
+            FluidStack returned = call.getArgument(1);
+            assertTrue(water.isFluidEqual(returned));
+            stored.addAndGet(returned.getAmount());
+            return StorageFluidOperationResult.inserted(StorageOperationMode.PERFORM, returned, FluidStack.EMPTY);
+        });
+        try (var mods = mockStatic(ModList.class)) {
+            mods.when(ModList::get).thenReturn(mock(ModList.class));
+            var stock = MaterialSources.listAllAvailableFresh(player, endpoint);
+            assertEquals(Map.of(StackKey.of(token, true), 1000L), stock);
+            var resource = ImmutableRecipeGraphProjector.material(token, true);
+            var target = ImmutableRecipeGraphProjector.material(new ItemStack(Items.BRICK), true);
+            var input = new IngredientRef(List.of(resource), 1000).withSlotBinding(MachineSlotBinding.SINGLE_OPERATION);
+            var recipe = new RecipeNode(id("spring_water"), target, 1, List.of(input));
+            var graph = new ImmutableRecipeGraph(Map.of(target, List.of(recipe)));
+            var frozen = ImmutableRecipeGraphProjector.projectAvailability(stock);
+            assertFalse(PureRecipePlanner.resolve(graph, frozen, List.of(new IngredientRef(List.of(target), 2)), 10).feasible());
+            var planned = PureRecipePlanner.resolve(graph, frozen, List.of(new IngredientRef(List.of(target), 1)), 10);
+            assertTrue(planned.feasible());
+            var execution = PurePlanGraphAdapter.toOutputGraph(planned, stock);
+            var supplies = InitialMaterialPlan.from(execution);
+            assertEquals(Map.of(MaterialKey.of(token), 1000L), supplies.materials());
+            stored.set(999L);
+            assertEquals(999L, MaterialSources.listAvailableForTypes(player, endpoint, Set.of(token.getItem()))
+                    .get(StackKey.of(token, true)));
+            assertFalse(account.ensure(supplies.materials(), supplies.reusable(), player));
+            verify(session, never()).extractFluidExact(any(), any(), anyLong(), eq(false));
+            stored.set(1000L);
+            assertTrue(account.ensure(supplies.materials(), supplies.reusable(), player));
+            assertEquals(0L, stored.get());
+            assertEquals(1000L, held());
+            account.close();
+            account.close();
+            assertEquals(1000L, stored.get());
+            verify(session).extractFluidExact(player, fluidKey, 1000L, false);
+            verify(session, never()).extractExact(any(), any(), anyLong(), anyBoolean());
+        }
     }
 
     @Test void ordinaryInputUsesOnlyAccountAndRefundsRejectedAmountAcrossScopes() throws Exception {
@@ -347,14 +441,43 @@ class TaskFluidExecutionTest extends BootstrapTest {
         assertEquals(0, broker.available(producer, fluid), "物品预留完成后不能释放图内流体");
         assertEquals(3, broker.checkout(token).fragments().size());
         broker.commit(token);
-        invoke(chain, "materializeTaskFluidGraphInputs", new Class<?>[]{MaterialBroker.ReservationToken.class}, token);
-        invoke(chain, "materializeTaskFluidGraphInputs", new Class<?>[]{MaterialBroker.ReservationToken.class}, token);
+        TaskFluidAccess.admitNode(account, broker.transferCommitted(token, FluidTokenItem::isToken), List.of());
+        TaskFluidAccess.admitNode(account, broker.transferCommitted(token, FluidTokenItem::isToken), List.of());
         assertEquals(1000, held());
         broker.refund(token);
         assertEquals(0, broker.available(producer, fluid));
         assertEquals(0, broker.available(initial, fluid));
         assertEquals(2, broker.available(producer, item));
         verifyNoInteractions(session);
+    }
+
+    @Test void frozenNodeCannotBorrowAnotherNodesFluidVariantOrQuantity() {
+        var own = water(1000);
+        var other = water(1000);
+        other.setTag(new CompoundTag());
+        other.getTag().putString("grade", "reserved_for_other_node");
+        account.addFluid(own);
+        account.addFluid(other);
+        var token = FluidTokenItem.token(own);
+        var key = MaterialKey.of(token);
+        var nodeId = new NodeId(1);
+        var input = new InputDemand(new InputPortId(nodeId, 0), Ingredient.of(token), 600,
+                com.huanghuang.rsintegration.crafting.consumption.InputConsumption.consumed(),
+                token, MachineSlotBinding.SINGLE_OPERATION);
+        var initial = new MaterialSource.InitialPool(key);
+        var scope = TaskFluidAccess.admitNode(account, new MaterialBroker.Checkout(
+                List.of(new MaterialBroker.Fragment(initial, key, token.copyWithCount(600)))), List.of(input));
+        var storageKey = scope.portKey(0);
+        assertNotNull(storageKey);
+        assertEquals(600L, scope.snapshot().countExact(storageKey));
+        assertEquals(0L, scope.extract(StorageFluidKey.fromStack(storageKey.backendId(), other), 1, false).transferredAmount());
+        assertEquals(0L, scope.extract(storageKey, 601, false).transferredAmount());
+        var fragment = scope.extract(storageKey, 600, false);
+        assertEquals(600, fragment.transferredAmount());
+        assertEquals(1400L, held());
+        scope.refund(fragment.transferredFluids());
+        assertThrows(IllegalStateException.class, () -> scope.refund(fragment.transferredFluids()));
+        assertEquals(2000L, held());
     }
 
     @Test void ordinaryFluidOutputIsCollectedAsAnOwnedToken() throws Exception {

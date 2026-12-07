@@ -2583,9 +2583,9 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             fluidInputSnapshotCaptured = true;
         }
         Map<StorageFluidKey, Long> reserved = new LinkedHashMap<>();
-        for (FluidRequirement requirement : recipeView.fluids()) {
-            StorageFluidKey key = ExternalFluidMatcher.find(
-                    requirement, snapshot, reserved);
+        for (int index = 0; index < recipeView.fluids().size(); index++) {
+            FluidRequirement requirement = recipeView.fluids().get(index);
+            StorageFluidKey key = fluidKey(requirement, index, snapshot, reserved);
             if (key == null) {
                 preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
                 return false;
@@ -2615,8 +2615,8 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             }
             long remaining = requirement.amount();
             List<FluidStack> fragments = extracted.transferredFluids();
-            for (int index = 0; index < fragments.size(); index++) {
-                FluidStack fluid = fragments.get(index);
+            for (int part = 0; part < fragments.size(); part++) {
+                FluidStack fluid = fragments.get(part);
                 if (remaining <= 0L) break;
                 FluidStack toInsert = fluid.copy();
                 toInsert.setAmount((int) Math.min(
@@ -2627,7 +2627,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                         requirement, toInsert);
                 if (fluidTransferUncertain) {
                     // 只有还未尝试交付的后续分片可以退回，当前分片留待对账。
-                    refundFluids(player, fragments.subList(index + 1, fragments.size()));
+                    refundFluids(player, fragments.subList(part + 1, fragments.size()));
                     return false;
                 }
                 remaining -= toInsert.getAmount() - remainder;
@@ -2635,7 +2635,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                     FluidStack refund = toInsert.copy();
                     refund.setAmount((int) remainder);
                     refundFluids(player, List.of(refund));
-                    refundFluids(player, fragments.subList(index + 1, fragments.size()));
+                    refundFluids(player, fragments.subList(part + 1, fragments.size()));
                     preparationFailure = Component.translatable("rsi.integration.error.fluid_port_rejected");
                     return false;
                 }
@@ -2656,9 +2656,9 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
         StorageFluidSnapshot snapshot = fluidSnapshot(player);
         if (snapshot == null) return false;
         Map<StorageFluidKey, Long> selected = new LinkedHashMap<>();
-        for (FluidRequirement requirement : recipeView.fluids()) {
-            StorageFluidKey key = ExternalFluidMatcher.find(
-                    requirement, snapshot, selected);
+        for (int index = 0; index < recipeView.fluids().size(); index++) {
+            FluidRequirement requirement = recipeView.fluids().get(index);
+            StorageFluidKey key = fluidKey(requirement, index, snapshot, selected);
             if (key == null) {
                 refundCustomFluids(player);
                 preparationFailure = Component.translatable("rsi.integration.error.material_unavailable");
@@ -2796,8 +2796,20 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
 
     private void captureFluidSource(ServerPlayer player) {
         if (fluidSourceCaptured) return;
-        taskFluids = materialAccess().fluids(player, storageEndpoint());
+        taskFluids = nodeFluidAccess() != null ? nodeFluidAccess() : materialAccess().fluids(player, storageEndpoint());
         fluidSourceCaptured = true;
+    }
+
+    @Nullable
+    private StorageFluidKey fluidKey(FluidRequirement requirement, int port, StorageFluidSnapshot snapshot,
+                                    Map<StorageFluidKey, Long> alreadyReserved) {
+        if (taskFluids == null || !taskFluids.hasNodeAllocation()) {
+            return ExternalFluidMatcher.find(requirement, snapshot, alreadyReserved);
+        }
+        StorageFluidKey key = taskFluids.portKey(port);
+        return key != null && ExternalFluidMatcher.accepts(requirement, key)
+                && snapshot.countExact(key) - alreadyReserved.getOrDefault(key, 0L) >= requirement.amount()
+                ? key : null;
     }
 
     @Nullable

@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
 import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskReservation;
 import net.minecraft.core.BlockPos;
@@ -43,6 +44,15 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     }
 
     protected final MaterialAccess materialAccess() { return materialAccess; }
+
+    @Nullable private TaskFluidAccess nodeFluidAccess;
+
+    public final void setNodeFluidAccess(TaskFluidAccess access) {
+        nodeFluidAccess = Objects.requireNonNull(access);
+    }
+
+    @Nullable
+    protected final TaskFluidAccess nodeFluidAccess() { return nodeFluidAccess; }
 
     /** 只退还已确认取回的输入；产物发布仍使用存储端点。 */
     protected final ItemStack refundMaterial(@Nullable ServerPlayer player, ItemStack stack) {

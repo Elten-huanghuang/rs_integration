@@ -110,7 +110,7 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
         if (serverMain && !mayCallServerMain()) return false;
         ExternalRecipeProjection.Result projection = project(recipe);
         if (!projection.available()) return false;
-        if (!projection.view().fluids().isEmpty()) {
+        if (!requiresFrozenPlanningRoot(projection) && !projection.view().fluids().isEmpty()) {
             if (player == null) return false;
             var endpoint = CraftStorageEndpoints.resolveDefault(player)
                     .orElse(null);
@@ -324,13 +324,17 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
     @Override
     public boolean requiresFrozenPlanningRoot(Recipe<?> recipe) {
         if (!serverMain) return false;
-        var frozen = project(recipe);
+        return requiresFrozenPlanningRoot(project(recipe));
+    }
+
+    private boolean requiresFrozenPlanningRoot(ExternalRecipeProjection.Result frozen) {
+        if (!serverMain) return false;
         if (!frozen.available()) return true; // 等待当前代际的冻结结果，不能改走同步求解。
         var view = frozen.view();
         var primary = ExternalRecipeProjection.primaryOutput(view);
         // 已冻结的非递归材料仍是实际输入；求解器只允许从现有供给满足该端口。
-        return view.flags().recursivePlanning() && !view.materials().isEmpty()
-                && view.fluids().isEmpty() && view.outputs().stream().allMatch(output ->
+        return view.flags().recursivePlanning() && (!view.materials().isEmpty() || !view.fluids().isEmpty())
+                && view.outputs().stream().allMatch(output ->
                         output.resource().kind() == IntegrationResourceKey.ResourceKind.ITEM)
                 && primary != null && primary.supportsDeterministicProjection() && !primary.dynamicIdentity()
                 && view.outputs().stream().noneMatch(output -> output != primary && output.targetProducing()

@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
@@ -60,6 +61,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class PurePlanGraphAdapterTest extends BootstrapTest {
     @ParameterizedTest
@@ -364,9 +367,14 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         Map<StackKey, Long> currentStock = new LinkedHashMap<>(previewStock);
         currentStock.put(key(Items.WATER_BUCKET), 2L);
 
-        CraftPlanGraph replayed = PurePlanGraphAdapter.toInputGraph(result, currentStock,
-                List.of(new ScaledIngredientSpec(StrictNBTIngredient.of(fluid), 1890,
-                        InputConsumption.consumed())));
+        CraftPlanGraph replayed;
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            tokens.when(() -> FluidTokenItem.tokenFor(IntegrationResourceKey.fluid(new FluidStack(Fluids.WATER, 1)), 1))
+                    .thenReturn(fluid);
+            replayed = PurePlanGraphAdapter.toInputGraph(result, currentStock,
+                    List.of(new ScaledIngredientSpec(StrictNBTIngredient.of(fluid), 1890,
+                            InputConsumption.consumed())));
+        }
 
         assertEquals(1, replayed.nodes().size());
         var node = replayed.nodes().get(0);

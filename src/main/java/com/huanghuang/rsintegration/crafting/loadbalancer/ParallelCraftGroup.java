@@ -47,6 +47,7 @@ import com.huanghuang.rsintegration.crafting.batch.PreparationMessageScope;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -581,6 +582,13 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     @Override
     public boolean usesTaskFluidInputs() {
         return !workers.isEmpty() && workers.get(0).delegate.usesTaskFluidInputs();
+    }
+
+    @Nullable private TaskFluidAccess nodeFluidAccess;
+
+    public void setNodeFluidAccess(TaskFluidAccess access) {
+        nodeFluidAccess = Objects.requireNonNull(access);
+        for (WorkerSlot worker : workers) configureDelegate(worker.delegate, worker.machine);
     }
 
     static boolean requiresPrivateLedgerGraphDispatch(@Nullable IBatchDelegate delegate) {
@@ -1806,6 +1814,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     private void configureDelegate(IBatchDelegate delegate, BoundMachine machine) {
         if (!(delegate instanceof AbstractBatchDelegate abstractDelegate)) return;
         abstractDelegate.setStorageEndpoint(storageEndpoint);
+        if (nodeFluidAccess != null) abstractDelegate.setNodeFluidAccess(nodeFluidAccess);
         abstractDelegate.setMachineDim(machine.dim());
         if (machineServer != null) abstractDelegate.setMachineServer(machineServer);
         abstractDelegate.setMagicResourceTaskReservation(magicResourceTaskReservation);

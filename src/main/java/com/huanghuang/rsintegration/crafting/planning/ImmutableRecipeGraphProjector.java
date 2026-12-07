@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
@@ -348,7 +349,8 @@ public final class ImmutableRecipeGraphProjector {
             ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(entry.getKey().item());
             if (itemId == null || count <= 0L) continue;
             String nbt = entry.getKey().tag() == null ? "" : entry.getKey().tag();
-            MaterialRef material = new MaterialRef(itemId, nbt);
+            MaterialRef material = entry.getKey().item() instanceof FluidTokenItem
+                    ? material(entry.getKey().toStack(), true) : new MaterialRef(itemId, nbt);
             projected.merge(material, count, ImmutableRecipeGraphProjector::saturatedAdd);
         }
         return Map.copyOf(projected);
@@ -882,6 +884,10 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     public static MaterialRef material(ItemStack stack, boolean includeNbt) {
+        var fluid = FluidTokenItem.resource(stack);
+        if (fluid != null) {
+            return MaterialRef.fluid(fluid.id(), includeNbt ? CanonicalNbt.exactSnbt(fluid.identity()) : "");
+        }
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id == null) throw new IllegalArgumentException("Unregistered item in planning snapshot");
         String nbt = includeNbt ? CanonicalNbt.exactSnbt(stack.getTag()) : null;

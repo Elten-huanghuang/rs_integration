@@ -54,6 +54,15 @@ final class ExternalFluidMatcher {
                 || snapshot.countExact(key) - reserved.getOrDefault(key, 0L) >= amount;
     }
 
+    static boolean accepts(FluidRequirement requirement, StorageFluidKey actual) {
+        return requirement.fluid().alternatives().stream().anyMatch(template ->
+                template.id().equals(actual.fluidId()) && switch (requirement.fluid().matchMode()) {
+                    case ANY_IDENTITY -> true;
+                    case EXACT_IDENTITY -> template.identity().equals(actual.tag());
+                    case PARTIAL_IDENTITY -> ExternalRecipeProjection.compoundContains(actual.tag(), template.identity());
+                });
+    }
+
     static void reserve(
             Map<StorageFluidKey, Long> reserved,
             StorageFluidKey key,

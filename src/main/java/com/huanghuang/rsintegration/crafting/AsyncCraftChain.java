@@ -2287,12 +2287,12 @@ public final class AsyncCraftChain {
             resource = targetResource;
         }
         if (resource != null) group.setTargetResource(resource);
-        if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null)
+        if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null && !FluidTokenItem.isToken(input.displayHint()))
                 || (ModIds.CROCKPOT.equals(step.modType().id())
                 && prepared.delegate() instanceof CrockPotBatchDelegate crockPot
                 && crockPot.usesPlannedCategoryMaterials())) {
             List<MaterialPlan.Entry> layout = new ArrayList<>();
-            List<InputDemand> inputs = new ArrayList<>(declaredInputs);
+            List<InputDemand> inputs = new ArrayList<>(declaredInputs.stream().filter(input -> !FluidTokenItem.isToken(input.displayHint())).toList());
             inputs.sort((left, right) -> Integer.compare(left.id().index(), right.id().index()));
             for (InputDemand input : inputs) {
                 if (input.quantity() % group.getMaterialOperations() != 0L) {
@@ -2351,7 +2351,8 @@ public final class AsyncCraftChain {
             runtime.markDispatched();
             ownershipTransferred = true;
             if (group.usesTaskFluidInputs() && materialAccount != null) {
-                materializeTaskFluidGraphInputs(admission.materialToken());
+                group.setNodeFluidAccess(TaskFluidAccess.admitNode(materialAccount,
+                        graphMaterials.transferCommitted(admission.materialToken(), FluidTokenItem::isToken), graphNodes.get(nodeId).inputs()));
             }
             boolean started;
             Component capturedStartError;
@@ -2389,12 +2390,6 @@ public final class AsyncCraftChain {
         return delegate != null
                 && plan.graphEntries().isEmpty()
                 && delegate.requiresPrivateLedgerGraphDispatch();
-    }
-
-    /** 净外部流体已经在账户中；这里只移交上游实物，并消除 broker 的重复退款权。 */
-    private void materializeTaskFluidGraphInputs(MaterialBroker.ReservationToken token) {
-        MaterialBroker.Checkout fluids = graphMaterials.transferCommitted(token, FluidTokenItem::isToken);
-        for (ItemStack producer : fluids.producerStacks()) materialAccount.add(producer);
     }
 
     /**

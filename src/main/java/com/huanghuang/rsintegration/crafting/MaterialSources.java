@@ -112,16 +112,7 @@ public final class MaterialSources {
         return map;
     }
 
-    /**
-     * Unified enumeration: aggregates RS network + player inventory into a
-     * single NBT-aware counts map. Result is cached per-player per-tick to
-     * avoid redundant RS storage scans (can be called 2-3 times within a
-     * single craft request).
-     *
-     * <p>Cache lookup is lock-free; tick advancement uses double-checked
-     * locking. Expensive network scans are performed outside any lock.</p>
-     */
-    /** Backend-neutral exact availability view shared by every planning caller. */
+    /** 合并随身与选定端点的精确库存，同一刻内复用。 */
     public static Map<StackKey, Long> listAllAvailable(
             ServerPlayer player, @Nullable CraftStorageEndpoint endpoint) {
         return readAllAvailable(player, endpoint, false).counts();
@@ -158,15 +149,12 @@ public final class MaterialSources {
         if (endpoint == null || !MaterialSourceSelection.current().storageNetwork()) {
             return new AvailabilityLoad(available, true);
         }
-        var snapshotResult = endpoint.snapshot(player);
+        var snapshotResult = TaskFluidAccess.withNativeStock(endpoint, player, null, endpoint.snapshot(player));
         if (!snapshotResult.successful()) return new AvailabilityLoad(available, false);
         snapshotResult.snapshot().ifPresent(snapshot -> snapshot.items().forEach(item ->
                 mergeAvailable(available, StackKey.of(item.stack(), true), item.amount(),
                         "storage_snapshot")));
-        // A typed-fluid backend may be able to manufacture vanilla fluid
-        // containers from stored empty buckets + fluid.  Include this derived
-        // availability in the immutable planning view; the ledger performs
-        // the authoritative two-resource extraction during commit.
+        // 预览可显示后端可装填的桶；实际扣料仍由账本预留空桶和流体。
         for (ItemStack filled : List.of(new ItemStack(Items.WATER_BUCKET),
                 new ItemStack(Items.LAVA_BUCKET))) {
             long derived = endpoint.session().countDerivedContainer(player, filled);
@@ -220,11 +208,7 @@ public final class MaterialSources {
         }
     }
 
-    /**
-     * Fresh narrow snapshot used when a completed plan only needs its concrete
-     * initial supplies revalidated. Backends that support typed snapshots avoid
-     * rebuilding canonical identities for unrelated network contents.
-     */
+    /** 确认时只刷新计划实际需要的物品类型与流体。 */
     public static Map<StackKey, Long> listAvailableForTypes(
             ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
             Set<Item> itemTypes) {
@@ -239,7 +223,8 @@ public final class MaterialSources {
             return new AvailabilityLoad(available, true);
         }
 
-        StorageSnapshotResult snapshotResult = endpoint.snapshot(player, Set.copyOf(itemTypes));
+        StorageSnapshotResult snapshotResult = TaskFluidAccess.withNativeStock(
+                endpoint, player, itemTypes, endpoint.snapshot(player, Set.copyOf(itemTypes)));
         if (!snapshotResult.successful()) return new AvailabilityLoad(available, false);
         snapshotResult.snapshot().ifPresent(snapshot -> snapshot.items().forEach(item -> {
             ItemStack stack = item.stack();

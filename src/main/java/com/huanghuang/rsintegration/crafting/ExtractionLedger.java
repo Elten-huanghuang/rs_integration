@@ -308,7 +308,8 @@ public final class ExtractionLedger implements AutoCloseable {
                 && reservationSnapshotTick == currentTick) {
             return reservationSnapshotResult;
         }
-        StorageSnapshotResult loaded = endpoint.snapshot(player, acquisitionItemTypes);
+        StorageSnapshotResult loaded = acquisitionItemTypes == null ? endpoint.snapshot(player, null)
+                : TaskFluidAccess.withNativeStock(endpoint, player, acquisitionItemTypes, endpoint.snapshot(player, acquisitionItemTypes));
         reservationSnapshotEndpoint = endpoint;
         reservationSnapshotResult = loaded;
         reservationSnapshotTick = currentTick;
@@ -321,7 +322,6 @@ public final class ExtractionLedger implements AutoCloseable {
         reservationSnapshotTick = Long.MIN_VALUE;
     }
 
-    /** Prefer a matching tool/catalyst from the selected backend's resonance disk. */
     public void preferResonanceFor(@Nonnull Ingredient ingredient) {
         requireState(State.IDLE, State.RESERVING);
         if (!ingredient.isEmpty()) preferredResonanceIngredients.add(ingredient);
@@ -1755,7 +1755,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 ? entry.sourceEndpoint : endpoint != null ? endpoint : storageEndpoint;
         if (entry.source == Source.NETWORK && sourceEndpoint != null) {
             StorageOperationResult result = entry.exactIdentity
-                    ? sourceEndpoint.extractExact(player, entry.template, entry.count, false)
+                    ? TaskFluidAccess.extractNetwork(sourceEndpoint, player, entry.template, entry.count)
                     : sourceEndpoint.extractMatching(
                             player, entry.originalIngredient, entry.count, false);
             if (entry.exactIdentity && !entry.strictSlotIdentity && acquisitionItemTypes == null
@@ -2485,7 +2485,7 @@ public final class ExtractionLedger implements AutoCloseable {
             ItemStack leftover = refund;
             if (destination != null) {
                 StorageOperationResult result = player != null
-                        ? CraftStorageEndpoint.insertInternal(destination, player, refund, false)
+                        ? TaskFluidAccess.refundNetwork(destination, player, refund)
                         : CraftStorageEndpoint.insertInternal(destination, refund, false);
                 leftover = refundRemainder(result, e.id, refund);
             }

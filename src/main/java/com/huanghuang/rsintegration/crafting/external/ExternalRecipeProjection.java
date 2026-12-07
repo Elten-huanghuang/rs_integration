@@ -18,6 +18,7 @@ import com.huanghuang.rsintegration.api.recipe.RecipeInspectionResult;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -280,7 +281,7 @@ final class ExternalRecipeProjection {
                     nbtMatchMode(requirement.fluid().matchMode()),
                     consumption(requirement.consumption()).demandRole(),
                     requirement.recursive()
-            ));
+            ).withSlotBinding(MachineSlotBinding.SINGLE_OPERATION));
         }
         return List.copyOf(inputs);
     }
