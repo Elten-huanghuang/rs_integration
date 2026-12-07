@@ -124,7 +124,6 @@ class CraftingLayerBoundaryGuardTest {
             rs.monitor.RsReturnToCraftingTerminalPacket
             > batch/ConsumerCraftingRuntime.java
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotFoodValues crockpot.CrockPotRecipeHandler
-            farmersdelight.FarmersDelightRecipeHandler
             > batch/CraftDisplayMaterials.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > batch/CraftExecutionRequestService.java
