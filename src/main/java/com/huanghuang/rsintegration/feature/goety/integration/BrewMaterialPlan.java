@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.goety.integration;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -60,10 +60,10 @@ public final class BrewMaterialPlan {
             if (item != null && recipe != null) overrides.put(item, recipe);
         });
         var missing = new ArrayList<String>();
-        var graph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                scaled, available, level, player, endpoint, missing, overrides, true,
+        var graph = CraftPlanningApplicationService.planScaledMaterials(
+                scaled, available, level, player, endpoint, missing, overrides,
                 RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.get(),
-                null, effectiveLocks, preferences);
+                effectiveLocks, preferences);
         var view = PlanGraphView.from(graph);
         Map<Item, Long> itemAvailable = new LinkedHashMap<>();
         available.forEach((key, count) ->

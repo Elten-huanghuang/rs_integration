@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -95,9 +95,9 @@ public final class ApothSpawnerUpgradeService {
             if (required > state.available()) specs.add(new IngredientSpec(modifier.getMainhandInput(), required));
         }
         List<String> missing = new ArrayList<>();
-        var graph = specs.isEmpty() ? null : CraftingResolver.resolveGraphForSpecsWithTypes(specs,
+        var graph = specs.isEmpty() ? null : CraftPlanningApplicationService.planMaterials(specs,
                 MaterialSources.listAllAvailable(player, endpoint), context.level, player, endpoint,
-                missing, null, false);
+                missing, -1);
         PENDING.put(player.getUUID(), new PendingPlan(dimension, pos, Map.copyOf(selected),
                 now + PREVIEW_TTL_MS));
         PlanGraphView graphView = graph == null ? null : PlanGraphView.from(graph);
@@ -170,10 +170,10 @@ public final class ApothSpawnerUpgradeService {
             if (state.available() >= required) continue;
 
             List<String> missing = new ArrayList<>();
-            var graph = CraftingResolver.resolveGraphForSpecsWithTypes(
+            var graph = CraftPlanningApplicationService.planMaterials(
                     List.of(new IngredientSpec(modifier.getMainhandInput(), required)),
                     MaterialSources.listAllAvailable(player, endpoint), context.level, player, endpoint,
-                    missing, null, false);
+                    missing, -1);
             // An unresolved root is isolated to this upgrade. Continue scanning
             // so another selected upgrade can still recurse successfully.
             if (!graph.unresolvedDemands().isEmpty() || graph.nodes().isEmpty()) continue;

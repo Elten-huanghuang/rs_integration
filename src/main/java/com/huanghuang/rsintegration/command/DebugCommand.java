@@ -15,6 +15,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.*;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.tree.RecipeBrowserSlowCallDiagnostics;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
@@ -488,14 +489,14 @@ public final class DebugCommand {
 
         String modeLabel = noInventory ? " (no-inventory)" : "";
 
-        // Candidate decision tree — use actual inventory when available
+        // 有库存时使用实际库存进行候选诊断。
         var network = noInventory ? null : RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         CraftStorageEndpoint endpoint = network == null
                 ? null : CraftStorageEndpoints.fromResolvedNetwork(network);
         Map<StackKey, Long> available = noInventory
                 ? Map.of()
                 : MaterialSources.listAllAvailable(player, endpoint);
-        List<CraftingResolver.TraceEntry> diag = CraftingResolver.traceCandidates(
+        var diag = CraftPlanningApplicationService.traceCandidates(
                 ingredient, player.serverLevel(), player, available);
 
         ctx.getSource().sendSuccess(() -> Component.literal("=== Trace: " + itemName + modeLabel + " ==="), false);
@@ -517,7 +518,7 @@ public final class DebugCommand {
             ctx.getSource().sendSuccess(() -> Component.literal(line), false);
         }
 
-        // Show ingredient requirements for each USE candidate (grouped by item)
+        // 按材料展示每条可用候选的需求。
         var rm = player.serverLevel().getRecipeManager();
         var recipeIndex = RecipeIndex.get(player.serverLevel());
         ctx.getSource().sendSuccess(() -> Component.literal("--- Recipe ingredients ---"), false);
@@ -551,7 +552,7 @@ public final class DebugCommand {
             }
         }
 
-        // Pre-check: count how many of the target item are already available
+        // 统计目标物已有数量。
         int alreadyHave = 0;
         for (var entry : available.entrySet()) {
             if (entry.getValue() > 0 && IngredientMatcher.test(ingredient, entry.getKey())) {
@@ -564,12 +565,10 @@ public final class DebugCommand {
                     "--- Inventory: " + fHave + "x already available ---"), false);
         }
 
-        // Resolution — reuses network & available from candidate trace above
+        // 求解复用候选诊断所用的端点与库存快照。
         List<String> missingOut = new ArrayList<>();
-        List<ResolutionStep> steps = CraftingResolver.resolveStepsForIngredientsWithTypes(
-                List.of(ingredient), available, player.serverLevel(), player,
-                endpoint, missingOut,
-                null, true);
+        List<ResolutionStep> steps = CraftPlanningApplicationService.traceMaterialSteps(
+                ingredient, available, player, endpoint, missingOut);
 
         String netStatus = noInventory ? "disabled" : (network != null ? "found" : "not found");
         ctx.getSource().sendSuccess(() -> Component.literal(

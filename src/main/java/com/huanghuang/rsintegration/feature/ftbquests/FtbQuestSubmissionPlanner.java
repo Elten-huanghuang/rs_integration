@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -73,8 +73,8 @@ public final class FtbQuestSubmissionPlanner {
         }
 
         List<String> missing = new ArrayList<>(overflow);
-        var graph = CraftingResolver.resolveGraphForSpecsWithTypes(specs, available,
-                level, player, endpoint, missing, null, false,
+        var graph = CraftPlanningApplicationService.planMaterials(specs, available,
+                level, player, endpoint, missing,
                 RSIntegrationConfig.CRAFTING_RESOLVE_TIMEOUT_MS.get());
 
         Map<IngredientKey, PlanResponse.Availability> materials = new LinkedHashMap<>();

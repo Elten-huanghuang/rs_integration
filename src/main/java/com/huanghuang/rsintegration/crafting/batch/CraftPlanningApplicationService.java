@@ -159,11 +159,48 @@ import javax.annotation.Nullable;
  *
  * <p>组织预览快照、规划路由与结果组装，并提供确认预览所需的校验。</p>
  */
-final class CraftPlanningApplicationService {
+public final class CraftPlanningApplicationService {
     private static final int IMMEDIATE_BINDING_SCAN_RECIPES = 64;
     private static final LogSampler PREVIEW_FAILURE_LOGS = new LogSampler(2_000);
 
     private CraftPlanningApplicationService() {}
+
+    /** 业务请求的材料规划；在能力切流前沿用兼容路由与调用方的预算。 */
+    public static CraftPlanGraph planMaterials(
+            List<IngredientSpec> needed, Map<StackKey, ? extends Number> available,
+            Level level, ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
+            List<String> missing, int timeoutMs) {
+        return CraftingResolver.resolveGraphForSpecsWithTypes(needed, available, level, player,
+                endpoint, missing, null, false, timeoutMs);
+    }
+
+    /** 支持放大数量、指定配方和材料锁的交互预览。 */
+    public static CraftPlanGraph planScaledMaterials(
+            List<ScaledIngredientSpec> needed, Map<StackKey, ? extends Number> available,
+            Level level, ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
+            List<String> missing, Map<ResourceLocation, ResourceLocation> overrides, int timeoutMs,
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
+        return CraftingResolver.resolveGraphForScaledSpecsWithTypes(needed, available, level, player,
+                endpoint, missing, overrides, true, timeoutMs, null, materialLocks, preferences);
+    }
+
+    public record CandidateTrace(ResourceLocation recipeId, ModType modType, int score,
+                                 boolean skipped, String reason) {}
+
+    public static List<CandidateTrace> traceCandidates(Ingredient ingredient, Level level,
+            ServerPlayer player, Map<StackKey, ? extends Number> available) {
+        return CraftingResolver.traceCandidates(ingredient, level, player, available).stream()
+                .map(entry -> new CandidateTrace(entry.recipeId(), entry.modType(), entry.score(),
+                        entry.skipped(), entry.reason()))
+                .toList();
+    }
+
+    public static List<ResolutionStep> traceMaterialSteps(Ingredient ingredient,
+            Map<StackKey, ? extends Number> available, ServerPlayer player,
+            @Nullable CraftStorageEndpoint endpoint, List<String> missing) {
+        return CraftingResolver.resolveStepsForIngredientsWithTypes(List.of(ingredient), available,
+                player.serverLevel(), player, endpoint, missing, null, true);
+    }
 
     record BindingAwareGraph(
             ImmutableRecipeGraph graph,

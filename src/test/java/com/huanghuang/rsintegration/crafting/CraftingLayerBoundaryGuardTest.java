@@ -82,7 +82,6 @@ class CraftingLayerBoundaryGuardTest {
 
     // 只允许删除条目。使用旧求解入口、结果回调或递归协作类型的实际文件。
     private static final Set<String> LEGACY_RESOLVER_CALLERS = Set.of(
-            "command/DebugCommand.java",
             "crafting/AsyncCraftChain.java",
             "crafting/HybridBranchPlanning.java",
             "crafting/MaterialAccess.java",
@@ -90,9 +89,6 @@ class CraftingLayerBoundaryGuardTest {
             "crafting/batch/ConsumerCraftingRuntime.java",
             "crafting/batch/CraftExecutionRequestService.java",
             "crafting/batch/CraftPlanningApplicationService.java",
-            "feature/ftbquests/FtbQuestSubmissionPlanner.java",
-            "feature/goety/integration/BrewMaterialPlan.java",
-            "mods/apotheosis/ApothSpawnerUpgradeService.java",
             "mods/forbidden/FaCraftPacket.java");
 
     // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；U1–U5 每消一条就删除一条。
