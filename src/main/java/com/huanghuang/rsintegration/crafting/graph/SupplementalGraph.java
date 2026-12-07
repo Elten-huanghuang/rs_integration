@@ -30,6 +30,7 @@ public final class SupplementalGraph {
     }
 
     private CraftNode node(CraftNode node) {
+        var run = node.physicalRun();
         return new CraftNode(ids.get(node.id()), node.recipeId(), node.modTypeId(), node.recipeTypeId(),
                 node.executions(), node.alternativeIds(), node.alternativeModTypeIds(), node.inferMode(),
                 node.syntheticInput(), node.syntheticOutput(),
@@ -38,7 +39,8 @@ public final class SupplementalGraph {
                 node.outputs().stream().map(o -> new OutputDeclaration(output(o.id()), o.material(),
                         o.quantity(), o.kind(), o.minimumQuantity(), o.maximumQuantity(), o.probability(),
                         o.dynamicIdentity(), o.sourceInput() == null ? null : input(o.sourceInput()),
-                        o.resource(), o.targetProducing())).toList(), node.magicCosts());
+                        o.resource(), o.targetProducing())).toList(), node.magicCosts(),
+                run == null ? null : new CraftNode.PhysicalRun(run.target(), ids.get(run.previous())));
     }
 
     private InputPortId input(InputPortId id) { return new InputPortId(ids.get(id.nodeId()), id.index()); }

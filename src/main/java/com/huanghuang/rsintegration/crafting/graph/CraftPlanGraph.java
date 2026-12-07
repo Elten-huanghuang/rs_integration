@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,13 +56,22 @@ public record CraftPlanGraph(
     }
 
     public Set<NodeId> dependenciesOf(NodeId nodeId) {
-        return allocations.stream()
+        var node = nodes.stream().filter(candidate -> candidate.id().equals(nodeId)).findFirst().orElse(null);
+        return dependenciesOf(nodeId, node == null ? null : node.physicalRun());
+    }
+
+    Set<NodeId> dependenciesOf(NodeId nodeId, CraftNode.PhysicalRun run) {
+        Set<NodeId> dependencies = allocations.stream()
                 .filter(allocation -> allocation.consumer().nodeId().equals(nodeId))
                 .map(MaterialAllocation::source)
                 .filter(MaterialSource.ProducerOutput.class::isInstance)
                 .map(MaterialSource.ProducerOutput.class::cast)
                 .map(source -> source.outputPort().nodeId())
                 .collect(Collectors.toUnmodifiableSet());
+        if (run == null || run.previous() == null || dependencies.contains(run.previous())) return dependencies;
+        var ordered = new HashSet<>(dependencies);
+        ordered.add(run.previous());
+        return Set.copyOf(ordered);
     }
 
     /** 整个递归执行计划按实际节点次数汇总的魔法资源费用。 */

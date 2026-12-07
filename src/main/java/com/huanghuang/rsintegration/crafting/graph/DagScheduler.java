@@ -91,8 +91,9 @@ public final class DagScheduler {
 
     private void register(CraftPlanGraph graph) {
         order.addAll(graph.topologicalOrder());
+        var nodes = graph.nodesById();
         for (NodeId nodeId : graph.topologicalOrder()) {
-            Set<NodeId> nodeDependencies = new HashSet<>(graph.dependenciesOf(nodeId));
+            Set<NodeId> nodeDependencies = new HashSet<>(graph.dependenciesOf(nodeId, nodes.get(nodeId).physicalRun()));
             dependencies.put(nodeId, nodeDependencies);
             states.put(nodeId, nodeDependencies.isEmpty() ? NodeState.READY : NodeState.BLOCKED);
             if (nodeDependencies.isEmpty()) ready.add(nodeId);

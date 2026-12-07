@@ -46,6 +46,10 @@ final class CraftPreparationPlans {
         boolean changed;
         do {
             changed = false;
+            for (var node : graph.nodes()) {
+                var run = node.physicalRun();
+                if (run != null && blocked.contains(run.previous()) && blocked.add(node.id())) changed = true;
+            }
             for (var allocation : graph.allocations()) {
                 if (!(allocation.source() instanceof MaterialSource.ProducerOutput producer)) {
                     continue;

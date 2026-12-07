@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -85,6 +86,39 @@ class TerminalGraphComposerTest extends BootstrapTest {
             assertEquals(catalysts, graph.allocations().stream().filter(it -> it.material().equals(catalyst))
                     .mapToLong(MaterialAllocation::quantity).sum());
         }
+    }
+
+    @Test
+    void dispatchesFrozenRunsInMachineOrderWithoutInventingInventory() {
+        var stock = MaterialKey.of(new ItemStack(Items.IRON_INGOT));
+        var base = new CraftPlanGraph(1, List.of(), List.of(), List.of(
+                new RootDemand(Ingredient.of(Items.IRON_INGOT), 3, 0, stock.toStack(1), List.of(
+                        new RootAllocation(new MaterialSource.InitialPool(stock), stock, 3)))),
+                List.of(), List.of());
+        record Nutrients(int before) implements CraftNode.MachineState {}
+        var dimension = new ResourceLocation("minecraft:overworld");
+        var firstTarget = new CraftNode.MachineTarget(dimension, BlockPos.ZERO, new Nutrients(8));
+        var nextTarget = new CraftNode.MachineTarget(dimension, BlockPos.ZERO, new Nutrients(4));
+        var otherTarget = new CraftNode.MachineTarget(dimension, BlockPos.ZERO.east(), new Nutrients(4));
+        var graph = BatchedTerminalGraphComposer.compose(base, step("frozen_machine", 3),
+                terminalOutput(new ItemStack(Items.GOLD_INGOT)), List.of(
+                        new BatchedTerminalGraphComposer.Batch(1, new long[]{1}, firstTarget),
+                        new BatchedTerminalGraphComposer.Batch(1, new long[]{1}, nextTarget),
+                        new BatchedTerminalGraphComposer.Batch(1, new long[]{1}, otherTarget)), 3);
+        graph = SupplementalGraph.relocate(CraftPlanGraphCompactor.compact(graph, ignored -> true), 6);
+        var first = new NodeId(6);
+        var second = new NodeId(7);
+        var other = new NodeId(8);
+        assertEquals(new CraftNode.PhysicalRun(nextTarget, first), graph.nodesById().get(second).physicalRun());
+        assertEquals(3, graph.allocations().size());
+        assertTrue(graph.allocations().stream().allMatch(allocation -> allocation.material().equals(stock)
+                && allocation.source() instanceof MaterialSource.InitialPool));
+        var scheduler = new DagScheduler(graph);
+        assertEquals(List.of(first, other), scheduler.claimReady(3));
+        scheduler.succeed(other);
+        assertTrue(scheduler.claimReady(3).isEmpty());
+        scheduler.succeed(first);
+        assertEquals(List.of(second), scheduler.claimReady(3));
     }
 
     @Test

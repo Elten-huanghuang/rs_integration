@@ -77,7 +77,7 @@ public final class CraftPlanGraphCompactor {
             Map<NodeId, NodeSignature> signatures = new HashMap<>();
             Map<NodeId, NodeId> remap = new LinkedHashMap<>();
             scan(() -> repeatedRecipes.isEmpty() ? Collections.<CraftNode>emptyIterator() : graph.nodes().iterator(), node -> {
-                if (!repeatedRecipes.contains(node.recipeId()) || !mergeEligible.test(node)) {
+                if (node.physicalRun() != null || !repeatedRecipes.contains(node.recipeId()) || !mergeEligible.test(node)) {
                     remap.put(node.id(), node.id());
                     return;
                 }
@@ -174,6 +174,12 @@ public final class CraftPlanGraphCompactor {
             outgoing.put(node.id(), new LinkedHashSet<>());
             indegree.put(node.id(), 0);
         }
+        for (CraftNode node : nodes) {
+            var run = node.physicalRun();
+            if (run != null && run.previous() != null && outgoing.get(run.previous()).add(node.id())) {
+                indegree.merge(node.id(), 1, Integer::sum);
+            }
+        }
         for (MaterialAllocation allocation : allocations) {
             if (!(allocation.source() instanceof MaterialSource.ProducerOutput producer)) continue;
             NodeId producerId = producer.outputPort().nodeId();
@@ -230,6 +236,7 @@ public final class CraftPlanGraphCompactor {
 
     private static CraftNode mergeNode(List<CraftNode> members) {
         CraftNode first = members.get(0);
+        if (members.size() == 1) return first;
         int executions = members.stream().mapToInt(CraftNode::executions).sum();
         List<InputDemand> inputs = new ArrayList<>(first.inputs().size());
         for (InputDemand input : first.inputs()) {

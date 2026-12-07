@@ -172,6 +172,19 @@ public final class CraftPlanValidator {
             once(() -> {
                 if (positions.size() != nodes.size()) errors.add("topological order must contain every node exactly once");
             });
+            scan(graph.nodes()::iterator, node -> {
+                var run = node.physicalRun();
+                if (run == null || run.previous() == null) return;
+                var previous = nodes.get(run.previous());
+                var previousPosition = positions.get(run.previous());
+                var position = positions.get(node.id());
+                if (previous == null || previous.physicalRun() == null || previousPosition == null
+                        || position == null || previousPosition >= position
+                        || !previous.physicalRun().target().dimension().equals(run.target().dimension())
+                        || !previous.physicalRun().target().position().equals(run.target().position())) {
+                    errors.add("机器炉次顺序边无效：" + run.previous() + " -> " + node.id());
+                }
+            });
             scan(graph.allocations()::iterator, allocation -> {
                 if (!(allocation.source() instanceof MaterialSource.ProducerOutput producer)) return;
                 Integer producerIndex = positions.get(producer.outputPort().nodeId());
