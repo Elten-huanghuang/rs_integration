@@ -61,7 +61,7 @@ class CraftingLayerBoundaryGuardTest {
             graph: . batch consumption
             loadbalancer: . batch consumption endpoint graph progress
             monitor: . batch plan.client progress
-            plan: . batch consumption endpoint graph plan.server
+            plan: . batch consumption graph plan.server
             plan.client: . batch client graph plan planning progress tree
             plan.server: . batch endpoint plan planning
             planning: . endpoint graph plan recipe
@@ -154,16 +154,13 @@ class CraftingLayerBoundaryGuardTest {
             > batch/CraftMachineBindingSupport.java
             farmersdelight.MinersDelightCopperPotSupport
             > batch/CraftMarketPlanService.java
-            farmingforblockheads.MarketBatchDelegate farmingforblockheads.MarketRecipeWrapper
-            > batch/CraftPlanPrerequisiteInspector.java
-            goety.GoetyBatchDelegate goety.GoetySoulTotemCrafting goety.magic.SoulPlanPreview
-            goety.magic.SoulPlanWarnings summoningrituals.SummoningRitualAltarBatchDelegate
+            farmingforblockheads.MarketRecipeWrapper
             > batch/CraftPlanningApplicationService.java
             aether.AetherFurnaceBatchDelegate arsnouveau.ArsDynamicApparatusRecipe
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotFuelPolicy crockpot.CrockPotInventory
             crockpot.CrockPotRecipeHandler embers.EmbersPlanInfo embers.EreAlchemyDelegateMode
             farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
-            farmingforblockheads.MarketRecipeWrapper forbidden.FaRitualWrapper goety.GoetyBatchDelegate
+            farmingforblockheads.MarketRecipeWrapper forbidden.FaRitualWrapper
             goety.GoetyDynamicRitualRecipe goety.GoetyInitialMaterials goety.GoetyRecipeHandler
             historystages.HistoryStagesCompat immortalersdelight.EnchantalCoolerBatchDelegate
             slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
@@ -196,19 +193,6 @@ class CraftingLayerBoundaryGuardTest {
             ironfurnaces.IronFurnaceMachinePriority
             > plan/ParallelPlanEstimator.java
             embers.EreAlchemyDelegateMode embers.KnownCodeSavedData
-            > plan/PlanWarnings.java
-            aether.AetherFurnaceBatchDelegate aetherworks.AetherworksBatchDelegate
-            aetherworks.AetherworksMetalFormerBatchDelegate aetherworks.AetherworksToolStationBatchDelegate
-            arsnouveau.ArsPlanWarnings crockpot.CrockPotBatchDelegate dungeonsdelight.MonsterPotBatchDelegate
-            eidolon.EidolonBatchDelegate embers.EreAlchemyBatchDelegate farmersdelight.CookingPotBatchDelegate
-            farmersdelight.CuttingBoardBatchDelegate farmersdelight.MinersDelightCopperPotSupport
-            farmersdelight.SkilletBatchDelegate farmersrespite.kettle.FRKettleBatchDelegate
-            farmingforblockheads.MarketBatchDelegate forbidden.ClibanoBatchDelegate forbidden.FaBatchDelegate
-            goety.GoetyBatchDelegate goety.GoetySoulTotemCrafting immortalersdelight.EnchantalCoolerBatchDelegate
-            malum.MalumBatchDelegate pmmo.PmmoSalvageRecipeWrapper pmmo.PmmoSalvageRuntime
-            touhoulittlemaid.TlmAltarBatchDelegate wizardsreborn.WRBatchDelegate
-            youkaishomecoming.ferment.FermentationTankBatchDelegate youkaishomecoming.moka.MokaPotBatchDelegate
-            youkaishomecoming.steamer.SteamerBatchDelegate
             > plan/client/CraftingPlanScreen.java
             apotheosis.ApothSpawnerPlanTarget apotheosis.network.ApothSpawnerExecutePacket
             embers.EreAlchemyDelegateMode

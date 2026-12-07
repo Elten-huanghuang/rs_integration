@@ -1,13 +1,69 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import java.util.List;
 
-class CraftPlanOutcomeResolverTest {
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+
+class CraftPlanOutcomeResolverTest extends BootstrapTest {
+    @Test
+    void previewUsesTheChosenBindingAndSeparatesAdviceFromBlocking() {
+        var registry = new CraftPrerequisiteChecks();
+        var dim = ResourceLocation.tryParse("minecraft:the_nether");
+        var pos = new BlockPos(1, 64, 2);
+        var endpoint = mock(CraftStorageEndpoint.class);
+        var binding = new CraftPrerequisiteChecks.Binding(null, null, dim, pos, endpoint);
+        var warning = Component.literal("test");
+        registry.registerAdvisory((player, recipe, dimension, position) -> {
+            assertEquals(dim, dimension);
+            assertEquals(pos, position);
+            return List.of(warning);
+        }, "advisory");
+        registry.registerPreview((selected, steps) -> {
+            assertSame(endpoint, selected.endpoint());
+            return CraftPrerequisiteChecks.Preview.of(List.of(warning), true);
+        }, true, "blocking");
+
+        assertEquals(List.of(warning), registry.preview("advisory", binding, List.of()).warnings());
+        assertFalse(registry.preview("advisory", binding, List.of()).blocked());
+        assertEquals(List.of(warning), registry.preview("blocking", binding, List.of()).warnings());
+        assertTrue(registry.preview("blocking", binding, List.of()).blocked());
+        assertTrue(registry.checksIntermediate("blocking"));
+        assertFalse(registry.checksIntermediate("advisory"));
+        assertTrue(registry.preview("unregistered", binding, List.of()).warnings().isEmpty());
+    }
+
+    @Test
+    void aTemporaryCandidateDoesNotMakeThePreviewPermanentlyBlocked() {
+        var binding = new CraftPrerequisiteChecks.Binding(null, null, null, null, null);
+        var warning = Component.literal("test");
+        var registry = new CraftPrerequisiteChecks();
+        registry.registerCandidates("retryable", selected -> new CraftPrerequisiteChecks.CandidateResult(
+                List.of(new MachineCandidateView("", 0, 0, 0, ItemStack.EMPTY,
+                        MachineCandidateView.State.TEMPORARY, warning)), List.of(warning)));
+        registry.registerCandidates("unavailable", selected -> new CraftPrerequisiteChecks.CandidateResult(
+                List.of(new MachineCandidateView("", 0, 0, 0, ItemStack.EMPTY,
+                        MachineCandidateView.State.INCOMPATIBLE, warning)), List.of(warning)));
+        assertTrue(registry.candidates("retryable", binding).noReadyMachine());
+        assertFalse(registry.candidates("retryable", binding).blocksPreview());
+        assertTrue(registry.candidates("unavailable", binding).blocksPreview());
+        assertFalse(registry.candidates("unregistered", binding).noReadyMachine());
+    }
     @Test
     void readyRequiresEveryExecutionPrerequisite() {
         CraftPlanOutcomeResolver.Resolution ready = resolve(

@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.mods.goety.magic.SoulPlanWarnings;
+import com.huanghuang.rsintegration.mods.common.RitualCandidateWarnings;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
+import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -103,6 +109,14 @@ public final class GoetyRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) -> {
+            var check = GoetyBatchDelegate.checkPlanPrerequisites(binding.player(), binding.recipe(),
+                    binding.dimension(), binding.position());
+            return Preview.of(check.warnings(), check.blocked());
+        }, true, ModIds.GOETY, "goety_brazier");
+        CraftPrerequisiteChecks.SERVER.registerCandidates(ModIds.GOETY, binding -> RitualCandidateWarnings.describe(
+                GoetyBatchDelegate.getPlanMachineCandidates(binding.player(), binding.recipe(), binding.endpoint())));
+        CraftPrerequisiteChecks.SERVER.registerTotals(MagicResourceKind.SOUL, SoulPlanWarnings::totals);
         ModRecipeHandlers.register(new CursedInfuserRecipeHandler());
         ModRecipeHandlers.register(GoetyRecipeHandler.ritual());
         ModRecipeHandlers.register(GoetyRecipeHandler.brazier());

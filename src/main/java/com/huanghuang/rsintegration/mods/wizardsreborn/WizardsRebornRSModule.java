@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -75,6 +77,7 @@ public final class WizardsRebornRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(WRBatchDelegate::getPlanWarnings, ModIds.WIZARDS_REBORN);
         ModRecipeHandlers.register(new WRRecipeHandler());
         ModRecipeHandlers.register(new WRAlchemyRecipeHandler());
     }

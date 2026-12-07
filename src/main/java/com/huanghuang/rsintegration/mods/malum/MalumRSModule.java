@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -92,6 +94,7 @@ public final class MalumRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(MalumBatchDelegate::getPlanWarnings, ModIds.MALUM);
         ModRecipeHandlers.register(new MalumRecipeHandler());
         ModRecipeHandlers.register(new MalumVoidFavorVirtualRecipeHandler());
     }

@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsContext;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsResult;
+import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import java.lang.reflect.Field;
 
@@ -108,5 +113,31 @@ public final class ArsPlanWarnings {
 
     private static String format(long value) {
         return String.format("%,d", value);
+    }
+
+    static TotalsResult totals(TotalsContext context) {
+        List<Component> warnings = new ArrayList<>();
+        long totalArsSource =
+                context.plannedCosts().getOrDefault(MagicResourceKind.SOURCE, -1L);
+        if (totalArsSource < 0L) {
+            totalArsSource = 0L;
+            for (PlanStep step : context.steps()) {
+                Recipe<?> stepRecipe = context.recipe(step);
+                int sourcePerBatch = stepRecipe == null
+                        ? 0 : sourceCost(stepRecipe);
+                if (sourcePerBatch > 0) {
+                    long stepTotal = (long) sourcePerBatch
+                            * Math.max(1, step.batches());
+                    totalArsSource = SaturatingLongMath.add(
+                            totalArsSource, stepTotal);
+                }
+            }
+        }
+        if (totalArsSource > 0) {
+            warnings.add(Component.translatable(
+                    "rsi.ars_nouveau.warn.total_source_required",
+                    String.format("%,d", totalArsSource)));
+        }
+        return new TotalsResult(warnings, false);
     }
 }

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
@@ -218,6 +220,15 @@ public final class FarmersDelightRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(CookingPotBatchDelegate::getPlanWarnings, ModIds.ID_FD_COOKING_POT);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(SkilletBatchDelegate::getPlanWarnings, ModIds.ID_FD_SKILLET);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory((player, recipe, dim, pos) ->
+                MinersDelightCopperPotSupport.getPlanWarnings(player, recipe), ModIds.ID_MD_COPPER_POT);
+        CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) -> {
+            var check = CuttingBoardBatchDelegate.getPlanCheck(binding.player(), binding.recipe(),
+                    binding.endpoint(), steps);
+            return Preview.of(check.warnings(), check.blocksExecution());
+        }, false, ModIds.ID_FD_CUTTING_BOARD);
         ModRecipeHandlers.register(new FarmersDelightRecipeHandler());
         ModRecipeHandlers.register(new CuttingBoardRecipeHandler());
     }

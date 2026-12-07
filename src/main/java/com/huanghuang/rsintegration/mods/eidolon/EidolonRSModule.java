@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.eidolon;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -63,6 +65,7 @@ public final class EidolonRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(EidolonBatchDelegate::getPlanWarnings, ModIds.EIDOLON);
         ModRecipeHandlers.register(new EidolonRecipeHandler());
     }
 

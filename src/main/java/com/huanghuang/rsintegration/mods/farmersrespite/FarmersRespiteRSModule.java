@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.farmersrespite;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleBatchDelegate;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -62,6 +65,7 @@ public final class FarmersRespiteRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(FRKettleBatchDelegate::getPlanWarnings, ModIds.ID_FR_KETTLE);
         ModRecipeHandlers.register(new FarmersRespiteRecipeHandler());
     }
 

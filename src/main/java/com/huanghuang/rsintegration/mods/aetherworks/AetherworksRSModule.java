@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -92,6 +93,11 @@ public final class AetherworksRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(AetherworksBatchDelegate::getPlanWarnings, ModIds.ID_AETHERWORKS_ANVIL);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(AetherworksToolStationBatchDelegate::getPlanWarnings,
+                ModIds.ID_AETHERWORKS_TOOL_STATION);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory((player, recipe, dim, pos) ->
+                AetherworksMetalFormerBatchDelegate.getPlanWarnings(recipe), ModIds.ID_AETHERWORKS_METAL_FORMER);
         ModRecipeHandlers.register(new AetherworksRecipeHandler());
         ModRecipeHandlers.register(new AetherworksToolStationRecipeHandler());
         ModRecipeHandlers.register(new AetherworksMetalFormerRecipeHandler());

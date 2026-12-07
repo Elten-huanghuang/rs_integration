@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -73,6 +74,8 @@ public final class FARSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(FaBatchDelegate::getPlanWarnings, ModIds.FORBIDDEN_ARCANUS);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(ClibanoBatchDelegate::getPlanWarnings, ModIds.ID_FA_CLIBANO);
         ModRecipeHandlers.register(new FaRecipeHandler());
         ModRecipeHandlers.register(new ClibanoRecipeHandler());
     }

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
@@ -68,6 +70,7 @@ public final class ImmortalersDelightRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(EnchantalCoolerBatchDelegate::getPlanWarnings, ModIds.IMMORTERS_DELIGHT);
         ModRecipeHandlers.register(new EnchantalCoolerRecipeHandler());
         ModRecipeHandlers.register(new ImmortalersDelightHotSpringRecipeHandler());
     }

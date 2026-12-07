@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Binding;
+import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -39,8 +43,20 @@ public final class PmmoRSModule implements IModIntegration {
     }
 
     @Override public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) -> salvagePreview(binding), false, TYPE_ID);
         ModRecipeHandlers.register(new PmmoSalvageRecipeHandler());
     }
     @Override public void registerNetworkPackets() {}
     @Override public void initCommon() { PmmoSalvageCatalog.refresh(); }
+
+    private static Preview salvagePreview(Binding binding) {
+        if (!(binding.recipe() instanceof PmmoSalvageRecipeWrapper salvage)) return Preview.info(List.of());
+        var eligibility = PmmoSalvageRuntime.eligibility(binding.player(), salvage);
+        return Preview.info(switch (eligibility.state()) {
+            case LEVEL_TOO_LOW -> List.of(Component.translatable("rsi.pmmo.warn.level_required",
+                    PmmoSalvageRuntime.requirementSummary(eligibility)));
+            case LOOKUP_FAILED -> List.of(Component.translatable("rsi.pmmo.warn.level_lookup_failed"));
+            default -> List.of();
+        });
+    }
 }

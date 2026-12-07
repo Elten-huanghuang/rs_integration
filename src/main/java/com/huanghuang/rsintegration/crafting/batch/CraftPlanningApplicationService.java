@@ -48,7 +48,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.plan.PlanWarnings;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
@@ -86,7 +85,6 @@ import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHand
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.mods.forbidden.FaRitualWrapper;
-import com.huanghuang.rsintegration.mods.goety.GoetyBatchDelegate;
 import com.huanghuang.rsintegration.mods.goety.GoetyDynamicRitualRecipe;
 import com.huanghuang.rsintegration.mods.goety.GoetyInitialMaterials;
 import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
@@ -2304,14 +2302,11 @@ final class CraftPlanningApplicationService {
             RSIntegrationMod.debug("[RSI-OR] target step {}: {} alternatives from index",
                     recipeId, targetAlts.size());
 
-            // Collect plan-time mod warnings (Goety research/structure, FA essences).
-            // These render in the "unavailable" area, not inside step cards.
             if (recipeModType != null) {
-                PlanWarnings.Result warningResult = PlanWarnings.collectResult(
-                        recipeModType.id(), player, recipe, dim, pos,
-                        planningEndpoint, steps);
+                var warningResult = CraftPrerequisiteChecks.SERVER.preview(recipeModType.id(),
+                        new CraftPrerequisiteChecks.Binding(player, recipe, dim, pos, planningEndpoint), steps);
                 modWarnings.addAll(warningResult.warnings());
-                blockingPrerequisiteFailure |= warningResult.blocksExecution();
+                blockingPrerequisiteFailure |= warningResult.blocked();
             }
 
             // Arcane Iterator per-level chain: rewrite the target step's center
@@ -2496,29 +2491,29 @@ final class CraftPlanningApplicationService {
                 modWarnings.add(warning);
             }
         }
-        Set<ResourceLocation> intermediateGoetyRecipes = new LinkedHashSet<>();
+        Map<ResourceLocation, String> intermediateChecks = new LinkedHashMap<>();
         for (PlanStep step : steps) {
             String modTypeId = step.modType() != null ? step.modType().id() : "";
             if (!step.recipeId().equals(recipeId)
-                    && (ModIds.GOETY.equals(modTypeId) || "goety_brazier".equals(modTypeId))) {
-                intermediateGoetyRecipes.add(step.recipeId());
+                    && CraftPrerequisiteChecks.SERVER.checksIntermediate(modTypeId)) {
+                intermediateChecks.putIfAbsent(step.recipeId(), modTypeId);
             }
         }
         if (planGraphView != null) {
             for (PlanGraphView.NodeView node : planGraphView.nodes()) {
                 if (!node.recipeId().equals(recipeId)
-                        && (ModIds.GOETY.equals(node.modTypeId())
-                        || "goety_brazier".equals(node.modTypeId()))) {
-                    intermediateGoetyRecipes.add(node.recipeId());
+                        && CraftPrerequisiteChecks.SERVER.checksIntermediate(node.modTypeId())) {
+                    intermediateChecks.putIfAbsent(node.recipeId(), node.modTypeId());
                 }
             }
         }
-        for (ResourceLocation intermediateRecipeId : intermediateGoetyRecipes) {
+        for (var entry : intermediateChecks.entrySet()) {
+            ResourceLocation intermediateRecipeId = entry.getKey();
             Recipe<?> intermediateRecipe = CraftRecipeResolver.resolve(player.serverLevel(), intermediateRecipeId);
             if (intermediateRecipe == null) continue;
-            GoetyBatchDelegate.PlanPrerequisiteCheck check =
-                    GoetyBatchDelegate.checkPlanPrerequisites(
-                            player, intermediateRecipe, null, null);
+            var check = CraftPrerequisiteChecks.SERVER.preview(entry.getValue(),
+                    new CraftPrerequisiteChecks.Binding(player, intermediateRecipe, null, null, planningEndpoint),
+                    List.of());
             if (!check.warnings().isEmpty() || check.blocked()) {
                 stepIssues.put(intermediateRecipeId,
                         new PlanResponse.StepIssue(check.warnings(), check.blocked()));

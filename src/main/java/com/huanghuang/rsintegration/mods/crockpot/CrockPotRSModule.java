@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -70,6 +72,7 @@ public final class CrockPotRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(CrockPotBatchDelegate::getPlanWarnings, ModIds.CROCKPOT);
         ModRecipeHandlers.register(new CrockPotRecipeHandler());
         ModRecipeHandlers.register(new ParrotFeedingRecipeHandler());
     }

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -163,6 +165,9 @@ public final class ArsNouveauRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(ArsPlanWarnings::getPlanWarnings, ModIds.ID_ARS_IMBUEMENT,
+                ModIds.ID_ARS_APPARATUS, ModIds.ID_ARS_SCRIBES_TABLE);
+        CraftPrerequisiteChecks.SERVER.registerTotals(MagicResourceKind.SOURCE, ArsPlanWarnings::totals);
         ModRecipeHandlers.register(new ArsNouveauRecipeHandler());
     }
 

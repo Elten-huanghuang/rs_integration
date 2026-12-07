@@ -1,5 +1,14 @@
 package com.huanghuang.rsintegration.mods.botania;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsContext;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsResult;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.network.chat.Component;
+import java.util.ArrayList;
+import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -105,6 +114,7 @@ public final class BotaniaRSModule implements IModIntegration {
     @Override public void initCommon() {}
 
     @Override public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerTotals(MagicResourceKind.MANA, BotaniaRSModule::planManaTotals);
         ModRecipeHandlers.register(new BotaniaRecipeHandler(BotaniaRecipeHandler.Kind.MANA_POOL, "botania_mana_pool"));
         ModRecipeHandlers.register(new BotaniaRecipeHandler(BotaniaRecipeHandler.Kind.APOTHECARY, "botania_apothecary"));
         ModRecipeHandlers.register(new BotaniaRecipeHandler(BotaniaRecipeHandler.Kind.RUNIC_ALTAR, "botania_runic_altar"));
@@ -113,5 +123,31 @@ public final class BotaniaRSModule implements IModIntegration {
         ModRecipeHandlers.register(new BotaniaRecipeHandler(BotaniaRecipeHandler.Kind.TERRA_PLATE, "botania_terra_plate"));
         ModRecipeHandlers.register(new BotaniaRecipeHandler(BotaniaRecipeHandler.Kind.PURE_DAISY, "botania_pure_daisy"));
         ModRecipeHandlers.register(new MythicBotanyInfuserRecipeHandler());
+    }
+
+    static TotalsResult planManaTotals(TotalsContext context) {
+        List<Component> warnings = new ArrayList<>();
+        long totalBotaniaMana =
+                context.plannedCosts().getOrDefault(MagicResourceKind.MANA, -1L);
+        if (totalBotaniaMana < 0L) {
+            totalBotaniaMana = 0L;
+            for (PlanStep step : context.steps()) {
+                Recipe<?> stepRecipe = context.recipe(step);
+                int manaPerBatch = stepRecipe == null
+                        ? 0 : MagicResourceCostCatalog.botaniaManaCost(stepRecipe);
+                if (manaPerBatch > 0) {
+                    totalBotaniaMana = Math.min(Long.MAX_VALUE,
+                            totalBotaniaMana
+                                    + (long) manaPerBatch
+                                    * Math.max(1, step.batches()));
+                }
+            }
+        }
+        if (totalBotaniaMana > 0) {
+            warnings.add(Component.translatable(
+                    "rsi.botania.warn.total_mana_required",
+                    String.format("%,d", totalBotaniaMana)));
+        }
+        return new TotalsResult(warnings, false);
     }
 }

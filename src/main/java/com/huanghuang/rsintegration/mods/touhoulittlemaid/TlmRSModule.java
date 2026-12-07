@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.touhoulittlemaid;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.Preview;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -51,6 +54,9 @@ public final class TlmRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) -> Preview.info(
+                TlmAltarBatchDelegate.getPlanWarnings(binding.player(), binding.recipe(), binding.dimension(),
+                        binding.position(), binding.endpoint())), false, ModIds.TOUHOU_LITTLE_MAID);
         ModRecipeHandlers.register(new TlmAltarRecipeHandler());
     }
 

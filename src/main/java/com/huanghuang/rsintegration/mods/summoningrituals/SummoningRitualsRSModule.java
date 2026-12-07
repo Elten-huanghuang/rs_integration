@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.summoningrituals;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.mods.common.RitualCandidateWarnings;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -58,6 +60,9 @@ public final class SummoningRitualsRSModule implements IModIntegration {
     @Override
     public void registerRecipeHandler() {
         if (!ModList.get().isLoaded(ModIds.SRFIX)) return;
+        CraftPrerequisiteChecks.SERVER.registerCandidates(ModIds.ID_SUMMONING_RITUALS,
+                binding -> RitualCandidateWarnings.describe(SummoningRitualAltarBatchDelegate
+                        .getPlanMachineCandidates(binding.player(), binding.recipe())));
         ModRecipeHandlers.register(new SummoningRitualRecipeHandler());
     }
 

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.aether;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -103,6 +105,8 @@ public final class AetherRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(AetherFurnaceBatchDelegate::getPlanWarnings,
+                ModIds.AETHER, "aether_freezer", "aether_incubator", "aether_altar");
         ModRecipeHandlers.register(new AetherRecipeHandler());
     }
 

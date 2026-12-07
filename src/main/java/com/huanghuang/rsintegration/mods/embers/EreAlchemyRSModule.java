@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -55,6 +56,7 @@ public final class EreAlchemyRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(EreAlchemyBatchDelegate::getPlanWarnings, ModIds.ID_EMBERS_ALCHEMY);
         ModRecipeHandlers.register(new EreAlchemyRecipeHandler());
     }
 

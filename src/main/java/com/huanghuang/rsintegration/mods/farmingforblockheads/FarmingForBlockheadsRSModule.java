@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -16,6 +17,7 @@ import java.util.List;
 public final class FarmingForBlockheadsRSModule {
 
     public static void initCommon() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(MarketBatchDelegate::getPlanWarnings, ModIds.FARMINGFORBLOCKHEADS);
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 ModIds.FARMINGFORBLOCKHEADS, ModType.FARMINGFORBLOCKHEADS_MARKET,
                 RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS,

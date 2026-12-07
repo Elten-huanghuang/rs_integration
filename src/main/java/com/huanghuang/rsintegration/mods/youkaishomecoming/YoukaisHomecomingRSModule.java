@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.moka.MokaPotBatchDelegate;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.steamer.SteamerBatchDelegate;
+import com.huanghuang.rsintegration.mods.youkaishomecoming.ferment.FermentationTankBatchDelegate;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
@@ -253,6 +258,9 @@ public final class YoukaisHomecomingRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(MokaPotBatchDelegate::getPlanWarnings, ModIds.ID_YHK_MOKA);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(SteamerBatchDelegate::getPlanWarnings, ModIds.ID_YHK_STEAMER);
+        CraftPrerequisiteChecks.SERVER.registerAdvisory(FermentationTankBatchDelegate::getPlanWarnings, ModIds.ID_YHK_FERMENT);
         ModRecipeHandlers.register(new YoukaisHomecomingRecipeHandler());
     }
 

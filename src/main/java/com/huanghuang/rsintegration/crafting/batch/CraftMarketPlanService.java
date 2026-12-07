@@ -17,7 +17,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketBatchDelegate;
 import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -101,7 +100,9 @@ final class CraftMarketPlanService {
                 || !machines.boundMachineTypes().contains(modType.id());
         boolean feasible = !missingMachine && !machines.allExecutionMachinesLeased();
         List<Component> warnings = new ArrayList<>(
-                MarketBatchDelegate.getPlanWarnings(player, recipe, dimension, position));
+                CraftPrerequisiteChecks.SERVER.preview(modType.id(),
+                        new CraftPrerequisiteChecks.Binding(player, recipe, dimension, position, null), steps)
+                        .warnings());
         if (machines.allExecutionMachinesLeased()) {
             warnings.add(Component.translatable("rsi.plan.failure.machines_leased"));
         } else if (missingMachine) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.dungeonsdelight;
 
+import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -48,6 +49,8 @@ public final class DungeonsDelightRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        CraftPrerequisiteChecks.SERVER.registerAdvisory((player, recipe, dim, pos) ->
+                MonsterPotBatchDelegate.getPlanWarnings(player, recipe), ModIds.ID_DD_MONSTER_POT);
         ModRecipeHandlers.register(new DungeonsDelightRecipeHandler());
     }
 
