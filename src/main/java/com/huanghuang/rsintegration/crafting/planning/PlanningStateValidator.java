@@ -118,11 +118,19 @@ public final class PlanningStateValidator {
     public static ExecutionState executionGraphState(ServerPlayer player, PlanningSnapshot snapshot,
             CraftPlanGraph graph, ResourceKey<Level> dimension, BlockPos lookupPos,
             @Nullable StorageReference selectedReference) {
-        return validateExecution(player, snapshot, dimension, lookupPos, selectedReference, endpoint -> {
+        return executionGraphState(player, snapshot, graph, dimension, lookupPos, selectedReference, false, null);
+    }
+
+    public static ExecutionState executionGraphState(ServerPlayer player, PlanningSnapshot snapshot,
+            CraftPlanGraph graph, ResourceKey<Level> dimension, BlockPos lookupPos,
+            @Nullable StorageReference selectedReference, boolean playerInventoryOnly,
+            @Nullable PlanGraphView quotedGraph) {
+        return validateExecution(player, snapshot, dimension, lookupPos, selectedReference, playerInventoryOnly, endpoint -> {
             if (!graph.unresolvedDemands().isEmpty()
                     || graph.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() > 0)) {
                 return rejectState(snapshot, true, "unresolved-plan", "resolved", "unresolved");
             }
+            if (quotedGraph != null) return revalidateInitialSupply(player, snapshot, endpoint, quotedGraph);
             var shortage = MaterialSources.describeKnownInitialShortage(
                     player, endpoint, graph, snapshot.preferences().materialSources());
             if (shortage.isEmpty()) return ExecutionState.CURRENT;
@@ -135,6 +143,12 @@ public final class PlanningStateValidator {
     private static ExecutionState validateExecution(ServerPlayer player, PlanningSnapshot snapshot,
             ResourceKey<Level> dimension, BlockPos lookupPos, @Nullable StorageReference selectedReference,
             Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
+        return validateExecution(player, snapshot, dimension, lookupPos, selectedReference, false, checkSupply);
+    }
+
+    private static ExecutionState validateExecution(ServerPlayer player, PlanningSnapshot snapshot,
+            ResourceKey<Level> dimension, BlockPos lookupPos, @Nullable StorageReference selectedReference,
+            boolean playerInventoryOnly, Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
         if (player.hasDisconnected() || player.isRemoved()) {
             return rejectState(snapshot, true, "player-unavailable", "connected", "unavailable");
         }
@@ -142,15 +156,17 @@ public final class PlanningStateValidator {
             return rejectState(snapshot, true, "recipe-revision-changed",
                     snapshot.recipeRevision(), CraftPlanningRevision.current());
         }
-        return revalidateContext(player, snapshot, dimension, lookupPos, selectedReference, true, checkSupply);
+        return revalidateContext(player, snapshot, dimension, lookupPos, selectedReference, true,
+                playerInventoryOnly, checkSupply);
     }
 
     private static ExecutionState revalidateContext(ServerPlayer player, PlanningSnapshot snapshot,
                                                    ResourceKey<Level> dimension, BlockPos lookupPos,
                                                    @Nullable StorageReference selectedReference,
                                                    boolean execution,
+                                                   boolean playerInventoryOnly,
                                                    Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
-        CraftStorageEndpoint endpoint = selectedReference == null
+        CraftStorageEndpoint endpoint = selectedReference == null && !playerInventoryOnly
                 ? CraftEndpointSelection.resolveEndpointForCraft(player, dimension, lookupPos)
                 .orElse(null)
                 : null;
@@ -234,7 +250,7 @@ public final class PlanningStateValidator {
             return false;
         }
         return revalidateContext(player, snapshot, dimension, lookupPos, selectedReference,
-                false, endpoint -> ExecutionState.CURRENT) == ExecutionState.CURRENT;
+                false, false, endpoint -> ExecutionState.CURRENT) == ExecutionState.CURRENT;
     }
 
     /** 只读本次计划相关物品的新鲜库存，不复用同 tick 的完整库存缓存。 */

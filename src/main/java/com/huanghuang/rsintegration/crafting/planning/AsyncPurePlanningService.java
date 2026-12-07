@@ -78,6 +78,30 @@ public final class AsyncPurePlanningService {
                 (callbackSnapshot, result) -> commit.accept(new CompletedPlan(callbackSnapshot, result)), rollback);
     }
 
+    /** 为持有独立检查会话的调用方求解，不占用玩家 GUI 的请求代际。 */
+    public static PureRecipePlanner.Result solveFrozenRequest(PlanningSnapshot snapshot, int repeatCount,
+            int maxSteps, int maxStates, int maxMemo, int timeoutMs) {
+        long deadline = deadlineAfterMillis(System.nanoTime(), timeoutMs);
+        return PlanningLookupCache.run(() -> resolveRequestLocal(snapshot,
+                ImmutableRecipeGraphProjector.projectAvailability(snapshot.searchAvailability()),
+                repeatCount, maxSteps, maxStates, maxMemo, deadline));
+    }
+
+    private static PureRecipePlanner.Result resolveRequestLocal(PlanningSnapshot snapshot, Map<MaterialRef, Long> stock,
+            int repeatCount, int maxSteps, int maxStates, int maxMemo, long deadline) {
+        var graph = snapshot.recipeGraph();
+        var root = graph.recipesById().get(snapshot.recipeId());
+        if (root == null) return new PureRecipePlanner.Result(false, List.of(), List.of(), stock);
+        if (!graph.recipesByOutput().getOrDefault(root.output(), List.of()).contains(root)) {
+            // 材料前缀的入口根已按整单缩放，不纳入可产出索引。
+            return PureRecipePlanner.resolveWithSourceStock(graph, stock, root.inputs(), maxSteps,
+                    maxStates, maxMemo, deadline, Set.of(), snapshot.forcedRecipes(),
+                    snapshot.preferences(), true, snapshot.planningSourceStock());
+        }
+        return resolveInScope(graph, stock, root, repeatCount, maxSteps, maxStates, maxMemo, deadline,
+                snapshot.forcedRecipes(), snapshot.preferences(), true, snapshot.planningSourceStock());
+    }
+
     private static PureRecipePlanner.Result compute(PlanningSnapshot snapshot, int repeatCount,
                                                      int maxSteps,
                                                      int maxSearchStates, int maxMemoizedFailures,
@@ -280,19 +304,9 @@ public final class AsyncPurePlanningService {
                         snapshot.searchAvailability());
         // 动态快照已在服务端裁剪。让求解器按冻结根递归展开，并在每个材料需求上应用强制配方。
         if (projectedGraph == null && snapshot.recipeGraph().requestLocal()) {
-            var graph = snapshot.recipeGraph();
-            RecipeNode root = graph.recipesById().get(snapshot.recipeId());
-            if (root == null) return new PureRecipePlanner.Result(false, List.of(), List.of(), stock);
             setPhase(session, snapshot, PlanningSession.Phase.RECURSIVE_SEARCH);
-            if (!graph.recipesByOutput().getOrDefault(root.output(), List.of()).contains(root)) {
-                // 仅作为入口的终端根已冻结整单材料，不参与保证产出或自增配方判定。
-                return PureRecipePlanner.resolveWithSourceStock(graph, stock, root.inputs(), maxSteps,
-                        maxSearchStates, maxMemoizedFailures, session.deadlineNanos(), Set.of(),
-                        snapshot.forcedRecipes(), snapshot.preferences(), true, snapshot.planningSourceStock());
-            }
-            return resolveInScope(graph, stock, root, repeatCount, maxSteps, maxSearchStates,
-                    maxMemoizedFailures, session.deadlineNanos(), snapshot.forcedRecipes(), snapshot.preferences(),
-                    true, snapshot.planningSourceStock());
+            return resolveRequestLocal(snapshot, stock, repeatCount, maxSteps, maxSearchStates,
+                    maxMemoizedFailures, session.deadlineNanos());
         }
         ImmutableRecipeGraph planningGraph;
         if (projectedGraph != null) {

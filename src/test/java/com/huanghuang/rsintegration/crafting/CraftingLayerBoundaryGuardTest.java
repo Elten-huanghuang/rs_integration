@@ -81,7 +81,6 @@ class CraftingLayerBoundaryGuardTest {
     private static final Set<String> LEGACY_RESOLVER_CALLERS = Set.of(
             "crafting/HybridBranchPlanning.java",
             "crafting/StepExecutor.java",
-            "crafting/batch/ConsumerCraftingRuntime.java",
             "crafting/batch/CraftExecutionRequestService.java",
             "crafting/batch/CraftPlanningApplicationService.java");
 

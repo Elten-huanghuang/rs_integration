@@ -1,13 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.consumer.ConsumerAck;
 import com.huanghuang.rsintegration.api.consumer.ConsumerApiCodecs;
@@ -49,35 +46,25 @@ import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.execution.FailureReason;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
-import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
-import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.TerminationCoordinator;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -89,8 +76,6 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageCapability;
-import com.huanghuang.rsintegration.storage.StorageFluidSnapshot;
-import com.huanghuang.rsintegration.storage.StoredFluid;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -126,7 +111,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -394,24 +380,31 @@ public final class ConsumerCraftingRuntime {
                         session.request.recipes().size(),
                         session.nextOffset + session.ticket.pageSize()
                 );
-                List<ConsumerRecipeKey> pageRecipes =
-                        session.request.recipes()
-                                .subList(session.nextOffset, end);
-                session.futureOffset = session.nextOffset;
+                long tick = player.serverLevel().getGameTime();
+                if (session.captureTick != tick) {
+                    session.captureTick = tick;
+                    long deadline = System.nanoTime() + 5_000_000L;
+                    do {
+                        var recipe = session.request.recipes().get(session.nextOffset + session.page.size());
+                        session.page.add(resolveTyped(player, session, recipe, capabilities));
+                    } while (session.nextOffset + session.page.size() < end && System.nanoTime() < deadline);
+                }
+                if (session.nextOffset + session.page.size() < end) {
+                    return ConsumerResult.success(new ConsumerInspectionPage(ticketId, session.nextOffset,
+                            ConsumerInspectionPageState.RUNNING, null, session.ticket.snapshotRevision(), List.of()));
+                }
                 session.futureEnd = end;
-                session.future = CompletableFuture.supplyAsync(
-                        () -> inspectPage(session, pageRecipes, capabilities),
-                        planner
-                );
+                var searches = session.page.stream().map(InspectionEntry::search).toList();
+                var limits = ConsumerFrozenPlanning.limits(capabilities.maxPlanNodes(), capabilities.maxSearchStates());
+                session.future = planner.submit(() -> searches.stream().map(search ->
+                        search == null ? null : limits.solve(search.snapshot(), search.executions())).toList());
             }
             if (!session.future.isDone()) {
                 return ConsumerResult.success(
                         new ConsumerInspectionPage(
                                 ticketId,
-                                session.futureOffset,
-                                session.future == null
-                                        ? ConsumerInspectionPageState.PENDING
-                                        : ConsumerInspectionPageState.RUNNING,
+                                session.nextOffset,
+                                ConsumerInspectionPageState.RUNNING,
                                 null,
                                 session.ticket.snapshotRevision(),
                                 List.of()
@@ -420,16 +413,17 @@ public final class ConsumerCraftingRuntime {
             }
             List<ConsumerCraftability> results;
             try {
-                PageComputation computation = session.future.join();
-                results = resolveInspectionEntries(
-                        player,
-                        session,
-                        computation.entries(),
-                        capabilities
-                );
-                results = preflightPlans(
-                        player, results);
-            } catch (RuntimeException failure) {
+                var resultsByEntry = session.future.get();
+                results = new ArrayList<>(resultsByEntry.size());
+                for (int i = 0; i < resultsByEntry.size(); i++) {
+                    results.add(session.page.get(i).finish().apply(resultsByEntry.get(i)));
+                }
+                results = preflightPlans(player, results);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                session.close();
+                return reject(ConsumerDiagnosticCode.INTERNAL_ERROR, "inspection interrupted", true);
+            } catch (ExecutionException | RuntimeException failure) {
                 session.close();
                 return reject(
                         ConsumerDiagnosticCode.INTERNAL_ERROR,
@@ -437,11 +431,12 @@ public final class ConsumerCraftingRuntime {
                         true
                 );
             }
-            int pageIndex = session.futureOffset;
+            int pageIndex = session.nextOffset;
             Integer nextPage = session.futureEnd
                     < session.request.recipes().size()
                     ? session.futureEnd : null;
             session.future = null;
+            session.page.clear();
             session.nextOffset = session.futureEnd;
             ConsumerInspectionPage page = new ConsumerInspectionPage(
                     ticketId,
@@ -619,18 +614,12 @@ public final class ConsumerCraftingRuntime {
             journal.putSubmission(key, record);
             return rejectedStorage;
         }
-        var validation = PlanningStateValidator.executionGraphState(
-                player,
-                plan.snapshot,
-                plan.executionGraph,
-                dimension,
-                plan.position,
-                plan.storageReference
-        );
+        var validation = ConsumerFrozenPlanning.revalidate(player, plan.snapshot,
+                plan.executionGraph, dimension, plan.position, plan.storageReference, plan.playerInventoryOnly);
         if (validation != PlanningStateValidator.ExecutionState.CURRENT) {
             ConsumerResult<ConsumerOrderReceipt> stale = reject(
                     ConsumerDiagnosticCode.PLAN_STALE,
-                    "execution plan must be refreshed: " + validation.name(),
+                    "execution plan must be refreshed: STALE",
                     true
             );
             SubmissionRecord record =
@@ -663,6 +652,7 @@ public final class ConsumerCraftingRuntime {
                     outputDestination(plan.destination),
                     running -> {
                         running.suppressNativeSuccessEvent();
+                        running.useInitialSourceQuote(plan.snapshot.extensionStock());
                         order.chain = running;
                         running.setTargetResource(
                                 plan.targetResource);
@@ -858,42 +848,6 @@ public final class ConsumerCraftingRuntime {
         storageBindings.clear();
     }
 
-    private PageComputation inspectPage(
-            Session session,
-            List<ConsumerRecipeKey> recipes,
-            ConsumerCapabilities capabilities
-    ) {
-        List<InspectionEntry> results =
-                new ArrayList<>(recipes.size());
-        for (ConsumerRecipeKey recipe : recipes) {
-            results.add(inspectOne(session, recipe, capabilities));
-        }
-        return new PageComputation(List.copyOf(results));
-    }
-
-    private List<ConsumerCraftability> resolveInspectionEntries(
-            ServerPlayer player,
-            Session session,
-            List<InspectionEntry> entries,
-            ConsumerCapabilities capabilities
-    ) {
-        List<ConsumerCraftability> results =
-                new ArrayList<>(entries.size());
-        for (InspectionEntry entry : entries) {
-            if (entry.result() != null) {
-                results.add(entry.result());
-            } else {
-                results.add(resolveTyped(
-                        player,
-                        session,
-                        Objects.requireNonNull(entry.typed()),
-                        capabilities
-                ));
-            }
-        }
-        return List.copyOf(results);
-    }
-
     private List<ConsumerCraftability> preflightPlans(
             ServerPlayer player,
             List<ConsumerCraftability> results
@@ -1087,48 +1041,59 @@ public final class ConsumerCraftingRuntime {
         return false;
     }
 
-    private InspectionEntry inspectOne(
-            Session session,
-            ConsumerRecipeKey key,
-            ConsumerCapabilities capabilities
-    ) {
-        return InspectionEntry.typed(key);
+    private InspectionEntry resolveTyped(ServerPlayer player, Session session, ConsumerRecipeKey key,
+                                         ConsumerCapabilities capabilities) {
+        try {
+            return captureTyped(player, session, key, capabilities);
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            return InspectionEntry.result(planLimit(key, "typed plan exceeds the capture limit"));
+        } catch (FrozenTerminalPlan.CaptureFailure failure) {
+            return InspectionEntry.result(switch (failure.reason()) {
+                case NO_MACHINE -> unavailable(key, ConsumerCraftabilityStatus.MACHINE_UNAVAILABLE,
+                        ConsumerDiagnosticCode.MACHINE_UNAVAILABLE, "no machine can supply the frozen terminal");
+                case INSUFFICIENT_FUEL -> unavailable(key, ConsumerCraftabilityStatus.MISSING_MATERIALS,
+                        ConsumerDiagnosticCode.MATERIAL_MISSING, "machine fuel is missing");
+                case LIMIT -> planLimit(key, "typed plan exceeds the node limit");
+                case UNSUPPORTED -> unsupportedTyped(key);
+            });
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            return InspectionEntry.result(unsupportedTyped(key));
+        } catch (RuntimeException | LinkageError failure) {
+            return InspectionEntry.result(unavailable(key, ConsumerCraftabilityStatus.INTERNAL_ERROR,
+                    ConsumerDiagnosticCode.INTERNAL_ERROR, "typed planning failed"));
+        }
     }
 
-    private ConsumerCraftability resolveTyped(
-            ServerPlayer player,
-            Session session,
-            ConsumerRecipeKey key,
-            ConsumerCapabilities capabilities
-    ) {
+    private InspectionEntry captureTyped(ServerPlayer player, Session session, ConsumerRecipeKey key,
+                                         ConsumerCapabilities capabilities) {
         Recipe<?> recipe = CraftRecipeResolver.resolve(
                 player.serverLevel(), key.recipeId());
         if (recipe == null) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_NOT_FOUND,
                     ConsumerDiagnosticCode.RECIPE_NOT_FOUND,
                     "recipe was not found in the current recipe manager"
-            );
+            ));
         }
         ModRecipeHandlers.Claim claim =
                 ModRecipeHandlers.claimFor(recipe);
         if (claim.ambiguous()) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_AMBIGUOUS,
                     ConsumerDiagnosticCode.RECIPE_CLAIM_AMBIGUOUS,
                     "recipe has multiple equal-priority handlers"
-            );
+            ));
         }
         ModRecipeHandler handler = claim.winner();
         if (handler == null) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
                     ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
                     "recipe has no executable handler"
-            );
+            ));
         }
         ItemStack declaredTarget;
         try {
@@ -1155,12 +1120,12 @@ public final class ConsumerCraftingRuntime {
                         ? declaredResource
                         : key.targetOutput();
         if (targetResource == null) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
                     ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
                     "typed recipe has no stable resource target"
-            );
+            ));
         }
         ItemStack target = targetResource.kind()
                 == IntegrationResourceKey.ResourceKind.ITEM
@@ -1179,26 +1144,35 @@ public final class ConsumerCraftingRuntime {
             }
         }
         if (target.isEmpty()) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
                     ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
                     "typed recipe target is not registered"
-            );
+            ));
         }
         boolean crockCategory = CrockPotRecipeHandler.hasCategoryConstraints(recipe);
         if (crockCategory && !CrockPotFoodValues.isReady()) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
                     ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
                     "crock pot food values are unavailable"
-            );
+            ));
         }
-        List<IngredientSpec> contextual = typedPlanningIngredients(
-                recipe, handler, player, target, session.capture.available);
+        var provider = DynamicTargetRecipeProvider.find(recipe);
+        var dynamic = provider == null ? null : provider.freeze(recipe,
+                key.targetOutput() == null ? null : target, player.serverLevel());
+        if (provider != null && dynamic == null) return InspectionEntry.result(unsupportedTyped(key));
+        if (dynamic != null) {
+            target = dynamic.output();
+            targetResource = IntegrationResourceKey.item(target);
+        }
+        List<IngredientSpec> contextual = dynamic == null
+                ? typedPlanningIngredients(recipe, handler, player, target, session.capture.available)
+                : dynamic.terminalInputs();
         if (contextual == null) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     crockCategory ? ConsumerCraftabilityStatus.MISSING_MATERIALS
                             : ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
@@ -1206,7 +1180,7 @@ public final class ConsumerCraftingRuntime {
                             : ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
                     crockCategory ? "crock pot ingredients cannot fill every input slot"
                             : "machine context rejected the typed recipe inputs"
-            );
+            ));
         }
         ItemStack routedDeclaredTarget =
                 CraftMachineBindingSupport.routeRecipeOutput(
@@ -1219,7 +1193,7 @@ public final class ConsumerCraftingRuntime {
         } catch (RuntimeException failure) {
             declaredUnits = 0L;
         }
-        long perOperationUnits = targetResource.kind()
+        long perOperationUnits = dynamic != null ? target.getCount() : targetResource.kind()
                 == IntegrationResourceKey.ResourceKind.ITEM
                 ? Math.max(
                 1L,
@@ -1253,184 +1227,53 @@ public final class ConsumerCraftingRuntime {
         }
         if (executions <= 0
                 || executions > capabilities.maxRepeatCount()) {
-            return unavailable(
+            return InspectionEntry.result(unavailable(
                     key,
                     ConsumerCraftabilityStatus.PLAN_LIMIT_REACHED,
                     ConsumerDiagnosticCode.BATCH_LIMIT_EXCEEDED,
                     "typed execution count exceeds the server limit"
-            );
+            ));
         }
-        List<ScaledIngredientSpec> scaled =
-                CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                        recipe,
-                        contextual,
-                        target,
-                        executions
-                );
-        Map<String, ItemStack> materialLocks = new HashMap<>();
-        key.preferences().materialLocks().forEach((lockKey, resource) -> {
-            if (resource.kind()
-                    == IntegrationResourceKey.ResourceKind.ITEM) {
-                materialLocks.put(lockKey, itemStack(resource));
-            }
-        });
-        Map<ResourceLocation, ResourceLocation> forced =
-                forcedRecipes(key.preferences());
-        if (targetResource.kind()
-                == IntegrationResourceKey.ResourceKind.ITEM) {
-            forced.put(
-                    BuiltInRegistries.ITEM.getKey(target.getItem()),
-                    key.recipeId());
+        var scaled = CraftIngredientPlanMath.scaleTerminalIngredientSpecs(recipe, contextual, target, executions);
+        var preferences = planningPreferences(key.preferences());
+        var forced = forcedRecipes(key.preferences());
+        if (targetResource.kind() == IntegrationResourceKey.ResourceKind.ITEM) {
+            forced.put(BuiltInRegistries.ITEM.getKey(target.getItem()), key.recipeId());
         }
-        PlanningPreferences preferences =
-                planningPreferences(key.preferences());
-        CraftStorageEndpoint endpoint = session.capture.storageReference
-                == null
-                ? null
-                : CraftStorageEndpoints.resolve(
-                        session.capture.storageReference,
-                        player
-                ).orElse(null);
-        List<String> missing = new ArrayList<>();
-        CraftPlanGraph graph;
-        try {
-            ActiveRootRecipe activeRoot =
-                    new ActiveRootRecipe(
-                            key.recipeId(), target,
-                            FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? executions : 0);
-            int timeout = 30_000;
-            try {
-                timeout = RSIntegrationConfig
-                        .CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.get();
-            } catch (RuntimeException ignored) {
-                // 配置尚未加载时使用有界默认值。
-            }
-            graph = CraftExecutionPolicy
-                    .usesPhysicalMachineInputSlots(recipe)
-                    ? CraftingResolver
-                    .resolveMachineGraphForScaledSpecsWithTypes(
-                            scaled,
-                            session.capture.available,
-                            player.serverLevel(),
-                            player,
-                            endpoint,
-                            missing,
-                            forced,
-                            true,
-                            timeout,
-                            activeRoot,
-                            materialLocks,
-                            preferences
-                    )
-                    : CraftingResolver
-                    .resolveGraphForScaledSpecsWithTypes(
-                            scaled,
-                            session.capture.available,
-                            player.serverLevel(),
-                            player,
-                            endpoint,
-                            missing,
-                            forced,
-                            true,
-                            timeout,
-                            activeRoot,
-                            materialLocks,
-                            preferences
-                    );
-        } catch (CraftingPlanningTimeoutException timeout) {
-            return unavailable(
-                    key,
-                    ConsumerCraftabilityStatus.INTERNAL_ERROR,
-                    ConsumerDiagnosticCode.INTERNAL_ERROR,
-                    "typed planning timed out"
-            );
-        } catch (RuntimeException | LinkageError failure) {
-            return unavailable(
-                    key,
-                    ConsumerCraftabilityStatus.INTERNAL_ERROR,
-                    ConsumerDiagnosticCode.INTERNAL_ERROR,
-                    "typed planning failed"
-            );
+        var capture = session.capture;
+        CraftStorageEndpoint endpoint = capture.storageReference == null ? null
+                : CraftStorageEndpoints.resolve(capture.storageReference, player).orElse(null);
+        boolean automatic = capture.machineSelectionMode == MachineSelectionMode.AUTO;
+        var captured = ConsumerFrozenPlanning.capture(player, recipe, handler, scaled, target, executions,
+                dynamic, targetedProduction, capture.available, endpoint, automatic ? null : capture.dimension,
+                automatic ? null : capture.position, capture.position, capture.networkFingerprint,
+                capture.bindingFingerprint, forced, preferences.ingredientChoices(), preferences);
+        var terminal = typedTerminalStep(key.recipeId(), recipe, type, executions, targetResource,
+                target, requestedUnits, targetedProduction);
+        var outputResource = targetResource;
+        var output = target;
+        return new InspectionEntry(new FrozenSearch(captured.snapshot(), executions), result ->
+                finishTyped(player, session, key, capabilities, recipe, terminal, outputResource, output,
+                        requestedUnits, captured, result));
+    }
+
+    private ConsumerCraftability finishTyped(ServerPlayer player, Session session, ConsumerRecipeKey key,
+                                             ConsumerCapabilities capabilities, Recipe<?> recipe, ResolutionStep terminal,
+                                             IntegrationResourceKey targetResource, ItemStack target, long requestedUnits,
+                                             ConsumerFrozenPlanning.Captured captured, PureRecipePlanner.Result result) {
+        if (!result.feasible()) {
+            return switch (result.status()) {
+                case TIME_LIMIT -> unavailable(key, ConsumerCraftabilityStatus.INTERNAL_ERROR,
+                        ConsumerDiagnosticCode.INTERNAL_ERROR, "typed planning timed out");
+                case STEP_LIMIT, SEARCH_LIMIT -> planLimit(key, "typed plan exceeds the search or node limit");
+                default -> missingTyped(key, targetResource, result);
+            };
         }
-        if (graph == null) {
-            return unavailable(
-                    key,
-                    ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
-                    ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
-                    "typed planner produced no executable graph"
-            );
-        }
-        if (!graph.unresolvedDemands().isEmpty() || !missing.isEmpty()) {
-            IntegrationResourceKey fallbackResource =
-                    targetResource;
-            List<ConsumerResourceShortage> shortages =
-                    graph.unresolvedDemands().stream()
-                            .limit(64)
-                            .map(demand -> {
-                                ItemStack display =
-                                        demand.displayHint();
-                                if (display.isEmpty()
-                                        && demand.ingredient()
-                                        .getItems().length > 0) {
-                                    display = demand.ingredient()
-                                            .getItems()[0];
-                                }
-                                IntegrationResourceKey resource =
-                                        display.isEmpty()
-                                                ? fallbackResource
-                                                : IntegrationResourceKey
-                                                .item(display);
-                                return new ConsumerResourceShortage(
-                                        resource,
-                                        demand.quantity(),
-                                        0L
-                                );
-                            })
-                            .toList();
-            if (shortages.isEmpty()) {
-                shortages = List.of(new ConsumerResourceShortage(
-                        fallbackResource, 1L, 0L));
-            }
-            return new ConsumerCraftability(
-                    key,
-                    ConsumerCraftabilityStatus.MISSING_MATERIALS,
-                    requestedQuantity(key),
-                    0L,
-                    shortages,
-                    null,
-                    List.of(publicDiagnostic(
-                            IntegrationDiagnosticCode.MATERIAL_DECLARATION_INVALID,
-                            "typed planning found missing materials"
-                    ))
-            );
-        }
-        ResolutionStep terminalStep =
-                typedTerminalStep(
-                        key.recipeId(),
-                        recipe,
-                        type,
-                        executions,
-                        targetResource,
-                        target,
-                        requestedUnits,
-                        targetedProduction
-                );
         CraftPlanGraph completeGraph;
         try {
-            completeGraph = CraftTerminalSteps
-                    .composeEquivalentTerminalGraph(
-                            graph,
-                            terminalStep,
-                            target,
-                            player.serverLevel()
-                    );
+            completeGraph = captured.executionGraph(result, player, recipe, terminal, target);
         } catch (IllegalArgumentException | ArithmeticException failure) {
-            return unavailable(
-                    key,
-                    ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED,
-                    ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
-                    "typed recipe cannot be represented as a complete graph"
-            );
+            return unsupportedTyped(key);
         }
         if ((long) completeGraph.nodes().size()
                 > capabilities.maxPlanNodes()) {
@@ -1459,19 +1302,7 @@ public final class ConsumerCraftingRuntime {
         }
         long requested = requestedUnits;
         ConsumerPlanId planId = new ConsumerPlanId(UUID.randomUUID());
-        PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(
-                session.ticket.playerId(),
-                0L,
-                key.recipeId(),
-                session.capture.available,
-                forced,
-                session.capture.graph,
-                session.capture.networkFingerprint,
-                session.capture.bindingFingerprint,
-                session.capture.blockedOutputIds,
-                true,
-                preferences
-        );
+        PlanningSnapshot snapshot = captured.snapshot();
         PlanLease lease = new PlanLease(
                 planId,
                 session.ticket.playerId(),
@@ -1480,7 +1311,6 @@ public final class ConsumerCraftingRuntime {
                 session.capture.revision,
                 session.createdGameTime,
                 snapshot,
-                session.capture.graph,
                 completeGraph,
                 key.recipeId(),
                 targetResource,
@@ -1489,14 +1319,14 @@ public final class ConsumerCraftingRuntime {
                         ? target : null,
                 requested,
                 requested,
-                type.id(),
-                session.capture.fluidOutputRecipeIds.contains(
-                        key.recipeId()),
+                terminal.modType().id(),
+                session.capture.fluidOutputRecipeIds.contains(key.recipeId()),
                 session.capture.dimension,
                 session.capture.position,
                 machineSelectionMode(session.request.machineSelector()),
                 session.request.outputDestination(),
-                session.capture.storageReference
+                session.capture.storageReference,
+                session.request.storageSelector() instanceof ConsumerStorageSelector.PlayerInventoryOnly
         );
         plans.put(planId, lease);
         return new ConsumerCraftability(
@@ -1505,7 +1335,7 @@ public final class ConsumerCraftingRuntime {
                 requestedQuantity(key),
                 key.amount()
                         instanceof ConsumerRequestAmount.OutputUnits
-                        && !targetedProduction
+                        && terminal.productionTarget() == null
                         ? requested : 0L,
                 List.of(),
                 planId,
@@ -1593,62 +1423,6 @@ public final class ConsumerCraftingRuntime {
                 .quantity();
     }
 
-    private static long plannedOutputQuantity(
-            PureRecipePlanner.Result result,
-            ImmutableRecipeGraph graph,
-            MaterialRef target
-    ) {
-        long total = 0L;
-        List<RecipeNode> nodes = graph.recipesByOutput()
-                .getOrDefault(target, List.of());
-        for (PureRecipePlanner.PlannedStep step : result.steps()) {
-            RecipeNode node = nodes.stream()
-                    .filter(candidate -> candidate.recipeId()
-                            .equals(step.recipeId()))
-                    .findFirst()
-                    .orElse(null);
-            if (node == null) continue;
-            total = SaturatingLongMath.add(
-                    total,
-                    SaturatingLongMath.multiply(
-                            node.outputCount(), step.batches())
-            );
-        }
-        return total;
-    }
-
-    private static boolean graphHasFluidOutputs(
-            ImmutableRecipeGraph graph
-    ) {
-        return graph.recipesByOutput().values().stream()
-                .flatMap(List::stream)
-                .anyMatch(RecipeNode::hasFluidOutputs);
-    }
-
-    private MaterialResolution material(
-            ConsumerRecipeKey key,
-            RecipeNode recipe
-    ) {
-        IntegrationResourceKey targetResource = key.targetOutput() == null
-                ? resourceKey(recipe.output()) : key.targetOutput();
-        MaterialRef material = key.targetOutput() == null
-                ? recipe.output() : materialRef(targetResource);
-        ItemStack targetOutput = targetResource.kind()
-                == IntegrationResourceKey.ResourceKind.ITEM
-                ? itemStack(targetResource) : null;
-        long requested;
-        if (key.amount()
-                instanceof ConsumerRequestAmount.Executions executions) {
-            requested = SaturatingLongMath.multiply(
-                    recipe.outputCount(), executions.count());
-        } else {
-            requested = ((ConsumerRequestAmount.OutputUnits) key.amount())
-                    .quantity();
-        }
-        return new MaterialResolution(
-                targetResource, targetOutput, material, requested);
-    }
-
     private static PlanningPreferences planningPreferences(
             ConsumerPlanningPreferences preferences
     ) {
@@ -1695,24 +1469,6 @@ public final class ConsumerCraftingRuntime {
         return stack;
     }
 
-    private static MaterialRef materialRef(
-            IntegrationResourceKey resource
-    ) {
-        return switch (resource.kind()) {
-            case ITEM -> {
-                ItemStack stack = itemStack(resource);
-                yield ImmutableRecipeGraphProjector.material(
-                        stack,
-                        stack.hasTag()
-                );
-            }
-            case FLUID -> MaterialRef.fluid(
-                    resource.id(),
-                    CanonicalNbt.exactSnbt(resource.identity())
-            );
-        };
-    }
-
     private static ItemStack materialStack(MaterialRef material) {
         if (!material.isItem()) {
             throw new IllegalArgumentException("material is not an item");
@@ -1733,31 +1489,25 @@ public final class ConsumerCraftingRuntime {
         return stack;
     }
 
-    private static ConsumerCraftability missing(
-            ConsumerRecipeKey key,
-            long requested,
-            PureRecipePlanner.Result result
-    ) {
-        List<ConsumerResourceShortage> shortages = result.missing().stream()
-                .limit(64)
+    private static ConsumerCraftability missingTyped(ConsumerRecipeKey key, IntegrationResourceKey fallback,
+                                                      PureRecipePlanner.Result result) {
+        var shortages = result.missing().stream().limit(64)
                 .map(missing -> new ConsumerResourceShortage(
-                        resourceKey(missing.alternatives().get(0)),
-                        missing.count(),
-                        0L
-                ))
-                .toList();
-        return new ConsumerCraftability(
-                key,
-                ConsumerCraftabilityStatus.MISSING_MATERIALS,
-                requestedQuantity(key),
-                0L,
-                shortages,
-                null,
-                List.of(publicDiagnostic(
-                        IntegrationDiagnosticCode.MATERIAL_DECLARATION_INVALID,
-                        "recursive planning found missing materials"
-                ))
-        );
+                        resourceKey(missing.alternatives().get(0)), missing.count(), 0L)).toList();
+        if (shortages.isEmpty()) shortages = List.of(new ConsumerResourceShortage(fallback, 1L, 0L));
+        return new ConsumerCraftability(key, ConsumerCraftabilityStatus.MISSING_MATERIALS,
+                requestedQuantity(key), 0L, shortages, null, List.of(publicDiagnostic(
+                IntegrationDiagnosticCode.MATERIAL_DECLARATION_INVALID, "typed planning found missing materials")));
+    }
+
+    private static ConsumerCraftability planLimit(ConsumerRecipeKey key, String detail) {
+        return unavailable(key, ConsumerCraftabilityStatus.PLAN_LIMIT_REACHED, ConsumerDiagnosticCode.PLAN_LIMIT_REACHED,
+                detail);
+    }
+
+    private static ConsumerCraftability unsupportedTyped(ConsumerRecipeKey key) {
+        return unavailable(key, ConsumerCraftabilityStatus.RECIPE_UNSUPPORTED, ConsumerDiagnosticCode.RECIPE_UNSUPPORTED,
+                "typed recipe cannot be represented as a complete graph");
     }
 
     private static ConsumerCraftability unavailable(
@@ -1943,52 +1693,10 @@ public final class ConsumerCraftingRuntime {
 
         Map<StackKey, Long> available =
                 MaterialSources.listAllAvailable(player, endpoint);
-        Map<MaterialRef, Long> availableResources =
-                new LinkedHashMap<>(ImmutableRecipeGraphProjector
-                        .projectAvailability(available));
-        if (endpoint != null
-                && endpoint.session().supports(
-                StorageCapability.FLUID_STORAGE)) {
-            var fluidSnapshotResult =
-                    endpoint.session().snapshotFluids(player);
-            if (fluidSnapshotResult.successful()) {
-                StorageFluidSnapshot fluidSnapshot =
-                        fluidSnapshotResult.snapshotValue().orElseThrow();
-                for (StoredFluid fluid : fluidSnapshot.fluids()) {
-                    MaterialRef material = MaterialRef.fluid(
-                            fluid.key().fluidId(),
-                            CanonicalNbt.exactSnbt(fluid.key().tag())
-                    );
-                    availableResources.merge(
-                            material,
-                            fluid.amount(),
-                            SaturatingLongMath::add
-                    );
-                }
-                for (var key : fluidSnapshot.infiniteFluids()) {
-                    availableResources.put(MaterialRef.fluid(key.fluidId(), CanonicalNbt.exactSnbt(key.tag())),
-                            Long.MAX_VALUE);
-                }
-            }
-        }
-        CraftPlanningApplicationService.BindingAwareGraph bindingGraph =
-                CraftPlanningApplicationService.consumerBindingAwareGraph(
-                        player,
-                        ImmutableRecipeGraphProjector.capture(
-                                player.serverLevel())
-                );
-        Set<ResourceLocation> projectableRecipeIds = new HashSet<>();
         Set<ResourceLocation> fluidOutputRecipeIds = new HashSet<>();
         for (ConsumerRecipeKey requested : requestedRecipes) {
             Recipe<?> requestedRecipe = CraftRecipeResolver.resolve(
                     player.serverLevel(), requested.recipeId());
-            if (requestedRecipe != null
-                    && (RecipeIndex.isBackgroundProjectable(
-                    requestedRecipe)
-                    || bindingGraph.graph().recipesById()
-                    .containsKey(requested.recipeId()))) {
-                projectableRecipeIds.add(requested.recipeId());
-            }
             if (requestedRecipe != null) {
                 ModRecipeHandler handler =
                         ModRecipeHandlers.claimFor(requestedRecipe).winner();
@@ -2016,10 +1724,6 @@ public final class ConsumerCraftingRuntime {
                         player.getUUID(),
                         CraftPlanningRevision.current(),
                         available,
-                        availableResources,
-                        bindingGraph.graph(),
-                        bindingGraph.blockedOutputIds(),
-                        projectableRecipeIds,
                         fluidOutputRecipeIds,
                         networkFingerprint,
                         bindingFingerprint,
@@ -2363,42 +2067,12 @@ public final class ConsumerCraftingRuntime {
         }
     }
 
-    private record MaterialResolution(
-            IntegrationResourceKey targetResource,
-            @Nullable ItemStack targetOutput,
-            MaterialRef material,
-            long requestedCount
-    ) {
-        private MaterialResolution {
-            if (targetOutput != null) targetOutput = targetOutput.copy();
-        }
-    }
+    private record FrozenSearch(PlanningSnapshot snapshot, int executions) {}
 
-    private record InspectionEntry(
-            @Nullable ConsumerCraftability result,
-            @Nullable ConsumerRecipeKey typed
-    ) {
-        private InspectionEntry {
-            if ((result == null) == (typed == null)) {
-                throw new IllegalArgumentException(
-                        "inspection entry requires exactly one outcome");
-            }
-        }
-
-        private static InspectionEntry result(
-                ConsumerCraftability result
-        ) {
-            return new InspectionEntry(result, null);
-        }
-
-        private static InspectionEntry typed(ConsumerRecipeKey key) {
-            return new InspectionEntry(null, key);
-        }
-    }
-
-    private record PageComputation(List<InspectionEntry> entries) {
-        private PageComputation {
-            entries = List.copyOf(entries);
+    private record InspectionEntry(@Nullable FrozenSearch search,
+                                   Function<PureRecipePlanner.Result, ConsumerCraftability> finish) {
+        static InspectionEntry result(ConsumerCraftability result) {
+            return new InspectionEntry(null, ignored -> result);
         }
     }
 
@@ -2411,10 +2085,6 @@ public final class ConsumerCraftingRuntime {
             UUID playerId,
             long revision,
             Map<StackKey, Long> available,
-            Map<MaterialRef, Long> availableResources,
-            ImmutableRecipeGraph graph,
-            Set<ResourceLocation> blockedOutputIds,
-            Set<ResourceLocation> projectableRecipeIds,
             Set<ResourceLocation> fluidOutputRecipeIds,
             String networkFingerprint,
             String bindingFingerprint,
@@ -2426,9 +2096,6 @@ public final class ConsumerCraftingRuntime {
     ) {
         private Capture {
             available = Map.copyOf(available);
-            availableResources = Map.copyOf(availableResources);
-            blockedOutputIds = Set.copyOf(blockedOutputIds);
-            projectableRecipeIds = Set.copyOf(projectableRecipeIds);
             fluidOutputRecipeIds = Set.copyOf(fluidOutputRecipeIds);
         }
 
@@ -2461,9 +2128,10 @@ public final class ConsumerCraftingRuntime {
         private final long createdGameTime;
         private volatile boolean closed;
         private int nextOffset;
-        private int futureOffset;
+        private long captureTick = Long.MIN_VALUE;
         private int futureEnd;
-        private CompletableFuture<PageComputation> future;
+        private Future<List<PureRecipePlanner.Result>> future;
+        private final List<InspectionEntry> page = new ArrayList<>();
 
         private Session(
                 ConsumerInspectionTicket ticket,
@@ -2477,11 +2145,10 @@ public final class ConsumerCraftingRuntime {
             this.createdGameTime = createdGameTime;
         }
 
-        private void close() {
+        private synchronized void close() {
             closed = true;
-            if (future != null) {
-                future.cancel(false);
-            }
+            if (future != null) future.cancel(true);
+            page.clear();
         }
     }
 
@@ -2493,7 +2160,6 @@ public final class ConsumerCraftingRuntime {
         private final long revision;
         private final long createdGameTime;
         private final PlanningSnapshot snapshot;
-        private final ImmutableRecipeGraph planningGraph;
         private final CraftPlanGraph executionGraph;
         private final ResourceLocation recipeId;
         private final IntegrationResourceKey targetResource;
@@ -2508,6 +2174,7 @@ public final class ConsumerCraftingRuntime {
         private final MachineSelectionMode machineSelectionMode;
         private final ConsumerOutputDestination destination;
         private final StorageReference storageReference;
+        private final boolean playerInventoryOnly;
         private final AtomicBoolean consumed = new AtomicBoolean();
 
         private PlanLease(
@@ -2518,7 +2185,6 @@ public final class ConsumerCraftingRuntime {
                 long revision,
                 long createdGameTime,
                 PlanningSnapshot snapshot,
-                ImmutableRecipeGraph planningGraph,
                 CraftPlanGraph executionGraph,
                 ResourceLocation recipeId,
                 IntegrationResourceKey targetResource,
@@ -2531,8 +2197,8 @@ public final class ConsumerCraftingRuntime {
                 BlockPos position,
                 MachineSelectionMode machineSelectionMode,
                 ConsumerOutputDestination destination,
-                @Nullable StorageReference
-                        storageReference
+                @Nullable StorageReference storageReference,
+                boolean playerInventoryOnly
         ) {
             this.id = id;
             this.playerId = playerId;
@@ -2541,7 +2207,6 @@ public final class ConsumerCraftingRuntime {
             this.revision = revision;
             this.createdGameTime = createdGameTime;
             this.snapshot = snapshot;
-            this.planningGraph = planningGraph;
             this.executionGraph = Objects.requireNonNull(
                     executionGraph, "executionGraph");
             this.recipeId = recipeId;
@@ -2557,6 +2222,7 @@ public final class ConsumerCraftingRuntime {
             this.machineSelectionMode = machineSelectionMode;
             this.destination = destination;
             this.storageReference = storageReference;
+            this.playerInventoryOnly = playerInventoryOnly;
         }
     }
 
