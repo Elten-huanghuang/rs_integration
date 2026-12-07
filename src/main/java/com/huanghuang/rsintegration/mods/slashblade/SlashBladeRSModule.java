@@ -5,10 +5,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import net.minecraftforge.common.ForgeConfigSpec;
-
-import java.util.function.Supplier;
 
 public final class SlashBladeRSModule implements IModIntegration {
 
@@ -35,17 +32,16 @@ public final class SlashBladeRSModule implements IModIntegration {
 
     @Override
     public void registerBindingTargets() {
-        // SlashBlade uses crafting table — no machines to bind
     }
 
     @Override
     public void registerRecipeHandler() {
         ModRecipeHandlers.register(new SlashBladeRecipeHandler());
+        SlashBladePlanning.register();
     }
 
     @Override
     public void registerNetworkPackets() {
-        // No network packets needed — crafting table recipes use standard RS paths
     }
 
     @Override

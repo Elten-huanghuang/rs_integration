@@ -174,10 +174,6 @@ class CraftingLayerBoundaryGuardTest {
             > plan/client/CraftingPlanScreen.java
             apotheosis.ApothSpawnerPlanTarget apotheosis.network.ApothSpawnerExecutePacket
             embers.EreAlchemyDelegateMode
-            > planning/ImmutableRecipeGraphProjector.java
-            slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
-            > planning/PlanningLookupCache.java
-            slashblade.SlashBladePlanning
             > planning/PlanningStateValidator.java
             lychee.LycheeVirtualCatalysts
             > progress/MonitorOpenPacket.java

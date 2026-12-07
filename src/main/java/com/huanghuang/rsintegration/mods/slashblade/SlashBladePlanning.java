@@ -8,6 +8,13 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import com.huanghuang.rsintegration.crafting.planning.CustomNbtMatcher;
+import com.huanghuang.rsintegration.crafting.planning.RecipeOutputNbtSpecializer;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -24,6 +31,64 @@ public final class SlashBladePlanning {
             "name", "kill", "proud_soul", "refine", "enchantments", "sword_type");
 
     private SlashBladePlanning() {}
+
+    public static void register() {
+        CustomNbtMatcher.register(NbtMatchMode.SLASHBLADE, SlashBladeRecipeHandler::isSlashBladeIngredient,
+                SlashBladePlanning::requirement, SlashBladePlanning::matches);
+        RecipeOutputNbtSpecializer.register("slashblade", SlashBladePlanning::freezeOutput,
+                SlashBladePlanning::bindOutput);
+    }
+
+    @Nullable
+    private static MaterialRef freezeOutput(ItemStack declared, List<IngredientSpec> specs) {
+        ItemStack minimum = minimumOutput(declared, specs);
+        if (minimum == null) return null;
+        return new MaterialRef(ImmutableRecipeGraphProjector.material(minimum, false).itemId(),
+                minimum.getTag().toString(), false, true);
+    }
+
+    /** 单刀升级把更高的目标门槛传回原料；禁止凭空提升产物数值。 */
+    private static RecipeNode bindOutput(RecipeNode recipe, MaterialRef wanted, NbtMatchMode mode) {
+        if (mode != NbtMatchMode.SLASHBLADE) return null;
+        CompoundTag cachedOutput = RecipeOutputNbtSpecializer.copyTag(recipe.output());
+        CompoundTag requiredTag = RecipeOutputNbtSpecializer.copyTag(wanted);
+        if (cachedOutput == null || requiredTag == null
+                || !cachedOutput.getCompound("bladeState").getString("translationKey")
+                .equals(requiredTag.getCompound("bladeState").getString("translationKey"))) return null;
+        int bladeInput = -1;
+        for (int i = 0; i < recipe.inputs().size(); i++) {
+            IngredientRef input = recipe.inputs().get(i);
+            if (input.nbtMatchMode() != NbtMatchMode.SLASHBLADE) continue;
+            if (bladeInput >= 0 || input.count() != 1 || input.alternatives().size() != 1
+                    || input.role() != DemandRole.CONSUMED) return null;
+            bladeInput = i;
+        }
+        if (bladeInput < 0) return null;
+        try {
+            CompoundTag output = cachedOutput;
+            CompoundTag state = output.getCompound("bladeState");
+            CompoundTag required = requiredTag.getCompound("bladeState");
+            IngredientRef original = recipe.inputs().get(bladeInput);
+            MaterialRef source = original.alternatives().get(0);
+            CompoundTag originalTag = RecipeOutputNbtSpecializer.copyTag(source);
+            if (originalTag == null) return null;
+            CompoundTag input = raiseInput(originalTag, output, requiredTag);
+            if (input == null) return null;
+            for (String field : List.of("killCount", "proudSoul", "RepairCounter")) {
+                int needed = required.getInt(field);
+                int guaranteed = state.getInt(field);
+                if (needed <= guaranteed) continue;
+                state.putInt(field, needed);
+            }
+            List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
+            inputs.set(bladeInput, new IngredientRef(List.of(new MaterialRef(source.itemId(), input.toString())),
+                    original.count(), NbtMatchMode.SLASHBLADE, original.role()));
+            return recipe.withOutputAndInputs(new MaterialRef(recipe.output().itemId(),
+                    output.toString(), false, true), inputs);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
 
     @Nullable
     public static CompoundTag requirement(Ingredient ingredient) {

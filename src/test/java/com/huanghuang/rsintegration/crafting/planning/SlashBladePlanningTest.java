@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -27,6 +28,11 @@ import static com.huanghuang.rsintegration.testutil.SlashBladeFixtures.ingredien
 import static org.junit.jupiter.api.Assertions.*;
 
 class SlashBladePlanningTest extends BootstrapTest {
+    @BeforeAll
+    static void registerNbtRules() {
+        SlashBladePlanning.register();
+    }
+
     @Test
     void thresholdsAcceptRicherNbtButRejectWrongBladeInsufficientStateAndTaglessStock() {
         Ingredient required = ingredient("ak:rage", 1000, 10);

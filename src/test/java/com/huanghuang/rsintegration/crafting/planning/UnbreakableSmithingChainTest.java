@@ -89,7 +89,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
     void smithingSpecializationPinsTheBaseSlotNotTheTemplateOrAddition() {
         RecipeNode soul = graph(NbtMatchMode.PARTIAL).recipesById()
                 .get(new ResourceLocation("callfromthedepth_:soulblade"));
-        RecipeNode tagged = ImmutableRecipeGraphProjector.withDemandedOutput(soul,
+        RecipeNode tagged = RecipeOutputNbtSpecializer.bindDemand(soul,
                 material(SWORDS[6], REQUIRED), NbtMatchMode.EXACT);
         assertNotNull(tagged);
         assertEquals(REQUIRED, tagged.output().nbt());
@@ -226,7 +226,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
         List<IngredientRef> roots = List.of(any(material("test:any_upgrade", ""), 1));
 
         PlanningLookupCache.run(() -> {
-            ImmutableRecipeGraph bound = ImmutableRecipeGraphProjector.bindSmithingStates(
+            ImmutableRecipeGraph bound = DynamicRecipeStateClosure.bind(
                     graph, stock, roots);
             assertSame(graph, bound);
             assertEquals(1, bound.recipesByOutput().size());
@@ -266,7 +266,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
                 List.of(material("test:relevant_upgrade", REQUIRED)), 1,
                 NbtMatchMode.PARTIAL));
 
-        ImmutableRecipeGraph bound = ImmutableRecipeGraphProjector.bindSmithingStates(
+        ImmutableRecipeGraph bound = DynamicRecipeStateClosure.bind(
                 graph, stock, roots);
         assertNotSame(graph, bound);
         assertTrue(bound.recipesByOutput().containsKey(
@@ -301,7 +301,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
                 material("test:tagged_upgrade", REQUIRED),
                 material("test:tagless_upgrade", "")), 1, NbtMatchMode.PARTIAL));
 
-        ImmutableRecipeGraph bound = ImmutableRecipeGraphProjector.bindSmithingStates(
+        ImmutableRecipeGraph bound = DynamicRecipeStateClosure.bind(
                 graph, stock, roots);
         assertTrue(bound.recipesByOutput().containsKey(
                 material("test:tagged_upgrade", MODIFIED)));
@@ -349,7 +349,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
     void templateOnlyCandidateCannotEraseExtraStateFromAPartialBase() {
         var graph = graph(NbtMatchMode.PARTIAL);
         var recipe = graph.recipesById().get(new ResourceLocation(UPGRADES[0]));
-        var specialized = ImmutableRecipeGraphProjector.withDemandedOutput(recipe,
+        var specialized = RecipeOutputNbtSpecializer.bindDemand(recipe,
                 material(SWORDS[1], REQUIRED), NbtMatchMode.PARTIAL);
         assertNotNull(specialized);
         assertEquals(NbtMatchMode.EXACT, specialized.inputs().get(1).nbtMatchMode());

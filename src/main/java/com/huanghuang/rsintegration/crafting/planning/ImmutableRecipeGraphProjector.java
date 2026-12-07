@@ -12,8 +12,6 @@ import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
-import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
-import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -207,11 +205,8 @@ public final class ImmutableRecipeGraphProjector {
         }
         MaterialRef outputRef = includeOutputNbt ? material(output, output.hasTag())
                 : new MaterialRef(BuiltInRegistries.ITEM.getKey(output.getItem()), "", true);
-        if ("slashblade".equals(modTypeId)) {
-            ItemStack minimum = SlashBladePlanning.minimumOutput(output, specs);
-            if (minimum == null) return null;
-            outputRef = new MaterialRef(outputRef.itemId(), minimum.getTag().toString(), false, true);
-        }
+        outputRef = RecipeOutputNbtSpecializer.freezeOutput(modTypeId, outputRef, output, specs);
+        if (outputRef == null) return null;
         if (outputRef.runtimeNbt() && "smithing".equals(modTypeId)
                 && inputs.size() == 3 && templateProducesOutput(inputs.get(0), outputRef)) {
             ResourceLocation outputItemId = outputRef.itemId();
@@ -502,7 +497,7 @@ public final class ImmutableRecipeGraphProjector {
 
     private static ImmutableRecipeGraph bindAvailabilityInScope(
             ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available) {
-        graph = bindSmithingStates(graph, available);
+        graph = DynamicRecipeStateClosure.bind(graph, available);
         Map<ResourceLocation, List<MaterialRef>> availableByItem = new HashMap<>();
         for (Map.Entry<MaterialRef, ? extends Number> entry : available.entrySet()) {
             if (entry.getValue() == null || entry.getValue().longValue() <= 0L) continue;
@@ -545,130 +540,6 @@ public final class ImmutableRecipeGraphProjector {
         return changed ? new ImmutableRecipeGraph(projected, indexed) : graph;
     }
 
-    static ImmutableRecipeGraph bindSmithingStates(
-            ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> supplied) {
-        return PlanningLookupCache.run(() -> PlanningLookupCache.reusePreparation(
-                PlanningLookupCache.PreparationStage.SMITHING, graph, supplied,
-                () -> bindSmithingStatesInScope(graph, supplied, null)));
-    }
-
-    /**
-     * Propagates concrete equipment state only through smithing paths that feed
-     * an exact or partial NBT demand reachable from this request's roots.
-     */
-    static ImmutableRecipeGraph bindSmithingStates(
-            ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> supplied,
-            List<IngredientRef> roots) {
-        return PlanningLookupCache.run(() -> {
-            List<IngredientRef> normalizedRoots = PureDemandNormalizer.mergeEquivalent(roots);
-            Set<ResourceLocation> relevantItems = stateSensitiveSmithingItems(graph, normalizedRoots);
-            return PlanningLookupCache.reusePreparation(
-                    PlanningLookupCache.PreparationStage.SMITHING, graph, supplied,
-                    relevantItems, () -> bindSmithingStatesInScope(graph, supplied, relevantItems));
-        });
-    }
-
-    private static ImmutableRecipeGraph bindSmithingStatesInScope(
-            ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
-            @Nullable Set<ResourceLocation> relevantItems) {
-        if (relevantItems != null && relevantItems.isEmpty()) return graph;
-        Map<ResourceLocation, List<RecipeNode>> upgrades = new HashMap<>();
-        for (RecipeNode recipe : graph.recipesById().values()) {
-            if (!"smithing".equals(recipe.modTypeId()) || recipe.inputs().size() != 3) continue;
-            if (relevantItems != null && !relevantItems.contains(recipe.output().itemId())) continue;
-            Set<ResourceLocation> baseItems = new LinkedHashSet<>();
-            for (MaterialRef base : recipe.inputs().get(1).alternatives()) baseItems.add(base.itemId());
-            for (ResourceLocation item : baseItems) {
-                upgrades.computeIfAbsent(item, ignored -> new ArrayList<>()).add(recipe);
-            }
-        }
-        if (upgrades.isEmpty()) return graph;
-        Set<MaterialRef> seen = new LinkedHashSet<>();
-        available.forEach((material, count) -> {
-            if (count != null && count.longValue() > 0L && !material.nbt().isEmpty()
-                    && upgrades.containsKey(material.itemId())
-                    && (relevantItems == null || relevantItems.contains(material.itemId()))) {
-                seen.add(material);
-            }
-        });
-        ArrayDeque<MaterialRef> pending = new ArrayDeque<>(seen);
-        Map<MaterialRef, List<RecipeNode>> additions = new LinkedHashMap<>();
-        while (!pending.isEmpty()) {
-            PlanningThreadContext.throwIfCancelled();
-            MaterialRef actualBase = pending.removeFirst();
-            for (RecipeNode recipe : upgrades.getOrDefault(actualBase.itemId(), List.of())) {
-                IngredientRef base = recipe.inputs().get(1);
-                if (!matchesIngredient(actualBase, base)) continue;
-                MaterialRef output = new MaterialRef(recipe.output().itemId(), actualBase.nbt());
-                List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
-                inputs.set(1, new IngredientRef(List.of(actualBase), base.count(),
-                        NbtMatchMode.EXACT, base.role(), base.recursive()));
-                RecipeNode specialized = recipe.withOutputAndInputs(output, inputs);
-                if (!graph.recipesByOutput().getOrDefault(output, List.of()).contains(specialized)) {
-                    List<RecipeNode> variants = additions.computeIfAbsent(output, ignored -> new ArrayList<>());
-                    if (!variants.contains(specialized)) variants.add(specialized);
-                }
-                if (seen.add(output)) pending.addLast(output);
-            }
-        }
-        if (additions.isEmpty()) return graph;
-        Map<MaterialRef, List<RecipeNode>> projected = new LinkedHashMap<>(graph.recipesByOutput());
-        additions.forEach((output, variants) -> {
-            List<RecipeNode> combined = new ArrayList<>(projected.getOrDefault(output, List.of()));
-            combined.addAll(variants);
-            projected.put(output, combined);
-        });
-        return new ImmutableRecipeGraph(projected, graph.recipesById());
-    }
-
-    private static Set<ResourceLocation> stateSensitiveSmithingItems(
-            ImmutableRecipeGraph graph, List<IngredientRef> roots) {
-        Set<ResourceLocation> visitedItems = new LinkedHashSet<>();
-        Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
-        Set<ResourceLocation> statefulDemands = new LinkedHashSet<>();
-        ArrayDeque<IngredientRef> pending = new ArrayDeque<>(roots);
-        while (!pending.isEmpty()) {
-            PlanningThreadContext.throwIfCancelled();
-            IngredientRef demand = pending.removeFirst();
-            if (demand.nbtMatchMode() != NbtMatchMode.ANY) {
-                demand.alternatives().stream()
-                        .filter(material -> !material.nbt().isEmpty())
-                        .map(MaterialRef::itemId)
-                        .forEach(statefulDemands::add);
-            }
-            for (MaterialRef alternative : demand.alternatives()) {
-                if (!visitedItems.add(alternative.itemId())) continue;
-                for (RecipeNode producer : PlanningLookupCache.producers(
-                        graph, alternative.itemId())) {
-                    if (!visitedRecipes.add(producer.recipeId())) continue;
-                    pending.addAll(producer.inputs());
-                }
-            }
-        }
-        if (statefulDemands.isEmpty()) return Set.of();
-
-        Map<ResourceLocation, List<RecipeNode>> smithingByOutput = new HashMap<>();
-        for (RecipeNode recipe : graph.recipesById().values()) {
-            if ("smithing".equals(recipe.modTypeId()) && recipe.inputs().size() == 3) {
-                smithingByOutput.computeIfAbsent(recipe.output().itemId(), ignored -> new ArrayList<>())
-                        .add(recipe);
-            }
-        }
-        Set<ResourceLocation> relevant = new LinkedHashSet<>(statefulDemands);
-        ArrayDeque<ResourceLocation> pendingOutputs =
-                new ArrayDeque<>(statefulDemands);
-        while (!pendingOutputs.isEmpty()) {
-            PlanningThreadContext.throwIfCancelled();
-            ResourceLocation output = pendingOutputs.removeFirst();
-            for (RecipeNode recipe : smithingByOutput.getOrDefault(output, List.of())) {
-                for (MaterialRef base : recipe.inputs().get(1).alternatives()) {
-                    if (relevant.add(base.itemId())) pendingOutputs.addLast(base.itemId());
-                }
-            }
-        }
-        return Set.copyOf(relevant);
-    }
-
     static IngredientRef bindIngredient(IngredientRef ingredient,
                                         Map<MaterialRef, ? extends Number> available) {
         Map<ResourceLocation, List<MaterialRef>> availableByItem = new HashMap<>();
@@ -684,7 +555,7 @@ public final class ImmutableRecipeGraphProjector {
             IngredientRef ingredient,
             Map<ResourceLocation, List<MaterialRef>> availableByItem) {
         // 这些 alternatives 保存条件，不是整份物品快照；追加库存会错误抬高门槛。
-        if (ingredient.nbtMatchMode() == NbtMatchMode.SLASHBLADE) return ingredient;
+        if (ingredient.nbtMatchMode().custom()) return ingredient;
         Set<MaterialRef> alternatives = new LinkedHashSet<>(ingredient.alternatives());
         for (MaterialRef expected : ingredient.alternatives()) {
             for (MaterialRef actual : availableByItem.getOrDefault(
@@ -731,16 +602,13 @@ public final class ImmutableRecipeGraphProjector {
                 || !actual.resourceId().equals(expected.resourceId())) return false;
         if (mode == NbtMatchMode.ANY) return true;
         if (actual.runtimeNbt()) return false;
-        if (mode == NbtMatchMode.SLASHBLADE) {
-            if (PlanningLookupCache.matchesSlashBlade(expected.nbt(), actual.nbt())) return true;
-            return false;
-        }
+        if (mode.custom()) return CustomNbtMatcher.matches(mode, expected, actual);
         // 继承数值的下限不能冒充实际输出的完整 NBT。
         if (actual.constrainedNbt()) return false;
         if (mode == NbtMatchMode.EXACT
                 ? exactNbtMatches(expected.nbt(), actual.nbt())
                 : partialNbtMatches(expected.nbt(), actual.nbt())) return true;
-        if (isTaintedEarthHeart(actual, expected)) return true;
+        if (CustomNbtMatcher.equivalent(expected, actual)) return true;
         // Purity 只补偿普通 NBT 精确比较无法表达的元数据差异，必须放在
         // 普通比较之后，避免为完全相同的药水重复构建和解析状态。
         if (mode == NbtMatchMode.EXACT
@@ -766,80 +634,6 @@ public final class ImmutableRecipeGraphProjector {
                 || "lingering_potion".equals(itemId.getPath()));
     }
 
-    private static boolean isTaintedEarthHeart(MaterialRef actual, MaterialRef expected) {
-        if (!"enigmaticlegacy".equals(actual.itemId().getNamespace())
-                || !"earth_heart".equals(actual.itemId().getPath())) return false;
-        CompoundTag expectedTag = PlanningLookupCache.readOnlyTag(expected.nbt());
-        CompoundTag actualTag = PlanningLookupCache.readOnlyTag(actual.nbt());
-        return expectedTag != null && actualTag != null
-                && expectedTag.getBoolean("isTainted")
-                && actualTag.getBoolean("isTainted");
-    }
-
-    static RecipeNode withDemandedOutput(RecipeNode recipe, MaterialRef wanted,
-                                         NbtMatchMode mode) {
-        if (mode == NbtMatchMode.SLASHBLADE && recipe.output().constrainedNbt()) {
-            return withDemandedBladeState(recipe, wanted);
-        }
-        if (wanted.runtimeNbt() || (wanted.nbt().isEmpty() && mode != NbtMatchMode.EXACT)
-                || !"smithing".equals(recipe.modTypeId())
-                || !recipe.output().itemId().equals(wanted.itemId())
-                || recipe.inputs().size() != 3) return recipe;
-        List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
-        IngredientRef base = inputs.get(1);
-        List<MaterialRef> bases = base.alternatives().stream()
-                .map(material -> new MaterialRef(material.itemId(), wanted.nbt()))
-                .filter(material -> matchesIngredient(material, base)).toList();
-        if (bases.isEmpty()) return null;
-        inputs.set(1, new IngredientRef(bases, base.count(), NbtMatchMode.EXACT,
-                base.role(), base.recursive()));
-        return recipe.withOutputAndInputs(wanted, inputs);
-    }
-
-    /** 单刀升级把更高的目标门槛传回原料；禁止凭空提升产物数值。 */
-    private static RecipeNode withDemandedBladeState(RecipeNode recipe, MaterialRef wanted) {
-        if (!"slashblade".equals(recipe.modTypeId())
-                || !recipe.output().itemId().equals(wanted.itemId())) return null;
-        CompoundTag cachedOutput = PlanningLookupCache.readOnlyTag(recipe.output().nbt());
-        CompoundTag requiredTag = PlanningLookupCache.readOnlyTag(wanted.nbt());
-        if (cachedOutput == null || requiredTag == null
-                || !cachedOutput.getCompound("bladeState").getString("translationKey")
-                .equals(requiredTag.getCompound("bladeState").getString("translationKey"))) return null;
-        int bladeInput = -1;
-        for (int i = 0; i < recipe.inputs().size(); i++) {
-            IngredientRef input = recipe.inputs().get(i);
-            if (input.nbtMatchMode() != NbtMatchMode.SLASHBLADE) continue;
-            if (bladeInput >= 0 || input.count() != 1 || input.alternatives().size() != 1
-                    || input.role() != DemandRole.CONSUMED) return null;
-            bladeInput = i;
-        }
-        if (bladeInput < 0) return null;
-        try {
-            CompoundTag output = cachedOutput.copy();
-            CompoundTag state = output.getCompound("bladeState");
-            CompoundTag required = requiredTag.getCompound("bladeState");
-            IngredientRef original = recipe.inputs().get(bladeInput);
-            MaterialRef source = original.alternatives().get(0);
-            CompoundTag originalTag = PlanningLookupCache.readOnlyTag(source.nbt());
-            if (originalTag == null) return null;
-            CompoundTag input = SlashBladePlanning.raiseInput(originalTag, output, requiredTag);
-            if (input == null) return null;
-            for (String field : List.of("killCount", "proudSoul", "RepairCounter")) {
-                int needed = required.getInt(field);
-                int guaranteed = state.getInt(field);
-                if (needed <= guaranteed) continue;
-                state.putInt(field, needed);
-            }
-            List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
-            inputs.set(bladeInput, new IngredientRef(List.of(new MaterialRef(source.itemId(), input.toString())),
-                    original.count(), NbtMatchMode.SLASHBLADE, original.role()));
-            return recipe.withOutputAndInputs(new MaterialRef(recipe.output().itemId(),
-                    output.toString(), false, true), inputs);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     static List<RecipeNode> candidates(ImmutableRecipeGraph graph, MaterialRef wanted,
                                        NbtMatchMode mode) {
         if (mode == NbtMatchMode.EXACT && wanted.nbt().isEmpty()) {
@@ -851,8 +645,7 @@ public final class ImmutableRecipeGraphProjector {
             for (RecipeNode recipe : graph.recipesByOutput().getOrDefault(
                     new MaterialRef(wanted.kind(), wanted.resourceId(),
                             "", true, false), List.of())) {
-                if (!"smithing".equals(recipe.modTypeId())) continue;
-                RecipeNode specialized = withDemandedOutput(recipe, wanted, mode);
+                RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted, mode);
                 if (specialized == null || specialized.output().runtimeNbt()) continue;
                 if (combined == null) combined = new ArrayList<>(direct);
                 combined.add(specialized);
@@ -869,9 +662,8 @@ public final class ImmutableRecipeGraphProjector {
                 continue;
             }
             for (RecipeNode recipe : producers) {
-                if ("smithing".equals(recipe.modTypeId())
-                        || mode == NbtMatchMode.SLASHBLADE && recipe.output().constrainedNbt()) {
-                    RecipeNode specialized = withDemandedOutput(recipe, wanted, mode);
+                if (RecipeOutputNbtSpecializer.canBind(recipe, mode)) {
+                    RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted, mode);
                     if (specialized != null && matchesIngredient(specialized.output(), demand)) {
                         candidates.add(specialized);
                     }
@@ -938,8 +730,9 @@ public final class ImmutableRecipeGraphProjector {
             return alternatives.isEmpty() ? null
                     : new IngredientRef(List.copyOf(alternatives), count, sharedMode, role);
         }
-        if (SlashBladeRecipeHandler.isSlashBladeIngredient(ingredient)) {
-            CompoundTag requirement = SlashBladePlanning.requirement(ingredient);
+        var custom = CustomNbtMatcher.ruleFor(ingredient);
+        if (custom != null) {
+            CompoundTag requirement = custom.requirement().freeze(ingredient);
             if (requirement == null) return null;
             Set<MaterialRef> alternatives = new LinkedHashSet<>();
             String nbt = requirement.toString();
@@ -948,10 +741,10 @@ public final class ImmutableRecipeGraphProjector {
                         BuiltInRegistries.ITEM.getKey(candidate.getItem()), nbt));
             }
             return alternatives.isEmpty() ? null : new IngredientRef(List.copyOf(alternatives),
-                    count, NbtMatchMode.SLASHBLADE, role);
+                    count, custom.mode(), role);
         }
         boolean strictNbt = IngredientMatcher.requiresNbt(ingredient);
-        NbtMatchMode matchMode = nbtMatchMode(ingredient);
+        NbtMatchMode matchMode = vanillaNbtMatchMode(ingredient);
         Set<MaterialRef> alternatives = new LinkedHashSet<>();
         for (ItemStack candidate : ingredient.getItems()) {
             if (!candidate.isEmpty()) alternatives.add(material(candidate, strictNbt));
@@ -974,8 +767,12 @@ public final class ImmutableRecipeGraphProjector {
 
     /** Determines the immutable planner's NBT semantics for one live ingredient. */
     public static NbtMatchMode nbtMatchMode(Ingredient ingredient) {
-        if (SlashBladeRecipeHandler.isSlashBladeIngredient(ingredient)
-                && SlashBladePlanning.requirement(ingredient) != null) return NbtMatchMode.SLASHBLADE;
+        var custom = CustomNbtMatcher.ruleFor(ingredient);
+        if (custom != null && custom.requirement().freeze(ingredient) != null) return custom.mode();
+        return vanillaNbtMatchMode(ingredient);
+    }
+
+    private static NbtMatchMode vanillaNbtMatchMode(Ingredient ingredient) {
         if (!IngredientMatcher.requiresNbt(ingredient)) return NbtMatchMode.ANY;
         return isPartialNbtIngredient(ingredient) ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT;
     }

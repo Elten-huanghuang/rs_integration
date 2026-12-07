@@ -194,8 +194,12 @@ public final class PureRecipePlanner {
                                         boolean wholeOrderStockRanking, boolean directStockFirst) {
         List<IngredientRef> normalizedRoots = PureDemandNormalizer.mergeEquivalent(roots);
         Map<MaterialRef, Long> preciseAvailable = longAvailability(available);
-        graph = ImmutableRecipeGraphProjector.bindSmithingStates(
-                graph, preciseAvailable, normalizedRoots);
+        try {
+            graph = DynamicRecipeStateClosure.bind(graph, preciseAvailable, normalizedRoots);
+        } catch (DynamicRecipeStateClosure.LimitReached limit) {
+            return new Result(Feasibility.UNKNOWN, List.of(), List.of(), preciseAvailable,
+                    limit.timedOut ? Status.TIME_LIMIT : Status.SEARCH_LIMIT, 0, 0, 0);
+        }
         Search search = new Search(graph, preciseAvailable, maxSteps, maxSearchStates,
                 maxMemoizedFailures, deadlineNanos, nanoTime, activeRootOutputs, forcedRecipes,
                 preferences, PurePlannerLimits.load(), wholeOrderStockRanking, directStockFirst);

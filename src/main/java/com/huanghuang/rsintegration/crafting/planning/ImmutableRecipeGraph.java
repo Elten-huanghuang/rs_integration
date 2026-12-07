@@ -17,7 +17,19 @@ import java.util.Set;
 /** Value-only recipe projection safe to traverse outside the server thread. */
 public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                    Map<ResourceLocation, RecipeNode> recipesById,
-                                   Map<ResourceLocation, Set<MaterialRef>> coProductsByItem) {
+                                   Map<ResourceLocation, Set<MaterialRef>> coProductsByItem,
+                                   boolean requestLocal) {
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById,
+                                Map<ResourceLocation, Set<MaterialRef>> coProductsByItem) {
+        this(recipesByOutput, recipesById, coProductsByItem, false);
+    }
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById, boolean requestLocal) {
+        this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput), requestLocal);
+    }
+
     public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                 Map<ResourceLocation, RecipeNode> recipesById) {
         this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput));
@@ -125,7 +137,11 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         EXACT,
         PARTIAL,
         /** 刀名相同且杀敌数、魂、精炼达到下限。 */
-        SLASHBLADE
+        SLASHBLADE;
+
+        public boolean custom() {
+            return this != ANY && this != EXACT && this != PARTIAL;
+        }
     }
 
     public record IngredientRef(List<MaterialRef> alternatives, long count,

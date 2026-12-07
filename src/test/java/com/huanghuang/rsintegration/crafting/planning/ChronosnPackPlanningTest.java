@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -13,6 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStreamReader;
@@ -30,6 +32,11 @@ import static com.huanghuang.rsintegration.testutil.SlashBladeFixtures.ingredien
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChronosnPackPlanningTest extends BootstrapTest {
+    @BeforeAll
+    static void registerNbtRules() {
+        SlashBladePlanning.register();
+    }
+
     private static final ResourceLocation TARGET = new ResourceLocation("prinegorerouse:chronosn_blade");
     private static final Set<ResourceLocation> FIRST_TIER = Set.of(
             new ResourceLocation("ak:rage"), new ResourceLocation("ak:greedy"),

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
+import com.huanghuang.rsintegration.mods.enigmaticlegacy.EnigmaticLegacyPlanning;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -10,6 +12,7 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,6 +39,12 @@ import static com.huanghuang.rsintegration.testutil.SlashBladeFixtures.blade;
 import static com.huanghuang.rsintegration.testutil.SlashBladeFixtures.ingredient;
 
 class PlanningLookupCacheTest extends BootstrapTest {
+    @BeforeAll
+    static void registerNbtRules() {
+        EnigmaticLegacyPlanning.register();
+        SlashBladePlanning.register();
+    }
+
     @Test
     void compilerSuffixesVisitUnrelatedInventoryOnlyDuringRequestIndexConstruction() {
         MaterialRef raw = new MaterialRef(TOOL, "{v:1}");
@@ -1143,7 +1152,7 @@ class PlanningLookupCacheTest extends BootstrapTest {
                 if (mode == NbtMatchMode.ANY || referenceNbt(wanted.nbt(), output.nbt(), mode == NbtMatchMode.PARTIAL)) {
                     candidates.add(recipe);
                 } else if (!wanted.nbt().isEmpty() && "smithing".equals(recipe.modTypeId())) {
-                    RecipeNode specialized = ImmutableRecipeGraphProjector.withDemandedOutput(recipe, wanted, mode);
+                    RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted, mode);
                     if (specialized != null && referenceNbt(wanted.nbt(), specialized.output().nbt(), mode == NbtMatchMode.PARTIAL)) {
                         candidates.add(specialized);
                     }

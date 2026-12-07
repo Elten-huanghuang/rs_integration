@@ -1,7 +1,5 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
-import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
-
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -245,10 +243,6 @@ final class PlanningLookupCache {
                 && IngredientMatcher.nbtMatches(expected.tag(), actual.tag(), partial);
     }
 
-    static boolean matchesSlashBlade(String expectedSnbt, String actualSnbt) {
-        return SlashBladePlanning.matches(readOnlyTag(expectedSnbt), readOnlyTag(actualSnbt));
-    }
-
     /** 返回共享只读值；任何调用方需要修改时必须先 copy。 */
     static CompoundTag readOnlyTag(String snbt) {
         PlanningLookupCache cache = CURRENT.get();
@@ -375,20 +369,25 @@ final class PlanningLookupCache {
 
     static List<ImmutableRecipeGraph.RecipeNode> producers(
             ImmutableRecipeGraph graph, ResourceLocation itemId) {
+        return producers(graph, itemId, PlanningThreadContext::throwIfCancelled);
+    }
+
+    static List<ImmutableRecipeGraph.RecipeNode> producers(
+            ImmutableRecipeGraph graph, ResourceLocation itemId, Runnable budgetCheck) {
         List<ImmutableRecipeGraph.RecipeNode> published =
                 ImmutableRecipeGraphProjector.publishedProducers(graph, itemId);
         if (published != null) return published;
         if (CURRENT.get() == null) {
             List<ImmutableRecipeGraph.RecipeNode> selected = new ArrayList<>();
             for (List<ImmutableRecipeGraph.RecipeNode> nodes : graph.recipesByOutput().values()) {
-                PlanningThreadContext.throwIfCancelled();
+                budgetCheck.run();
                 for (ImmutableRecipeGraph.RecipeNode node : nodes) {
                     if (node.output().itemId().equals(itemId)) selected.add(node);
                 }
             }
             return List.copyOf(selected);
         }
-        return producerIndex(graph).producers(itemId);
+        return producerIndex(graph, budgetCheck).producers(itemId);
     }
 
     static List<MaterialRef> recipeOutputs(ImmutableRecipeGraph graph, ResourceLocation recipeId) {
@@ -407,7 +406,7 @@ final class PlanningLookupCache {
         RecipeProducerIndex result;
         long generation;
         synchronized (PlanningLookupCache.class) {
-            result = sharedProducer(graph);
+            result = graph.requestLocal() ? null : sharedProducer(graph);
             generation = producerGeneration;
         }
         // 请求内命中也先触碰共享 LRU；重载后旧请求的局部索引可继续使用，但不重新发布。
@@ -418,7 +417,7 @@ final class PlanningLookupCache {
             // 构建会检查取消并可能协作让出线程，不能持锁阻塞目录失效或其他请求。
             result = RecipeProducerIndex.build(graph, budgetCheck);
             synchronized (PlanningLookupCache.class) {
-                if (generation == producerGeneration) {
+                if (!graph.requestLocal() && generation == producerGeneration) {
                     RecipeProducerIndex concurrent = sharedProducer(graph);
                     if (concurrent != null) result = concurrent;
                     else if (graph.recipesByOutput().size() <= DEFAULT_LIMITS.maxOutputVariants()) {

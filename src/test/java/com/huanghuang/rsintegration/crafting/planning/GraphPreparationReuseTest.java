@@ -38,7 +38,7 @@ class GraphPreparationReuseTest extends BootstrapTest {
         ImmutableRecipeGraph graph = graph("generic", 0);
         Map<MaterialRef, Integer> stock = stock(1, 0);
         PlanningLookupCache.run(() -> {
-            assertSame(graph, ImmutableRecipeGraphProjector.bindSmithingStates(graph, stock));
+            assertSame(graph, DynamicRecipeStateClosure.bind(graph, stock));
             ImmutableRecipeGraph first = ImmutableRecipeGraphProjector.bindAvailability(graph, stock);
             ImmutableRecipeGraph second = ImmutableRecipeGraphProjector.bindAvailability(graph, new LinkedHashMap<>(stock));
             assertSame(first, second);

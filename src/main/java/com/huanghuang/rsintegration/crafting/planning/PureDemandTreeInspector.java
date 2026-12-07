@@ -109,7 +109,11 @@ public final class PureDemandTreeInspector {
         List<IngredientRef> roots = PureDemandNormalizer.mergeEquivalent(
                 SelfAmplifyingRecipePolicy.scaleTargetInputs(target, repeatCount));
         Map<MaterialRef, Long> available = longCounts(supplied);
-        graph = ImmutableRecipeGraphProjector.bindSmithingStates(graph, available, roots);
+        try {
+            graph = DynamicRecipeStateClosure.bind(graph, available, roots);
+        } catch (DynamicRecipeStateClosure.LimitReached limit) {
+            return new Result(Status.NODE_LIMIT, 0, null, targetUsesReusableCatalyst);
+        }
         Walker walker = new Walker(graph, available, Math.max(1, maxNodes),
                 reusableCatalystOutputIds, pureIncompatibleOutputIds, deadlineNanos, keepBranches);
         Coverage targetCoverage = Coverage.COVERED;

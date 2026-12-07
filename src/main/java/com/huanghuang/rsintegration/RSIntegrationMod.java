@@ -124,6 +124,7 @@ import com.huanghuang.rsintegration.network.packet.ResonanceNetworkHandler;
 import com.huanghuang.rsintegration.network.packet.StorageSearchTextPacket;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransferPacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.mods.enigmaticlegacy.EnigmaticLegacyPlanning;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
@@ -589,6 +590,7 @@ public final class RSIntegrationMod {
         MAGIC_ROUTER.setPolicy(AuthorityPolicy.pinned(
                 RSIntegrationConfig.magicResourcePinnedBackend()));
         ExternalItemProgressBridge.initialize();
+        EnigmaticLegacyPlanning.register();
         for (ModuleEntry entry : MODULES) {
             if (!entry.configFlag().get()) continue;
             IModIntegration module = entry.supplier().get();
