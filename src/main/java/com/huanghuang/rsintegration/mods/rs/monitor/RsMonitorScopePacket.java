@@ -1,11 +1,10 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.batch.CraftStatusSyncPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -43,9 +42,6 @@ public record RsMonitorScopePacket(int containerId, MonitorScopeState.Scope scop
     }
 
     public static void handle(RsMonitorScopePacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> RsMonitorClient.accept(packet)));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, supplier);
     }
 }

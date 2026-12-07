@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -7,8 +8,6 @@ import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
 import javax.annotation.Nullable;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
@@ -76,9 +75,7 @@ public final class CraftStartedPacket {
     }
 
     public static void handle(CraftStartedPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> CraftProgressClientPacketHandler.onStarted(packet)));
-        ctx.get().setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, ctx);
     }
 
     public UUID craftId() { return craftId; }

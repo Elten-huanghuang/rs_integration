@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -26,9 +25,6 @@ public record QuestMissingBookmarkPacket(ItemStack stack, long missingCount) {
 
     public static void handle(QuestMissingBookmarkPacket packet,
                               Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> QuestMissingBookmarkClientPacketHandler.handle(packet)));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, contextSupplier);
     }
 }

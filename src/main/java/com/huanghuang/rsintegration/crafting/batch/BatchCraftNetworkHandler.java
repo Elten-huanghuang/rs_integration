@@ -1,12 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanInventoryClientHandler;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanResponseClientPacketHandler;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanResponsePageClientHandler;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressClientPacketHandler;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsOpenCraftingMonitorPacket;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsReturnToCraftingTerminalPacket;
@@ -65,9 +60,7 @@ public final class BatchCraftNetworkHandler {
         NetworkEvent.Context ctx = ctxSupplier.get();
         ctx.enqueueWork(() -> {
             try {
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> PlanResponseClientPacketHandler.handle(
-                                packet.plan(), packet.requestId()));
+                CraftClientPacketBridge.dispatch(packet);
             } catch (Throwable failure) {
                 RSIntegrationMod.LOGGER.error(
                         "[RSI-PlanPkt] Client plan response handling failed recipe={} request={}",
@@ -75,29 +68,6 @@ public final class BatchCraftNetworkHandler {
             }
         });
         ctx.setPacketHandled(true);
-    }
-
-    private static void handlePlanResponsePage(PlanResponsePagePacket packet,
-                              Supplier<NetworkEvent.Context> ctxSupplier) {
-        NetworkEvent.Context ctx = ctxSupplier.get();
-        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanResponsePageClientHandler.handle(packet)));
-        ctx.setPacketHandled(true);
-    }
-
-    private static void handlePlanInventoryUpdate(PlanInventoryUpdatePacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanInventoryClientHandler.handle(packet)));
-        context.setPacketHandled(true);
-    }
-
-    private static void handlePlanningProgress(PlanningProgressPacket packet,
-                              Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanningProgressClientPacketHandler.handle(packet.snapshot())));
-        context.setPacketHandled(true);
     }
 
     public static void register() {
@@ -119,14 +89,14 @@ public final class BatchCraftNetworkHandler {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLAN_RESPONSE_PAGE, PlanResponsePagePacket.class,
                 PlanResponsePagePacket::encode, PlanResponsePagePacket::decode,
-                BatchCraftNetworkHandler::handlePlanResponsePage,
+                CraftClientPacketBridge::enqueue,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLAN_INVENTORY_WATCH, PlanInventoryWatchPacket.class,
                 PlanInventoryWatchPacket::encode, PlanInventoryWatchPacket::decode,
                 PlanInventoryWatchPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.PLAN_INVENTORY_UPDATE, PlanInventoryUpdatePacket.class,
                 PlanInventoryUpdatePacket::encode, PlanInventoryUpdatePacket::decode,
-                BatchCraftNetworkHandler::handlePlanInventoryUpdate, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+                CraftClientPacketBridge::enqueue, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.CRAFT_STARTED, CraftStartedPacket.class,
                 CraftStartedPacket::encode, CraftStartedPacket::decode, CraftStartedPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -135,7 +105,7 @@ public final class BatchCraftNetworkHandler {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLANNING_PROGRESS, PlanningProgressPacket.class,
                 PlanningProgressPacket::encode, PlanningProgressPacket::decode,
-                BatchCraftNetworkHandler::handlePlanningProgress,
+                CraftClientPacketBridge::enqueue,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLANNING_CANCEL, PlanningCancelPacket.class,
                 PlanningCancelPacket::encode, PlanningCancelPacket::decode,

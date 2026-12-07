@@ -8,6 +8,13 @@ import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressClientEvents;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressOverlay;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftPacketClientHandlers;
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
+import com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket;
+import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestMissingBookmarkClient;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorScopePacket;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorClient;
 import com.huanghuang.rsintegration.client.storage.DiskTooltipBackground;
 import com.huanghuang.rsintegration.client.storage.EquipmentTooltipClient;
 import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackScreen;
@@ -42,6 +49,14 @@ public final class ClientEventBootstrap {
     private ClientEventBootstrap() {}
 
     public static void registerClientSetup() {
+        CraftPacketClientHandlers.bind();
+        if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
+            CraftClientPacketBridge.bind(RsMonitorMaterialsPacket.class, RsMonitorClient::accept);
+            CraftClientPacketBridge.bind(RsMonitorScopePacket.class, RsMonitorClient::accept);
+        }
+        if (ModList.get().isLoaded(ModIds.FTB_QUESTS)) {
+            CraftClientPacketBridge.bind(QuestMissingBookmarkPacket.class, FtbQuestMissingBookmarkClient::accept);
+        }
         RSIntegrationMod.modBus().addListener(ClientEventBootstrap::onClientSetup);
     }
 

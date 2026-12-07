@@ -1,12 +1,11 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCodec;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -60,8 +59,6 @@ public record RsMonitorMaterialsPacket(int containerId, UUID session, UUID craft
     }
 
     public static void handle(RsMonitorMaterialsPacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> RsMonitorClient.accept(packet)));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, supplier);
     }
 }

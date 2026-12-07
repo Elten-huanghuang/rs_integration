@@ -1,11 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.availability.MaterialAvailability;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 
 import java.util.function.Supplier;
 
@@ -23,10 +22,6 @@ public record RecipeAvailabilityResultPacket(RecipeAvailabilityKey key, long tic
     }
 
     public static void handle(RecipeAvailabilityResultPacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT,
-                () -> () -> RecipeAvailabilityClientPacketHandler.accept(packet)));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, supplier);
     }
 }

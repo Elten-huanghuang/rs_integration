@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import javax.annotation.Nullable;
@@ -31,9 +30,6 @@ public record MonitorNavigationResultPacket(long requestId, Result result, @Null
     }
 
     public static void handle(MonitorNavigationResultPacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ExecutionMonitorClient.accept(packet)));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, supplier);
     }
 }

@@ -1,12 +1,9 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -42,10 +39,6 @@ public record MonitorMaterialsResponse(long request, UUID craft, int revision, C
     }
 
     public static void handle(MonitorMaterialsResponse packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
-            if (Minecraft.getInstance().screen instanceof CraftProgressScreen screen) screen.acceptMaterials(packet);
-        }));
-        context.setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, supplier);
     }
 }

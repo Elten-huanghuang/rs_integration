@@ -56,7 +56,7 @@ public final class ExecutionMonitorClient {
                 pending.request(), target.network(), target.craftId(), terminal == null ? -1 : terminal.containerId));
     }
 
-    static void accept(MonitorNavigationResultPacket packet) {
+    public static void accept(MonitorNavigationResultPacket packet) {
         if (pending == null || pending.request() != packet.requestId()) return;
         var request = pending;
         pending = null;

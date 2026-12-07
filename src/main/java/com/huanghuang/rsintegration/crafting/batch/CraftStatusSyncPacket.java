@@ -1,8 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -54,10 +53,7 @@ public final class CraftStatusSyncPacket {
     }
 
     public static void handle(CraftStatusSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> CraftProgressClientPacketHandler.onStatusSync(
-                        packet.mode == FULL, packet.craftIds)));
-        ctx.get().setPacketHandled(true);
+        CraftClientPacketBridge.enqueue(packet, ctx);
     }
 
     public boolean fullSync() { return mode == FULL; }
