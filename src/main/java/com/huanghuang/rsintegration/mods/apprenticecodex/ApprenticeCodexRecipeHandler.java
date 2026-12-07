@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.mods.apprenticecodex;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -39,6 +38,10 @@ final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
     @Override public ModType modType() { return ModType.byId(typeId); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe.getClass().getName().equals(recipeClass); }
     @Override public boolean preferHandlerIngredients() { return true; }
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) { return essenceSmoker; }
+    @Override public int terminalBatchLimit(Recipe<?> recipe) {
+        return essenceSmoker ? ESSENCE_SMOKER_MATERIAL_SLOTS : Integer.MAX_VALUE;
+    }
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
@@ -53,7 +56,7 @@ final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
             Object material = invoke(recipe, "getMaterial");
             if (!(catalyst instanceof Ingredient c) || !(material instanceof Ingredient m)) return null;
             // 一枚催化剂供同一炉内最多八份材料使用；整批按实际炉次计费。
-            return List.of(new IngredientSpec(c, 1, DemandRole.CATALYST),
+            return List.of(new IngredientSpec(c, 1),
                     new IngredientSpec(m, 1));
         }
         Object raw = invoke(recipe, "getSizedIngredients");

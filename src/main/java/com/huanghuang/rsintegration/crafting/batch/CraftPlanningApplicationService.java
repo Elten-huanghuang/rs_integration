@@ -1283,6 +1283,10 @@ public final class CraftPlanningApplicationService {
         }
 
         if (pureTerminal) {
+            if (!CraftTerminalSteps.fitsTerminalNodeLimit(recipe, repeatCount, 0)) {
+                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+                return;
+            }
             recipeSpecs = ModRecipeHandlers.claimFor(recipe).winner().getRecursiveScaledIngredients(recipe, recipeSpecs);
         }
 
@@ -1894,6 +1898,10 @@ public final class CraftPlanningApplicationService {
                         ? PurePlanGraphAdapter.toOutputGraph(precomputedPlan, available)
                         : PurePlanGraphAdapter.toInputGraph(precomputedPlan, available, recursiveRecipeSpecs);
                 cacheInputGraph = planGraph;
+                if (pureTerminal && !CraftTerminalSteps.fitsTerminalNodeLimit(recipe, repeatCount, planGraph.nodes().size())) {
+                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+                    return;
+                }
             } catch (IllegalArgumentException | ArithmeticException mismatch) {
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-plan] Pure material flow cannot represent terminal recipe={}",
@@ -1931,14 +1939,6 @@ public final class CraftPlanningApplicationService {
                 resolutionSteps != null ? resolutionSteps.size() : -1,
                 resolutionSteps != null ? resolutionSteps.stream()
                         .filter(rs -> !rs.alternativeIds().isEmpty()).count() : -1);
-        if (resolutionSteps != null) {
-            for (ResolutionStep rs : resolutionSteps) {
-                if (!rs.alternativeIds().isEmpty()) {
-                    RSIntegrationMod.debug("[RSI-OR]   step {} has {} alternatives: {}",
-                            rs.recipeId(), rs.alternativeIds().size(), rs.alternativeIds());
-                }
-            }
-        }
         if (hasSelectedCraftingPlanner(
                 selectedPureResolver, selectedDirectTerminalResolver, selectedTypedResolver)) {
             stepIds = resolutionSteps == null ? List.of() : resolutionSteps.stream()

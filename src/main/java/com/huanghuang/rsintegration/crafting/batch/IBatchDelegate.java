@@ -5,6 +5,7 @@ import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.api.execution.CancelReason;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -113,6 +114,9 @@ public interface IBatchDelegate {
 
     /** 一次原生事务负责整批投料，材料是扣除机器现货后的整批缺口，不能再按次数相乘。 */
     default boolean usesAtomicMaterialBatch() { return false; }
+
+    /** 声明了批次完整槽位时，委托可以按一次物理事务领取整批份额。 */
+    default boolean usesAtomicMaterialBatch(List<InputDemand> inputs) { return usesAtomicMaterialBatch(); }
 
     /**
      * 默认每次只执行一份配方。批量委托须接收汇总后的材料数量，

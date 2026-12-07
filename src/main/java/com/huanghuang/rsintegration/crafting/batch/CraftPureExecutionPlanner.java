@@ -429,6 +429,10 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
+        if (!preparation && !CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, 0)) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        }
         MaterialSources.invalidateFor(player, endpoint);
         var physical = MaterialSources.readAllAvailable(player, endpoint, false);
         if (!physical.snapshotSuccessful()) {
@@ -476,6 +480,10 @@ final class CraftPureExecutionPlanner {
                     try (var sources = preferences.materialSources().enter()) {
                         CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, available, prefixSpecs);
                         if (!preparation) {
+                            if (!CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, graph.nodes().size())) {
+                                CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+                                return;
+                            }
                             var terminal = CraftTerminalSteps.selectedTerminalStep(id, type, inferMode, count, mode, output);
                             graph = CraftTerminalSteps.composeEquivalentTerminalGraph(graph, terminal, output, player.serverLevel());
                         }

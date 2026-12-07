@@ -10,6 +10,8 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -17,6 +19,8 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
+import net.minecraft.world.Container;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -33,13 +37,13 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBatchDelegate {
     private static final String BE_CLASS =
             "jp.aquafactory.apprenticecodex.block.essencesmoker.EssenceSmokerBlockEntity";
     private static final int MAX_MATERIAL_COUNT =
             ApprenticeCodexRecipeHandler.ESSENCE_SMOKER_MATERIAL_SLOTS;
-    /** IDs must match MaterialPlan.fromLegacy's stable compatibility IDs. */
     static final String CATALYST_ENTRY_ID = "slot:0";
     static final String MATERIAL_ENTRY_ID = "slot:1";
 
@@ -47,10 +51,13 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
     private ResourceKey<Level> dimension;
     private BlockPos pos;
     private Recipe<?> recipe;
+    private BlockEntity preparedMachine;
     private ItemStack expected = ItemStack.EMPTY;
     private final List<ItemStack> results = new ArrayList<>();
     private boolean started;
     private int activeMaterialCount;
+    private boolean rejectedSafely;
+    private List<ItemStack> recoveredOnRejection = List.of();
 
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
@@ -59,14 +66,17 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         Recipe<?> found = resolved == null ? null : resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (resolved == null || found == null
                 || !found.getClass().getName().equals(ApprenticeCodexRSModule.ESSENCE_RECIPE)
-                || !isMachine(resolved, pos)) return false;
+                || !isMachine(resolved, pos) || !isIdle(resolved.getBlockEntity(pos))) return false;
         this.level = resolved;
         this.dimension = resolved.dimension();
         this.pos = pos.immutable();
         this.recipe = found;
+        this.preparedMachine = resolved.getBlockEntity(pos);
         this.expected = found.getResultItem(resolved.registryAccess()).copy();
         this.results.clear();
         this.started = false;
+        this.rejectedSafely = false;
+        this.recoveredOnRejection = List.of();
         this.activeMaterialCount = 0;
         this.machineDim = resolved.dimension().location();
         this.machineServer = player.server;
@@ -76,7 +86,10 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
 
     @Override
     public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
+        var slots = recipeSlots();
+        if (slots == null || slots.size() != 2) return MaterialPlan.graphSlots(slots);
+        return MaterialPlan.graphSlots(List.of(new IngredientSpec(slots.get(0).ingredient(), 1,
+                InputConsumption.catalyst()), slots.get(1)));
     }
 
     List<IngredientSpec> recipeSlots() {
@@ -94,10 +107,10 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         return Math.max(0, Math.min(MAX_MATERIAL_COUNT, remainingOperations));
     }
 
-    @Override
-    public void prepareGraphBatch(int executions) {
-        // Graph dispatch supplies the concrete batch size through
-        // preferredParallelBatchSize and the aggregated material stack.
+    @Override public boolean usesAtomicMaterialBatch(List<InputDemand> inputs) {
+        // 首槽必须是本炉独立消耗的一枚催化剂；旧计划的可复用槽不采用整炉结算。
+        return inputs.size() >= 2 && inputs.stream().allMatch(input -> input.slotBinding() != null)
+                && inputs.get(0).quantity() == 1 && !inputs.get(0).consumption().reusableWithinWorkerBatch();
     }
 
     @Override
@@ -126,7 +139,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
                 List.of(
                         new InputBufferContract.InputSlot(
                                 CATALYST_ENTRY_ID, 0, catalyst, 1, 1,
-                                specs.get(0).consumption()),
+                                InputConsumption.catalyst()),
                         new InputBufferContract.InputSlot(
                                 MATERIAL_ENTRY_ID, 1, material, 1,
                                 apprenticeInputBufferLimit(), specs.get(1).consumption())),
@@ -161,7 +174,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         this.ledger = sharedLedger;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
-        return start(List.of(catalyst.stack(), material.stack()));
+        return start(player, List.of(catalyst.stack(), material.stack()));
     }
 
     @Override
@@ -194,8 +207,8 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
             materials.add(stack.copy());
         }
         if (!privateLedger.commitToEndpoint(storageEndpoint(), player)) return false;
-        if (start(materials)) return true;
-        privateLedger.refundCommittedToEndpoint(storageEndpoint(), player);
+        if (start(player, materials)) return true;
+        settleFailureRecoveredInputs(rejectedSafely ? materials : recoveredOnRejection, player);
         return false;
     }
 
@@ -205,49 +218,68 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         this.ledger = sharedLedger;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
-        return start(materials);
+        return start(player, materials);
     }
 
-    private boolean start(List<ItemStack> materials) {
+    private boolean start(ServerPlayer player, List<ItemStack> materials) {
+        rejectedSafely = true;
+        recoveredOnRejection = List.of();
         List<IngredientSpec> specs = recipeSlots();
-        BlockEntity be = level.getBlockEntity(pos);
-        if (specs == null || specs.size() != 2 || materials.size() != 2 || !isIdle(be)) return false;
-        ItemStack catalystInput = materials.get(0);
-        ItemStack materialInput = materials.get(1);
-        if (catalystInput.isEmpty() || catalystInput.getCount() < specs.get(0).count()
-                || !specs.get(0).ingredient().test(catalystInput)) return false;
-        if (materialInput.isEmpty() || materialInput.getCount() < specs.get(1).count()
-                || materialInput.getCount() > MAX_MATERIAL_COUNT
-                || !specs.get(1).ingredient().test(materialInput)) return false;
-
-        ItemStack catalyst = catalystInput.copyWithCount(1);
-        if (!invokeBoolean(be, "setCatalyst", new Class<?>[]{ItemStack.class}, catalyst)) return false;
-        int materialCount = materialInput.getCount();
-        int added = 0;
-        for (; added < materialCount; added++) {
-            if (!invokeBoolean(be, "addMaterial", new Class<?>[]{ItemStack.class},
-                    materialInput.copyWithCount(1))) {
-                for (int i = 0; i < added; i++) invoke(be, "popLastMaterial", new Class<?>[0]);
-                invoke(be, "popCatalyst", new Class<?>[0]);
-                return false;
-            }
+        if (specs == null || specs.size() != 2 || materials.size() < 2
+                || !level.hasChunkAt(pos) || level.getBlockEntity(pos) != preparedMachine
+                || !isIdle(preparedMachine)) return false;
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        if (handler == null || AltarBindingRegistry.getBoundMachinesForRecipe(
+                player, handler.modType(recipe), recipe.getId()).stream()
+                .noneMatch(binding -> binding.dim().equals(dimension.location()) && binding.pos().equals(pos))) return false;
+        ItemStack catalyst = materials.get(0);
+        if (catalyst.isEmpty() || catalyst.getCount() != 1
+                || !specs.get(0).ingredient().test(catalyst)) return false;
+        var ingredients = new ArrayList<ItemStack>();
+        for (ItemStack stack : materials.subList(1, materials.size())) {
+            if (stack.isEmpty() || !specs.get(1).ingredient().test(stack)
+                    || stack.getCount() > MAX_MATERIAL_COUNT - ingredients.size()) return false;
+            for (int i = 0; i < stack.getCount(); i++) ingredients.add(stack.copyWithCount(1));
         }
-        if (!invokeBoolean(be, "ignite", new Class<?>[]{long.class}, level.getGameTime())) {
-            for (int i = 0; i < added; i++) invoke(be, "popLastMaterial", new Class<?>[0]);
-            invoke(be, "popCatalyst", new Class<?>[0]);
+        if (ingredients.isEmpty() || ingredients.stream().anyMatch(stack -> !matchesMachineRecipe(catalyst, stack))) {
             return false;
         }
-        activeMaterialCount = materialCount;
+
+        var result = EssenceSmokerLoad.start(catalyst, ingredients,
+                () -> invokeBoolean(preparedMachine, "setCatalyst", new Class<?>[]{ItemStack.class}, catalyst.copy()),
+                stack -> invokeBoolean(preparedMachine, "addMaterial", new Class<?>[]{ItemStack.class}, stack),
+                () -> invokeBoolean(preparedMachine, "ignite", new Class<?>[]{long.class}, level.getGameTime()),
+                () -> pop(preparedMachine, "popLastMaterial"), () -> pop(preparedMachine, "popCatalyst"));
+        if (!result.started()) {
+            rejectedSafely = result.completeRecovery();
+            recoveredOnRejection = result.recovered();
+            return false;
+        }
+        rejectedSafely = false;
+        activeMaterialCount = ingredients.size();
         started = true;
         return true;
     }
 
+    @Override public boolean rejectedStartLeavesInputsUntouched() { return rejectedSafely; }
+
+    private boolean matchesMachineRecipe(ItemStack catalyst, ItemStack material) {
+        try {
+            Method lookup = preparedMachine.getClass().getDeclaredMethod(
+                    "findMatchingRecipe", ItemStack.class, ItemStack.class);
+            if (!lookup.trySetAccessible()) return false;
+            return lookup.invoke(preparedMachine, catalyst, material) instanceof Optional<?> match
+                    && match.orElse(null) == recipe;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return false;
+        }
+    }
+
     private static boolean isIdle(@Nullable BlockEntity be) {
-        return be != null && be.getClass().getName().equals(BE_CLASS)
-                && !invokeBoolean(be, "hasCatalyst", new Class<?>[0])
-                && !invokeBoolean(be, "hasMaterials", new Class<?>[0])
-                && !invokeBoolean(be, "isProcessing", new Class<?>[0])
-                && !invokeBoolean(be, "isCompleted", new Class<?>[0]);
+        return be instanceof Container chamber && !be.isRemoved() && be.getClass().getName().equals(BE_CLASS)
+                && chamber.isEmpty()
+                && Boolean.FALSE.equals(invoke(be, "isProcessing", new Class<?>[0]))
+                && Boolean.FALSE.equals(invoke(be, "isCompleted", new Class<?>[0]));
     }
 
     private static ItemStack ingredientPrototype(IngredientSpec spec) {
@@ -275,12 +307,12 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
     }
 
     @Override protected boolean isMachineCraftFinished(@Nonnull ServerLevel level, @Nonnull BlockEntity be) {
-        return started && invokeBoolean(be, "isCompleted", new Class<?>[0]);
+        return started && be == preparedMachine && invokeBoolean(be, "isCompleted", new Class<?>[0]);
     }
 
     private List<ItemStack> takeResults(@Nonnull ServerPlayer player) {
         BlockEntity be = level.getBlockEntity(pos);
-        if (be == null || !be.getClass().getName().equals(BE_CLASS)
+        if (be == null || be != preparedMachine || !be.getClass().getName().equals(BE_CLASS)
                 || !invokeBoolean(be, "isCompleted", new Class<?>[0])) return List.of();
         Object raw = invoke(be, "collectCompletedItems", new Class<?>[0]);
         if (!(raw instanceof List<?> stacks)) return List.of();
@@ -299,8 +331,25 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         return new ExpectedProduction(expected, count);
     }
     @Override protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        resetContents(be);
+        var recovered = new ArrayList<>(recoveredOnRejection);
+        if (started && be == preparedMachine && be instanceof Container chamber
+                && Boolean.FALSE.equals(invoke(be, "isCompleted", new Class<?>[0]))
+                && Boolean.TRUE.equals(invoke(be, "isProcessing", new Class<?>[0]))) {
+            // 完成前槽内仍是原料；产物不能冒充被退还的材料。
+            for (int slot = 0; slot < chamber.getContainerSize(); slot++) {
+                ItemStack current = chamber.getItem(slot);
+                if (!current.isEmpty()) recovered.add(current.copy());
+            }
+            chamber.clearContent();
+        }
+        settleFailureRecoveredInputs(recovered, player);
+        recoveredOnRejection = List.of();
         results.clear(); started = false; activeMaterialCount = 0; resetState();
+    }
+
+    @Override protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        settleFailureRecoveredInputs(recoveredOnRejection, player);
+        recoveredOnRejection = List.of();
     }
     @Override public void cleanup(@Nullable ServerPlayer player) {
         if (!markTerminalCleanup()) return;
@@ -333,14 +382,8 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         }
     }
 
-    private static void resetContents(Object target) {
-        try {
-            Method method = target.getClass().getDeclaredMethod("resetContents");
-            method.setAccessible(true);
-            method.invoke(target);
-        } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.error("[RSI-ApprenticeCodex] Cannot reset cancelled Essence Smoker at {}",
-                    target, e);
-        }
+    private static ItemStack pop(Object machine, String method) {
+        Object value = invoke(machine, method, new Class<?>[0]);
+        return value instanceof ItemStack stack ? stack : ItemStack.EMPTY;
     }
 }

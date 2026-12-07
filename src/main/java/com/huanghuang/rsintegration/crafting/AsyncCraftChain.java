@@ -2262,7 +2262,8 @@ public final class AsyncCraftChain {
         // 同一组后续操作继续使用已经预留的材料布局，不能因首轮写入密码缓存而换代理。
         boolean useInference = ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
                 ? prepared.delegate() instanceof EreAlchemyInferDelegate : step.inferMode();
-        boolean atomicBatch = prepared.delegate().usesAtomicMaterialBatch();
+        var declaredInputs = graphNodes.get(nodeId).inputs();
+        boolean atomicBatch = prepared.delegate().usesAtomicMaterialBatch(declaredInputs);
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
                 step.recipeId(), online, atomicBatch ? 1 : step.executions(), useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
@@ -2288,7 +2289,6 @@ public final class AsyncCraftChain {
             resource = targetResource;
         }
         if (resource != null) group.setTargetResource(resource);
-        var declaredInputs = graphNodes.get(nodeId).inputs();
         if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null)
                 || (ModIds.CROCKPOT.equals(step.modType().id())
                 && prepared.delegate() instanceof CrockPotBatchDelegate crockPot
@@ -2297,12 +2297,12 @@ public final class AsyncCraftChain {
             List<InputDemand> inputs = new ArrayList<>(declaredInputs);
             inputs.sort((left, right) -> Integer.compare(left.id().index(), right.id().index()));
             for (InputDemand input : inputs) {
-                if (input.quantity() % step.executions() != 0L) {
+                if (input.quantity() % group.getMaterialOperations() != 0L) {
                     group.releasePreparationResources();
                     throw new IllegalArgumentException("planned input cannot be divided into declared operations");
                 }
                 var spec = new IngredientSpec(input.ingredient(),
-                        Math.toIntExact(input.quantity() / step.executions()), input.consumption());
+                        Math.toIntExact(input.quantity() / group.getMaterialOperations()), input.consumption());
                 int index = input.id().index();
                 var identity = input.slotBinding() == null ? null : StackKey.of(input.displayHint(), true);
                 layout.add(new MaterialPlan.Entry("slot:" + index, spec, MaterialPlan.Allocation.GRAPH, index, identity));

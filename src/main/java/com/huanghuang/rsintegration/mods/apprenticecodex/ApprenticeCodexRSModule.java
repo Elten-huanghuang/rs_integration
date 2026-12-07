@@ -29,8 +29,7 @@ public final class ApprenticeCodexRSModule implements IModIntegration {
         ModType.register(ESSENCE_SMOKER_TYPE, new String[]{ESSENCE_RECIPE},
                 new String[]{"essence_smoker"}, new String[]{ESSENCE_SMOKER_TYPE},
                 ModType.delegateSupplier(ApprenticeCodexEssenceSmokerBatchDelegate.class.getName()))
-                .rejectPureProjection(
-                        "Essence Smoker consumes one catalyst per eight-material physical batch");
+                .rejectPureProjection("每炉最多八份，按炉次消耗催化剂；使用局部终端材料前缀");
         ModType.configureJei(ESSENCE_SMOKER_TYPE,
                 new String[][]{{"apprenticecodex:essence_smoker", ESSENCE_SMOKER_TYPE}},
                 new String[][]{{ESSENCE_RECIPE, ESSENCE_SMOKER_TYPE}});

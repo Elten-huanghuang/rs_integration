@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import javax.annotation.Nullable;
 
-/** Converts a resolved terminal-input graph into a self-contained executable graph. */
+/** 将已解析的材料前缀接到可执行终端。 */
 public final class TerminalGraphComposer {
 
     private TerminalGraphComposer() {}
@@ -153,12 +153,27 @@ public final class TerminalGraphComposer {
                 .mapToInt(node -> node.id().value()).max().orElse(-1) + 1;
         long nextAllocationValue = base.allocations().stream()
                 .mapToLong(allocation -> allocation.id().value()).max().orElse(-1L) + 1L;
-        NodeId terminalId = new NodeId(nextNodeValue);
-
-        List<InputDemand> inputs = new ArrayList<>(base.rootDemands().size());
         List<MaterialAllocation> allocations = new ArrayList<>(base.allocations());
-        for (int index = 0; index < base.rootDemands().size(); index++) {
-            RootDemand root = base.rootDemands().get(index);
+        AppendedTerminal appended = append(new NodeId(nextNodeValue), nextAllocationValue,
+                base.rootDemands(), terminalStep, terminalOutputs, allocations);
+        List<CraftNode> nodes = new ArrayList<>(base.nodes());
+        nodes.add(appended.node());
+        List<NodeId> order = new ArrayList<>(base.topologicalOrder());
+        order.add(appended.node().id());
+        List<RootDemand> finalDemands = appended.primary() == null
+                ? List.of() : List.of(outputRoot(appended.primary()));
+        CraftPlanGraph result = new CraftPlanGraph(base.version(), nodes, allocations,
+                finalDemands, List.of(), order, base.planningRevision());
+        CraftPlanValidator.validate(result);
+        return result;
+    }
+
+    static AppendedTerminal append(NodeId terminalId, long nextAllocationValue,
+                                   List<RootDemand> roots, ResolutionStep terminalStep,
+                                   List<TerminalOutput> terminalOutputs, List<MaterialAllocation> allocations) {
+        List<InputDemand> inputs = new ArrayList<>(roots.size());
+        for (int index = 0; index < roots.size(); index++) {
+            RootDemand root = roots.get(index);
             InputPortId inputId = new InputPortId(terminalId, index);
             inputs.add(new InputDemand(inputId, root.ingredient(), root.quantity(),
                     InputConsumption.fromDemandRole(root.role()), root.displayHint(), root.slotBinding()));
@@ -215,32 +230,21 @@ public final class TerminalGraphComposer {
             outputs.add(declaration);
             if (primary == null && output.kind() == OutputKind.PRIMARY) primary = declaration;
         }
-        if (primary == null && !preparationOnly) {
-            throw new IllegalArgumentException("terminal output must include a primary output");
-        }
         CraftNode terminal = new CraftNode(terminalId, terminalStep.recipeId(),
                 terminalStep.modType().id(), terminalStep.recipeTypeId(), terminalStep.executions(),
                 terminalStep.alternativeIds(), terminalStep.alternativeModTypes(),
                 terminalStep.inferMode(), terminalStep.syntheticInput(), terminalStep.syntheticOutput(),
                 inputs, outputs, terminalStep.magicCosts());
 
-        List<CraftNode> nodes = new ArrayList<>(base.nodes());
-        nodes.add(terminal);
-        List<NodeId> order = new ArrayList<>(base.topologicalOrder());
-        order.add(terminalId);
-        List<RootDemand> finalDemands = List.of();
-        if (primary != null) {
-            ItemStack finalOutput = primary.material().toStack(
-                    SaturatingLongMath.clampToInt(primary.quantity()));
-            MaterialSource terminalSource = new MaterialSource.ProducerOutput(primary.id());
-            finalDemands = List.of(new RootDemand(Ingredient.of(finalOutput), primary.quantity(), 0,
-                    finalOutput, List.of(new RootAllocation(terminalSource,
-                    primary.material(), primary.quantity())), DemandRole.CONSUMED));
-        }
-
-        CraftPlanGraph result = new CraftPlanGraph(base.version(), nodes, allocations,
-                finalDemands, List.of(), order, base.planningRevision());
-        CraftPlanValidator.validate(result);
-        return result;
+        return new AppendedTerminal(terminal, primary, nextAllocationValue);
     }
+
+    static RootDemand outputRoot(OutputDeclaration output) {
+        ItemStack display = output.material().toStack(SaturatingLongMath.clampToInt(output.quantity()));
+        return new RootDemand(Ingredient.of(display), output.quantity(), 0L, display,
+                List.of(new RootAllocation(new MaterialSource.ProducerOutput(output.id()),
+                        output.material(), output.quantity())), DemandRole.CONSUMED);
+    }
+
+    record AppendedTerminal(CraftNode node, @Nullable OutputDeclaration primary, long nextAllocationId) {}
 }

@@ -101,6 +101,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     private final CraftStorageEndpoint storageEndpoint;
     private final OperationQueue operations;
     private int logicalOperationsPerStart = 1;
+    private boolean atomicMaterialBatch;
     private final OperationRangeSet safelyRecoverableVirtual;
     private final OperationRangeSet unsettledOperations;
     private BlockPos representativePos = BlockPos.ZERO;
@@ -431,6 +432,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             throw new IllegalArgumentException("atomic batch needs one execution worker");
         }
         logicalOperationsPerStart = logicalOperations;
+        atomicMaterialBatch = true;
         workers.get(0).delegate.prepareGraphBatch(logicalOperations);
         refreshMaterialSpecs();
     }
@@ -854,7 +856,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                     List<ReservedMaterial> batchMaterials = countedMaterials == null
                             ? aggregateOperationMaterials(claimedOperations)
                             : countedMaterials.batchMaterials(worker.id, operationId, claimedOperations.size());
-                    InputBufferPlan inputBuffer = delegate.supportsInputBuffer()
+                    InputBufferPlan inputBuffer = !atomicMaterialBatch && delegate.supportsInputBuffer()
                             ? delegate.inputBufferPlan(claimedOperations.size())
                             : InputBufferPlan.none();
                     OperationStartContext startContext = OperationStartContext.chainReserved(

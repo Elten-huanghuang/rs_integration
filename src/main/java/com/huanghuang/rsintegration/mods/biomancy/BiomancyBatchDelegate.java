@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -9,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -43,12 +45,15 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     private ResourceKey<Level> dimension;
     private BlockPos pos;
     private Recipe<?> recipe;
+    private BlockEntity preparedMachine;
+    private BiomancyFuelLoad fuelLoad;
     private boolean sharedMaterials;
     private final List<PlacedInput> placedInputs = new ArrayList<>();
     private final List<ItemStack> unplacedInputs = new ArrayList<>();
     private final List<ItemStack> injectedFuel = new ArrayList<>();
     private List<ItemStack> bioForgeRecoveredInputs = List.of();
     private boolean bioForgeStarted;
+    private boolean bioForgeConsumedNutrients;
     /** 最近一次启动失败的具体原因，供执行链写入故障报告。 */
     @Nullable
     private String startFailureDetail;
@@ -68,9 +73,11 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         this.level = resolved;
         this.dimension = resolved.dimension();
         this.recipe = found;
+        this.preparedMachine = machine;
         this.machineDim = resolved.dimension().location();
         this.machineServer = player.server;
         this.bioForgeStarted = false;
+        this.bioForgeConsumedNutrients = false;
         this.bioForgeRecoveredInputs = List.of();
         this.startFailureDetail = null;
         resetInstantBatch();
@@ -134,13 +141,13 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                 inputs.add(reserved.copy());
             }
             if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-            if (!ensureNutrients(player)) {
-                for (ItemStack input : inputs) insertIntoStorage(player, input, false);
-                return false;
-            }
             sharedMaterials = false;
-            if (isBioForge()) return startBioForge(player, inputs);
-            return placeInputs(player, inputs);
+            if (startWithNutrients(player, inputs)) return true;
+            ledger.retainCommittedRefunds(isBioForge() ? bioForgeRecoveredInputs : unplacedInputs);
+            ledger.refundCommittedToEndpoint(storageEndpoint(), player);
+            bioForgeRecoveredInputs = List.of();
+            unplacedInputs.clear();
+            return false;
         }
     }
 
@@ -157,9 +164,50 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         }
         if (sharedLedger.storageEndpoint() != null) setStorageEndpoint(sharedLedger.storageEndpoint());
         if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
-        if (!ensureNutrients(player)) return false;
-        if (isBioForge()) return startBioForge(player, materials);
-        return placeInputs(player, materials);
+        return startWithNutrients(player, materials);
+    }
+
+    private boolean startWithNutrients(ServerPlayer player, List<ItemStack> materials) {
+        if (isBioForge()) bioForgeRecoveredInputs = materials.stream().map(ItemStack::copy).toList();
+        else rememberUnplacedInputs(materials);
+        if (!level.hasChunkAt(pos) || level.getBlockEntity(pos) != preparedMachine
+                || preparedMachine.isRemoved() || !machineMatchesRecipe(preparedMachine, recipe)
+                || !isBioForge() && (!allSlotsEmpty(invoke(preparedMachine, "getInputInventory"))
+                        || !allSlotsEmpty(invoke(preparedMachine, "getOutputInventory")))) {
+            return failStart("生物科技机器已更换，或机器槽位已被占用");
+        }
+        if (AltarBindingRegistry.getBoundMachinesForRecipe(player, ModType.byId(typeForRecipe(recipe)), recipe.getId())
+                .stream().noneMatch(binding -> binding.dim().equals(dimension.location()) && binding.pos().equals(pos))) {
+            return failStart("生物科技机器绑定已失效");
+        }
+        Object handler = fuelHandler(preparedMachine);
+        int previous = number(invoke(handler, "getFuelAmount"), -1);
+        Object rawSlot = invoke(preparedMachine, "getStackInFuelSlot");
+        if (previous < 0 || !(rawSlot instanceof ItemStack slot)) return failStart("无法读取机器营养状态");
+        var startingFuel = slot.copy();
+        bioForgeConsumedNutrients = false;
+        fuelLoad = new BiomancyFuelLoad(storageEndpoint(), player);
+        boolean started = false;
+        try {
+            started = ensureNutrients(player) && (isBioForge()
+                    ? startBioForge(player, materials) : placeInputs(player, materials));
+            return started;
+        } finally {
+            boolean restored = !started && !bioForgeConsumedNutrients
+                    && level.getBlockEntity(pos) == preparedMachine
+                    && restoreFuel(handler, previous, startingFuel);
+            fuelLoad.finish(restored);
+            fuelLoad = null;
+            if (restored) injectedFuel.clear();
+        }
+    }
+
+    private boolean restoreFuel(Object handler, int amount, ItemStack slot) {
+        if (!invokeVoid(handler, "setFuelAmount", amount)
+                || !invokeVoid(preparedMachine, "setStackInFuelSlot", slot.copy())) return false;
+        preparedMachine.setChanged();
+        return number(invoke(handler, "getFuelAmount"), -1) == amount
+                && ItemStack.matches(slot, stack(invoke(preparedMachine, "getStackInFuelSlot")));
     }
 
     @Nullable
@@ -215,6 +263,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                                     + (execution + 1) + "/" + preparedExecutions()
                                     + " (ingredients or nutrients rejected by recipe)");
                         }
+                        bioForgeConsumedNutrients = true;
                         results.add(taken.copy());
                     } finally {
                         menu.removed(player);
@@ -228,7 +277,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                 bioForgeRecoveredInputs = bioForgeStarted ? List.of() : inventory.remainingInputs();
             }
         } finally {
-            if (!bioForgeStarted) refundBioForgeInputs(player);
+            if (!bioForgeStarted) recordFailureRecoveredInputs(bioForgeRecoveredInputs);
         }
     }
 
@@ -259,13 +308,6 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     }
 
     private final List<ItemStack> results = new ArrayList<>();
-
-    private void refundBioForgeInputs(ServerPlayer player) {
-        if (!sharedMaterials) {
-            for (ItemStack stack : bioForgeRecoveredInputs) insertIntoStorage(player, stack, false);
-        }
-        recordFailureRecoveredInputs(bioForgeRecoveredInputs);
-    }
 
     private boolean placeInputs(ServerPlayer player, List<ItemStack> materials) {
         rememberUnplacedInputs(materials);
@@ -427,6 +469,10 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
 
     @Override
     protected void clearMachineState(BlockEntity machine, ServerPlayer player) {
+        if (machine != preparedMachine) {
+            clearMissingMachineState(player);
+            return;
+        }
         if (isBioForge()) {
             recordFailureRecoveredInputs(bioForgeRecoveredInputs);
             recoverInjectedFuel(machine, player);
@@ -448,6 +494,16 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         machine.setChanged();
         placedInputs.clear();
         unplacedInputs.clear();
+        resetState();
+    }
+
+    @Override
+    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
+        recordFailureRecoveredInputs(isBioForge() ? bioForgeRecoveredInputs : unplacedInputs);
+        bioForgeRecoveredInputs = List.of();
+        unplacedInputs.clear();
+        placedInputs.clear();
+        injectedFuel.clear();
         resetState();
     }
 
@@ -513,8 +569,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                     fuelLedger.setStorageEndpoint(storageEndpoint());
                     ItemStack paste = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
                             nutrientPasteIngredient(), 1, fuelLedger, storageEndpoint());
-                    if (!paste.isEmpty() && fuelLedger.commitToEndpoint(
-                            storageEndpoint(), player)) {
+                    if (!paste.isEmpty() && commitFuel(fuelLedger, player)) {
                         fuel = paste.copy();
                     }
                 }
@@ -525,7 +580,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                         + " nutrients and storage holds no nutrient paste or valid fuel");
             }
             if (!invokeVoid(machine, "setStackInFuelSlot", fuel.copy())) {
-                refundFuel(player, fuel);
+                if (fuelLoad == null) refundFuel(player, fuel);
                 return failStart("biomancy: cannot place reserved fuel into machine fuel slot");
             }
             injectedFuel.add(fuel.copy());
@@ -616,10 +671,16 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                 fuelLedger.setStorageEndpoint(storageEndpoint());
                 ItemStack fuel = fuelLedger.reserve(
                         ingredient, count, storageEndpoint(), player, dimension, pos);
-                if (!fuel.isEmpty() && fuelLedger.commitToEndpoint(storageEndpoint(), player)) return fuel.copy();
+                if (!fuel.isEmpty() && commitFuel(fuelLedger, player)) return fuel.copy();
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    private boolean commitFuel(ExtractionLedger ledger, ServerPlayer player) {
+        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+        if (fuelLoad != null) fuelLoad.track(ledger);
+        return true;
     }
 
     private ItemStack reserveFallbackFuel(ServerPlayer player, int deficit) {
@@ -725,12 +786,6 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
 
     private void rollbackInputs(Object inventory) {
         unplacedInputs.addAll(removePlacedInputs(inventory));
-        if (!sharedMaterials) {
-            for (ItemStack recovered : unplacedInputs) {
-                if (!recovered.isEmpty()) insertIntoStorage(player, recovered, false);
-            }
-            unplacedInputs.clear();
-        }
         placedInputs.clear();
     }
 

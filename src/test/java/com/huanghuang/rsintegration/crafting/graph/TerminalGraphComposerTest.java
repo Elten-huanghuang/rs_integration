@@ -54,6 +54,40 @@ class TerminalGraphComposerTest extends BootstrapTest {
     }
 
     @Test
+    void consumesOneCatalystForEightInputsAndTwoForNine() {
+        var catalyst = MaterialKey.of(new ItemStack(Items.AMETHYST_SHARD));
+        var input = MaterialKey.of(new ItemStack(Items.IRON_INGOT));
+        var taggedStack = new ItemStack(Items.IRON_INGOT);
+        taggedStack.getOrCreateTag().putInt("source", 3);
+        var tagged = MaterialKey.of(taggedStack);
+        for (int count : List.of(8, 9)) {
+            int catalysts = count == 8 ? 1 : 2;
+            CraftPlanGraph base = new CraftPlanGraph(1, List.of(), List.of(), List.of(
+                    new RootDemand(Ingredient.of(Items.AMETHYST_SHARD), catalysts, 0,
+                            catalyst.toStack(1), List.of(new RootAllocation(
+                            new MaterialSource.InitialPool(catalyst), catalyst, catalysts))),
+                    new RootDemand(Ingredient.of(Items.IRON_INGOT), count, 0, input.toStack(1), List.of(
+                            new RootAllocation(new MaterialSource.InitialPool(input), input, 6),
+                            new RootAllocation(new MaterialSource.InitialPool(tagged), tagged, count - 6)))),
+                    List.of(), List.of());
+
+            var graph = BatchedTerminalGraphComposer.compose(base, step("smoker", count),
+                    terminalOutput(new ItemStack(Items.GOLD_INGOT)), 8, 10,
+                    operations -> new long[]{1, operations});
+
+            assertEquals(count == 8 ? List.of(8) : List.of(8, 1),
+                    graph.nodes().stream().map(CraftNode::executions).toList());
+            assertEquals(1L, graph.nodes().get(0).inputs().get(0).quantity());
+            assertEquals(DemandRole.CONSUMED, graph.nodes().get(0).inputs().get(0).role());
+            assertEquals(2L, graph.nodes().get(0).inputs().get(2).quantity());
+            assertEquals(tagged, MaterialKey.of(graph.nodes().get(0).inputs().get(2).displayHint()));
+            assertEquals(count, graph.rootDemands().stream().mapToLong(RootDemand::quantity).sum());
+            assertEquals(catalysts, graph.allocations().stream().filter(it -> it.material().equals(catalyst))
+                    .mapToLong(MaterialAllocation::quantity).sum());
+        }
+    }
+
+    @Test
     void preservesCatalystRoleOnTerminalInputs() {
         MaterialKey catalyst = MaterialKey.of(new ItemStack(Items.BUCKET));
         CraftPlanGraph base = new CraftPlanGraph(1, List.of(), List.of(), List.of(

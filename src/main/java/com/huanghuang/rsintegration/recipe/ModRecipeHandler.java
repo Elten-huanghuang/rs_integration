@@ -131,6 +131,9 @@ public interface ModRecipeHandler {
         return false;
     }
 
+    /** 终端一次物理启动能处理的份数；默认不拆分终端节点。 */
+    default int terminalBatchLimit(Recipe<?> recipe) { return Integer.MAX_VALUE; }
+
     /**
      * Total quantity required for one input when planning a multi-execution order.
      * Most inputs use their demand role directly; machine handlers may override

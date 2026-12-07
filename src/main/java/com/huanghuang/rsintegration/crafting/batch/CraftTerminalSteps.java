@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.BatchedTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
 import com.huanghuang.rsintegration.crafting.graph.CraftNodeMergePolicy;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -21,6 +22,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -61,6 +63,13 @@ public final class CraftTerminalSteps {
     static boolean hasFrozenPrefix(Recipe<?> recipe, @Nullable TerminalMode mode) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return mode != null || handler != null && handler.usesFrozenTerminalPrefix(recipe);
+    }
+
+    static boolean fitsTerminalNodeLimit(Recipe<?> recipe, int operations, int prefixNodes) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        int size = handler == null ? Integer.MAX_VALUE : handler.terminalBatchLimit(recipe);
+        return size == Integer.MAX_VALUE || (long) prefixNodes + 1 + (operations - 1) / size
+                <= RSIntegrationConfig.CRAFTING_MAX_STEPS.get();
     }
 
     static ItemStack selectedOutput(Recipe<?> recipe, @Nullable TerminalMode mode,
@@ -182,6 +191,19 @@ public final class CraftTerminalSteps {
                 || recipe != null && mode(recipe) == TerminalMode.SIDE_EFFECT;
         List<TerminalGraphComposer.TerminalOutput> terminalOutputs = preparationOnly
                 ? List.of() : terminalOutputs(terminalStep, output, level, recipe);
+        var handler = recipe == null ? null : ModRecipeHandlers.claimFor(recipe).winner();
+        if (!preparationOnly && handler != null && handler.terminalBatchLimit(recipe) < Integer.MAX_VALUE) {
+            var specs = handler.getIngredients(recipe);
+            if (specs == null) throw new IllegalArgumentException("物理批次缺少配方材料声明");
+            return BatchedTerminalGraphComposer.compose(inputGraph, terminalStep, terminalOutputs,
+                    handler.terminalBatchLimit(recipe), RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), size -> {
+                        var counts = new long[specs.size()];
+                        for (int slot = 0; slot < counts.length; slot++) {
+                            counts[slot] = handler.requiredIngredientCountLong(recipe, specs.get(slot), slot, size);
+                        }
+                        return counts;
+                    });
+        }
         SelfAmplifyingTerminalGraphComposer.Composition feedback = preparationOnly ? null
                 : SelfAmplifyingTerminalGraphComposer.tryCompose(inputGraph, terminalStep, terminalOutputs,
                         primaryOutputNbtSourceInput(recipe));
