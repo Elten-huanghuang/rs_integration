@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 
@@ -79,6 +81,9 @@ public final class CraftPlanValidator {
                 if (!IngredientMatcher.test(input.ingredient(), allocation.material())) {
                     errors.add("material does not satisfy input " + allocation.consumer());
                 }
+                if (input.slotBinding() != null && !allocation.material().equals(MaterialKey.of(input.displayHint()))) {
+                    errors.add("machine slot identity mismatch " + allocation.consumer());
+                }
                 suppliedByInput.merge(allocation.consumer(), allocation.quantity(),
                         SaturatingLongMath::add);
 
@@ -124,6 +129,9 @@ public final class CraftPlanValidator {
                 for (RootAllocation allocation : root.allocations()) {
                     if (!IngredientMatcher.test(root.ingredient(), allocation.material())) {
                         errors.add("root material mismatch");
+                    }
+                    if (root.slotBinding() != null && !allocation.material().equals(MaterialKey.of(root.displayHint()))) {
+                        errors.add("machine root slot identity mismatch");
                     }
                     if (allocation.source() instanceof MaterialSource.InitialPool initial) {
                         if (!initial.key().equals(allocation.material())) errors.add("root initial source mismatch");

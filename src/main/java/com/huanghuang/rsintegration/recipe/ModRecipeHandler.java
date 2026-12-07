@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -23,6 +24,7 @@ import net.minecraft.core.RegistryAccess;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Per-mod recipe handler — encapsulates ingredient extraction, result retrieval,
@@ -210,7 +212,10 @@ public interface ModRecipeHandler {
     /** 显式保证该族可按固定耗料与唯一产物重放。分支采集器仍须核验槽位与余料。 */
     default boolean supportsFixedBranchPlanning(Recipe<?> recipe) { return false; }
 
-    /** Whether one execution is guaranteed to produce the item returned by {@link #getResultItem}. */
+    /** 按非空配方输入的顺序声明真实槽位；未声明的机器保留现有兼容路由。 */
+    default Map<Integer, MachineSlotBinding> machineSlotBindings(Recipe<?> recipe) { return Map.of(); }
+
+    /** 单次执行能否保证产出 {@link #getResultItem} 返回的物品。 */
     default boolean hasDeterministicPrimaryOutput(@Nonnull Recipe<?> recipe) {
         return !hasStructuredOutputContract(recipe)
                 || OutputSemantics.hasDeterministicPrimary(getOutputSemantics(recipe));

@@ -1,12 +1,18 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import java.util.Map;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -16,6 +22,7 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
@@ -23,13 +30,20 @@ import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class CraftPlanOutcomeResolverTest extends BootstrapTest {
     @Test
@@ -55,14 +69,53 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
     }
 
     @Test
-    void dynamicTargetBudgetExhaustionNeverBecomesMissingOrTypedFallback() {
+    void frozenTargetBudgetExhaustionNeverBecomesMissingOrTypedFallback() {
         for (var status : List.of(PureRecipePlanner.Status.SEARCH_LIMIT, PureRecipePlanner.Status.TIME_LIMIT)) {
             var result = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(),
                     List.of(), Map.of(), status, 0, 0, 0);
-            var route = CraftPlanDecisionRules.dynamicTargetRoute(result);
+            var route = CraftPlanDecisionRules.frozenTargetRoute(result);
             assertEquals(CraftPlanDecisionRules.PlannerAction.REPORT_FAILURE, route.action());
             assertEquals(CraftPlanDecisionRules.RouteReason.BUDGET_EXHAUSTED, route.reason());
             assertEquals("rsi.plan.failure.complexity_limit", CraftPlanDecisionRules.purePlanningFailureKey(result, Map.of()));
+        }
+    }
+
+    @Test
+    void boundSlotPreviewCannotPublishAfterCancellationOrRecipeRevision() throws InterruptedException {
+        var input = new MaterialRef(ResourceLocation.parse("minecraft:raw_iron"), "");
+        var output = new MaterialRef(ResourceLocation.parse("minecraft:iron_ingot"), "");
+        var root = new RecipeNode(ResourceLocation.parse("test:bound_furnace"), output, 1,
+                List.of(new IngredientRef(List.of(input), 1).withSlotBinding(MachineSlotBinding.SHARED_BUFFER)));
+        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(root)));
+        var player = mock(ServerPlayer.class);
+        var playerId = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(playerId);
+        var requests = CraftPlanningRuntime.planRequests();
+        var accepted = new AtomicInteger();
+        try {
+            for (boolean cancel : List.of(false, true)) {
+                var callbacks = new LinkedBlockingQueue<Runnable>();
+                long generation = requests.begin(playerId);
+                var snapshot = PlanningSnapshotFactory.capture(playerId, generation, root.recipeId(),
+                        Map.of(new StackKey(Items.RAW_IRON, null), 1L), Map.of(), graph, "", "", false);
+                requests.submit(snapshot, 1, callbacks::add, 10, completed -> {
+                    assertTrue(completed.result().feasible());
+                    if (CraftPlanningApplicationService.isSnapshotActive(player, completed.snapshot(), generation)) {
+                        accepted.incrementAndGet();
+                    }
+                }, failure -> {});
+                var handoff = callbacks.poll(5, TimeUnit.SECONDS);
+                assertNotNull(handoff);
+                assertTrue(CraftPlanningApplicationService.isSnapshotActive(player, snapshot, generation));
+                if (cancel) assertTrue(requests.cancel(playerId, generation));
+                else CraftPlanningRevision.bump();
+                handoff.run();
+                assertFalse(CraftPlanningApplicationService.isSnapshotActive(player, snapshot, generation));
+                requests.complete(playerId, generation);
+            }
+            assertEquals(0, accepted.get());
+        } finally {
+            requests.forget(playerId);
         }
     }
 

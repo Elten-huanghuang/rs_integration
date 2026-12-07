@@ -2183,21 +2183,26 @@ public final class AsyncCraftChain {
             resource = targetResource;
         }
         if (resource != null) group.setTargetResource(resource);
-        if (ModIds.CROCKPOT.equals(step.modType().id())
+        var declaredInputs = graphNodes.get(nodeId).inputs();
+        if (declaredInputs.stream().anyMatch(input -> input.slotBinding() != null)
+                || (ModIds.CROCKPOT.equals(step.modType().id())
                 && prepared.delegate() instanceof CrockPotBatchDelegate crockPot
-                && crockPot.usesPlannedCategoryMaterials()) {
-            List<IngredientSpec> layout = new ArrayList<>();
-            List<InputDemand> inputs = new ArrayList<>(graphNodes.get(nodeId).inputs());
+                && crockPot.usesPlannedCategoryMaterials())) {
+            List<MaterialPlan.Entry> layout = new ArrayList<>();
+            List<InputDemand> inputs = new ArrayList<>(declaredInputs);
             inputs.sort((left, right) -> Integer.compare(left.id().index(), right.id().index()));
             for (InputDemand input : inputs) {
                 if (input.quantity() % step.executions() != 0L) {
                     group.releasePreparationResources();
-                    throw new IllegalArgumentException("category input cannot be divided into declared operations");
+                    throw new IllegalArgumentException("planned input cannot be divided into declared operations");
                 }
-                layout.add(new IngredientSpec(input.ingredient(),
-                        Math.toIntExact(input.quantity() / step.executions()), input.consumption()));
+                var spec = new IngredientSpec(input.ingredient(),
+                        Math.toIntExact(input.quantity() / step.executions()), input.consumption());
+                int index = input.id().index();
+                var identity = input.slotBinding() == null ? null : StackKey.of(input.displayHint(), true);
+                layout.add(new MaterialPlan.Entry("slot:" + index, spec, MaterialPlan.Allocation.GRAPH, index, identity));
             }
-            group.setPlannedMaterialLayout(layout);
+            group.setPlannedMaterialLayout(new MaterialPlan(layout));
         }
         return group;
     }
@@ -2670,7 +2675,8 @@ public final class AsyncCraftChain {
                     group.getMaterialOperations(), group.getChildCount());
             for (MaterialPlan.Entry declared : plan.entries()) {
                 var entry = declared;
-                if (supplementalMaterialLocks != null && !supplementalMaterialLocks.isEmpty()) {
+                if (declared.slotIdentity() == null && supplementalMaterialLocks != null
+                        && !supplementalMaterialLocks.isEmpty()) {
                     var spec = declared.spec();
                     entry = new MaterialPlan.Entry(declared.id(), new IngredientSpec(
                             MaterialLocks.narrow(group.recipeId(), spec.ingredient(), supplementalMaterialLocks),
@@ -2681,16 +2687,21 @@ public final class AsyncCraftChain {
                 else builder.add(entry, graphOwned ? planned : available);
             }
             CountedOperationMaterials counted = builder.build();
+            Set<StackKey> boundSlotIdentities = new HashSet<>();
+            for (MaterialPlan.Entry entry : plan.entries()) {
+                if (entry.slotIdentity() != null) boundSlotIdentities.add(entry.slotIdentity());
+            }
             List<ExtractionLedger.ReservationToken> reusableTokens = new ArrayList<>();
             // 工具先记账，普通投入后记账：按数量结算从后往前释放，避免吞掉工具 token。
             for (int worker = 0; worker < group.getChildCount(); worker++) {
                 int reusableMark = targetLedger.reservationMark();
                 List<ItemStack> reusable = counted.reusableMaterials(Origin.INITIAL, worker);
-                if (!reserveCountedInitial(reusable, targetLedger, online)) return null;
+                if (!reserveCountedInitial(reusable, boundSlotIdentities, targetLedger, online)) return null;
                 reusableTokens.add(reusable.isEmpty() ? new ExtractionLedger.ReservationToken(List.of())
                         : targetLedger.tokenSince(reusableMark));
             }
-            if (!reserveCountedInitial(counted.materials(Origin.INITIAL, 0, group.getMaterialOperations()), targetLedger, online)) return null;
+            if (!reserveCountedInitial(counted.materials(Origin.INITIAL, 0, group.getMaterialOperations()),
+                    boundSlotIdentities, targetLedger, online)) return null;
             boolean accountFluids = materialAccount != null && group.usesTaskFluidInputs();
             releaseUnusedGraphMaterials(graphToken,
                     planned.remaining(Origin.INITIAL).stream()
@@ -2710,12 +2721,17 @@ public final class AsyncCraftChain {
         }
     }
 
-    private boolean reserveCountedInitial(List<ItemStack> materials, ExtractionLedger targetLedger,
-                                          ServerPlayer online) {
+    private boolean reserveCountedInitial(List<ItemStack> materials, Set<StackKey> boundSlotIdentities,
+                                          ExtractionLedger targetLedger, ServerPlayer online) {
         for (ItemStack planned : materials) {
-            ItemStack actual = reserveExact(targetLedger, planned, planned.getCount(), online);
+            StackKey identity = boundSlotIdentities.isEmpty() ? null : StackKey.of(planned, true);
+            boolean strict = identity != null && boundSlotIdentities.contains(identity);
+            ItemStack actual = strict
+                    ? targetLedger.reserveBoundSlotInput(planned, planned.getCount(), storageEndpoint, online)
+                    : reserveExact(targetLedger, planned, planned.getCount(), online);
             if (actual.isEmpty() || actual.getCount() != planned.getCount()
-                    || !MaterialMatcher.sameRuntimeFragment(planned, actual)) return false;
+                    || !(strict ? identity.equals(StackKey.of(actual, true))
+                            : MaterialMatcher.sameRuntimeFragment(planned, actual))) return false;
         }
         return true;
     }

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.vanilla;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -11,6 +12,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class VanillaMachineRecipeHandler implements ModRecipeHandler {
 
@@ -38,6 +40,15 @@ public final class VanillaMachineRecipeHandler implements ModRecipeHandler {
         Class<?> type = recipe.getClass();
         return type == SmeltingRecipe.class || type == BlastingRecipe.class
                 || type == SmokingRecipe.class || type == StonecutterRecipe.class;
+    }
+
+    @Override
+    public Map<Integer, MachineSlotBinding> machineSlotBindings(Recipe<?> recipe) {
+        Class<?> type = recipe.getClass();
+        if (type == CampfireCookingRecipe.class) return Map.of(0, MachineSlotBinding.SINGLE_OPERATION);
+        return type == SmeltingRecipe.class || type == BlastingRecipe.class || type == SmokingRecipe.class
+                ? Map.of(0, MachineSlotBinding.SHARED_BUFFER)
+                : Map.of();
     }
 
     @Override

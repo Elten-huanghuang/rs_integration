@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import java.util.stream.Collectors;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Collections;
@@ -221,6 +222,17 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
                           boolean dynamicIdentityTargetable, Map<MaterialRef, Long> guaranteedOutputs) {
             this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId, magicCosts,
                     hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false);
+        }
+
+        public RecipeNode withSlotBindings(Map<Integer, MachineSlotBinding> bindings) {
+            if (bindings.isEmpty()) return this;
+            List<IngredientRef> bound = new ArrayList<>(inputs);
+            bindings.forEach((port, scope) -> bound.set(port, inputs.get(port).withSlotBinding(scope)));
+            return withOutputAndInputs(output, bound);
+        }
+
+        public boolean hasSlotBindings() {
+            return inputs.stream().anyMatch(input -> input.slotBinding() != null);
         }
 
         public RecipeNode withBoundExecutionOutput() {

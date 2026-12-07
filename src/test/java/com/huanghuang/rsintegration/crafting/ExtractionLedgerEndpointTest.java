@@ -229,6 +229,34 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
     }
 
     @Test
+    void aBoundSlotNeverFallsBackToIngredientMatchingWhenExactStockDisappears() {
+        when(player.getInventory()).thenReturn(new Inventory(player));
+        ItemStack wanted = named("first", 4);
+        when(session.extractExact(eq(player), any(StorageItemKey.class), eq(4L), eq(false)))
+                .thenReturn(StorageOperationResult.extracted(StorageOperationMode.PERFORM, 4, List.of()));
+        assertEquals(4, ledger.reserveBoundSlotInput(wanted, 4, endpoint, player).getCount());
+
+        assertFalse(ledger.commitToEndpoint(endpoint, player));
+        verify(session).extractExact(eq(player), any(StorageItemKey.class), eq(4L), eq(false));
+        verify(session, never()).extractMatching(any(), any(), anyLong(), eq(false));
+        assertTrue(refunds.isEmpty());
+    }
+
+    @Test
+    void aBoundSlotReturnsTheActualFragmentIfTheBackendExtractsTheWrongNbt() {
+        when(player.getInventory()).thenReturn(new Inventory(player));
+        ItemStack wanted = named("first", 4);
+        ItemStack wrong = named("second", 4);
+        when(session.extractExact(eq(player), any(StorageItemKey.class), eq(4L), eq(false)))
+                .thenReturn(StorageOperationResult.extracted(StorageOperationMode.PERFORM, 4, List.of(wrong)));
+        assertEquals(4, ledger.reserveBoundSlotInput(wanted, 4, endpoint, player).getCount());
+
+        assertFalse(ledger.commitToEndpoint(endpoint, player));
+        ledger.rollback(player);
+        assertStacks(List.of(wrong), refunds);
+    }
+
+    @Test
     void unreadableBackpackTypeIsSkippedAfterFirstFailure() {
         IItemHandler broken = mock(IItemHandler.class);
         when(broken.getStackInSlot(anyInt()))

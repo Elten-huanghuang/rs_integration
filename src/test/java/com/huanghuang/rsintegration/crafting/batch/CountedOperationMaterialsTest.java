@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -53,6 +54,24 @@ class CountedOperationMaterialsTest extends BootstrapTest {
         assertEquals(119_999_999L, quantity(plan.materials(Origin.INITIAL, 0, count)));
         assertTrue(stock.remaining(Origin.INITIAL).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> plan.batchMaterials(0, 24_999_999, 2));
+    }
+
+    @Test
+    void aBoundSlotUsesOnlyThePlannedNbtAndPreservesRefundOrigins() {
+        var oak = new ItemStack(Items.OAK_PLANKS);
+        oak.getOrCreateTag().putInt("variant", 1);
+        var other = oak.copy();
+        other.getOrCreateTag().putInt("variant", 2);
+        var broad = new IngredientSpec(Ingredient.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS), 4);
+        var entry = new MaterialPlan.Entry("slot:0", broad, MaterialPlan.Allocation.GRAPH, 0, StackKey.of(oak, true));
+        var stock = new Pool().add(Origin.INITIAL, other, 8)
+                .add(Origin.INITIAL, oak, 2).add(Origin.PRODUCER, oak, 2);
+        var materials = new CountedOperationMaterials.Builder(1, 1).add(entry, stock).build();
+        assertEquals(1, materials.batchMaterials(0, 0, 1).size());
+        assertTrue(ItemStack.matches(oak.copyWithCount(4), materials.batchMaterials(0, 0, 1).get(0).stack()));
+        assertTrue(ItemStack.matches(oak.copyWithCount(2), materials.materials(Origin.PRODUCER, 0, 1).get(0)));
+        assertTrue(ItemStack.matches(oak.copyWithCount(2), materials.materials(Origin.INITIAL, 0, 1).get(0)));
+        assertTrue(ItemStack.matches(other.copyWithCount(8), stock.remaining(Origin.INITIAL).get(0)));
     }
 
     @Test

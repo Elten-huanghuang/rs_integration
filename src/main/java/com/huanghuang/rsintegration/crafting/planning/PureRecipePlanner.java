@@ -313,9 +313,10 @@ public final class PureRecipePlanner {
 
     /** 仅保留成功分支的实际供料与生产顺序，不能从展示步骤重新猜测材料分配。 */
     public record MaterialFlow(List<IngredientRef> roots, List<FlowEvent> events,
-                               boolean outputTarget, boolean additionalOutput) {
+                               boolean outputTarget, boolean additionalOutput,
+                               @Nullable MaterialRef excludedInitialOutput) {
         public MaterialFlow(List<IngredientRef> roots, List<FlowEvent> events) {
-            this(roots, events, false, false);
+            this(roots, events, false, false, null);
         }
 
         public MaterialFlow {
@@ -417,6 +418,14 @@ public final class PureRecipePlanner {
             return withOutputTarget(true);
         }
 
+        Result withFreshOutputTarget(MaterialRef material) {
+            if (materialFlow == null) return this;
+            return new Result(feasibility, steps, missing, remaining, magicCosts, status,
+                    expandedStates, backtracks, memoHits, failureReason,
+                    new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, false, material),
+                    previewTrace, cycleTrace);
+        }
+
         private Result withOutputTarget(boolean additionalOutput) {
             if (previewTrace != null && previewTrace.roots() != null) {
                 // 这里的根是最终产物，不是终端配方的输入。保留各步骤自己的证据。
@@ -428,7 +437,7 @@ public final class PureRecipePlanner {
                     && materialFlow.additionalOutput() == additionalOutput) return this;
             return new Result(feasibility, steps, missing, remaining, magicCosts, status,
                     expandedStates, backtracks, memoHits, failureReason,
-                    new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, additionalOutput),
+                    new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, additionalOutput, null),
                     previewTrace, cycleTrace);
         }
 

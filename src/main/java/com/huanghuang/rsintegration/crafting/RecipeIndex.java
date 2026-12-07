@@ -639,7 +639,8 @@ public final class RecipeIndex {
             }
             timing.graphNanos += System.nanoTime() - graphStarted;
             if (node != null) {
-                projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+                projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>())
+                        .add(node.withSlotBindings(handler.machineSlotBindings(recipe)));
             }
         }
         if (handler != null) {

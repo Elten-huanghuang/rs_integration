@@ -29,6 +29,11 @@ public final class CraftExecutionPolicy {
                 && modType != ModType.byId("smithing");
     }
 
+    static boolean hasBoundMachineSlots(Recipe<?> recipe) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler != null && !handler.machineSlotBindings(recipe).isEmpty();
+    }
+
     static boolean usesPhysicalMachineInputSlots(Recipe<?> recipe) {
         ModType type = ModType.classifyRecipe(recipe);
         if (recipe instanceof CraftingRecipe && type == ModType.CUSTOM_GUI) return false;

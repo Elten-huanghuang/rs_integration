@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -57,7 +59,12 @@ public record MaterialPlan(List<Entry> entries, boolean delegateExtracted) {
         return entries.stream().filter(Entry::reusable).toList();
     }
 
-    public record Entry(String id, IngredientSpec spec, Allocation allocation, int inputSlot) {
+    public record Entry(String id, IngredientSpec spec, Allocation allocation, int inputSlot,
+                        @Nullable StackKey slotIdentity) {
+        public Entry(String id, IngredientSpec spec, Allocation allocation, int inputSlot) {
+            this(id, spec, allocation, inputSlot, null);
+        }
+
         public Entry {
             if (id == null || id.isBlank()) throw new IllegalArgumentException("missing material id");
             if (spec == null || spec.isEmpty()) throw new IllegalArgumentException("missing material spec");

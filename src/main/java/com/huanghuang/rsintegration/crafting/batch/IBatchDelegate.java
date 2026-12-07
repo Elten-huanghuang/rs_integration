@@ -352,12 +352,7 @@ public interface IBatchDelegate {
         return false;
     }
 
-    /**
-     * True when 产物来源 can authoritatively
-     * remove the completed product from a machine slot even though a defensive
-     * world-output capture is also armed. World-spawning delegates remain false
-     * so a premature DONE observation cannot lose their output.
-     */
+    /** 可直接从机器槽取成品时返回 true。依赖世界掉落的委托继续等待拦截，避免过早结束而丢产物。 */
     default boolean canCollectResultWithoutWorldCapture() {
         return false;
     }

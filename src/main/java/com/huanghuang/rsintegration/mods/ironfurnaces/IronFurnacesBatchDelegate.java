@@ -520,6 +520,9 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         } else {
             if (!evacuateIdleFurnaceSlots()) return false;
             prepareFurnaceOutputBatch(operations);
+            // 退回闲置物料会调用外部存储；发料前重新确认同一台炉的输入与输出均为空。
+            if (!level.hasChunkAt(pos) || furnace.isRemoved() || level.getBlockEntity(pos) != furnace
+                    || !furnace.getItem(INPUT).isEmpty() || !furnace.getItem(OUTPUT).isEmpty()) return false;
             ItemStack placed = queuedMaterial.copyWithCount(operations);
             furnace.setItem(INPUT, placed);
             inputPlaced = true;

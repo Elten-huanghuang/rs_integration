@@ -48,7 +48,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Batch delegate for vanilla machine cooking (Furnace, Blast Furnace, Smoker). */
 public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate {
 
     private ServerPlayer player;
@@ -60,8 +59,8 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     private boolean craftDone;
     @Nullable
     private String startFailureDetail;
+    private boolean rejectedBeforeInput;
 
-    // FURNACE path state
     private AbstractFurnaceBlockEntity furnaceBE;
     private MachineKind kind;
     private boolean furnaceInventoryLease;
@@ -70,9 +69,8 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     private int suppliedFurnaceInputCount;
     private ItemStack suppliedFurnaceFuel = ItemStack.EMPTY;
     private int suppliedFurnaceFuelCount;
-    /** Batch selected before reservation; never used as a completion contract. */
+    /** 预留前选出的批量，不用于判断完成。 */
     private int plannedFurnaceOperations = 1;
-    /** Immutable logical operation count for the currently running furnace lease. */
     private int activeFurnaceOperations = 1;
     private int receptionIdleTicks;
     private long lastReceptionIdleTick = Long.MIN_VALUE;
@@ -179,6 +177,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.pendingResult = ItemStack.EMPTY;
         this.craftDone = false;
         this.startFailureDetail = null;
+        this.rejectedBeforeInput = false;
         resetFurnaceOwnership();
         this.furnaceBE = null;
         this.plannedFurnaceOperations = 1;
@@ -344,8 +343,6 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         }
     }
 
-    // ── Pre-reserved materials (chain path, getRequiredMaterials returns specs) ─
-
     @Override
     public MaterialPlan materialPlan() {
         return MaterialPlan.graphSlots(recipeSlots());
@@ -382,9 +379,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
 
     @Override
     public void prepareGraphBatch(int executions) {
-        // Planning may run again while the delegate is being admitted. Keep it
-        // separate from activeFurnaceOperations, which becomes immutable only
-        // when start accepts the bound input buffer.
+        // 准入期间可能多次重算批量，实际作业启动后才固定完成数量。
         if (kind == MachineKind.VIRTUAL) {
             activeVirtualOperations = Math.min(VIRTUAL_INSTANT_BATCH, Math.max(1, executions));
             return;
@@ -585,11 +580,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             }
         }
         this.craftDone = false;
-        // Keep the completion contract aligned with the physical input that is
-        // actually injected.  Some legacy/compatibility dispatch paths still
-        // call this method with a pre-reserved stack of inputs; resetting the
-        // contract to one in that case made the first output finish a whole
-        // six-item order while the remaining inputs were still cooking.
+        // 兼容入口也可能一次投入多件，按本次实投数量等待产出。
         int injectedOperations = furnaceOperationsFromMaterials(materials);
         this.plannedFurnaceOperations = Math.max(1, injectedOperations);
         this.activeFurnaceOperations = Math.max(1, injectedOperations);
@@ -695,16 +686,19 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     }
 
     private boolean tryStartFurnaceWithMaterials(List<ItemStack> materials) {
+        rejectedBeforeInput = false;
         if (materials.isEmpty()) return false;
-        if (!acquireFurnaceInventory()) return false;
+        if (!acquireFurnaceInventory()) return rejectBeforeFurnaceInput();
 
-        // Place pre-reserved input (chain already committed the ledger)
         prepareFurnaceOutputBatch();
+        if (!furnaceInputAvailable()) {
+            resetFurnaceOwnership();
+            return rejectBeforeFurnaceInput();
+        }
         furnaceBE.setItem(0, materials.get(0).copy());
         recordFurnaceInput(materials.get(0));
         BrickFurnaceCompat.invalidateRecipeCache(furnaceBE);
 
-        // Auto-supply fuel (extracts directly from RS, outside ledger)
         if (!ensureFuel(player, activeFurnaceOperations)) {
             removeOwnedFurnaceInput(false);
             refundLeftoverFuel();
@@ -719,6 +713,17 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
                 myLevel.getBlockState(myPos), myLevel.getBlockState(myPos), 3);
         markCraftStarted();
         return true;
+    }
+
+    private boolean rejectBeforeFurnaceInput() {
+        startFailureDetail = "发料前炉输入槽已被占用或机器已更换";
+        rejectedBeforeInput = true;
+        return false;
+    }
+
+    @Override
+    public boolean rejectedStartLeavesInputsUntouched() {
+        return rejectedBeforeInput;
     }
 
     @Nullable
@@ -868,21 +873,19 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         suppliedFurnaceFuelCount = Math.max(0, suppliedFurnaceFuelCount - refundable);
     }
 
-    // ── VIRTUAL path ──────────────────────────────────────────────
-
     private boolean acquireFurnaceInventory() {
-        if (furnaceBE == null || furnaceInventoryLease || !furnaceBE.getItem(0).isEmpty()) {
+        if (furnaceInventoryLease || !furnaceInputAvailable()) {
             return false;
         }
 
-        // Publish the completed manual job before leasing the empty lane.
+        // 先送回手工产物；外部存储操作返回后重新检查炉子与输入槽。
         ItemStack priorOutput = furnaceBE.getItem(2).copy();
         if (!priorOutput.isEmpty()) {
             furnaceBE.setItem(2, ItemStack.EMPTY);
             furnaceBE.setChanged();
             refundToRSNetwork(priorOutput);
         }
-        if (!furnaceBE.getItem(2).isEmpty()) return false;
+        if (!furnaceInputAvailable() || !furnaceBE.getItem(2).isEmpty()) return false;
 
         baselineFurnaceFuel = furnaceBE.getItem(1).copy();
         suppliedFurnaceInput = ItemStack.EMPTY;
@@ -891,6 +894,11 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         suppliedFurnaceFuelCount = 0;
         furnaceInventoryLease = true;
         return true;
+    }
+
+    private boolean furnaceInputAvailable() {
+        return furnaceBE != null && !furnaceBE.isRemoved() && myLevel.hasChunkAt(myPos)
+                && myLevel.getBlockEntity(myPos) == furnaceBE && furnaceBE.getItem(0).isEmpty();
     }
 
     private void recordFurnaceInput(ItemStack input) {
@@ -1035,10 +1043,12 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     }
 
     private boolean tryStartCampfireWithMaterials(List<ItemStack> materials) {
+        rejectedBeforeInput = true;
         if (materials.size() != 1 || !(recipe instanceof CampfireCookingRecipe cooking)
                 || myLevel.getBlockEntity(myPos) != campfireBE) return false;
         campfireOperation = CampfireCookingOperation.start(campfireBE, materials.get(0), cooking.getCookingTime(), production);
         if (campfireOperation == null) return false;
+        rejectedBeforeInput = false;
         campfireOperation.updateCampfire(myLevel);
         forceMachineChunk(myLevel, myPos, true);
         return true;

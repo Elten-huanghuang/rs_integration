@@ -354,6 +354,24 @@ public final class AsyncPurePlanningService {
                                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
                                                    PlanningPreferences preferences, boolean buildPartialPreview) {
         boolean amplification = SelfAmplifyingRecipePolicy.isSelfAmplifying(target);
+        if (target.hasSlotBindings() && !amplification) {
+            // 必须完成本次点选的加工次数，库存里的成品不能抵扣终端操作。
+            var inputStock = new LinkedHashMap<>(stock);
+            inputStock.remove(target.output());
+            var selected = new LinkedHashMap<>(forcedRecipes);
+            selected.put(PlanningPreferences.preferenceKey(target.output()), target.recipeId());
+            var roots = SelfAmplifyingRecipePolicy.directProductionRoots(target, repeatCount);
+            roots = List.of(new IngredientRef(roots.get(0).alternatives(), roots.get(0).count(),
+                    ImmutableRecipeGraph.NbtMatchMode.STACK_IDENTITY));
+            var result = PureRecipePlanner.resolve(graph, inputStock, roots, maxSteps, maxSearchStates,
+                    maxMemoizedFailures, deadlineNanos, System::nanoTime, Set.of(),
+                    selected, preferences, false);
+            if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
+                return new PureRecipePlanner.Result(result.feasibility(), List.of(), List.of(), stock,
+                        result.status(), result.expandedStates(), result.backtracks(), result.memoHits());
+            }
+            return result.withFreshOutputTarget(target.output());
+        }
         long existingOutputCount = 0L;
         Map<ResourceLocation, ResourceLocation> selectedRecipes = forcedRecipes;
         if (amplification) {

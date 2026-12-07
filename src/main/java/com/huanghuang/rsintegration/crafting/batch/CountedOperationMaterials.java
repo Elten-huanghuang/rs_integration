@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -83,14 +84,14 @@ public final class CountedOperationMaterials {
             }
         }
 
-        private List<Run> take(IngredientSpec spec, int copies) {
+        private List<Run> take(IngredientSpec spec, int copies, @Nullable StackKey slotIdentity) {
             List<Run> result = new ArrayList<>();
             int first = 0;
             while (first < copies) {
                 Lot selected = null;
                 long available = 0L;
                 for (Lot candidate : lots) {
-                    if (candidate.quantity <= 0L || !IngredientMatcher.test(spec.ingredient(), candidate.template)) continue;
+                    if (candidate.quantity <= 0L || !matchesInput(spec, slotIdentity, candidate.template)) continue;
                     long total = 0L;
                     for (Lot lot : identityLots(candidate.template)) {
                         total = Math.addExact(total, lot.quantity);
@@ -137,7 +138,7 @@ public final class CountedOperationMaterials {
                 if (required == 0L) continue;
                 IngredientSpec exact = new IngredientSpec(StrictNBTIngredient.of(tool),
                         (int) required, spec.consumption());
-                Run run = take(exact, 1).get(0);
+                Run run = take(exact, 1, null).get(0);
                 selected.add(new Run(worker, worker + 1, run.template, run.sources));
                 long covered = uses > Long.MAX_VALUE / required ? Long.MAX_VALUE : uses * required;
                 remaining = Math.max(0L, remaining - covered);
@@ -177,7 +178,7 @@ public final class CountedOperationMaterials {
             IngredientSpec spec = entry.spec();
             if (spec.consumption().kind() == InputConsumption.Kind.DURABILITY) addTools(entry, pool, pool);
             else {
-                slots.add(new Slot(entry, pool.take(spec, entry.reusable() ? workers : operations)));
+                slots.add(new Slot(entry, pool.take(spec, entry.reusable() ? workers : operations, entry.slotIdentity())));
             }
             return this;
         }
@@ -189,8 +190,8 @@ public final class CountedOperationMaterials {
                 addTools(entry, graph, extra);
                 return this;
             }
-            List<Run> runs = new ArrayList<>(graph.take(spec, 1));
-            if (workers > 1) for (Run run : extra.take(spec, workers - 1)) {
+            List<Run> runs = new ArrayList<>(graph.take(spec, 1, entry.slotIdentity()));
+            if (workers > 1) for (Run run : extra.take(spec, workers - 1, entry.slotIdentity())) {
                 runs.add(new Run(run.first + 1, run.end + 1, run.template, run.sources));
             }
             slots.add(new Slot(entry, List.copyOf(runs)));
@@ -240,9 +241,14 @@ public final class CountedOperationMaterials {
                     || !slot.entry.spec().consumption().equals(spec.consumption())) return false;
             for (Run run : slot.runs) if (spec.consumption().kind() != InputConsumption.Kind.DURABILITY
                     && run.template.getCount() != spec.count()
-                    || !IngredientMatcher.test(spec.ingredient(), run.template)) return false;
+                    || !matchesInput(spec, expected.slotIdentity(), run.template)) return false;
         }
         return true;
+    }
+
+    private static boolean matchesInput(IngredientSpec spec, @Nullable StackKey identity, ItemStack actual) {
+        return identity == null ? IngredientMatcher.test(spec.ingredient(), actual)
+                : identity.equals(StackKey.of(actual, true));
     }
 
     public int compatibleBatchSize(int first, int requested) {

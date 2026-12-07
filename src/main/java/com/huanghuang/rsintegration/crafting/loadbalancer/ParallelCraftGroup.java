@@ -415,12 +415,11 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         return !workers.isEmpty();
     }
 
-    /** Stable material declaration for one row of the outer operation matrix. */
     @Override
     public MaterialPlan materialPlan() { return operationPlan; }
 
-    public void setPlannedMaterialLayout(List<IngredientSpec> specs) {
-        plannedLayout = MaterialPlan.graphSlots(specs);
+    public void setPlannedMaterialLayout(MaterialPlan plan) {
+        plannedLayout = plan;
         refreshMaterialSpecs();
     }
 

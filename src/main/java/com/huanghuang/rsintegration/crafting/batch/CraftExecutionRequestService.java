@@ -720,13 +720,19 @@ final class CraftExecutionRequestService {
                     graphSpecs = SummoningRitualAltarBatchDelegate.planningScaledMaterials(
                             player, recipe, effectiveDim, effectivePos, graphSpecs);
                 }
+                boolean slotTarget = CraftExecutionPolicy.hasBoundMachineSlots(recipe);
+                if (slotTarget && !typedGraphOnly && CraftPureExecutionPlanner.queueSlotTarget(
+                        player, recipe, repeatCount, inferMode, graphSpecs, dim, pos,
+                        storageEndpoint, executionStorageReference, targetOutput, outputDestination,
+                        machineSelectionMode, forcedRecipes, forcedOverrides == null ? Map.of() : forcedOverrides,
+                        materialLocks, safePreferences)) return;
                 Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
                 logExecutionAvailability(recipeId, avail);
                 var activeRoot = new ActiveRootRecipe(recipeId, recipeOutput,
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
                 // 可冻结的配方先尝试后台规划，其余保留兼容求解。
                 boolean physicalPureQueued = false;
-                if (!graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()) {
+                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()) {
                     physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
                             player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                             inferMode, baseItem, targetOutput, outputDestination,
@@ -755,7 +761,7 @@ final class CraftExecutionRequestService {
                         avail = refreshed;
                     }
                 } catch (CraftingPlanningTimeoutException timeout) {
-                    if (!graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()
+                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()
                             && CraftPureExecutionPlanner.queuePhysical(player, recipe, recipeId,
                             forcedRecipes, dim, pos, repeatCount, inferMode, baseItem,
                             targetOutput, outputDestination, machineSelectionMode, storageEndpoint,

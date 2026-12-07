@@ -3,10 +3,12 @@ package com.huanghuang.rsintegration.crafting.planning;
 import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
@@ -51,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -504,6 +507,34 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
 
         assertEquals("chosen", replayed.rootDemands().get(0).displayHint().getTag().getString("owner"));
         assertFalse(replayed.rootDemands().get(0).ingredient().test(ordinary));
+    }
+
+    @Test
+    void machineTerminalUsesOnlyNewOutputsAndKeepsEachBufferLoadExact() {
+        var coal = material(Items.COAL);
+        var charcoal = material(Items.CHARCOAL);
+        var input = new IngredientRef(List.of(coal, charcoal), 2, NbtMatchMode.ANY)
+                .withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
+        var target = recipe("machine_terminal", new ItemStack(Items.DIAMOND), 1, input);
+        var stock = Map.of(key(Items.COAL), 2L, key(Items.CHARCOAL), 2L, key(Items.DIAMOND), 100L);
+        var result = AsyncPurePlanningService.resolveInScope(graph(target),
+                ImmutableRecipeGraphProjector.projectAvailability(stock), target, 2,
+                30, 20000, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertTrue(result.feasible(), result.toString());
+        assertTrue(PurePlanGraphAdapter.targetsOutput(result, target));
+        var replayed = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        var compacted = CraftPlanGraphCompactor.compact(replayed);
+        assertEquals(2, compacted.nodes().size());
+        assertEquals(Set.of(Items.COAL, Items.CHARCOAL), compacted.nodes().stream()
+                .map(node -> node.inputs().get(0).displayHint().getItem()).collect(Collectors.toSet()));
+        for (var node : compacted.nodes()) {
+            var planned = node.inputs().get(0);
+            assertEquals(MachineSlotBinding.SHARED_BUFFER, planned.slotBinding());
+            assertEquals(2L, planned.quantity());
+        }
+        var root = compacted.rootDemands().get(0);
+        assertEquals(2L, root.quantity());
+        assertTrue(root.allocations().stream().allMatch(a -> a.source() instanceof MaterialSource.ProducerOutput));
     }
 
     @Test

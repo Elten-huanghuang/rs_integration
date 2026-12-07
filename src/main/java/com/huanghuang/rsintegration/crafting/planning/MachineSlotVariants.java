@@ -2,10 +2,12 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,8 +23,10 @@ final class MachineSlotVariants {
                                      Runnable checkpoint) {
         Set<MaterialRef> possible = new LinkedHashSet<>();
         Set<ResourceLocation> visited = new HashSet<>();
+        var order = new LinkedHashMap<ResourceLocation, Integer>();
         for (MaterialRef template : ingredient.alternatives()) {
             checkpoint.run();
+            order.putIfAbsent(template.resourceId(), order.size());
             addIfExact(possible, template, ingredient);
             if (!ingredient.recursive() || !visited.add(template.itemId())) continue;
             for (MaterialRef output : PlanningLookupCache.outputVariants(graph, template.itemId())) {
@@ -37,14 +41,19 @@ final class MachineSlotVariants {
         List<MaterialRef> ordered = new ArrayList<>(possible);
         ordered.sort((left, right) -> {
             checkpoint.run();
-            return Long.compare(stock.applyAsLong(right), stock.applyAsLong(left));
+            int byStock = Long.compare(stock.applyAsLong(right), stock.applyAsLong(left));
+            if (byStock != 0) return byStock;
+            int byAlternative = Integer.compare(order.get(left.resourceId()), order.get(right.resourceId()));
+            return byAlternative == 0 ? left.nbt().compareTo(right.nbt()) : byAlternative;
         });
         return ordered;
     }
 
     private static void addIfExact(Set<MaterialRef> possible, MaterialRef material, IngredientRef ingredient) {
         if (!material.runtimeNbt() && !material.constrainedNbt()
-                && ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient)) {
+                && (ingredient.nbtMatchMode() == NbtMatchMode.EXACT
+                    ? ingredient.alternatives().contains(material)
+                    : ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient))) {
             possible.add(material);
         }
     }

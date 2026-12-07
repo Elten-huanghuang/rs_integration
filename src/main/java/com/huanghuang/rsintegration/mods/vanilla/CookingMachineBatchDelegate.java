@@ -46,9 +46,7 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
         if (delegate != null) delegate.releasePreparationResources();
         delegate = selectDelegate(player, dim, pos);
         if (delegate == null) return PreparationResult.retry("unsupported cooking machine");
-        // The chain attaches the selected storage endpoint to this wrapper
-        // before preparation.  The actual furnace delegate is created lazily,
-        // so it must inherit the endpoint before it validates or prepares.
+        // 子委托在准备阶段才创建，先沿用执行链选中的存储端。
         configureChild();
         PreparationResult result = delegate.prepare(player, recipeId, dim, pos);
         if (result.state() == PreparationState.READY) markCraftStarted();
@@ -84,6 +82,16 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
     private IBatchDelegate active() {
         if (delegate == null) throw new IllegalStateException("Cooking delegate has not been prepared");
         return delegate;
+    }
+
+    @Override
+    public boolean rejectedStartLeavesInputsUntouched() {
+        return delegate != null && delegate.machineOperation().rejectedStartLeavesInputsUntouched();
+    }
+
+    @Override
+    public String lastStartFailureDetail() {
+        return delegate == null ? null : delegate.lastStartFailureDetail();
     }
 
     @Override

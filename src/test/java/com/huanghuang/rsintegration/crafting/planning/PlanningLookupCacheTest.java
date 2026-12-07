@@ -1142,18 +1142,22 @@ class PlanningLookupCacheTest extends BootstrapTest {
     private static List<RecipeNode> referenceCandidates(ImmutableRecipeGraph graph, MaterialRef wanted, NbtMatchMode mode) {
         // 此参考图只有普通工具 NBT，不包含 bladeState，不能满足拔刀剑条件。
         if (mode == NbtMatchMode.SLASHBLADE) return List.of();
-        if (mode == NbtMatchMode.EXACT && wanted.nbt().isEmpty()) {
+        if ((mode == NbtMatchMode.EXACT || mode == NbtMatchMode.STACK_IDENTITY) && wanted.nbt().isEmpty()) {
             return graph.recipesByOutput().getOrDefault(wanted, List.of());
         }
         List<RecipeNode> candidates = new ArrayList<>();
         graph.recipesByOutput().forEach((output, recipes) -> {
             if (!output.itemId().equals(wanted.itemId())) return;
             for (RecipeNode recipe : recipes) {
-                if (mode == NbtMatchMode.ANY || referenceNbt(wanted.nbt(), output.nbt(), mode == NbtMatchMode.PARTIAL)) {
+                boolean matches = mode == NbtMatchMode.STACK_IDENTITY ? wanted.equals(output)
+                        : mode == NbtMatchMode.ANY || referenceNbt(wanted.nbt(), output.nbt(), mode == NbtMatchMode.PARTIAL);
+                if (matches) {
                     candidates.add(recipe);
                 } else if (!wanted.nbt().isEmpty() && "smithing".equals(recipe.modTypeId())) {
                     RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted, mode);
-                    if (specialized != null && referenceNbt(wanted.nbt(), specialized.output().nbt(), mode == NbtMatchMode.PARTIAL)) {
+                    if (specialized != null && (mode == NbtMatchMode.STACK_IDENTITY
+                            ? wanted.equals(specialized.output())
+                            : referenceNbt(wanted.nbt(), specialized.output().nbt(), mode == NbtMatchMode.PARTIAL))) {
                         candidates.add(specialized);
                     }
                 }

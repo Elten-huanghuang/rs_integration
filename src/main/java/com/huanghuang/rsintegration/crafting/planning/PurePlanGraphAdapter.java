@@ -85,6 +85,7 @@ public final class PurePlanGraphAdapter {
             if (count != null && count.longValue() > 0L) {
                 MaterialRef material = ImmutableRecipeGraphProjector.material(key.toStack(), true);
                 MaterialKey identity = new MaterialKey(key.item(), key.tag());
+                if (material.equals(result.materialFlow().excludedInitialOutput())) return;
                 builder.publish(material, identity, new MaterialSource.InitialPool(identity),
                         count.longValue());
             }
