@@ -272,7 +272,8 @@ public final class CraftPlanGraphCompactor {
         int executions = Math.max(1, node.executions());
         for (InputDemand input : node.inputs()) {
             if (input.role() == DemandRole.CATALYST) return false;
-            if (input.role() == DemandRole.FUEL || input.role() == DemandRole.DURABILITY) {
+            if (input.role() == DemandRole.FUEL || input.role() == DemandRole.DURABILITY
+                    || input.role() == DemandRole.TRANSFORMED) {
                 return false;
             }
             if (input.quantity() % executions != 0L) return false;

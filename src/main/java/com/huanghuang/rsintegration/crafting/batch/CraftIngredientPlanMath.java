@@ -100,7 +100,8 @@ public final class CraftIngredientPlanMath {
     static boolean useDirectTerminalPlan(DirectMaterialAllocator.Result allocation,
                                          List<ScaledIngredientSpec> scaledSpecs,
                                          ItemStack output) {
-        return allocation.feasible()
+        return allocation.feasible() && scaledSpecs.stream().noneMatch(spec -> spec != null
+                && (spec.role() == DemandRole.DURABILITY || spec.role() == DemandRole.TRANSFORMED))
                 && !SelfAmplifyingRecipePolicy.isScaledSelfAmplifying(
                         scaledSpecs, output);
     }

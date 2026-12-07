@@ -23,12 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Optional KubeJS crafting support. KubeJS is deliberately not a compile-time
- * dependency: the adapter discovers the stable KubeJSCraftingRecipe contract
- * through reflection and quietly falls back on ordinary vanilla semantics when
- * KubeJS is absent or changes its internals.
- */
+/** 通过反射读取可选的 KubeJS 配方语义。 */
 public final class KubeJsCraftingSemantics {
 
     private static final String KJS_INTERFACE =
@@ -99,7 +94,6 @@ public final class KubeJsCraftingSemantics {
         }
     }
 
-    /** Extracts ordinary crafting inputs while applying KubeJS ingredient actions. */
     @Nullable
     static List<IngredientSpec> extractSpecs(CraftingRecipe recipe) {
         if (!isKubeJsRecipe(recipe)) return null;
@@ -133,10 +127,7 @@ public final class KubeJsCraftingSemantics {
                 continue;
             }
 
-            // A KubeJS filter may cover only part of a tag. Prefer a reusable
-            // candidate, then a damaged/replaced candidate, before falling back
-            // to a consumed candidate. This prevents a kept focus/tool from being
-            // multiplied just because the same tag also contains a consumable.
+            // 过滤器只匹配标签中的部分变体时，优先保留仍能复用的候选。
             InputConsumption selectedConsumption = preferredConsumption(candidates);
             DemandRole selectedRole = selectedConsumption.demandRole();
             List<ItemStack> selected = new ArrayList<>();
@@ -240,6 +231,54 @@ public final class KubeJsCraftingSemantics {
         }
     }
 
+    static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {
+        if (!isKubeJsRecipe(recipe)) return false;
+        var actions = ingredientActions(recipe);
+        int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
+        for (ItemStack candidate : spec.ingredient().getItems()) {
+            if (candidate.isEmpty()) continue;
+            // 两个受控状态必须与同一条固定消耗规则一致；无法判定的动作留给兼容路径。
+            ItemStack fresh = candidate.copyWithCount(1);
+            fresh.setDamageValue(0);
+            ItemStack worn = fresh.copy();
+            worn.setDamageValue(Math.max(0, worn.getMaxDamage() - 1));
+            for (ItemStack input : List.of(fresh, worn)) {
+                Object action = actions.stream().filter(value -> matchesAction(value, slot, input))
+                        .findFirst().orElse(null);
+                if (action == null || !"damage".equals(actionType(action))
+                        || actionDamageAmount(action) != spec.consumption().unitsPerOperation()) return false;
+            }
+        }
+        return true;
+    }
+
+    @Nullable
+    static ItemStack fixedReplacement(CraftingRecipe recipe, int specIndex) {
+        if (!isKubeJsRecipe(recipe)) return null;
+        List<IngredientSpec> specs = extractSpecs(recipe);
+        if (specs == null || specIndex >= specs.size()) return null;
+        int slot = CraftingGridLayout.craftingGridSlot(recipe, specIndex);
+        List<?> actions = ingredientActions(recipe);
+        ItemStack common = null;
+        for (ItemStack candidate : specs.get(specIndex).ingredient().getItems()) {
+            if (candidate.isEmpty()) continue;
+            Object action = actions.stream().filter(value -> matchesAction(value, slot, candidate))
+                    .findFirst().orElse(null);
+            if (action == null || !"replace".equals(actionType(action))) return null;
+            ItemStack replacement = CraftingGridOperations.getRecipeRemaindersBySpec(
+                    recipe, inputAt(specIndex, candidate)).get(specIndex);
+            if (common != null && !ItemStack.matches(common, replacement)) return null;
+            common = replacement;
+        }
+        return common;
+    }
+
+    private static ItemStack[] inputAt(int specIndex, ItemStack stack) {
+        ItemStack[] inputs = new ItemStack[specIndex + 1];
+        inputs[specIndex] = stack.copyWithCount(1);
+        return inputs;
+    }
+
     private static int actionDamageAmount(Object action) {
         for (String name : new String[]{"getAmount", "getDamage"}) {
             try {
@@ -304,8 +343,7 @@ public final class KubeJsCraftingSemantics {
             Method method = action.getClass().getMethod("checkFilter", int.class, ItemStack.class);
             return Boolean.TRUE.equals(method.invoke(action, gridIndex, candidate));
         } catch (ReflectiveOperationException ignored) {
-            // KubeJS 1.20 exposes these fields publicly. Reading them is a
-            // compatibility fallback for builds where checkFilter was renamed.
+            // 部分 1.20 版本没有该方法，改读公开过滤字段。
             try {
                 Field indexField = action.getClass().getField("filterIndex");
                 int expectedIndex = indexField.getInt(action);
@@ -315,8 +353,7 @@ public final class KubeJsCraftingSemantics {
                 Object filter = ingredientField.get(action);
                 return !(filter instanceof Ingredient ingredient) || ingredient.test(candidate);
             } catch (ReflectiveOperationException unavailable) {
-                // Applying an unreadable filter to every slot would turn all
-                // recipe inputs into catalysts. Ignoring it is the safe fallback.
+                // 读不到过滤器时，不能把动作套用到所有输入槽。
                 return false;
             }
         }
@@ -335,7 +372,7 @@ public final class KubeJsCraftingSemantics {
             Method has = stages.getClass().getMethod("has", String.class);
             return Boolean.TRUE.equals(has.invoke(stages, stage.toString()));
         } catch (ReflectiveOperationException ignored) {
-            // Old KubeJS builds without the stage bridge are treated as unlocked.
+            // 旧版本没有阶段桥接，沿用无阶段限制的行为。
             return true;
         }
     }

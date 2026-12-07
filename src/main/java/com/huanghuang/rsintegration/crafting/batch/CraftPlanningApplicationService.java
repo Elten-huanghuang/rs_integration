@@ -1551,7 +1551,9 @@ public final class CraftPlanningApplicationService {
                                         recipeSpecs, available)
                                 : DirectMaterialAllocator.allocateScaled(recipeSpecs, available))
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
-        boolean directTerminalPlan = CraftIngredientPlanMath.useDirectTerminalPlan(
+        var indexedTarget = planningSnapshot.recipeGraph().recipesById().get(recipeId);
+        boolean targetHasInputTransitions = indexedTarget != null && indexedTarget.hasInputTransitions();
+        boolean directTerminalPlan = !targetHasInputTransitions && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directPreviewAllocation, recipeSpecs, planTargetOutput);
         if (directTerminalPlan) {
             RSIntegrationMod.LOGGER.info(
@@ -1828,7 +1830,8 @@ public final class CraftPlanningApplicationService {
         DirectMaterialAllocator.Result directRecursiveAllocation = dynamicTarget == null && !slotTarget && !cuttingBoard && effectiveOverrides.isEmpty()
                 ? DirectMaterialAllocator.allocateScaled(recursiveRecipeSpecs, available)
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
-        boolean directRecursiveTerminalPlan = dynamicTarget == null && !slotTarget && CraftIngredientPlanMath.useDirectTerminalPlan(
+        boolean directRecursiveTerminalPlan = dynamicTarget == null && !slotTarget && !targetHasInputTransitions
+                && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directRecursiveAllocation, recursiveRecipeSpecs, planTargetOutput);
 
         List<ResolutionStep> resolutionSteps = null;

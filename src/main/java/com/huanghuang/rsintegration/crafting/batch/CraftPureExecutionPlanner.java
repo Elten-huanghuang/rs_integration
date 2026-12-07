@@ -63,8 +63,7 @@ final class CraftPureExecutionPlanner {
     private CraftPureExecutionPlanner() {}
 
     /**
-     * 没有预览缓存时通过不可变规划器提交普通工作台执行。
-     * 旧路径直接进入 typed resolver，会让复杂 CraftTweaker 配方过早超时。
+     * 没有预览缓存时，先用不可变图规划工作台执行。
      */
     static boolean queue(
             ServerPlayer player, CraftingRecipe recipe, ResourceLocation recipeId,
@@ -74,9 +73,7 @@ final class CraftPureExecutionPlanner {
             OutputDestination outputDestination, MachineSelectionMode machineSelectionMode,
             @Nullable CraftStorageEndpoint storageEndpoint,
             @Nullable StorageReference storageReference, PlanningPreferences preferences) {
-        if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()
-                || storageEndpoint == null && !RegisteredMaterialSources.hasEnabled(
-                        preferences.materialSources())) return false;
+        if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return false;
 
         ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
                 recipe, player.serverLevel().registryAccess());
@@ -92,6 +89,9 @@ final class CraftPureExecutionPlanner {
             return false;
         }
         ImmutableRecipeGraph recipeGraph = bindingGraph.graph();
+        RecipeNode target = recipeGraph.recipesById().get(recipeId);
+        if (storageEndpoint == null && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
+                && (target == null || !target.hasInputTransitions())) return false;
         if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(), false,
                 true, recipeGraph.recipesById().containsKey(recipeId)).action() != PlannerAction.RUN_PURE) return false;
 

@@ -72,6 +72,13 @@ public final class CraftPlanDecisionRules {
         RouteDecision eligibility = initialRoute(snapshot.mainThreadOnly(), hasMaterialLocks,
                 forcedRecipesProjected,
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
+        var target = snapshot.recipeGraph().recipesById().get(snapshot.recipeId());
+        if (result != null && target != null && target.hasInputTransitions()
+                && !hasMaterialLocks && forcedRecipesProjected && !snapshot.mainThreadOnly()) {
+            if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
+                    || coverage.status() == PurePlanningCoverage.Status.COMPLETE
+                    || coverage.status() == PurePlanningCoverage.Status.NOT_CHECKED) return frozenTargetRoute(result);
+        }
         if (eligibility.action() == PlannerAction.RUN_TYPED) return eligibility;
         if (result == null && coverage.noSupply() != null) return typed(RouteReason.PROVEN_NO_PURE_SUPPLY);
         if (snapshot.extensionPlanning() && result != null && !targetUsesReusableCatalyst) {

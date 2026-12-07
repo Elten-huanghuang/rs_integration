@@ -30,6 +30,11 @@ final class CraftingCatalystState {
         this.graphInputs = List.copyOf(graphInputs);
     }
 
+    List<InputDemand> transitionInputs() {
+        return graphInputs.stream().anyMatch(input -> input.role() == DemandRole.DURABILITY
+                || input.role() == DemandRole.TRANSFORMED) ? graphInputs : List.of();
+    }
+
     void record(List<IngredientSpec> specs, ItemStack[] consumed, List<ItemStack> remainders) {
         if (!bound) bindSlots(specs, consumed);
         for (int slot = 0; slot < specs.size(); slot++) {

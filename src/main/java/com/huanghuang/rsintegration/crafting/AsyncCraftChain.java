@@ -2563,7 +2563,7 @@ public final class AsyncCraftChain {
         }
     }
 
-    /** Move exact runtime results into graph-owned lots after validating every declaration. */
+    /** 核对每个声明后，将实际产物移交图账本。 */
     private boolean publishDeclaredNodeOutputs(NodeId nodeId, List<ItemStack> actualOutputs) {
         return publishDeclaredNodeOutputs(nodeId, actualOutputs, null);
     }
@@ -2581,7 +2581,7 @@ public final class AsyncCraftChain {
             boolean trackedReturn = catalystState != null && catalystState.tracks(output);
             List<ItemStack> fragments = trackedReturn
                     ? catalystState.removeReturned(output, remaining)
-                    : removeMatchingFragments(remaining, output.material(), output.quantity());
+                    : removeMatchingFragments(remaining, output);
             long actualCount = fragments.stream().mapToLong(ItemStack::getCount).sum();
             // 最后一次允许按原配方耗尽；仍有后续消费者时必须实际返还足量催化剂。
             long required = trackedReturn
@@ -2635,12 +2635,16 @@ public final class AsyncCraftChain {
     }
 
     private static List<ItemStack> removeMatchingFragments(
-            List<ItemStack> stacks, MaterialKey material, long limit) {
-        long remaining = limit;
+            List<ItemStack> stacks, OutputDeclaration output) {
+        MaterialKey material = output.material();
+        boolean exact = output.kind() == OutputKind.DURABILITY_RETURN || output.kind() == OutputKind.TRANSFORMED;
+        ItemStack expected = exact ? material.toStack(1) : ItemStack.EMPTY;
+        long remaining = output.quantity();
         List<ItemStack> removed = new ArrayList<>();
         for (ItemStack stack : stacks) {
             if (remaining <= 0) break;
-            if (stack.isEmpty() || !MaterialMatcher.matchesOutputDeclaration(material, stack)) continue;
+            if (stack.isEmpty() || !(exact ? ItemStack.isSameItemSameTags(expected, stack)
+                    : MaterialMatcher.matchesOutputDeclaration(material, stack))) continue;
             int take = (int) Math.min(remaining, stack.getCount());
             removed.add(stack.copyWithCount(take));
             stack.shrink(take);

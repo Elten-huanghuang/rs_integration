@@ -167,8 +167,10 @@ public final class AsyncPurePlanningService {
         boolean probeCoProduct = inspection.status() == PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY
                 && inspection.coProductRouteAvailable();
         boolean quoted = !snapshot.planningSourceStock().isEmpty();
+        var target = routingGraph.recipesById().get(snapshot.recipeId());
+        boolean transitions = target != null && target.hasInputTransitions();
         boolean canSearch = forcedRecipesProjected && !snapshot.mainThreadOnly()
-                && (inspection.backgroundCompatible() || probeCoProduct
+                && (transitions || inspection.backgroundCompatible() || probeCoProduct
                     || quoted && inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
@@ -176,7 +178,8 @@ public final class AsyncPurePlanningService {
                 : PurePlanningCoverage.Probe.notChecked();
         boolean boundedProbe = !quoted && (probeCoProduct || coverage.status() == PurePlanningCoverage.Status.GAP);
         long proofNanos = 0L;
-        if (!quoted && proofEnabled && projectedStock != null && coverage.status() == PurePlanningCoverage.Status.GAP) {
+        if (!transitions && !quoted && proofEnabled && projectedStock != null
+                && coverage.status() == PurePlanningCoverage.Status.GAP) {
             long start = System.nanoTime();
             coverage = PureSupplyProof.check(coverage, routingGraph, snapshot.recipeId(), projectedStock,
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
@@ -194,7 +197,7 @@ public final class AsyncPurePlanningService {
                         boundedProbe ? Math.min(maxSearchStates, COVERAGE_GAP_PROBE_STATES) : maxSearchStates,
                         maxMemoizedFailures, session, routingGraph, projectedStock, searchDeadline) : null;
         long searchNanos = runSearch ? System.nanoTime() - searchStarted : 0L;
-        if (!quoted && probeCoProduct && runSearch) {
+        if (!transitions && !quoted && probeCoProduct && runSearch) {
             if (plan.feasible() && plan.materialFlow() != null) {
                 inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE,
                         inspection.visitedNodes(), null, inspection.catalystRouteAvailable());
@@ -360,7 +363,7 @@ public final class AsyncPurePlanningService {
                                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
                                                    PlanningPreferences preferences, boolean buildPartialPreview, StockSnapshot sources) {
         boolean amplification = SelfAmplifyingRecipePolicy.isSelfAmplifying(target);
-        if (target.hasSlotBindings() && !amplification) {
+        if ((target.hasSlotBindings() || target.hasInputTransitions()) && !amplification) {
             // 必须完成本次点选的加工次数，库存里的成品不能抵扣终端操作。
             var inputStock = new LinkedHashMap<>(stock);
             inputStock.remove(target.output());
@@ -370,7 +373,8 @@ public final class AsyncPurePlanningService {
             roots = List.of(new IngredientRef(roots.get(0).alternatives(), roots.get(0).count(),
                     ImmutableRecipeGraph.NbtMatchMode.STACK_IDENTITY));
             var result = PureRecipePlanner.resolveWithSourceStock(graph, inputStock, roots, maxSteps, maxSearchStates,
-                    maxMemoizedFailures, deadlineNanos, Set.of(), selected, preferences, false,
+                    maxMemoizedFailures, deadlineNanos, Set.of(), selected, preferences,
+                    target.hasInputTransitions() && buildPartialPreview,
                     withoutOutputQuote(sources, target.output()));
             if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
                 return new PureRecipePlanner.Result(result.feasibility(), List.of(), List.of(), stock,

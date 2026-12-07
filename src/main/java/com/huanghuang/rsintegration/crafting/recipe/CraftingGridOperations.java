@@ -121,6 +121,26 @@ public final class CraftingGridOperations {
         return KubeJsCraftingSemantics.hasRequiredStage(recipe, player);
     }
 
+    public static boolean hasFixedWear(CraftingRecipe recipe, int specIndex, IngredientSpec spec) {
+        return wearReturnsAtLimit(recipe) || KubeJsCraftingSemantics.hasFixedWear(recipe, specIndex, spec);
+    }
+
+    public static boolean wearReturnsAtLimit(CraftingRecipe recipe) {
+        return recipe.getClass().getName().startsWith("com.blamejared.crafttweaker.api.recipe.type.CT");
+    }
+
+    @Nullable
+    public static ItemStack fixedInputReplacement(CraftingRecipe recipe, int specIndex) {
+        if (recipe.getClass().getName().startsWith("com.blamejared.crafttweaker.api.recipe.type.CT")) {
+            return CraftTweakerRecipeInputs.fixedReplacement(recipe, specIndex);
+        }
+        try {
+            return KubeJsCraftingSemantics.fixedReplacement(recipe, specIndex);
+        } catch (RuntimeException | LinkageError unsupported) {
+            return null;
+        }
+    }
+
     public static boolean isFixedCraftingGrid(CraftingRecipe recipe) {
         Class<?> type = recipe.getClass();
         return type == ShapedRecipe.class || type == ShapelessRecipe.class

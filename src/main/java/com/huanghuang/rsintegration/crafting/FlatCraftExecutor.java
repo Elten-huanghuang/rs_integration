@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
@@ -229,6 +231,9 @@ public final class FlatCraftExecutor {
                     specs = specs.stream().map(spec -> SelfAmplifyingRecipePolicy
                             .excludeNonProductiveSelfCandidate(spec, terminalOutput)).toList();
                 }
+                if (context.catalystState() != null) {
+                    specs = bindRecordedTransitions(specs, context.catalystState().transitionInputs());
+                }
                 StableRecipeBatch.Result stableBatch = StableRecipeBatch.tryExecuteDetailed(
                         level, step, online, workingInventory, executionLedger, context);
                 if (stableBatch.outcome() == StableRecipeBatch.Outcome.SUCCESS) continue;
@@ -342,6 +347,27 @@ public final class FlatCraftExecutor {
         if (target != null && !target.isEmpty()) return target.copyWithCount(1);
         ItemStack declared = ModRecipeHandlers.tryGetResultItem(recipe, registryAccess);
         return declared.isEmpty() ? ItemStack.EMPTY : declared.copyWithCount(1);
+    }
+
+    static List<IngredientSpec> bindRecordedTransitions(List<IngredientSpec> specs,
+            List<InputDemand> planned) {
+        // 旧图可以合并材料槽；纯变换节点保留所有原始槽位。
+        if (planned.isEmpty() || specs.stream().filter(spec -> !spec.isEmpty()).count() != planned.size()) return specs;
+        if (planned.stream().noneMatch(input -> input.role() == DemandRole.TRANSFORMED
+                || input.role() == DemandRole.DURABILITY)) return specs;
+        List<IngredientSpec> bound = new ArrayList<>(specs.size());
+        int port = 0;
+        for (IngredientSpec spec : specs) {
+            if (spec.isEmpty()) {
+                bound.add(spec);
+                continue;
+            }
+            InputDemand input = planned.get(port++);
+            if (!IngredientMatcher.test(spec.ingredient(), input.displayHint())
+                    || input.id().index() != port - 1) return specs;
+            bound.add(new IngredientSpec(input.ingredient(), spec.count(), spec.consumption()));
+        }
+        return List.copyOf(bound);
     }
 
     private static boolean executeCraftingOnce(CraftingRecipe recipe,

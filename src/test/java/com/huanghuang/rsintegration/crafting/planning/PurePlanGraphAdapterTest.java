@@ -762,6 +762,78 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
                 allocation.material().equals(MaterialKey.of(plain))));
     }
 
+    @Test
+    void wornToolCannotCoverFourOperationsButAProducedToolCanFinishThem() {
+        var worn = new ItemStack(Items.WOODEN_PICKAXE);
+        worn.setDamageValue(worn.getMaxDamage() - 3);
+        var fresh = new ItemStack(Items.WOODEN_PICKAXE);
+        var tool = wear(fresh);
+        var target = recipe("wear", new ItemStack(Items.DIAMOND), 1L, tool);
+        var makeTool = recipe("make_tool", fresh, 1L, demand(Items.STICK, 1));
+        var stock = Map.of(StackKey.of(worn, true), 1L, key(Items.STICK), 1L);
+        var projected = ImmutableRecipeGraphProjector.projectAvailability(stock);
+        var root = List.of(demand(Items.DIAMOND, 4));
+        var rejected = PureRecipePlanner.resolve(graph(target), projected, root, 30);
+        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, rejected.feasibility());
+
+        var result = plan(graph(target, makeTool), stock, root).withOutputTarget();
+        var execution = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        CraftPlanValidator.validate(execution);
+        assertEquals(List.of(target.recipeId(), target.recipeId(), target.recipeId(), makeTool.recipeId(),
+                target.recipeId()), execution.nodes().stream().map(node -> node.recipeId()).toList());
+        assertEquals(3L, execution.nodes().stream().flatMap(node -> node.outputs().stream())
+                .filter(output -> output.kind() == OutputKind.DURABILITY_RETURN).count());
+        assertEquals(1L, execution.allocations().stream().filter(allocation ->
+                allocation.source() instanceof MaterialSource.InitialPool && allocation.material().item() == fresh.getItem())
+                .mapToLong(allocation -> allocation.quantity()).sum());
+        assertEquals(3L, execution.allocations().stream().filter(allocation ->
+                allocation.source() instanceof MaterialSource.ProducerOutput && allocation.material().item() == fresh.getItem())
+                .mapToLong(allocation -> allocation.quantity()).sum());
+        assertEquals(1L, result.remaining().get(material(withDamage(fresh, 1))));
+    }
+
+    @Test
+    void transformedToolIsReusedAcrossRecipesAndRestoredOnSearchBacktrack() {
+        var fresh = withDamage(new ItemStack(Items.WOODEN_PICKAXE), 57);
+        var damaged = withDamage(fresh, 58);
+        var tool = wear(fresh);
+        var first = recipe("wear_first", new ItemStack(Items.GOLD_INGOT), 1L, tool);
+        var second = recipe("wear_second", new ItemStack(Items.IRON_INGOT), 1L,
+                demand(Items.GOLD_INGOT, 1), tool);
+        var failing = recipe("wear_failing", new ItemStack(Items.LAPIS_LAZULI), 1L,
+                demand(Items.GOLD_INGOT, 1), demand(Items.COAL, 1));
+        var fallback = recipe("wear_fallback", new ItemStack(Items.LAPIS_LAZULI), 1L,
+                demand(Items.IRON_INGOT, 1));
+        var stock = Map.of(StackKey.of(fresh, true), 1L);
+        var result = PureRecipePlanner.resolveConfigured(graph(first, second, failing, fallback),
+                ImmutableRecipeGraphProjector.projectAvailability(stock),
+                List.of(demand(Items.LAPIS_LAZULI, 1)), 30, 1000, 100, Long.MAX_VALUE,
+                Map.of(), PlanningPreferences.empty());
+        assertTrue(result.feasible(), result.toString());
+        var execution = PurePlanGraphAdapter.toInputGraph(result, stock, List.of(spec(Items.LAPIS_LAZULI, 1)));
+        CraftPlanValidator.validate(execution);
+        assertEquals(List.of(first.recipeId(), second.recipeId(), fallback.recipeId()),
+                execution.nodes().stream().map(node -> node.recipeId()).toList());
+        assertTrue(execution.allocations().stream().anyMatch(allocation ->
+                allocation.material().equals(MaterialKey.of(damaged))
+                        && allocation.source() instanceof MaterialSource.ProducerOutput));
+        assertFalse(result.remaining().containsKey(material(fresh)));
+        assertFalse(result.remaining().containsKey(material(damaged)));
+    }
+
+    private static IngredientRef wear(ItemStack tool) {
+        var material = material(new ItemStack(tool.getItem()));
+        return new IngredientRef(List.of(material), 1, NbtMatchMode.ANY, DemandRole.DURABILITY)
+                .withTransition(new FrozenInputTransition.Wear(1, Map.of(material.itemId(), tool.getMaxDamage()), false),
+                        DemandRole.DURABILITY);
+    }
+
+    private static ItemStack withDamage(ItemStack stack, int damage) {
+        ItemStack copy = stack.copy();
+        copy.setDamageValue(damage);
+        return copy;
+    }
+
     private static RecipeNode joint(String name, Item selected, Map<MaterialRef, Long> outputs,
                                     IngredientRef... inputs) {
         return new RecipeNode(id(name), material(selected), outputs.get(material(selected)), List.of(inputs),

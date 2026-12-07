@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -437,6 +438,43 @@ class GraphCatalystReturnTest extends BootstrapTest {
         assertEquals(FlatCraftExecutor.Status.FAILURE, strict.execute(1));
         assertEquals(0, count(strict.inventory, Items.EMERALD));
         assertEquals(84, returned.getTag().getInt("Souls"));
+    }
+
+    @Test
+    void durableInputReturnsTheWornItemAndDoesNotRecreateABrokenTool() throws Exception {
+        var fixture = new Fixture(1, false, false);
+        var tool = new ItemStack(Items.WOODEN_PICKAXE);
+        tool.setDamageValue(tool.getMaxDamage() - 2);
+        var ingredients = NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.WOODEN_PICKAXE));
+        fixture.specs = List.of(new IngredientSpec(ingredients.get(0), 1,
+                InputConsumption.durability(1)));
+        fixture.recipe = new ShapelessRecipe(RECIPE, "", CraftingBookCategory.MISC,
+                new ItemStack(Items.EMERALD), ingredients) {
+            @Override
+            public NonNullList<ItemStack> getRemainingItems(CraftingContainer container) {
+                var result = NonNullList.withSize(container.getContainerSize(), ItemStack.EMPTY);
+                ItemStack used = container.getItem(0).copy();
+                if (used.getDamageValue() + 1 < used.getMaxDamage()) {
+                    used.setDamageValue(used.getDamageValue() + 1);
+                    result.set(0, used);
+                }
+                return result;
+            }
+        };
+        RecipeManager manager = fixture.level.getRecipeManager();
+        doReturn(Optional.of(fixture.recipe)).when(manager).byKey(RECIPE);
+        fixture.inventory.clear();
+        fixture.inventory.add(tool.copy());
+        assertEquals(FlatCraftExecutor.Status.SUCCESS, fixture.execute(1));
+        var expected = tool.copyWithCount(1);
+        expected.setDamageValue(expected.getMaxDamage() - 1);
+        assertTrue(fixture.inventory.stream().anyMatch(stack -> ItemStack.isSameItemSameTags(expected, stack)
+                && stack.getCount() == 1));
+        assertEquals(FlatCraftExecutor.Status.SUCCESS, fixture.execute(1));
+        assertEquals(0, count(fixture.inventory, Items.WOODEN_PICKAXE));
+        assertEquals(2, count(fixture.inventory, Items.EMERALD));
+        assertEquals(FlatCraftExecutor.Status.FAILURE, fixture.execute(1));
+        assertEquals(2, count(fixture.inventory, Items.EMERALD));
     }
 
     private static ItemStack charged(int souls) {

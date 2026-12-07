@@ -18,6 +18,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningLookupCache.MatchKey;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
@@ -369,10 +370,17 @@ public final class PureRecipePlanner {
     }
 
     public record Production(int node, RecipeNode recipe, long batches,
-                             MaterialRef output, @Nullable MaterialRef demandedOutput)
+                             MaterialRef output, @Nullable MaterialRef demandedOutput,
+                             Map<Integer, FrozenInputTransition.Remainder> inputReturns)
             implements FlowEvent {
+        public Production(int node, RecipeNode recipe, long batches,
+                          MaterialRef output, @Nullable MaterialRef demandedOutput) {
+            this(node, recipe, batches, output, demandedOutput, Map.of());
+        }
+
         public Production {
             recipe = canonicalRecipe(recipe);
+            inputReturns = Map.copyOf(inputReturns);
         }
 
         private static RecipeNode canonicalRecipe(RecipeNode recipe) {
@@ -753,6 +761,7 @@ public final class PureRecipePlanner {
         private final Map<MaterialRef, Integer> producerDepthCache = new HashMap<>();
         private final Set<MaterialRef> producerDepthVisiting = new HashSet<>();
         private final Map<CandidateLookup, List<RecipeNode>> candidateCache = new HashMap<>();
+        private final Map<Integer, Map<Integer, FrozenInputTransition.Remainder>> transitionReturns = new HashMap<>();
         private final Map<RecipeNode, List<IngredientRef>> normalizedInputCache =
                 new IdentityHashMap<>();
         private static final long FAMILY_COST_UNKNOWN = Long.MAX_VALUE / 4L;
@@ -943,6 +952,26 @@ public final class PureRecipePlanner {
                     flow.add(new MaterialUse(demand.consumer(), demand.port(),
                             demand.ingredient(), materials, shares));
                 }
+                if (demand.ingredient().transition() != null && !demand.supplyOnly()) {
+                    if (demand.consumer() < 0 || materials.size() + shares.size() != 1) {
+                        throw new IllegalArgumentException("变换输入须绑定单个操作和单个供料");
+                    }
+                    MaterialRef input = shares.isEmpty() ? materials.keySet().iterator().next()
+                            : new MaterialRef(BuiltInRegistries.ITEM.getKey(shares.get(0).key().item()),
+                                    shares.get(0).key().tag());
+                    var remainder = demand.ingredient().transition().remainder(input);
+                    if (remainder != null) {
+                        transitionReturns.computeIfAbsent(demand.consumer(), ignored -> new HashMap<>())
+                                .put(demand.port(), remainder);
+                        undo = () -> {
+                            var returns = transitionReturns.get(demand.consumer());
+                            returns.remove(demand.port());
+                            if (returns.isEmpty()) transitionReturns.remove(demand.consumer());
+                            restore.run();
+                        };
+                        return rest;
+                    }
+                }
                 undo = restore;
                 return rest;
             }
@@ -962,7 +991,7 @@ public final class PureRecipePlanner {
                 boolean catalyst = ingredient.role() == DemandRole.CATALYST || demand.supplyOnly();
                 if (phase == DemandPhase.MATCHING_STOCK) {
                     phase = DemandPhase.SINGLE_STOCK;
-                    stockAlternatives = ingredient.mixedModes()
+                    stockAlternatives = ingredient.mixedModes() || ingredient.transition() != null
                             ? inventoryFirst(matchingStock(ingredient).toList())
                             : inventoryFirst(ingredient.alternatives());
                     if (catalyst) {
@@ -977,8 +1006,9 @@ public final class PureRecipePlanner {
                             }
                             return use(demand, borrowed, () -> {});
                         }
-                    } else if (ingredient.mixedModes() || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
-                            || ingredient.alternatives().stream().anyMatch(material -> !material.nbt().isEmpty())) {
+                    } else if (ingredient.transition() == null && (ingredient.mixedModes()
+                            || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
+                            || ingredient.alternatives().stream().anyMatch(material -> !material.nbt().isEmpty()))) {
                         Map<MaterialRef, Long> previous = consumeMatchingVariants(ingredient, rest);
                         if (previous != null) {
                             matchedStock = consumedAmounts(previous);
@@ -1003,7 +1033,7 @@ public final class PureRecipePlanner {
                 if (phase == DemandPhase.COMBINED_STOCK) {
                     phase = DemandPhase.QUOTED_STOCK;
                     Map<MaterialRef, Long> previous = catalyst || ingredient.mixedModes()
-                            ? null : consumeAcrossAlternatives(ingredient, rest);
+                            || ingredient.transition() != null ? null : consumeAcrossAlternatives(ingredient, rest);
                     if (previous != null) {
                         Map<MaterialRef, Long> used = consumedAmounts(previous);
                         if (!used.equals(matchedStock)) {
@@ -1039,9 +1069,10 @@ public final class PureRecipePlanner {
                         long selfConsumed = selfConsumedPerBatch(candidate, candidate.output());
                         long netGain = candidate.outputCount() - selfConsumed;
                         long batches = batchesFor(needed, selfConsumed > 0 ? netGain : candidate.outputCount());
-                        long scheduledBatches = batches;
+                        boolean serialTransition = candidate.hasInputTransitions();
+                        long scheduledBatches = serialTransition ? 1L : batches;
                         if (partialProduction) {
-                            if (!splittable.contains(candidate) || selfConsumed > 0 || batches <= 1L
+                            if (serialTransition || !splittable.contains(candidate) || selfConsumed > 0 || batches <= 1L
                                     || sourceBudget == null && candidates(wanted, wantedMode).size() == 1
                                     && ingredient.alternatives().size() == 1
                                     && candidate.guaranteedOutputs().size() == 1
@@ -1071,7 +1102,7 @@ public final class PureRecipePlanner {
                         RecipeNode reverse = selfConsumed == 0 && sourceBudget == null
                                 ? unseededReverseProducer(candidate, wanted, scheduledBatches) : null;
                         // 整批需要补料时保留已有库存能支持的拆批，连一批都无法启动时跳过数量枚举。
-                        if (!partialProduction && selfConsumed == 0 && batches > 1L
+                        if (!serialTransition && !partialProduction && selfConsumed == 0 && batches > 1L
                                 && !hasWholeBatchSlot(candidate)
                                 && (reverse == null || unseededReverseProducer(candidate, wanted, 1L) == null)) {
                             splittable.add(candidate);
@@ -1095,7 +1126,8 @@ public final class PureRecipePlanner {
                             continuation = rest.prepend(demand);
                         }
                         if (selfConsumed == 0 && !catalyst
-                                && (partialProduction || broadFamily || !candidate.output().equals(wanted))) {
+                                && (partialProduction || broadFamily || !candidate.output().equals(wanted)
+                                || ingredient.transition() != null || serialTransition && batches > 1L)) {
                             consumeCount = 0;
                             continuation = rest.prepend(demand);
                         }
@@ -1133,12 +1165,12 @@ public final class PureRecipePlanner {
                     }
                     have = stock.getOrDefault(wanted, 0L);
                     boolean broadFamily = ingredient.alternatives().size() > 1;
-                    long present = catalyst ? stockAcross(ingredient)
+                    long present = ingredient.transition() != null ? 0L : catalyst ? stockAcross(ingredient)
                             : broadFamily || ingredient.nbtMatchMode() != NbtMatchMode.EXACT
                             ? unreservedStockAcross(ingredient, rest) : unreservedStock(rest, wanted);
                     needed = Math.max(0L, ingredient.count() - present);
                     if (needed <= 0L) continue;
-                    directProducer = directStockFirst && !partialProduction && !broadFamily
+                    directProducer = ingredient.transition() == null && directStockFirst && !partialProduction && !broadFamily
                             ? uniqueStockedProducer(wanted, wantedMode, needed, rest) : null;
                     if (directProducer == null) {
                         loadProducers(ingredient, null);
@@ -1258,6 +1290,10 @@ public final class PureRecipePlanner {
             private void loadProducers(IngredientRef ingredient, @Nullable RecipeNode alreadyTried) {
                 var raw = inventoryFirstCandidates(wanted, sourceBudget == null && ingredient.alternatives().size() == 1,
                         wantedMode, needed, rest);
+                if (ingredient.transition() != null) {
+                    raw = new ArrayList<>(raw);
+                    raw.removeIf(recipe -> !ingredient.transition().accepts(recipe.output()));
+                }
                 producers = preferNonCyclicCandidates(raw);
                 if (producers.size() < raw.size()) {
                     cycleBlocked = true;
@@ -1347,7 +1383,7 @@ public final class PureRecipePlanner {
                                           Set<MaterialRef> visiting, int[] work) {
                 checkBudget();
                 // 实物探针无法证明外部报价的容量上界，不据此剪去拆批分支。
-                if (sourceBudget != null || work[0]-- <= 0) return Long.MAX_VALUE;
+                if (sourceBudget != null || input.transition() != null || work[0]-- <= 0) return Long.MAX_VALUE;
                 for (MaterialRef alternative : input.alternatives()) {
                     checkBudget();
                     if (work[0]-- <= 0
@@ -1538,8 +1574,20 @@ public final class PureRecipePlanner {
                 }
                 long afterProduction = produced.get(completed.output());
                 if (afterProduction < completed.consumeCount()) return null;
-                setResolving(completed.resolvingMaterial(), false);
                 produced.put(completed.output(), afterProduction - completed.consumeCount());
+                Map<Integer, FrozenInputTransition.Remainder> remainders =
+                        transitionReturns.getOrDefault(completed.node(), Map.of());
+                try {
+                    for (var remainder : remainders.values()) {
+                        long before = stock.getOrDefault(remainder.material(), 0L);
+                        previous.putIfAbsent(remainder.material(), before);
+                        produced.compute(remainder.material(), (material, current) ->
+                                Math.addExact(current == null ? before : current, remainder.count()));
+                    }
+                } catch (ArithmeticException overflow) {
+                    return null;
+                }
+                setResolving(completed.resolvingMaterial(), false);
                 produced.forEach(Search.this::setStock);
                 RecipeNode source = graph.recipesById().get(completed.recipeId());
                 MaterialRef demanded = completed.recipe().executionOutput();
@@ -1549,7 +1597,7 @@ public final class PureRecipePlanner {
                 }
                 steps.add(new PlannedStep(completed.recipeId(), completed.batches(), demanded));
                 flow.add(new Production(completed.node(), completed.recipe(), completed.batches(),
-                        completed.output(), demanded));
+                        completed.output(), demanded, remainders));
                 undo = () -> {
                     previous.forEach(Search.this::setStock);
                     setResolving(completed.resolvingMaterial(), true);
@@ -1985,6 +2033,7 @@ public final class PureRecipePlanner {
             if (task instanceof CompleteRecipeTask) {
                 pendingRecipeCount += sign;
             } else if (task instanceof DemandTask demand && !demand.supplyOnly()
+                    && demand.ingredient().transition() == null
                     && demand.ingredient().alternatives().size() == 1) {
                 MaterialRef material = demand.ingredient().alternatives().get(0);
                 // 极大需求相加后再回退仍须精确，饱和加法在这里不可逆。
@@ -2567,6 +2616,7 @@ public final class PureRecipePlanner {
         }
 
         private StockMatch stockMatch(IngredientRef ingredient) {
+            if (ingredient.transition() != null) return null;
             MatchKey key = MatchKey.of(ingredient);
             StockMatch cached = stockMatches.get(key);
             if (cached != null) return cached;

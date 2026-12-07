@@ -174,7 +174,7 @@ public final class ImmutableRecipeGraphProjector {
                                            ResourceLocation recipeTypeId,
                                            boolean includeOutputNbt) {
         return projectRecipe(recipeId, output, specs, modTypeId, recipeTypeId,
-                includeOutputNbt, List.of());
+                includeOutputNbt, List.of(), null);
     }
 
     public static RecipeNode projectRecipe(Recipe<?> recipe, ItemStack output,
@@ -188,19 +188,22 @@ public final class ImmutableRecipeGraphProjector {
                                            ResourceLocation recipeTypeId,
                                            boolean includeOutputNbt) {
         return projectRecipe(recipe.getId(), output, specs, modTypeId, recipeTypeId,
-                includeOutputNbt, MagicResourceCostCatalog.costsFor(recipe));
+                includeOutputNbt, MagicResourceCostCatalog.costsFor(recipe),
+                "generic".equals(modTypeId) && recipe instanceof CraftingRecipe crafting ? crafting : null);
     }
 
     private static RecipeNode projectRecipe(ResourceLocation recipeId, ItemStack output,
                                             List<IngredientSpec> specs, String modTypeId,
                                             ResourceLocation recipeTypeId,
                                             boolean includeOutputNbt,
-                                            List<MagicResourceCost> magicCosts) {
+                                            List<MagicResourceCost> magicCosts, @Nullable CraftingRecipe crafting) {
         if (output.isEmpty()) return null;
         List<IngredientRef> inputs = new ArrayList<>();
-        for (IngredientSpec spec : specs) {
+        for (int slot = 0; slot < specs.size(); slot++) {
+            IngredientSpec spec = specs.get(slot);
             if (spec.isEmpty()) continue;
-            IngredientRef input = projectIngredient(spec);
+            IngredientRef input = crafting == null ? projectIngredient(spec)
+                    : CraftingInputTransitions.project(crafting, slot, spec);
             if (input == null) return null;
             inputs.add(input);
         }
@@ -613,6 +616,7 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     static boolean matchesIngredient(MaterialRef actual, IngredientRef ingredient) {
+        if (ingredient.transition() != null && !ingredient.transition().accepts(actual)) return false;
         Boolean cached = PlanningLookupCache.lookupIngredientMatch(actual, ingredient);
         if (cached != null) return cached;
         boolean result = matchesIngredientUncached(actual, ingredient);
@@ -732,19 +736,23 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     public static IngredientRef projectIngredient(IngredientSpec spec) {
-        return projectIngredient(spec.ingredient(), spec.count(), spec.role());
+        return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
     }
 
     public static IngredientRef projectIngredient(ScaledIngredientSpec spec) {
-        return projectIngredient(spec.ingredient(), spec.count(), spec.role());
+        return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
     }
 
-    private static IngredientRef projectIngredient(
+    private static IngredientRef simpleIngredient(Ingredient ingredient, long count, DemandRole role) {
+        return switch (role) {
+            case CONSUMED, CONTAINER_RETURNING, CATALYST -> projectIngredient(ingredient, count, role);
+            default -> null;
+        };
+    }
+
+    static IngredientRef projectIngredient(
             Ingredient ingredient, long count, DemandRole role) {
-        // 容器每次照常扣料，由执行器归还；催化剂保留为非消耗需求，变换型输入暂不投影。
-        if (role != DemandRole.CONSUMED
-                && role != DemandRole.CONTAINER_RETURNING
-                && role != DemandRole.CATALYST) return null;
+
         if (ingredient instanceof CompoundIngredient compound) {
             // OR 材料必须逐个冻结子条件。直接展开 getItems 会把部分 NBT 当成
             // 精确匹配，或因某个普通物品分支而丢掉其他分支的 NBT 约束。

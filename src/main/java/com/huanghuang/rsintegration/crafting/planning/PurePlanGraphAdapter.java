@@ -310,7 +310,9 @@ public final class PurePlanGraphAdapter {
                         ? takeRecorded(pending.use().materials()) : take(pending.supply(), quantity);
                 InputPortId port = new InputPortId(node, entry.getKey());
                 demands.add(new InputDemand(port, executionIngredient(demand, supply), quantity,
-                        InputConsumption.fromDemandRole(demand.role()), supply.get(0).material().toStack(1), demand.slotBinding()));
+                        demand.transition() instanceof FrozenInputTransition.Wear wear
+                                ? InputConsumption.durability(wear.damage()) : InputConsumption.fromDemandRole(demand.role()),
+                        supply.get(0).material().toStack(1), demand.slotBinding()));
                 for (RootAllocation allocation : supply) {
                     allocations.add(new MaterialAllocation(new AllocationId(nextAllocation++),
                             port, allocation.source(), allocation.material(), allocation.quantity()));
@@ -334,6 +336,17 @@ public final class PurePlanGraphAdapter {
                         count, count, OutputProbability.guaranteed(),
                         ref.runtimeNbt() || ref.constrainedNbt(), null, resource));
                 publish(ref, material, new MaterialSource.ProducerOutput(output), count);
+            });
+            production.inputReturns().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
+                var remainder = entry.getValue();
+                MaterialKey material = MaterialKey.of(stack(remainder.material()));
+                OutputPortId returned = new OutputPortId(node, outputs.size());
+                var input = new InputPortId(node, entry.getKey());
+                OutputKind kind = production.recipe().inputs().get(entry.getKey()).role() == DemandRole.DURABILITY
+                        ? OutputKind.DURABILITY_RETURN : OutputKind.TRANSFORMED;
+                outputs.add(OutputDeclaration.item(returned, material, remainder.count(), kind,
+                        remainder.count(), remainder.count(), OutputProbability.guaranteed(), false, input));
+                publish(remainder.material(), material, new MaterialSource.ProducerOutput(returned), remainder.count());
             });
             borrowed.forEach((port, catalysts) -> {
                 for (RootAllocation catalyst : catalysts) {
