@@ -14,4 +14,8 @@ final class BiomancyFuelPolicy {
         if (deficit <= 0 || value <= 0 || limit <= 0) return 0;
         return FuelMath.requiredItems(deficit, value, limit);
     }
+
+    static int absorbableItems(int room, int value) {
+        return room <= 0 || value <= 0 ? 0 : room / value;
+    }
 }
