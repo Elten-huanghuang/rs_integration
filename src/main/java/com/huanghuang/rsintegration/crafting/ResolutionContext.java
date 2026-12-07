@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
@@ -180,7 +182,7 @@ final class ResolutionContext {
 
     @Nullable List<IngredientSpec> contextualScoreInputs(Recipe<?> recipe, @Nullable List<IngredientSpec> declared) {
         if (candidateRouteChecks == null || !reuseScoreClaims) {
-            return CraftPacketUtils.applyPlanningIngredientContext(recipe, player, declared);
+            return RecipeIngredients.applyPlanningIngredientContext(recipe, player, declared);
         }
         if (declared == null) return null;
         // 同一切片只复用处理器分发；上下文输入仍逐次读取，例如已安装的印模。
@@ -233,7 +235,7 @@ final class ResolutionContext {
     @Nullable List<IngredientSpec> declaredRecursiveInputs(RecipeIndex.Entry entry) {
         return declaredRecursiveInputs.computeIfAbsent(entry,
                 candidate -> readRecipe(candidate.recipe(), () ->
-                        CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(candidate.recipe())));
+                        RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(candidate.recipe())));
     }
 
     List<RecipeOutputSpec> declaredRecipeOutputs(Recipe<?> recipe) {
@@ -948,7 +950,7 @@ final class ResolutionContext {
         if (spec == null || spec.isEmpty()
                 || spec.consumption().kind()
                 != InputConsumption.Kind.DURABILITY) {
-            return CraftPacketUtils.requiredCount(spec, operations);
+            return RecipeConsumption.requiredCount(spec, operations);
         }
         long safeOperations = Math.max(1L, operations);
         long damagePerUse = Math.max(1L, spec.consumption().unitsPerOperation());
@@ -984,7 +986,7 @@ final class ResolutionContext {
         }
         if (remainingUses > 0L) {
             long freshUses = Math.max(1L, ceilDiv(
-                    CraftPacketUtils.capacityPerItemForPlanning(spec), damagePerUse));
+                    RecipeConsumption.capacityPerItemForPlanning(spec), damagePerUse));
             itemCount = saturatingAdd(itemCount, ceilDiv(remainingUses, freshUses));
         }
         return Math.min(safeOperations, itemCount);

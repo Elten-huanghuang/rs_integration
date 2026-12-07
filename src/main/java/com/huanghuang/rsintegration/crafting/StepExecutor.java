@@ -50,6 +50,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import static com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption.remainderExecutions;
+import static com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption.requiredCount;
+import static com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations.getRecipeRemainders;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractCraftingIngredientSpecs;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractIngredientSpecs;
+import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
+
 /**
  * 规划配方槽位、登记产出，并在等待子材料时保存当前步骤。
  */
@@ -78,7 +85,7 @@ final class StepExecutor {
         NodeId graphNodeId = ctx.allocateNodeId();
 
         List<IngredientSpec> specs = narrowMaterialLocks(
-                recipe.getId(), CraftPacketUtils.extractCraftingIngredientSpecs(recipe), ctx);
+                recipe.getId(), extractCraftingIngredientSpecs(recipe), ctx);
         planRecipeSpecsForGraph(recipe, specs, graphNodeId, ctx, depth, edges, batches, stack,
                 graphInputs -> finishCraftingStep(recipe, ctx, altIds, altModTypes, edges, batches,
                         graphNodeId, specs, graphInputs, stack, resultCallback));
@@ -93,7 +100,7 @@ final class StepExecutor {
         if (!canFinishStep(graphInputs, ctx, edges, stack, done)) return;
 
         List<OutputDeclaration> graphOutputs = new ArrayList<>();
-        for (ItemStack remainder : CraftPacketUtils.getRecipeRemainders(recipe)) {
+        for (ItemStack remainder : getRecipeRemainders(recipe)) {
             registerGraphOutput(remainder, remainderBatches(remainder, specs, batches), OutputKind.REMAINDER,
                     graphNodeId, graphOutputs, ctx);
         }
@@ -174,7 +181,7 @@ final class StepExecutor {
                 && demandedOutput != null && !demandedOutput.isEmpty();
         List<IngredientSpec> specs = goetyDynamic
                 ? GoetyDynamicRitualRecipe.buildMaterials(entry.recipe(), demandedOutput)
-                : ctx.readRecipe(entry.recipe(), () -> CraftPacketUtils.extractIngredientSpecs(entry.recipe()));
+                : ctx.readRecipe(entry.recipe(), () -> extractIngredientSpecs(entry.recipe()));
         specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                 entry.modType(), specs, entry.recipe(), ctx.level.registryAccess());
         if (entry.modType() == ModType.byId("crockpot")
@@ -260,7 +267,7 @@ final class StepExecutor {
 
         List<OutputDeclaration> graphOutputs = new ArrayList<>();
         if (entry.recipe() instanceof CraftingRecipe cr) {
-            for (ItemStack remainder : CraftPacketUtils.getRecipeRemainders(cr)) {
+            for (ItemStack remainder : getRecipeRemainders(cr)) {
                 registerGraphOutput(remainder, remainderBatches(remainder, specs, batches), OutputKind.REMAINDER,
                         graphNodeId, graphOutputs, ctx);
             }
@@ -377,7 +384,7 @@ final class StepExecutor {
                     ? 0L
                     : handler != null
                     ? handler.requiredIngredientCount(recipe, spec, originalIndex, batches)
-                    : CraftPacketUtils.requiredCount(spec, batches);
+                    : requiredCount(spec, batches);
             int quantity = SaturatingLongMath.clampToInt(quantityLong);
             scaledInputs[originalIndex] = ScaledIngredientSpec.of(spec, quantity);
         }
@@ -704,7 +711,7 @@ final class StepExecutor {
                                              ResolutionContext ctx) {
         // 机器槽位要求同一个 concrete variant 填满整槽。把每个变体的失败明细汇总成
         // 一条 tag 级缺料，避免把多个变体的深层缺料并集误当成顶层配方材料。
-        String tagName = CraftPacketUtils.describeIngredient(ingredient).getString();
+        String tagName = describeIngredient(ingredient).getString();
         int shown = Math.min(8, variantFailures.size());
         String candidates = String.join("、", variantFailures.subList(0, shown))
                 + (variantFailures.size() > shown ? "…" : "");
@@ -794,7 +801,7 @@ final class StepExecutor {
     }
 
     private static int remainderBatches(ItemStack remainder, List<IngredientSpec> specs, int batches) {
-        return CraftPacketUtils.remainderExecutions(remainder, specs, batches);
+        return remainderExecutions(remainder, specs, batches);
     }
 
     private static ItemStack firstDisplay(Ingredient ingredient) {

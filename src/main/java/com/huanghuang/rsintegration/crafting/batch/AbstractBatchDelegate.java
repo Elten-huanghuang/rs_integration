@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
@@ -10,7 +11,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
@@ -654,7 +654,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     @Nullable
     protected final ServerLevel resolveLoadedMachineLevel(
             ServerPlayer player, @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return null;

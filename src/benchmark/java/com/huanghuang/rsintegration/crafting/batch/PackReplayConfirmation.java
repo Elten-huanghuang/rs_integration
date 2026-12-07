@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialSources.AvailabilityLoad;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -93,11 +93,11 @@ public final class PackReplayConfirmation {
         var currentStock = new HashMap<>(stock);
         var favorites = mock(MachineFavoritesSavedData.class);
         when(favorites.getBlocked(playerId)).thenReturn(List.of());
-        try (var storage = mockStatic(CraftPacketUtils.class);
+        try (var storage = mockStatic(CraftEndpointSelection.class);
              var materials = mockStatic(MaterialSources.class);
              var machines = mockStatic(MachineFavoritesSavedData.class);
              var resonance = mockStatic(ResonanceInventoryBridge.class)) {
-            storage.when(() -> CraftPacketUtils.resolveEndpointForCraft(player, Level.OVERWORLD, BlockPos.ZERO))
+            storage.when(() -> CraftEndpointSelection.resolveEndpointForCraft(player, Level.OVERWORLD, BlockPos.ZERO))
                     .thenReturn(Optional.empty());
             materials.when(() -> MaterialSources.readAvailableForTypes(eq(player), isNull(), any(), any()))
                     .thenAnswer(unused -> new AvailabilityLoad(currentStock, true));

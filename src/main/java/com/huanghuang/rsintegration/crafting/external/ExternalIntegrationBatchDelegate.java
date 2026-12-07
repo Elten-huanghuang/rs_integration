@@ -59,7 +59,6 @@ import com.huanghuang.rsintegration.api.recipe.RecipeContext;
 import com.huanghuang.rsintegration.api.recipe.RecipeExecutionKind;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
@@ -114,6 +113,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+
+import static com.huanghuang.rsintegration.util.ServerLevelLookup.resolveLevel;
 
 /**
  * 公共 Integration API 的图节点执行适配器。
@@ -393,7 +394,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             preparationFailure = Component.translatable("rsi.integration.error.machine_not_ready");
             return false;
         }
-        level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        level = resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(pos)) {
             preparationRetryable = true;
             preparationFailure = Component.translatable("rsi.error.chunk_unloaded");

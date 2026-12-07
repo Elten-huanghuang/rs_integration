@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -67,7 +69,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
 
     @Override public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                                @Nullable ResourceLocation dim, BlockPos target) {
-        level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(target) || !level.hasChunkAt(target.below(3))) {
             return PreparationResult.retry("压印结构区块尚未加载");
         }
@@ -110,7 +112,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         machineDim = level.dimension().location();
         machineServer = player.server;
         ownerId = player.getUUID();
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                 player, level.dimension(), target).orElse(null));
         if (!stamping.getDisplayInputFluid().getFluids().isEmpty()
                 && (storageEndpoint() == null || !MachineWaterSupply.supportsFluidStorage(storageEndpoint()))) {
@@ -207,7 +209,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         ledger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : required) {
-            ItemStack material = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+            ItemStack material = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                     spec.ingredient(), spec.count(), ledger);
             if (material.isEmpty()) { ledger.rollback(player); return false; }
             materials.add(material.copy());

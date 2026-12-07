@@ -1,0 +1,129 @@
+package com.huanghuang.rsintegration.crafting.recipe;
+
+import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+
+import javax.annotation.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 按实际投入或配方模板重建工作台，用于组装产物和获取余物。 */
+public final class CraftingGridOperations {
+    private CraftingGridOperations() {}
+
+    /** 按实际消耗的物品计算工作台残留物，确保耐久损耗正确生效。 */
+    public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe, ItemStack[] consumed) {
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack remainder : getRecipeRemaindersBySpec(recipe, consumed)) {
+            if (!remainder.isEmpty()) result.add(remainder);
+        }
+        return result;
+    }
+
+    /** 返回与配方材料槽位一一对应的残留物列表。 */
+    public static List<ItemStack> getRecipeRemaindersBySpec(
+            CraftingRecipe recipe, ItemStack[] consumed) {
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
+        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
+            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player p) { return false; }
+        };
+        var container = new TransientCraftingContainer(dummyMenu, 3, 3);
+        int slots = Math.min(specs.size(), 9);
+        for (int i = 0; i < slots; i++) {
+            if (i < consumed.length && consumed[i] != null && !consumed[i].isEmpty()) {
+                container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), consumed[i].copy());
+            } else if (!specs.get(i).isEmpty()) {
+                ItemStack[] items = specs.get(i).ingredient().getItems();
+                if (items.length > 0 && !items[0].isEmpty()) {
+                    container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), items[0].copy());
+                }
+            }
+        }
+        NonNullList<ItemStack> allRemainders = recipe.getRemainingItems(container);
+        List<ItemStack> result = new ArrayList<>(specs.size());
+        for (int i = 0; i < specs.size(); i++) {
+            int slot = CraftingGridLayout.craftingGridSlot(recipe, i);
+            ItemStack remainder = slot >= 0 && slot < allRemainders.size()
+                    ? allRemainders.get(slot) : ItemStack.EMPTY;
+            result.add(remainder == null ? ItemStack.EMPTY : remainder.copy());
+        }
+        return List.copyOf(result);
+    }
+
+    /** 按配方模板物品计算残留物；有实际消耗物品时优先使用带 consumed 的重载。 */
+    public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe) {
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
+        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
+            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player p) { return false; }
+        };
+        var container = new TransientCraftingContainer(dummyMenu, 3, 3);
+        for (int i = 0; i < Math.min(specs.size(), 9); i++) {
+            Ingredient ing = specs.get(i).ingredient();
+            if (!ing.isEmpty()) {
+                ItemStack[] items = ing.getItems();
+                if (items.length > 0 && !items[0].isEmpty()) {
+                    container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), items[0].copy());
+                }
+            }
+        }
+        NonNullList<ItemStack> allRemainders = recipe.getRemainingItems(container);
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack r : allRemainders) {
+            if (!r.isEmpty()) result.add(r.copy());
+        }
+        return result;
+    }
+
+    /** 用实际消耗的物品组装工作台产物，保留依赖输入 NBT 的数据。 */
+    public static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
+                                                    ServerPlayer player) {
+        if (!KubeJsCraftingSemantics.hasRequiredStage(recipe, player)) return ItemStack.EMPTY;
+        return assembleCraftingOutput(recipe, consumed,
+                player.serverLevel().registryAccess(), player.inventoryMenu);
+    }
+
+    public static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
+                                                    RegistryAccess registryAccess) {
+        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
+            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player p) { return false; }
+        };
+        return assembleCraftingOutput(recipe, consumed, registryAccess, dummyMenu);
+    }
+
+    private static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
+                                                     RegistryAccess registryAccess,
+                                                     AbstractContainerMenu menu) {
+        var container = new TransientCraftingContainer(menu, 3, 3);
+        for (int i = 0; i < consumed.length && i < 9; i++) {
+            if (consumed[i] != null && !consumed[i].isEmpty()) {
+                container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), consumed[i].copy());
+            }
+        }
+        return recipe.assemble(container, registryAccess);
+    }
+
+    public static boolean isCraftingRecipeAvailable(CraftingRecipe recipe,
+                                                     @Nullable ServerPlayer player) {
+        return KubeJsCraftingSemantics.hasRequiredStage(recipe, player);
+    }
+
+    public static boolean isFixedCraftingGrid(CraftingRecipe recipe) {
+        Class<?> type = recipe.getClass();
+        return type == ShapedRecipe.class || type == ShapelessRecipe.class
+                || KubeJsCraftingSemantics.isFixedGrid(recipe);
+    }
+}

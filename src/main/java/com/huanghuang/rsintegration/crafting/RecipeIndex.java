@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
@@ -449,7 +450,7 @@ public final class RecipeIndex {
             this.manager = level.getRecipeManager();
             this.revision = CraftPlanningRevision.current();
             this.epoch = epoch;
-            CraftPacketUtils.clearIngredientCache();
+            RecipeIngredients.clearIngredientCache();
             Collection<Recipe<?>> captured = manager.getRecipes();
             recipeCount = captured.size();
             recipes = captured.iterator();
@@ -712,7 +713,7 @@ public final class RecipeIndex {
         }
         List<IngredientSpec> craftingSpecs = null;
         if (!result.isEmpty() && recipe instanceof CraftingRecipe crafting) {
-            craftingSpecs = CraftPacketUtils.extractCraftingIngredientSpecs(crafting);
+            craftingSpecs = RecipeIngredients.extractCraftingIngredientSpecs(crafting);
             if (craftingSpecs.stream().anyMatch(spec -> spec.role() == DemandRole.CATALYST)) {
                 ResourceLocation outputId = ForgeRegistries.ITEMS.getKey(result.getItem());
                 if (outputId != null) catalystOutputIds.add(outputId);

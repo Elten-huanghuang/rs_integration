@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -19,7 +23,6 @@ import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulCraftingTask;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -377,7 +380,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.ledger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
         this.activationExtractedFromPlayer = null;
@@ -487,7 +490,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             for (int i = 0; i < specList.size(); i++) {
                 IngredientSpec spec = specList.get(i);
                 if (spec.isEmpty()) continue;
-                ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                 if (stack.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.one_click_failed"));
@@ -532,14 +535,14 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     /** Extract the activation item, trying RS first then player inventory. Returns null on failure. */
     private ItemStack extractActivation(Ingredient activationIng) {
         if (activationIng == null || activationIng.isEmpty()) return ItemStack.EMPTY;
-        ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+        ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                 player, myDim, myPos, activationIng, 1, ledger);
         if (stack.isEmpty()) {
             RSIntegrationMod.LOGGER.debug("[RSI-Batch-Goety] Activation item not in RS, extracting from player");
             stack = extractActivationFromPlayer(activationIng);
             if (stack.isEmpty()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.missing_activation",
-                        CraftPacketUtils.describeIngredient(activationIng)));
+                        CraftingText.describeIngredient(activationIng)));
                 return null;
             }
             this.activationExtractedFromPlayer = stack.copy();
@@ -614,7 +617,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 templates.add(ItemStack.EMPTY);
                 continue;
             }
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
             if (stack.isEmpty()) {
                 refundActivationToPlayer();
                 ledger.rollback(player);
@@ -700,7 +703,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         int slot = 0;
         for (Ingredient ing : ingredients) {
             if (ing.isEmpty()) continue;
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) {
                 ledger.rollback(player);
                 return false;
@@ -810,7 +813,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         // Keep the chain-selected endpoint.  Re-resolving here would make a
         // BD graph node fail simply because no RS INetwork exists at the altar.
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.activationExtractedFromPlayer = null;
         this.pendingManualActivation = ItemStack.EMPTY;
@@ -869,7 +872,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 activationItem = extractActivationFromPlayer(activationIng);
                 if (activationItem.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.goety.error.missing_activation",
-                            CraftPacketUtils.describeIngredient(activationIng)));
+                            CraftingText.describeIngredient(activationIng)));
                     return false;
                 }
                 this.activationExtractedFromPlayer = activationItem.copy();
@@ -1078,7 +1081,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
                 activationExtractedFromPlayer = null;
                 ItemHandlerHelper.giveItemToPlayer(player, activation);
                 Ingredient activationIng = effectiveActivationIngredient();
-                Component itemName = CraftPacketUtils.describeIngredient(activationIng);
+                Component itemName = CraftingText.describeIngredient(activationIng);
                 CraftChatNotifier.sendSuccess(player, Component.translatable("rsi.goety.manual_ritual_prepared", itemName));
             }
             return;
@@ -1659,7 +1662,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     @SuppressWarnings("unchecked")
     private static List<IngredientSpec> collectIngredients(Object recipe) {
         Recipe<?> r = (Recipe<?>) recipe;
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(r);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(r);
         if (specs != null) return specs;
 
         var ingredients = r.getIngredients();

@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -7,7 +11,6 @@ import java.lang.reflect.Field;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -52,7 +55,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
             return false;
         }
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -107,7 +110,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         if (handler != null) {
             return handler.getIngredients(recipe);
         }
-        return CraftPacketUtils.extractIngredientSpecs(recipe);
+        return RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
@@ -117,7 +120,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         this.usingSharedLedger = false;
         this.craftDone = false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
         if (storageEndpoint() == null && !hasStorageAccess()) return false;
@@ -142,7 +145,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         List<ItemStack> reserved = new ArrayList<>();
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty()) continue;
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                     player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
             if (stack.isEmpty()) return false; // ledger not committed — nothing lost
             reserved.add(stack);
@@ -189,7 +192,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
         this.usingSharedLedger = true;
         if (sharedLedger != null) setStorageEndpoint(sharedLedger.storageEndpoint());
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.craftDone = false;
 
@@ -349,7 +352,7 @@ public final class MalumRunicWorkbenchBatchDelegate extends InstantBatchDelegate
     private void returnStrayItem(ItemStack stack) {
         if (stack.isEmpty()) return;
         if (storageEndpoint() == null && storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         if (storageEndpoint() != null || storageEndpoint() != null) {
             ItemStack leftover = insertIntoStorage(player, stack, false);

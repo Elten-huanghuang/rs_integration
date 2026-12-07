@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
@@ -169,10 +170,10 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
                         OutputProbability.probabilistic(0.35, 16, "egg"), false, null)));
         try (MockedStatic<ModRecipeHandlers> handlers = mockStatic(ModRecipeHandlers.class);
              MockedStatic<RecipeIndex> index = mockStatic(RecipeIndex.class);
-             MockedStatic<CraftPacketUtils> packets = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
+             MockedStatic<RecipeIngredients> packets = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
             handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
                     .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-            packets.when(() -> CraftPacketUtils.extractIngredientSpecs(recipe))
+            packets.when(() -> RecipeIngredients.extractIngredientSpecs(recipe))
                     .thenReturn(List.of(new IngredientSpec(Ingredient.of(Items.PAPER), 1)));
             index.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
             ResolutionContext context = new ResolutionContext(level, Map.of(),

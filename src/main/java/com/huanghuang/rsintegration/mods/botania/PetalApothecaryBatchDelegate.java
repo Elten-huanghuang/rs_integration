@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.botania;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -28,7 +28,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 public final class PetalApothecaryBatchDelegate extends AbstractBatchDelegate {
  private ServerLevel level; private BlockPos pos; private PetalApothecaryRecipe recipe; private ItemStack expected=ItemStack.EMPTY; private boolean started; private long startTick; private Set<UUID> entitiesBefore=Set.of();
- @Override public boolean validateAndInit(@Nonnull ServerPlayer p,@Nonnull ResourceLocation id,ResourceLocation dim,@Nonnull BlockPos at){pos=at;machineDim=dim;machineServer=p.getServer();level=dim==null?p.serverLevel():p.getServer().getLevel(ResourceKey.create(Registries.DIMENSION,dim));if(level==null||!(level.getBlockEntity(pos) instanceof PetalApothecaryBlockEntity))return false;var r=level.getRecipeManager().byKey(id).orElse(null);if(!(r instanceof PetalApothecaryRecipe rr))return false;recipe=rr;expected=rr.getResultItem(level.registryAccess()).copy();if(storageEndpoint()==null)setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(p,level.dimension(),pos).orElse(null));return hasStorageAccess()&&!expected.isEmpty();}
+ @Override public boolean validateAndInit(@Nonnull ServerPlayer p,@Nonnull ResourceLocation id,ResourceLocation dim,@Nonnull BlockPos at){pos=at;machineDim=dim;machineServer=p.getServer();level=dim==null?p.serverLevel():p.getServer().getLevel(ResourceKey.create(Registries.DIMENSION,dim));if(level==null||!(level.getBlockEntity(pos) instanceof PetalApothecaryBlockEntity))return false;var r=level.getRecipeManager().byKey(id).orElse(null);if(!(r instanceof PetalApothecaryRecipe rr))return false;recipe=rr;expected=rr.getResultItem(level.registryAccess()).copy();if(storageEndpoint()==null)setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(p,level.dimension(),pos).orElse(null));return hasStorageAccess()&&!expected.isEmpty();}
  @Override
  public MaterialPlan materialPlan() {
      return MaterialPlan.graphSlots(recipeSlots());

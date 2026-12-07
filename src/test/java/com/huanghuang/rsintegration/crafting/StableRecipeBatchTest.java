@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
@@ -626,9 +627,9 @@ class StableRecipeBatchTest extends BootstrapTest {
                 fixture.player(), "fallback", new ItemStack(Items.COBBLESTONE, 27));
         List<ItemStack> inventory = new ArrayList<>();
 
-        try (var endpointCandidates = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS);
+        try (var endpointCandidates = mockStatic(CraftEndpointSelection.class, CALLS_REAL_METHODS);
              ExtractionLedger ledger = ExtractionLedger.external()) {
-            endpointCandidates.when(() -> CraftPacketUtils.resolveEndpointCandidatesForCraft(
+            endpointCandidates.when(() -> CraftEndpointSelection.resolveEndpointCandidatesForCraft(
                     fixture.player(), null, null)).thenReturn(List.of(preferred, fallback));
             ledger.setStorageEndpoint(preferred);
 

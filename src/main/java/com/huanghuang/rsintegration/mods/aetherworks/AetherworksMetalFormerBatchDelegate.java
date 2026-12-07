@@ -1,8 +1,10 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -48,7 +50,7 @@ public final class AetherworksMetalFormerBatchDelegate extends AbstractBatchDele
 
     @Override public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                                @Nullable ResourceLocation dim, BlockPos target) {
-        level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(target)) {
             return PreparationResult.retry("金属成型台区块尚未加载");
         }
@@ -81,7 +83,7 @@ public final class AetherworksMetalFormerBatchDelegate extends AbstractBatchDele
         expected = output.copy();
         machineDim = level.dimension().location();
         machineServer = player.server;
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                 player, level.dimension(), target).orElse(null));
         if (!MachineWaterSupply.supportsFluidStorage(storageEndpoint())) {
             return PreparationResult.fatal("金属成型流体材料需要 RS 或 BD 流体存储",
@@ -148,7 +150,7 @@ public final class AetherworksMetalFormerBatchDelegate extends AbstractBatchDele
         ledger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : required) {
-            ItemStack material = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+            ItemStack material = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                     spec.ingredient(), spec.count(), ledger);
             if (material.isEmpty()) { ledger.rollback(player); return false; }
             materials.add(material.copy());

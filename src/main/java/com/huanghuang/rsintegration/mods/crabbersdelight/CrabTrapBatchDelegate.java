@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.mods.crabbersdelight;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -51,7 +53,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -95,13 +97,13 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
 
         List<ItemStack> materials = new ArrayList<>();
         try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null && !hasStorageAccess()) return false;
             ledger.setStorageEndpoint(storageEndpoint());
 
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
-                ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                 if (reserved.isEmpty()) {
                     return false;

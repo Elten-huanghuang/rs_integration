@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import java.lang.reflect.Field;
@@ -7,7 +8,6 @@ import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -279,7 +279,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
     @SuppressWarnings("unchecked")
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         // WR uses the standard extractIngredients probe chain
-        List<Ingredient> ingredients = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (ingredients == null || ingredients.isEmpty()) return null;
         List<IngredientSpec> specs = new ArrayList<>();
         for (Ingredient ing : ingredients) {

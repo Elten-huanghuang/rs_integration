@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -74,10 +75,10 @@ class CandidateEngineTest extends BootstrapTest {
                 .thenReturn(List.of(new IngredientSpec(ore, 1)));
         try (var handlers = mockStatic(ModRecipeHandlers.class);
              var index = mockStatic(RecipeIndex.class);
-             var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
+             var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
             handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
                     .thenReturn(new ItemStack(Items.IRON_INGOT));
-            utils.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
+            utils.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.copyOf(current));
             handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
                     .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)),
@@ -122,11 +123,11 @@ class CandidateEngineTest extends BootstrapTest {
         RSIntegrationConfig.SERVER_SPEC.setConfig(config);
         try (var handlers = mockStatic(ModRecipeHandlers.class);
              var index = mockStatic(RecipeIndex.class);
-             var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
+             var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
             handlers.when(() -> ModRecipeHandlers.claimFor(recipe)).thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
             handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
                     .thenReturn(new ItemStack(Items.IRON_INGOT));
-            utils.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
+            utils.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.of(new IngredientSpec(catalyst, 1, DemandRole.CATALYST)));
             var ctx = new ResolutionContext(level, Map.of(Items.IRON_INGOT, List.of(entry)),
                     List.of(new ItemStack(Items.BLAZE_ROD)), null);

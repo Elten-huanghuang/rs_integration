@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -315,9 +315,9 @@ public final class FoodOrderListService {
                 specs = CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                         recipe, target, available, player.serverLevel(), CrockPotRecipeHandler.INPUT_SLOT_COUNT));
             } else if (recipe instanceof CraftingRecipe craftingRecipe) {
-                specs = CraftPacketUtils.extractCraftingIngredientSpecs(craftingRecipe);
+                specs = RecipeIngredients.extractCraftingIngredientSpecs(craftingRecipe);
             } else {
-                specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+                specs = RecipeIngredients.extractIngredientSpecs(recipe);
             }
             if (crockCategory && (specs == null || specs.isEmpty())) {
                 return new Evaluation(FoodOrderKind.MISSING, List.of());
@@ -326,7 +326,7 @@ public final class FoodOrderListService {
                     || specs.stream().allMatch(IngredientSpec::isEmpty)) {
                 return new Evaluation(FoodOrderKind.NORECIPE, List.of());
             }
-            List<IngredientSpec> contextual = CraftPacketUtils
+            List<IngredientSpec> contextual = RecipeIngredients
                     .applyPlanningIngredientContext(recipe, player, specs);
             if (contextual != null && !contextual.isEmpty()) {
                 specs = contextual;

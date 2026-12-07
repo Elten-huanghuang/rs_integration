@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.mods.wizardsreborn.WRIngredientPolicy;
 import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.util.Reflect;
@@ -16,7 +18,6 @@ import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
@@ -102,7 +103,7 @@ public final class RSInventoryTransferPacket {
             return;
         }
 
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         RSIntegrationMod.LOGGER.debug("[RSI-InvTransfer] Recipe {} → {} ingredient specs",
                 recipeId, specs != null ? specs.size() : 0);
         if (specs != null) {
@@ -225,7 +226,7 @@ public final class RSInventoryTransferPacket {
 
     /**
      * Strip crystal items from ingredient specs for WR recipes.
-     * Uses the same class-based detection as {@link CraftPacketUtils#filterWRCrystal}
+     * Uses the same class-based detection as {@link WRIngredientPolicy#filterWRCrystal}
      * but operates on the spec list directly, serving as a safety net at the
      * transfer boundary.
      */

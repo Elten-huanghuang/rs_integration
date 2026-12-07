@@ -1,9 +1,12 @@
 package com.huanghuang.rsintegration.mods.common;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -58,7 +61,7 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         Recipe<?> found = resolved == null ? null : resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (resolved == null || found == null || !found.getClass().getName().equals(recipeClass)
                 || !isMachine(resolved, pos)) return false;
@@ -88,7 +91,7 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
     }
 
     List<IngredientSpec> recipeSlots() {
-        return recipe == null ? null : CraftPacketUtils.extractIngredientSpecs(recipe);
+        return recipe == null ? null : RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override public BatchConcurrencyCapabilities concurrencyCapabilities() {
@@ -102,12 +105,12 @@ public abstract class ReflectiveMenuBatchDelegate extends InstantBatchDelegate {
         this.ledger = privateLedger;
         this.usingSharedLedger = false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         }
         privateLedger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>(specs.size());
         for (IngredientSpec spec : specs) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, dimension, pos,
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
                     spec.ingredient(), spec.count(), privateLedger);
             if (stack.isEmpty()) { privateLedger.close(); return false; }
             materials.add(stack.copy());

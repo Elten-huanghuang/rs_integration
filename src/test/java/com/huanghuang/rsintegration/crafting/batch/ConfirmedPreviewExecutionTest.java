@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
@@ -169,7 +169,7 @@ class ConfirmedPreviewExecutionTest extends BootstrapTest {
 
         try (var recipes = mockStatic(CraftRecipeResolver.class);
              var machineSupport = mockStatic(CraftMachineBindingSupport.class);
-             var materials = mockStatic(CraftPacketUtils.class);
+             var materials = mockStatic(RecipeIngredients.class);
              var bindings = mockStatic(AltarBindingRegistry.class);
              var goety = mockStatic(GoetyBatchDelegate.class);
              var restock = mockStatic(StorageRestockSupport.class);
@@ -181,8 +181,8 @@ class ConfirmedPreviewExecutionTest extends BootstrapTest {
                     fixture.player, recipe, null, null)).thenReturn(type);
             machineSupport.when(() -> CraftMachineBindingSupport.hasBindingForExecutionType(
                     fixture.player, recipe, type)).thenReturn(true);
-            materials.when(() -> CraftPacketUtils.extractIngredientSpecs(recipe)).thenReturn(List.of(input));
-            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
+            materials.when(() -> RecipeIngredients.extractIngredientSpecs(recipe)).thenReturn(List.of(input));
+            materials.when(() -> RecipeIngredients.applyPlanningIngredientContext(
                     recipe, fixture.player, List.of(input), false)).thenReturn(List.of(input));
             bindings.when(() -> AltarBindingRegistry.getBoundMachinesForRecipe(
                     fixture.player, type, fixture.recipe)).thenReturn(List.of(altar));

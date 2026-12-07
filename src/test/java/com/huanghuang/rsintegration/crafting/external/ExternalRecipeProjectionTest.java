@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.external;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.ResourceMatchMode;
@@ -20,7 +21,6 @@ import com.huanghuang.rsintegration.api.recipe.RecipeFlags;
 import com.huanghuang.rsintegration.api.recipe.RecipeInspectionResult;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -135,7 +135,7 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
                 .ingredients(view).get(0);
 
         assertEquals("CONSUMED", fuel.consumption().kind().name());
-        assertEquals(11, CraftPacketUtils.requiredCount(fuel, 11));
+        assertEquals(11, RecipeConsumption.requiredCount(fuel, 11));
     }
 
     @Test

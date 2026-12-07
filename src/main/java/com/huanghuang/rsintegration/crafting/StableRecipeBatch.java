@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
@@ -163,8 +167,8 @@ final class StableRecipeBatch {
         if (!trustedCrafting && !trustedInstantRecipe) return null;
 
         List<IngredientSpec> specs = recipe instanceof CraftingRecipe craftingRecipe
-                ? CraftPacketUtils.extractCraftingIngredientSpecs(craftingRecipe)
-                : CraftPacketUtils.extractIngredientSpecs(recipe);
+                ? RecipeIngredients.extractCraftingIngredientSpecs(craftingRecipe)
+                : RecipeIngredients.extractIngredientSpecs(recipe);
         if (specs == null || specs.isEmpty()) return null;
         try {
             specs = MaterialLocks.narrowSpecs(step.recipeId(), specs, materialLocks);
@@ -192,7 +196,7 @@ final class StableRecipeBatch {
             if (candidates.isEmpty()) return null;
             ItemStack sample = candidates.get(0);
             samples.add(sample);
-            int perCraft = CraftPacketUtils.requiredCount(spec, 1);
+            int perCraft = RecipeConsumption.requiredCount(spec, 1);
             if (perCraft <= 0) return null;
             slots.add(new SlotRequirement(spec, perCraft));
         }
@@ -204,11 +208,11 @@ final class StableRecipeBatch {
             for (int index = 0; index < sampleGrid.length; index++) {
                 sampleGrid[index] = samples.get(index);
             }
-            for (ItemStack remainder : CraftPacketUtils.getRecipeRemaindersBySpec(
+            for (ItemStack remainder : CraftingGridOperations.getRecipeRemaindersBySpec(
                     craftingRecipe, sampleGrid)) {
                 if (!remainder.isEmpty()) return null;
             }
-            output = CraftPacketUtils.assembleCraftingOutput(
+            output = CraftingGridOperations.assembleCraftingOutput(
                     craftingRecipe, sampleGrid, level.registryAccess());
         } else {
             output = ModRecipeHandlers.tryGetResultItem(recipe, level.registryAccess());
@@ -342,7 +346,7 @@ final class StableRecipeBatch {
         if (current != null) endpoints.add(current);
         try {
             for (CraftStorageEndpoint candidate :
-                    CraftPacketUtils.resolveEndpointCandidatesForCraft(player, null, null)) {
+                    CraftEndpointSelection.resolveEndpointCandidatesForCraft(player, null, null)) {
                 boolean duplicate = endpoints.stream()
                         .anyMatch(existing -> sameEndpoint(existing, candidate));
                 if (!duplicate) endpoints.add(candidate);

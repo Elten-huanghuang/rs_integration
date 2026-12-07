@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.botania;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -68,7 +68,7 @@ public final class PureDaisyBlockConversionDelegate extends AbstractBatchDelegat
         expected = new ItemStack(recipe.getOutputState().getBlock());
         // The chain may already have selected a non-RS backend.
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         }
         targets.clear();
         Arrays.stream(OFFSETS).map(pos::offset).filter(level::isEmptyBlock).forEach(targets::add);

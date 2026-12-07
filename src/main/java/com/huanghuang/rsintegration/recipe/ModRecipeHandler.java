@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.recipe;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -28,7 +28,7 @@ import java.util.List;
  * Per-mod recipe handler — encapsulates ingredient extraction, result retrieval,
  * and secondary output discovery for a specific mod's recipe patterns.
  *
- * <p>Replaces the scattered probe methods in {@code CraftPacketUtils} and
+ * <p>Replaces legacy reflection fallback and
  * {@code ModRecipeIndex} with a single extension point per mod.</p>
  */
 public interface ModRecipeHandler {
@@ -127,7 +127,7 @@ public interface ModRecipeHandler {
     default int requiredIngredientCount(@Nonnull Recipe<?> recipe,
                                         @Nonnull IngredientSpec spec,
                                         int inputIndex, int executions) {
-        return CraftPacketUtils.requiredCount(spec, executions);
+        return RecipeConsumption.requiredCount(spec, executions);
     }
 
     default long requiredIngredientCountLong(@Nonnull Recipe<?> recipe,
@@ -136,7 +136,7 @@ public interface ModRecipeHandler {
         if (executions <= Integer.MAX_VALUE) {
             return requiredIngredientCount(recipe, spec, inputIndex, (int) executions);
         }
-        return CraftPacketUtils.requiredCount(spec, executions);
+        return RecipeConsumption.requiredCount(spec, executions);
     }
 
     /** Secondary/byproduct outputs. Default empty — most mods don't have them. */

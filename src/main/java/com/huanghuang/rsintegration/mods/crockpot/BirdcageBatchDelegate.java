@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -85,7 +87,7 @@ public final class BirdcageBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null || !resolved.hasChunkAt(pos)) return false;
         Recipe<?> found = resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (found == null) found = BirdcageEggCatalog.resolve(resolved, recipeId);
@@ -104,7 +106,7 @@ public final class BirdcageBatchDelegate extends AbstractBatchDelegate {
         this.outputReadyAt = Long.MAX_VALUE;
         this.started = false;
         this.noOutputExpected = false;
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         return true;
     }
 
@@ -126,7 +128,7 @@ public final class BirdcageBatchDelegate extends AbstractBatchDelegate {
         ledger.setStorageEndpoint(storageEndpoint());
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || specs.size() != 1) return false;
-        ItemStack input = CraftPacketUtils.ensureMaterialAvailable(
+        ItemStack input = MaterialAccess.ensureMaterialAvailable(
                 player, dimension, pos, specs.get(0).ingredient(), 1, ledger);
         if (input.isEmpty() || !ledger.commitToEndpoint(storageEndpoint(), player)) return false;
         if (!feed(player, input.copyWithCount(1))) {

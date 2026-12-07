@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -34,9 +35,9 @@ public final class CraftIngredientPlanMath {
     private CraftIngredientPlanMath() {}
 
     static List<IngredientSpec> extractPlanIngredientSpecs(CraftingRecipe recipe) {
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         return specs == null || specs.isEmpty()
-                ? CraftPacketUtils.extractCraftingIngredientSpecs(recipe)
+                ? RecipeIngredients.extractCraftingIngredientSpecs(recipe)
                 : specs;
     }
 
@@ -46,7 +47,7 @@ public final class CraftIngredientPlanMath {
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty()) continue;
             scaled.add(ScaledIngredientSpec.of(spec,
-                    CraftPacketUtils.requiredCount(spec, executions)));
+                    RecipeConsumption.requiredCount(spec, executions)));
         }
         return List.copyOf(scaled);
     }
@@ -85,7 +86,7 @@ public final class CraftIngredientPlanMath {
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty()) continue;
             ScaledIngredientSpec terminalSpec = scaled.get(scaledIndex++);
-            long ordinaryCount = CraftPacketUtils.requiredCount(spec, executions);
+            long ordinaryCount = RecipeConsumption.requiredCount(spec, executions);
             long handlerCount = handler.requiredIngredientCountLong(
                     recipe, spec, inputIndex++, executions);
             adjusted.add(handlerCount == ordinaryCount

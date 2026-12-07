@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.eidolon;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -13,7 +16,6 @@ import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
 import java.util.Arrays;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.EidolonReflection;
@@ -93,7 +95,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
     @Override
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) return PreparationResult.fatal("machine dimension unavailable");
 
         Recipe<?> candidate = level.getRecipeManager().byKey(recipeId).orElse(null);
@@ -126,7 +128,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -276,7 +278,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         this.player = player;
         this.ledger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
 
@@ -345,7 +347,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
                 List<ItemStack> stepItems = new ArrayList<>();
                 for (Ingredient ing : si.ingredients) {
                     if (ing.isEmpty()) continue;
-                    ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
                     if (stack.isEmpty()) return false;
                     stepItems.add(stack);
                 }
@@ -449,7 +451,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             }
         }
         for (Ingredient ing : allIngs) {
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) return false;
             extracted.add(taken);
         }
@@ -501,7 +503,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
         }
         List<ItemStack> materials = new ArrayList<>(required.size());
         for (IngredientSpec spec : required) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                     player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
             if (stack.isEmpty()) return false;
             materials.add(stack);
@@ -1356,7 +1358,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
             // If crucible is bound, check current state
             if (dim != null && pos != null) {
                 try {
-                    ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                    ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                     if (level != null && level.isLoaded(pos)) {
                         BlockEntity be = level.getBlockEntity(pos);
                         if (be != null && EidolonReflection.crucibleTileEntityClass.isInstance(be)) {
@@ -1397,7 +1399,7 @@ public final class EidolonBatchDelegate extends InstantBatchDelegate {
 
             if (dim != null && pos != null) {
                 try {
-                    ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                    ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                     if (level != null && level.isLoaded(pos)) {
                         BlockEntity be = level.getBlockEntity(pos);
                         if (be != null && EidolonReflection.brazierTileEntityClass != null

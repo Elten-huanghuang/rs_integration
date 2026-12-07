@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -17,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
@@ -98,7 +101,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         this.bufferedOperations = 1;
         this.validationFailureDetail = "Malum altar validation did not accept the operation";
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -233,7 +236,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.ledger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
 
@@ -271,7 +274,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         int emptyPedestalCount = countEmptyPedestalSlots(pedestals);
 
         Object inputObj = getField(recipe, "input");
-        int centerCount = CraftPacketUtils.readIngredientCount(inputObj, 1);
+        int centerCount = LodestoneRecipeInputs.readIngredientCount(inputObj, 1);
 
         List<?> extraItems = (List<?>) getField(recipe, "extraItems");
         List<?> spirits = (List<?>) getField(recipe, "spirits");
@@ -291,7 +294,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             if (inputObj != null) {
                 Ingredient centerIng = (Ingredient) getField(inputObj, "ingredient");
                 if (centerIng != null) {
-                    ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, centerIng, centerCount, ledger);
+                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, centerIng, centerCount, ledger);
                     if (stack.isEmpty()) break extraction;
                     setIHandlerSlot(invMain, 0, stack);
                 }
@@ -303,8 +306,8 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                     Object eItem = extraItems.get(i);
                     Ingredient ing = (Ingredient) getField(eItem, "ingredient");
                     if (ing == null) continue;
-                    int itemCount = CraftPacketUtils.readIngredientCount(eItem, 1);
-                    ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, itemCount, ledger);
+                    int itemCount = LodestoneRecipeInputs.readIngredientCount(eItem, 1);
+                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, itemCount, ledger);
                     if (stack.isEmpty()) break extraction;
                     pedIdx = placeAcrossPedestals(pedestals, pedIdx, stack);
                 }
@@ -313,14 +316,14 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             if (spirits != null) {
                 for (int i = 0; i < spiritCount; i++) {
                     Object swc = spirits.get(i);
-                    int sCount = CraftPacketUtils.readIngredientCount(swc, 1);
+                    int sCount = LodestoneRecipeInputs.readIngredientCount(swc, 1);
                     Optional<Object> itemOpt = Reflect.invoke(swc, "getItem");
                     if (itemOpt.isEmpty() || !(itemOpt.get() instanceof Item)) {
                         break extraction;
                     }
                     Item spiritItem = (Item) itemOpt.get();
                     Ingredient spiritIng = Ingredient.of(spiritItem);
-                    ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, spiritIng, sCount, ledger);
+                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, spiritIng, sCount, ledger);
                     if (stack.isEmpty()) break extraction;
                     setIHandlerSlot(invSpirit, i, stack);
                 }
@@ -387,7 +390,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
     List<IngredientSpec> recipeSlots() {
         if (recipe == null) return null;
-        return CraftPacketUtils.extractIngredientSpecs(recipe);
+        return RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
@@ -1386,7 +1389,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         // If altar is bound, check actual spirit inventory
         if (dim != null && pos != null && MalumReflection.spiritAltarBEClass != null) {
             try {
-                ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 if (level != null && level.isLoaded(pos)) {
                     BlockEntity be = level.getBlockEntity(pos);
                     if (be != null && MalumReflection.spiritAltarBEClass.isInstance(be)) {
@@ -1423,7 +1426,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             List<?> extraItems = (List<?>) getField(recipe, "extraItems");
             int needed = requiredPedestalSlotsStatic(extraItems);
             if (needed <= 0) return;
-            ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
             if (level == null || !level.isLoaded(pos)) return;
             List<?> pedestals = (List<?>) MalumReflection.altarCraftingHelperClass
                     .getMethod("capturePedestals", Level.class, BlockPos.class)

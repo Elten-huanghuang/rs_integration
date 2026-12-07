@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
@@ -17,7 +23,6 @@ import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
 import com.huanghuang.rsintegration.crafting.PlanningCallbackException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -190,10 +195,10 @@ final class CraftPlanningApplicationService {
                                     player.serverLevel(), node.recipeId());
                             if (recipe == null) return null;
                             List<IngredientSpec> declared =
-                                    CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe);
+                                    RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe);
                             if (declared == null || declared.isEmpty()) return null;
                             List<IngredientSpec> current =
-                                    CraftPacketUtils.applyPlanningIngredientContext(
+                                    RecipeIngredients.applyPlanningIngredientContext(
                                             recipe, player, declared,
                                             inferMode && node.recipeId().equals(targetRecipeId));
                             if (current == null || current.equals(declared)) return null;
@@ -340,7 +345,7 @@ final class CraftPlanningApplicationService {
                 && entry.snapshot().preferences().ingredientChoices().isEmpty()) {
             refreshed = GoetyInitialMaterials.refresh(graph, modType != null && ModIds.GOETY.equals(modType.id()),
                     player, () -> storageReference == null
-                            ? CraftPacketUtils.resolveEndpointForCraft(player, levelKey, lookupPos).orElse(null)
+                            ? CraftEndpointSelection.resolveEndpointForCraft(player, levelKey, lookupPos).orElse(null)
                             : CraftStorageEndpoints.resolve(storageReference, player).orElse(null));
         }
         var state = PlanningStateValidator.executionState(player, entry.snapshot(),
@@ -554,7 +559,7 @@ final class CraftPlanningApplicationService {
             ImmutableRecipeGraph.IngredientRef unresolved) {
         if (unresolved.alternatives().isEmpty()) return;
         ImmutableRecipeGraph.MaterialRef material = unresolved.alternatives().get(0);
-        missing.add(CraftPacketUtils.missingMaterialKey(material.itemId()));
+        missing.add(CraftingText.missingMaterialKey(material.itemId()));
     }
 
     static boolean hasSelectedCraftingPlanner(boolean pure, boolean directTerminal,
@@ -990,7 +995,7 @@ final class CraftPlanningApplicationService {
             return;
         }
         if (recipe instanceof CraftingRecipe craftingRecipe
-                && !CraftPacketUtils.isCraftingRecipeAvailable(craftingRecipe, player)) {
+                && !CraftingGridOperations.isCraftingRecipeAvailable(craftingRecipe, player)) {
             sink.error(PlanOutcome.NO_RECIPE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.RECIPE_STAGE_MISSING));
             return;
@@ -1180,8 +1185,8 @@ final class CraftPlanningApplicationService {
             recipeSpecs = CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
                     recipe, extractedSpecs, targetOutput, repeatCount);
         } else {
-            List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
-            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs, inferMode);
+            List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
+            specs = RecipeIngredients.applyPlanningIngredientContext(recipe, player, specs, inferMode);
             if (recipeModType != null && ModIds.ID_MD_COPPER_POT.equals(recipeModType.id())) {
                 specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                         specs, recipe, player.serverLevel().registryAccess());
@@ -1193,7 +1198,7 @@ final class CraftPlanningApplicationService {
                     sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(storageContext.failure()));
                     return;
                 }
-                var level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                var level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 specs = CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                         MaterialAccess.EXTERNAL, recipe, clickedOutput, storageContext.endpoint(), player, level, CrockPotInventory.planningSlots(level, pos)));
                 if (specs == null || specs.isEmpty()) {
@@ -1764,7 +1769,7 @@ final class CraftPlanningApplicationService {
         } else if (selectedPureResolver) {
             if (timedOutMissingRoute) {
                 if (precomputedPlan.missing().isEmpty()) {
-                    missing.add(CraftPacketUtils.missingMaterialKey(
+                    missing.add(CraftingText.missingMaterialKey(
                             demandTree.unresolved().itemId()));
                 } else {
                     for (var unresolved : precomputedPlan.missing()) {
@@ -2022,8 +2027,8 @@ final class CraftPlanningApplicationService {
                 // Multi-block recipe: use extractIngredientSpecs to preserve
                 // per-ingredient counts (extractIngredients drops counts and
                 // returns empty for wrappers like FaRitualWrapper).
-                List<IngredientSpec> modSpecs = CraftPacketUtils.extractIngredientSpecs(stepRecipe);
-                modSpecs = CraftPacketUtils.applyPlanningIngredientContext(stepRecipe, player, modSpecs);
+                List<IngredientSpec> modSpecs = RecipeIngredients.extractIngredientSpecs(stepRecipe);
+                modSpecs = RecipeIngredients.applyPlanningIngredientContext(stepRecipe, player, modSpecs);
                 if (stepRecipe instanceof SmithingTransformRecipe smithing && mergedRs != null) {
                     modSpecs = SmithingRecipeHandler.requireDemandedOutputTag(
                             smithing, modSpecs, mergedRs.syntheticOutput());
@@ -2223,8 +2228,8 @@ final class CraftPlanningApplicationService {
             } else {
                 // Mod recipe: linear layout — re-read specs for per-ingredient counts
                 // (displayIngredients is no longer unrolled per-unit).
-                List<IngredientSpec> targetSpecs = CraftPacketUtils.extractIngredientSpecs(recipe);
-                targetSpecs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, targetSpecs, inferMode);
+                List<IngredientSpec> targetSpecs = RecipeIngredients.extractIngredientSpecs(recipe);
+                targetSpecs = RecipeIngredients.applyPlanningIngredientContext(recipe, player, targetSpecs, inferMode);
                 targetSpecs = MaterialLocks.narrowSpecs(recipeId, targetSpecs, materialLocks);
                 if (targetSpecs != null
                         && recipe instanceof SmithingTransformRecipe smithingRecipe
@@ -2406,9 +2411,9 @@ final class CraftPlanningApplicationService {
             Recipe<?> stepRecipe = CraftRecipeResolver.resolve(player.serverLevel(), step.recipeId());
             if (stepRecipe == null) continue;
             List<IngredientSpec> specs = stepRecipe instanceof CraftingRecipe craftingRecipe
-                    ? CraftPacketUtils.extractCraftingIngredientSpecs(craftingRecipe)
-                    : CraftPacketUtils.extractIngredientSpecs(stepRecipe);
-            specs = CraftPacketUtils.applyPlanningIngredientContext(stepRecipe, player, specs);
+                    ? RecipeIngredients.extractCraftingIngredientSpecs(craftingRecipe)
+                    : RecipeIngredients.extractIngredientSpecs(stepRecipe);
+            specs = RecipeIngredients.applyPlanningIngredientContext(stepRecipe, player, specs);
             if (specs != null) {
                 ModRecipeHandler stepHandler = ModRecipeHandlers.claimFor(stepRecipe).winner();
                 int stepInputIndex = 0;
@@ -2419,7 +2424,7 @@ final class CraftPlanningApplicationService {
                         long required = stepHandler != null
                                 ? stepHandler.requiredIngredientCountLong(
                                         stepRecipe, spec, stepInputIndex, step.batches())
-                                : CraftPacketUtils.requiredCount(spec, step.batches());
+                                : RecipeConsumption.requiredCount(spec, step.batches());
                         neededCounts.merge(matched.getItem(),
                                 required, SaturatingLongMath::signedAdd);
                         itemSource.putIfAbsent(matched.getItem(), spec.ingredient());
@@ -2526,7 +2531,7 @@ final class CraftPlanningApplicationService {
         if (planGraphView == null && !directTerminalPlan && ModIds.CROCKPOT.equals(recipeModTypeId)
                 && ModList.get().isLoaded(ModIds.CROCKPOT)) {
             CrockPotFuelPolicy.addPreviewMaterials(available, itemSource, neededCounts,
-                    CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount));
+                    RecipeConsumption.estimatedFuelBurnUnits(recipe, repeatCount));
         }
         PlanMaterialBill.Result materialBill = PlanMaterialBill.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,

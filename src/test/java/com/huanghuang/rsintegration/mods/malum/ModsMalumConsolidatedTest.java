@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
@@ -59,7 +59,7 @@ class ModsMalumConsolidatedTest {
 
             assertEquals(DemandRole.DURABILITY, consumption.demandRole());
             assertEquals(2,
-                    CraftPacketUtils.requiredCount(new IngredientSpec(input, 1, consumption), 2));
+                    RecipeConsumption.requiredCount(new IngredientSpec(input, 1, consumption), 2));
         }
 
         @Test
@@ -78,7 +78,7 @@ class ModsMalumConsolidatedTest {
 
             assertEquals(DemandRole.DURABILITY, consumption.demandRole());
             assertEquals(1,
-                    CraftPacketUtils.requiredCount(new IngredientSpec(input, 1, consumption), 3));
+                    RecipeConsumption.requiredCount(new IngredientSpec(input, 1, consumption), 3));
         }
 
         @Test

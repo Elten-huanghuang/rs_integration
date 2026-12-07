@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.vanilla.brewing;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
@@ -49,7 +50,7 @@ public final class BrewingStandBatchDelegate extends AbstractBatchDelegate {
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         this.pos = pos;
-        this.level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        this.level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         this.recipe = VanillaBrewingCatalog.byId(recipeId);
         this.placed = false;
         resetObservation();
@@ -78,7 +79,7 @@ public final class BrewingStandBatchDelegate extends AbstractBatchDelegate {
         if (recipe == null || stand == null) return false;
         this.ledger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         }
         if (storageEndpoint() == null && !hasStorageAccess()) return false;
         ledger.setStorageEndpoint(storageEndpoint());

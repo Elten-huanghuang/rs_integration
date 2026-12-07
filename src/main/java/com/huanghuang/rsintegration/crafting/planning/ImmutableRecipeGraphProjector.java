@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -152,7 +152,7 @@ public final class ImmutableRecipeGraphProjector {
     @Nullable
     public static RecipeNode projectCraftingRecipe(CraftingRecipe recipe, ItemStack output) {
         return projectCraftingRecipe(recipe, output,
-                CraftPacketUtils.extractCraftingIngredientSpecs(recipe));
+                RecipeIngredients.extractCraftingIngredientSpecs(recipe));
     }
 
     @Nullable

@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.wishingfountain;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -101,7 +102,7 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (!hasStorageAccess()) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, level.dimension(), pos).orElse(null));
         }
         if (!hasStorageAccess()) {
@@ -150,7 +151,7 @@ public final class WishingFountainBatchDelegate extends AbstractBatchDelegate {
         if (specs == null || specs.isEmpty()) return List.of();
         List<ItemStack> materials = new ArrayList<>(specs.size());
         for (IngredientSpec spec : specs) {
-            ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                     player, level.dimension(), pos, spec.ingredient(), spec.count(), targetLedger);
             if (reserved.isEmpty()) return List.of();
             materials.add(reserved);

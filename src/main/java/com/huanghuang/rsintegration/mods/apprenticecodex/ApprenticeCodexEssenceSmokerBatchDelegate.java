@@ -1,10 +1,13 @@
 package com.huanghuang.rsintegration.mods.apprenticecodex;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -52,7 +55,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         Recipe<?> found = resolved == null ? null : resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (resolved == null || found == null
                 || !found.getClass().getName().equals(ApprenticeCodexRSModule.ESSENCE_RECIPE)
@@ -80,7 +83,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         if (recipe == null) return null;
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return handler != null ? handler.getIngredients(recipe)
-                : CraftPacketUtils.extractIngredientSpecs(recipe);
+                : RecipeIngredients.extractIngredientSpecs(recipe);
     }
     @Override public BatchConcurrencyCapabilities concurrencyCapabilities() {
         return BatchConcurrencyCapabilities.delegateResult();
@@ -180,12 +183,12 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         this.ledger = privateLedger;
         this.usingSharedLedger = false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         }
         privateLedger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>(2);
         for (IngredientSpec spec : specs) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, dimension, pos,
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
                     spec.ingredient(), spec.count(), privateLedger);
             if (stack.isEmpty()) { privateLedger.close(); return false; }
             materials.add(stack.copy());

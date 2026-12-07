@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
@@ -108,7 +110,7 @@ final class HybridBranchPlanning {
         return entry.modType() == ModType.GENERIC
                 && (entry.recipe() instanceof ShapedRecipe || entry.recipe() instanceof ShapelessRecipe)
                 && fixedGrids.computeIfAbsent(entry.recipe(), recipe ->
-                        CraftPacketUtils.isFixedCraftingGrid((CraftingRecipe) recipe));
+                        CraftingGridOperations.isFixedCraftingGrid((CraftingRecipe) recipe));
     }
 
     private record Visit(RecipeIndex.Entry entry, StackKey output, int depth) {}
@@ -290,13 +292,13 @@ final class HybridBranchPlanning {
             var output = recipe.getResultItem(ctx.level.registryAccess());
             checking = "output";
             if (output.isEmpty() || !StackKey.of(output, true).equals(visit.output())) return false;
-            if (recipe instanceof CraftingRecipe grid && (!CraftPacketUtils.isCraftingRecipeAvailable(grid, ctx.player)
-                    || !CraftPacketUtils.getRecipeRemainders(grid).isEmpty()
+            if (recipe instanceof CraftingRecipe grid && (!CraftingGridOperations.isCraftingRecipeAvailable(grid, ctx.player)
+                    || !CraftingGridOperations.getRecipeRemainders(grid).isEmpty()
                     || !ModRecipeHandlers.tryGetSecondaryOutputs(grid, ctx.level.registryAccess()).isEmpty())) return false;
             List<Slot> slots = new ArrayList<>();
             List<IngredientRef> inputs = new ArrayList<>();
             var specs = machine ? handler.getIngredients(recipe)
-                    : CraftPacketUtils.extractCraftingIngredientSpecs((CraftingRecipe) recipe);
+                    : RecipeIngredients.extractCraftingIngredientSpecs((CraftingRecipe) recipe);
             if (specs == null) return false;
             for (IngredientSpec spec : ctx.lockedSpecs(recipe.getId(), specs)) {
                 if (spec.isEmpty()) continue;

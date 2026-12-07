@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -11,7 +16,6 @@ import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
 import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
@@ -70,7 +74,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -82,7 +86,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         this.myPos = pos;
         this.player = player;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
 
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
@@ -142,13 +146,13 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         if (handler != null) {
             return handler.getIngredients(recipe);
         }
-        return CraftPacketUtils.extractIngredientSpecs(recipe);
+        return RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         if (!hasStorageAccess()) return false;
 
@@ -170,7 +174,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                 }
                 for (IngredientSpec spec : plan.fixed()) {
                     if (spec.isEmpty()) continue;
-                    ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                    ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                             player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                     if (reserved.isEmpty()) return false;
                     materials.add(reserved.copy());
@@ -189,7 +193,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                 if (specs != null) {
                     for (IngredientSpec spec : specs) {
                         if (spec.isEmpty()) continue;
-                        ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                        ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                                 player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                         if (reserved.isEmpty()) return false;
                         materials.add(reserved.copy());
@@ -408,7 +412,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                                                 @Nullable ResourceLocation dim,
                                                 @Nullable BlockPos pos) {
         List<Component> warnings = new ArrayList<>();
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         int blockPotLevel = getBlockPotLevel(level, pos);
         // 未指定锅时使用默认输入槽数；配方的锅等级只表示最低等级要求。
         if (blockPotLevel <= 0) blockPotLevel = CrockPotRecipeHandler.INPUT_SLOT_COUNT;
@@ -487,7 +491,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         if (room <= 0) return isFuel(current);
 
         int burnTime = Math.max(1, ForgeHooks.getBurnTime(fuelType, null));
-        long requiredBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, 1);
+        long requiredBurnUnits = RecipeConsumption.estimatedFuelBurnUnits(recipe, 1);
         int required = FuelMath.requiredItems(requiredBurnUnits, burnTime, Integer.MAX_VALUE);
         int missing = Math.max(0, required - current.getCount());
         if (missing <= 0) return isFuel(current);

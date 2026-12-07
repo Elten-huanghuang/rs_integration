@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
@@ -92,7 +93,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(@NotNull ServerPlayer player, @NotNull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @NotNull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -208,13 +209,13 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         List<ItemStack> materials = new ArrayList<>();
         try (ExtractionLedger local = materialAccess().newLedger()) {
             if (storageEndpoint() == null) {
-                setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+                setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             }
             if (storageEndpoint() == null && !hasStorageAccess()) return false;
             local.setStorageEndpoint(storageEndpoint());
             configureMaterialReservation(local, player);
             for (IngredientSpec spec : specs) {
-                ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), local);
                 if (stack.isEmpty()) return false;
                 materials.add(stack.copyWithCount(spec.count()));

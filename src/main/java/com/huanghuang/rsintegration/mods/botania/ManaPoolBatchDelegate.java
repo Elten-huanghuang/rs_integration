@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.botania;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -268,10 +268,10 @@ public final class ManaPoolBatchDelegate extends AbstractBatchDelegate {
     @Nullable
     private CraftStorageEndpoint resolveEndpoint(ServerPlayer player) {
         if (level == null || bindingPos == null) return null;
-        CraftStorageEndpoint resolved = CraftPacketUtils.resolveEndpointForCraft(
+        CraftStorageEndpoint resolved = CraftEndpointSelection.resolveEndpointForCraft(
                 player, level.dimension(), bindingPos).orElse(null);
         if (resolved == null && poolPos != null && !poolPos.equals(bindingPos)) {
-            resolved = CraftPacketUtils.resolveEndpointForCraft(
+            resolved = CraftEndpointSelection.resolveEndpointForCraft(
                     player, level.dimension(), poolPos).orElse(null);
         }
         return resolved;

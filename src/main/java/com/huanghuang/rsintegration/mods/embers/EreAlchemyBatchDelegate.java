@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -68,7 +68,7 @@ extends AbstractBatchDelegate {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Embers"));
             return false;
         }
-        ServerLevel lvl = CraftPacketUtils.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
+        ServerLevel lvl = ServerLevelLookup.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
         if (lvl == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -485,7 +485,7 @@ extends AbstractBatchDelegate {
             warnings.add(Component.translatable("rsi.embers.warn.no_tablet_bound"));
             return warnings;
         }
-        ServerLevel lvl = CraftPacketUtils.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
+        ServerLevel lvl = ServerLevelLookup.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
         if (lvl != null) {
             if (!lvl.hasChunkAt(pos)) {
                 warnings.add(Component.translatable("rsi.error.chunk_unloaded"));

@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
@@ -146,7 +146,7 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
             assertEquals(2, planned.stream().filter(s -> s.role() == DemandRole.CATALYST).count());
             List<IngredientSpec> batch = planned.stream()
                     .map(s -> new IngredientSpec(s.ingredient(),
-                            CraftPacketUtils.requiredCount(s, 4), s.consumption()))
+                            RecipeConsumption.requiredCount(s, 4), s.consumption()))
                     .toList();
             List<Ingredient> selected = recipe.getCode(42L);
             Map<StackKey, Integer> stock = Map.of(
@@ -313,7 +313,7 @@ class EreAlchemyRecipeHandlerTest extends BootstrapTest {
                         Ingredient.of(Items.BONE_MEAL), Ingredient.of(Items.BONE_MEAL)));
         List<IngredientSpec> twoOperations = materials.graphEntries().stream().map(MaterialPlan.Entry::spec)
                 .map(s -> new IngredientSpec(s.ingredient(),
-                        CraftPacketUtils.requiredCount(s, 2), s.consumption()))
+                        RecipeConsumption.requiredCount(s, 2), s.consumption()))
                 .toList();
         assertTrue(DirectMaterialAllocator.allocate(twoOperations, Map.of(
                 new StackKey(Items.CLAY_BALL, null), 2,

@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -70,7 +70,7 @@ public final class ArsPlanWarnings {
 
         ArsSourceProbe.SourceSnapshot snapshot = null;
         if (dim != null && pos != null) {
-            ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
             if (level != null && level.isLoaded(pos)) {
                 snapshot = ArsSourceProbe.probe(level, pos);
             }

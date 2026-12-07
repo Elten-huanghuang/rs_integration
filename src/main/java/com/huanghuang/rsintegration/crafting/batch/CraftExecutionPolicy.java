@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
@@ -69,8 +69,8 @@ public final class CraftExecutionPolicy {
         ItemStack output = ModRecipeHandlers.tryGetUncachedResultItem(recipe, access);
         if (output.isEmpty()) return false;
         List<IngredientSpec> specs = recipe instanceof CraftingRecipe crafting
-                ? CraftPacketUtils.extractCraftingIngredientSpecs(crafting)
-                : CraftPacketUtils.extractIngredientSpecs(recipe);
+                ? RecipeIngredients.extractCraftingIngredientSpecs(crafting)
+                : RecipeIngredients.extractIngredientSpecs(recipe);
         return specs != null && SelfAmplifyingRecipePolicy.isSelfAmplifying(specs, output);
     }
 

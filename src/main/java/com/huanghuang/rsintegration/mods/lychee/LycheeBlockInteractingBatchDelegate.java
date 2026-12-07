@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.lychee;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -23,7 +23,7 @@ public final class LycheeBlockInteractingBatchDelegate extends GenericBatchDeleg
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (!isHydraulicPress(level, pos)) return false;
         machineLevel = level;
         machinePos = pos.immutable();

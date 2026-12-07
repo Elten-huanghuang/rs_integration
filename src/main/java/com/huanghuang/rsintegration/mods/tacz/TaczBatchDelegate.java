@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.tacz;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import net.minecraft.core.BlockPos;
@@ -28,7 +28,7 @@ public final class TaczBatchDelegate extends GenericBatchDelegate {
         this.machineLevel = null;
         this.recipeId = null;
         this.machinePos = null;
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || pos == null
                 || AltarBindingRegistry.findBindingEntry(
                 player, level.dimension().location(), pos) == null

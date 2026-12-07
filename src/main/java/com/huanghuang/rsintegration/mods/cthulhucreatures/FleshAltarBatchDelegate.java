@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.cthulhucreatures;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -48,7 +50,7 @@ public final class FleshAltarBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null || !resolved.hasChunkAt(pos)) return false;
         BlockEntity be = resolved.getBlockEntity(pos);
         Recipe<?> found = resolved.getRecipeManager().byKey(recipeId).orElse(null);
@@ -157,12 +159,12 @@ public final class FleshAltarBatchDelegate extends AbstractBatchDelegate {
 
     @Override public boolean startSingleOperation(ServerPlayer player) {
         if (!idle()) return false;
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         ExtractionLedger privateLedger = materialAccess().newLedger();
         privateLedger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : specs) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                     spec.ingredient(), spec.count(), privateLedger);
             if (stack.isEmpty()) { privateLedger.close(); return false; }
             materials.add(stack.copy());

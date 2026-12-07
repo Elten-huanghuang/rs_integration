@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -135,7 +136,7 @@ public final class SelfAmplifyingRecipePolicy {
             IngredientSpec effective = amplification
                     ? spec : excludeNonProductiveSelfCandidate(spec, output);
             int count = amplification && isConsumedSelfInput(spec, output)
-                    ? spec.count() : CraftPacketUtils.requiredCount(spec, multiplier);
+                    ? spec.count() : RecipeConsumption.requiredCount(spec, multiplier);
             scaled.add(new IngredientSpec(
                     effective.ingredient(), count, spec.consumption()));
         }
@@ -171,7 +172,7 @@ public final class SelfAmplifyingRecipePolicy {
                     : excludeNonProductiveSelfCandidate(
                             ScaledIngredientSpec.of(spec, spec.count()), output);
             long count = amplification && isConsumedSelfInput(spec, output)
-                    ? spec.count() : CraftPacketUtils.requiredCount(spec, multiplier);
+                    ? spec.count() : RecipeConsumption.requiredCount(spec, multiplier);
             scaled.add(new ScaledIngredientSpec(
                     effective.ingredient(), count, spec.consumption()));
         }

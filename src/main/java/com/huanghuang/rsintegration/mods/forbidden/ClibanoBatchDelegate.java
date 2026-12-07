@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -75,7 +76,7 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
         resetState();
         setStorageEndpoint(selectedStorage);
         resetOperationState();
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null) return false;
         if (!resolved.hasChunkAt(pos)) return false;
 
@@ -94,7 +95,7 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
         this.expectedOutput = clibanoRecipe.getResultItem(resolved.registryAccess()).copy();
         this.machineDim = resolved.dimension().location();
         this.machineServer = player.server;
-        resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                 .resolveEndpointForCraft(player, dimension, pos).orElse(null));
         if ((storageEndpoint() == null && !hasStorageAccess()) || expectedOutput.isEmpty()) {
             resetState();

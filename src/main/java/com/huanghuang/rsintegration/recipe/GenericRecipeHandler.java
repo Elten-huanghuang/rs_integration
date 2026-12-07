@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.recipe;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -29,7 +30,7 @@ final class GenericRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean supportsFixedBranchPlanning(Recipe<?> recipe) {
-        return recipe instanceof CraftingRecipe grid && CraftPacketUtils.isFixedCraftingGrid(grid);
+        return recipe instanceof CraftingRecipe grid && CraftingGridOperations.isFixedCraftingGrid(grid);
     }
 
     @Override
@@ -44,7 +45,7 @@ final class GenericRecipeHandler extends AbstractRecipeHandler {
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         if (!(recipe instanceof CraftingRecipe cr)) return null;
-        List<IngredientSpec> specs = CraftPacketUtils.extractCraftingIngredientSpecs(cr);
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(cr);
         return specs.stream().anyMatch(spec -> !spec.isEmpty()) ? specs : null;
     }
 }

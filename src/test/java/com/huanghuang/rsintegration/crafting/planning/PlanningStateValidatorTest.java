@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
@@ -256,9 +256,9 @@ class PlanningStateValidatorTest extends BootstrapTest {
         inventory.items.set(0, toolAfterUse);
         inventory.items.set(1, new ItemStack(Items.DIAMOND, 5));
 
-        try (var endpoints = mockStatic(CraftPacketUtils.class);
+        try (var endpoints = mockStatic(CraftEndpointSelection.class);
              var validator = mockStatic(PlanningStateValidator.class, CALLS_REAL_METHODS)) {
-            endpoints.when(() -> CraftPacketUtils.resolveEndpointForCraft(player, Level.OVERWORLD, BlockPos.ZERO))
+            endpoints.when(() -> CraftEndpointSelection.resolveEndpointForCraft(player, Level.OVERWORLD, BlockPos.ZERO))
                     .thenReturn(Optional.empty());
             validator.when(() -> PlanningStateValidator.bindingFingerprint(player, Level.OVERWORLD, BlockPos.ZERO))
                     .thenReturn("binding");

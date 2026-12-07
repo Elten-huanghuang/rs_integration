@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.mods.untileternity;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.carrot123.until_eternity.block.ModBlocks;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.StackCopies;
@@ -45,7 +47,7 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null || !resolved.hasChunkAt(pos)
                 || resolved.getBlockState(pos).getBlock() != ModBlocks.END_CRAFTING_TABLE.get()) {
             return false;
@@ -92,7 +94,7 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
         if (!validateExecutionContext(player)) return false;
         ExtractionLedger ownLedger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         }
         if (storageEndpoint() == null && !hasStorageAccess()) return false;
         ownLedger.setStorageEndpoint(storageEndpoint());
@@ -102,7 +104,7 @@ public final class EndCraftingBatchDelegate extends AbstractBatchDelegate {
                 materials.add(ItemStack.EMPTY);
                 continue;
             }
-            ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                     player, level.dimension(), pos, spec.ingredient(), spec.count(), ownLedger);
             if (reserved.isEmpty()) {
                 ownLedger.rollback(player);

@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -9,7 +12,6 @@ import java.util.Map;
 import java.lang.reflect.InvocationTargetException;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
@@ -89,7 +91,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -250,7 +252,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.ledger = materialAccess().newLedger();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
 
@@ -321,7 +323,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         // Phase 1: reserve all items via ledger
         ItemStack mainTemplate = ItemStack.EMPTY;
         if (mainIng != null && !mainIng.isEmpty()) {
-            mainTemplate = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, mainIng, 1, ledger);
+            mainTemplate = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, mainIng, 1, ledger);
             if (mainTemplate.isEmpty()) {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: main ingredient extraction failed");
                 return false;
@@ -335,7 +337,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             int amt = inputAmounts[i];
             if (ing == null) continue;
 
-            ItemStack t = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, amt, ledger);
+            ItemStack t = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, amt, ledger);
             if (t.isEmpty()) {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] startSingleOperation: input[{}] extraction failed", i);
                 return false;
@@ -489,7 +491,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         if (sharedLedger != null && sharedLedger.storageEndpoint() != null) {
             setStorageEndpoint(sharedLedger.storageEndpoint());
         }
-        resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                 .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         this.usingSharedLedger = true;
 
@@ -964,7 +966,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
         // checks work correctly.
         if (dim != null && pos != null) {
             try {
-                ServerLevel probeLevel = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                ServerLevel probeLevel = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 if (probeLevel != null && probeLevel.isLoaded(pos)) {
                     BlockEntity probeBe = probeLevel.getBlockEntity(pos);
                     if (probeBe == null || !FAReflection.hephaestusForgeBEClass.isInstance(probeBe)) {
@@ -1016,7 +1018,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
 
             if (dim != null && pos != null) {
                 try {
-                    ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                    ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                     if (level != null && level.isLoaded(pos)) {
                         // Force chunk to fully load so BlockEntity is available.
                         // Without this, getBlockEntity may return null even when
@@ -1066,7 +1068,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
             // Check essence input slots
             try {
                 if (dim != null && pos != null) {
-                    ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                    ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                     if (level != null && level.isLoaded(pos)) {
                         BlockEntity be = level.getBlockEntity(pos);
                         if (be != null && FAReflection.hephaestusForgeBEClass.isInstance(be)) {
@@ -1121,7 +1123,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                 int requiredTier = (int) Reflect.getMethodOrThrow(requirements.getClass(), "tier", "tier").invoke(requirements);
                 if (requiredTier > 1) {
                     if (dim != null && pos != null) {
-                        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                         if (level != null && level.isLoaded(pos)) {
                             BlockState state = level.getBlockState(pos);
                             BlockEntity be = level.getBlockEntity(pos);
@@ -1162,7 +1164,7 @@ public final class FaBatchDelegate extends AbstractBatchDelegate {
                     RSIntegrationMod.LOGGER.debug("[RSI-Batch-FA] Plan enhancer names: {} (total required: {})",
                             reqNames, requiredEnhancers.size());
                     if (dim != null && pos != null) {
-                        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                         if (level != null && level.isLoaded(pos)) {
                             BlockEntity be = level.getBlockEntity(pos);
                             if (be != null && FAReflection.hephaestusForgeBEClass.isInstance(be)) {

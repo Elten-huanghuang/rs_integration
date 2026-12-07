@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -52,7 +52,7 @@ public final class CursedInfuserBatchDelegate extends AbstractBatchDelegate {
                                      @Nonnull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim,
                                      @Nonnull BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null) return PreparationResult.fatal("machine dimension unavailable");
         if (!resolved.hasChunkAt(pos)) return PreparationResult.retry("machine chunk unloaded");
 

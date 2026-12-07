@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.aether;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -29,23 +29,23 @@ class AetherFuelSemanticsTest extends BootstrapTest {
     void readsTheProductionSrgCookingMethodInsteadOfFallingBackToTwoHundredTicks() {
         TestRecipe recipe = new SrgCookingRecipe(600);
 
-        assertEquals(600L, CraftPacketUtils.estimatedFuelBurnUnits(recipe, 1));
-        assertEquals(1_800L, CraftPacketUtils.estimatedFuelBurnUnits(recipe, 3));
+        assertEquals(600L, RecipeConsumption.estimatedFuelBurnUnits(recipe, 1));
+        assertEquals(1_800L, RecipeConsumption.estimatedFuelBurnUnits(recipe, 3));
     }
 
     @Test
     void usesIncubationDurationForItsFuelBudget() {
         TestRecipe recipe = new IncubationDurationRecipe(5_700);
 
-        assertEquals(5_700L, CraftPacketUtils.estimatedFuelBurnUnits(recipe, 1));
-        assertEquals(11_400L, CraftPacketUtils.estimatedFuelBurnUnits(recipe, 2));
+        assertEquals(5_700L, RecipeConsumption.estimatedFuelBurnUnits(recipe, 1));
+        assertEquals(11_400L, RecipeConsumption.estimatedFuelBurnUnits(recipe, 2));
     }
 
     @Test
     void severalThirtySecondOperationsRequireTheFullPhysicalFuelAmount() {
         TestRecipe recipe = new SrgCookingRecipe(600);
 
-        long burnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, 3);
+        long burnUnits = RecipeConsumption.estimatedFuelBurnUnits(recipe, 3);
         long icestone = InputConsumption.fuel(1L).requiredPhysicalAmount(
                 burnUnits, 1L, 400);
 

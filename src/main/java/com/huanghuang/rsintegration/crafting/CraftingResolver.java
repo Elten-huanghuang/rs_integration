@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
@@ -70,6 +71,10 @@ import com.huanghuang.rsintegration.crafting.PreviewMaterialProfile.Stage;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
+
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractCraftingIngredientSpecs;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractIngredientSpecs;
+import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs;
 
 public final class CraftingResolver {
 
@@ -1658,7 +1663,7 @@ public final class CraftingResolver {
                 || type == ShapelessRecipe.class || KubeJsCraftingSemantics.isKubeJsRecipe(crafting));
         if (candidate.selfConsumed() != 0 || candidate.output().hasTag()
                 || !grid && !HybridBranchPlanning.nativeMachine(type)) return null;
-        var specs = grid ? CraftPacketUtils.extractCraftingIngredientSpecs((CraftingRecipe) recipe)
+        var specs = grid ? extractCraftingIngredientSpecs((CraftingRecipe) recipe)
                 : recipeSpecs(candidate.entry(), ctx.level.registryAccess(), ctx);
         if (specs == null) return null;
         Map<Item, Ingredient> predicates = new LinkedHashMap<>();
@@ -1924,7 +1929,7 @@ public final class CraftingResolver {
             }
             return inputs;
         }
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = extractIngredientSpecs(recipe);
         if (specs != null && !isIngredientDataBroken(specs)) {
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
@@ -2020,7 +2025,7 @@ public final class CraftingResolver {
     private static boolean requiresMissingSelfInput(CraftingRecipe recipe, ItemStack output, ResolutionContext ctx) {
         int selfConsumed = 0;
         boolean anyMissing = false;
-        for (IngredientSpec spec : CraftPacketUtils.extractCraftingIngredientSpecs(recipe)) {
+        for (IngredientSpec spec : extractCraftingIngredientSpecs(recipe)) {
             if (spec.isEmpty()) continue;
             if (consumesOutput(spec.ingredient(), output)) {
                 if (spec.role() != DemandRole.CATALYST) selfConsumed += spec.count();
@@ -2069,7 +2074,7 @@ public final class CraftingResolver {
                                              RegistryAccess access, @Nullable ResolutionContext ctx) {
         if (entry.recipe() instanceof CraftingRecipe cr) {
             int selfConsumed = 0;
-            for (IngredientSpec spec : CraftPacketUtils.extractCraftingIngredientSpecs(cr)) {
+            for (IngredientSpec spec : extractCraftingIngredientSpecs(cr)) {
                 if (spec.isEmpty() || spec.role() == DemandRole.CATALYST) continue;
                 if (consumesOutput(spec.ingredient(), output)) {
                     selfConsumed += spec.count();
@@ -2122,7 +2127,7 @@ public final class CraftingResolver {
     private static List<IngredientSpec> recipeSpecs(RecipeIndex.Entry entry, @Nullable RegistryAccess access,
                                                      @Nullable ResolutionContext ctx) {
         List<IngredientSpec> specs = ctx == null
-                ? CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(entry.recipe())
+                ? extractSingleOperationRecursiveIngredientSpecs(entry.recipe())
                 : ctx.declaredRecursiveInputs(entry);
         return MinersDelightCopperPotSupport.adaptIngredientSpecs(
                 entry.modType(), specs, entry.recipe(), access);

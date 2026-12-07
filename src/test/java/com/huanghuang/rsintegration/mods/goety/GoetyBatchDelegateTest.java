@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.PreparationMessageScope;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -250,8 +250,8 @@ class GoetyBatchDelegateTest extends BootstrapTest {
         ledgerField.setAccessible(true);
         ledgerField.set(delegate, ledger);
         Ingredient ingredient = Ingredient.of(Items.PAPER);
-        try (MockedStatic<CraftPacketUtils> crafting = mockStatic(CraftPacketUtils.class)) {
-            crafting.when(() -> CraftPacketUtils.ensureMaterialAvailable(
+        try (MockedStatic<MaterialAccess> crafting = mockStatic(MaterialAccess.class)) {
+            crafting.when(() -> MaterialAccess.ensureMaterialAvailable(
                     eq(player), any(), eq(BlockPos.ZERO), eq(ingredient), eq(1), eq(ledger)))
                     .thenReturn(new ItemStack(Items.PAPER));
             Method extract = GoetyBatchDelegate.class.getDeclaredMethod(

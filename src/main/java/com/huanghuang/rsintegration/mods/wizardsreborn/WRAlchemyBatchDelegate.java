@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -58,7 +60,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
     @Override
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, BlockPos pos) {
-        this.level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        this.level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) return PreparationResult.fatal("炼金机维度不可用");
         if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.above())) {
             return PreparationResult.retry("炼金结构区块尚未加载");
@@ -93,7 +95,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         if (!expectedFluid.isEmpty() && outputTank().getTankCapacity(0) < expectedFluid.getAmount()) {
             return problem("output_full");
         }
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         if ((!expectedFluid.isEmpty() || fluidCount > 0 || hasStoredFluid()) && !usesFluidStorage()) {
             return problem("fluid_storage");
         }
@@ -222,7 +224,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         ledger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : required) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                     spec.ingredient(), spec.count(), ledger);
             if (stack.isEmpty()) { ledger.rollback(player); return false; }
             materials.add(stack.copy());

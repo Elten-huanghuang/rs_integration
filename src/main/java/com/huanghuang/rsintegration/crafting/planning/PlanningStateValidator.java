@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -68,7 +68,7 @@ public final class PlanningStateValidator {
             return false;
         }
         CraftStorageEndpoint currentEndpoint = selectedReference == null
-                ? CraftPacketUtils.resolveEndpointForCraft(player, dimension, lookupPos)
+                ? CraftEndpointSelection.resolveEndpointForCraft(player, dimension, lookupPos)
                 .orElse(null)
                 : null;
         Map<StackKey, Long> currentAvailable;
@@ -150,7 +150,7 @@ public final class PlanningStateValidator {
                                                    boolean execution,
                                                    Function<CraftStorageEndpoint, ExecutionState> checkSupply) {
         CraftStorageEndpoint endpoint = selectedReference == null
-                ? CraftPacketUtils.resolveEndpointForCraft(player, dimension, lookupPos)
+                ? CraftEndpointSelection.resolveEndpointForCraft(player, dimension, lookupPos)
                 .orElse(null)
                 : null;
         if (selectedReference != null) {
@@ -243,7 +243,7 @@ public final class PlanningStateValidator {
         Set<Item> types = previewItemTypes(snapshot, plan);
         if (types.isEmpty()) return false;
         CraftStorageEndpoint endpoint = selectedReference == null
-                ? CraftPacketUtils.resolveEndpointForCraft(player, dimension, lookupPos).orElse(null)
+                ? CraftEndpointSelection.resolveEndpointForCraft(player, dimension, lookupPos).orElse(null)
                 : CraftStorageEndpoints.resolve(selectedReference, player).orElse(null);
         if (selectedReference != null && endpoint == null) return false;
         var stock = MaterialSources.readAvailableForTypes(player, endpoint, types, snapshot.preferences().materialSources());

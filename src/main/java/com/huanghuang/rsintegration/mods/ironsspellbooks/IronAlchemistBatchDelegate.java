@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -7,7 +10,6 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.recipe.OutputKind;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
@@ -65,7 +67,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved != null) IronAlchemistRecipeCatalog.allRecipes(resolved);
         IronSpellBooksRecipe found = IronSpellBooksRecipeCatalog.byId(recipeId);
         if (resolved == null || !resolved.hasChunkAt(pos) || found == null
@@ -184,7 +186,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
 
     @Override
     public boolean startSingleOperation(@Nonnull ServerPlayer player) {
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         if (!validateExecutionContext(player)) return false;
         if (producesFluid()) {
             IFluidHandler tank = level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
@@ -196,7 +198,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         privateLedger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : recipeSlots()) {
-            ItemStack material = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+            ItemStack material = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                     spec.ingredient(), spec.count(), privateLedger);
             if (material.isEmpty()) { privateLedger.close(); return false; }
             materials.add(material);

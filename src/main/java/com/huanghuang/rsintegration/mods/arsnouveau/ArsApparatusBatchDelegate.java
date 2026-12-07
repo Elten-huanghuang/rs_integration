@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -90,7 +91,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                                      @Nonnull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim,
                                      @Nonnull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             return PreparationResult.fatal("Dimension unavailable");
         }
@@ -143,7 +144,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                                    @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim,
                                    @Nonnull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) return false;
 
         this.player = player;
@@ -253,7 +254,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
         // Ars refuses to start while any scanned pedestal contains an old item.
         // Recover every stale stack before placing this operation's materials.
         if (!hasStorageAccess()) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), machinePos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), machinePos).orElse(null));
         }
         int recovered = ArsPedestalRecovery.recover(
                 level, pedestalLayout.pedestalPositions(), player, storageEndpoint());
@@ -625,7 +626,7 @@ public final class ArsApparatusBatchDelegate extends AbstractBatchDelegate {
                                            ItemStack stack) {
         if (stack.isEmpty()) return;
         if (!hasStorageAccess()) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, level.dimension(), machinePos).orElse(null));
         }
         ItemStack remainder = insertIntoStorage(player, stack, false);

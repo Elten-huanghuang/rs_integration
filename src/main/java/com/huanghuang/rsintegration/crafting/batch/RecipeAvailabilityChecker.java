@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
@@ -144,8 +144,8 @@ public final class RecipeAvailabilityChecker {
             specs = GoetyDynamicRitualRecipe.buildMaterials(recipe, output);
         } else {
             specs = recipe instanceof CraftingRecipe crafting
-                    ? CraftPacketUtils.extractCraftingIngredientSpecs(crafting)
-                    : CraftPacketUtils.extractIngredientSpecs(recipe);
+                    ? RecipeIngredients.extractCraftingIngredientSpecs(crafting)
+                    : RecipeIngredients.extractIngredientSpecs(recipe);
         }
         if (specs == null) return null;
         if (recipe instanceof SmithingTransformRecipe smithing) {

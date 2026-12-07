@@ -1,6 +1,7 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.recipe;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import net.minecraft.core.NonNullList;
@@ -28,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * through reflection and quietly falls back on ordinary vanilla semantics when
  * KubeJS is absent or changes its internals.
  */
-final class KubeJsCraftingSemantics {
+public final class KubeJsCraftingSemantics {
 
     private static final String KJS_INTERFACE =
             "dev.latvian.mods.kubejs.recipe.special.KubeJSCraftingRecipe";
@@ -52,7 +53,7 @@ final class KubeJsCraftingSemantics {
     @SuppressWarnings("unused")
     private static void absentMarker() {}
 
-    static boolean isKubeJsRecipe(CraftingRecipe recipe) {
+    public static boolean isKubeJsRecipe(CraftingRecipe recipe) {
         if (recipe == null) return false;
         Class<?> type = recipe.getClass();
         return KJS_TYPES.computeIfAbsent(type, KubeJsCraftingSemantics::isKubeJsType);
@@ -119,7 +120,7 @@ final class KubeJsCraftingSemantics {
                 result.add(IngredientSpec.EMPTY);
                 continue;
             }
-            int gridIndex = CraftPacketUtils.craftingGridSlot(recipe, i);
+            int gridIndex = CraftingGridLayout.craftingGridSlot(recipe, i);
             List<CandidateRole> candidates = new ArrayList<>();
             for (ItemStack candidate : ingredient.getItems()) {
                 if (candidate == null || candidate.isEmpty()) continue;
@@ -128,7 +129,7 @@ final class KubeJsCraftingSemantics {
             }
             if (candidates.isEmpty()) {
                 result.add(new IngredientSpec(ingredient, 1,
-                        CraftPacketUtils.craftingDemandRole(ingredient)));
+                        CraftingIngredientRoles.craftingDemandRole(ingredient)));
                 continue;
             }
 
@@ -219,7 +220,7 @@ final class KubeJsCraftingSemantics {
             for (int i = 0; i < ingredients.size() && i < 9; i++) {
                 ItemStack[] options = ingredients.get(i).getItems();
                 if (options.length > 0 && !options[0].isEmpty()) {
-                    container.setItem(CraftPacketUtils.craftingGridSlot(recipe, i), options[0].copyWithCount(1));
+                    container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), options[0].copyWithCount(1));
                 }
             }
             container.setItem(gridIndex, candidate.copyWithCount(1));

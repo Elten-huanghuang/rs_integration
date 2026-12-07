@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -64,7 +64,7 @@ public final class CookingMachineBatchDelegate extends AbstractBatchDelegate {
     @Nullable
     private static IBatchDelegate selectDelegate(ServerPlayer player, @Nullable ResourceLocation dim,
                                                   BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(
+        ServerLevel level = ServerLevelLookup.resolveLevel(
                 player.server, dim, player);
         if (level == null) return null;
         if (!level.hasChunkAt(pos)) return null;

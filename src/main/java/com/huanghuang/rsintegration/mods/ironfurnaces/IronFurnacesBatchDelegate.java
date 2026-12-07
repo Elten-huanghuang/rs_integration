@@ -1,12 +1,16 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -235,7 +239,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
     @Override
     public PreparationResult prepare(@NotNull ServerPlayer player, @NotNull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, @NotNull BlockPos pos) {
-        ServerLevel target = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel target = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (target == null) return PreparationResult.fatal("machine dimension unavailable");
         if (!target.hasChunkAt(pos)) return PreparationResult.retry("machine chunk unloaded");
 
@@ -258,7 +262,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
             return PreparationResult.waiting("Iron Furnace factory has no energy",
                     Component.translatable("rsi.ironfurnaces.info.waiting_energy"));
         }
-        resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                 .resolveEndpointForCraft(player, target.dimension(), pos).orElse(null));
         this.factoryMode = ironFurnace.isFactory();
         this.rainbowMode = ironFurnace.isRainbowFurnace();
@@ -329,7 +333,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
 
     @Override
     public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipe == null ? null : CraftPacketUtils.extractIngredientSpecs(recipe));
+        return MaterialPlan.graphSlots(recipe == null ? null : RecipeIngredients.extractIngredientSpecs(recipe));
     }
 
     @Override
@@ -353,11 +357,11 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
         activeLedger.setStorageEndpoint(storageEndpoint());
         resolveNetwork(player);
         Ingredient input = recipe.getIngredients().get(0);
-        ItemStack material = CraftPacketUtils.ensureMaterialAvailable(
+        ItemStack material = MaterialAccess.ensureMaterialAvailable(
                 player, dimension, pos, input, 1, activeLedger);
         if (material.isEmpty()) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
-                    CraftPacketUtils.describeIngredient(input)));
+                    CraftingText.describeIngredient(input)));
             return false;
         }
         if (commit && !activeLedger.commitToEndpoint(storageEndpoint(), player)) return false;
@@ -555,7 +559,7 @@ public final class IronFurnacesBatchDelegate extends ReceivingMachineDelegate {
     private void resolveNetwork(ServerPlayer player) {
         this.player = player;
         resolveStorageEndpointIfMissing(() -> {
-            CraftStorageEndpoint resolved = CraftPacketUtils
+            CraftStorageEndpoint resolved = CraftEndpointSelection
                     .resolveEndpointForCraft(player, dimension, pos).orElse(null);
             return resolved != null ? resolved
                     : CraftStorageEndpoints.resolveDefault(player).orElse(null);

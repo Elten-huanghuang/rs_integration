@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ final class MaterialReservationPlanner {
                 scaledSpecs.add(spec);
                 continue;
             }
-            int count = CraftPacketUtils.requiredCount(spec, multiplier);
+            int count = RecipeConsumption.requiredCount(spec, multiplier);
             scaledSpecs.add(new IngredientSpec(
                     spec.ingredient(), count, spec.consumption()));
         }

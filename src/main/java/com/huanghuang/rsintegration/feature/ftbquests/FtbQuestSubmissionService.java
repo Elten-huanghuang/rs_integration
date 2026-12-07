@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import java.util.Map;
 import java.util.Set;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
@@ -99,7 +99,7 @@ public final class FtbQuestSubmissionService {
         }
         if (!plan.feasible()) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.generic.error.missing_materials",
-                    CraftPacketUtils.formatMissingSummary(plan.missing()));
+                    CraftingText.formatMissingSummary(plan.missing()));
             return;
         }
 

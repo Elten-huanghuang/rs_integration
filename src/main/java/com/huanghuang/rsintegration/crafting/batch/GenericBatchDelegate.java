@@ -1,5 +1,11 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
@@ -16,7 +22,6 @@ import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.SimpleContainer;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -57,7 +62,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return false;
@@ -122,7 +127,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         this.ledger = materialAccess().newLedger();
         // 优先复用合成链已选定的存储端点，未注入时再解析默认端点。
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, myDim, myPos).orElse(null));
         }
         this.ledger.setStorageEndpoint(storageEndpoint());
@@ -154,7 +159,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                     templates.add(ItemStack.EMPTY);
                     continue;
                 }
-                ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos,
+                ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos,
                         spec.ingredient(), spec.count(), ledger);
                 if (stack.isEmpty()) {
                     clearSingleCraftState(player);
@@ -270,7 +275,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
     }
 
     List<IngredientSpec> recipeSlots() {
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         if (SlashBladeRecipeHandler.isShapedBladeRecipe(recipe)) {
             specs = SlashBladeRecipeHandler.requireOutput(recipe, specs,
                     player.serverLevel().registryAccess(), targetOutput);
@@ -336,7 +341,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.ledger = sharedLedger;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, myDim, myPos).orElse(null));
         }
         this.craftDone = false;
@@ -463,13 +468,13 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             ItemStack[] consumed = operationMaterials.stream()
                     .map(stack -> stack == null ? ItemStack.EMPTY : stack.copy())
                     .toArray(ItemStack[]::new);
-            ItemStack assembled = CraftPacketUtils.assembleCraftingOutput(
+            ItemStack assembled = CraftingGridOperations.assembleCraftingOutput(
                     craftingRecipe, consumed, registryAccess);
             if (assembled.isEmpty()) return false;
             pendingResult = assembled;
             if (!outputs.add(pendingResult)) return false;
 
-            List<ItemStack> remainders = CraftPacketUtils.getRecipeRemaindersBySpec(
+            List<ItemStack> remainders = CraftingGridOperations.getRecipeRemaindersBySpec(
                     craftingRecipe, consumed);
             for (int i = 0; i < specs.size(); i++) {
                 ItemStack remainder = i < remainders.size()
@@ -543,14 +548,14 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
         ItemStack[] consumed = materials.stream()
                 .map(stack -> stack == null ? ItemStack.EMPTY : stack.copy())
                 .toArray(ItemStack[]::new);
-        ItemStack assembled = CraftPacketUtils.assembleCraftingOutput(
+        ItemStack assembled = CraftingGridOperations.assembleCraftingOutput(
                 craftingRecipe, consumed, registryAccess);
         if (!assembled.isEmpty()) pendingResult = assembled;
-        for (ItemStack remainder : CraftPacketUtils.getRecipeRemainders(
+        for (ItemStack remainder : CraftingGridOperations.getRecipeRemainders(
                 craftingRecipe, consumed)) {
             if (remainder != null && !remainder.isEmpty()) {
                 boolean reusable = specs != null
-                        && CraftPacketUtils.remainderExecutions(remainder, specs, 2) == 1;
+                        && RecipeConsumption.remainderExecutions(remainder, specs, 2) == 1;
                 if (captureReusableRemainders || !reusable) {
                     pendingSecondary.add(remainder.copy());
                 }

@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import net.minecraft.core.BlockPos;
@@ -42,7 +42,7 @@ public final class PmmoSalvageBatchDelegate extends AbstractBatchDelegate {
     @Override
     public PreparationResult prepare(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         PmmoSalvageRecipeWrapper found = PmmoSalvageCatalog.byId(recipeId);
         BlockPos root = resolved == null ? null : PmmoSalvageStructure.resolveRoot(resolved, pos);
         if (resolved == null) {

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.eidolon;
 
+import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -108,7 +108,7 @@ public final class EidolonRecipeHandler extends AbstractRecipeHandler {
 
         // Other Eidolon recipe types: use low-level extractIngredients
         // (NOT extractIngredientSpecs — it dispatches back to handlers → infinite loop)
-        List<Ingredient> raw = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> raw = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (raw == null || raw.isEmpty()) return null;
         result = new ArrayList<>();
         for (Ingredient ing : raw) {

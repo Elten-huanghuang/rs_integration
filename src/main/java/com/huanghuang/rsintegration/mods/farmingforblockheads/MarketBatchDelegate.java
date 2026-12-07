@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.reflection.probes.FarmingForBlockheadsReflection;
@@ -53,7 +53,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
     @Override
     protected boolean validateExchangeAccess(ServerPlayer player, ResourceLocation recipeId,
                                              @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             warnValidation("dimension", "[RSI-Market] validateAndInit: dimension unavailable: {}", dim);
             return false;

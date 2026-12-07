@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.summoningrituals;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -79,7 +79,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                                    @Nullable ResourceLocation dim,
                                    @Nonnull BlockPos pos) {
         this.player = player;
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) return fail("祭坛维度不可用", "rsi.generic.error.dim_not_found");
         this.altarDimension = level.dimension();
         this.machineDim = level.dimension().location();
@@ -540,7 +540,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
             dim = new ResourceLocation(ready.dimension());
             pos = new BlockPos(ready.x(), ready.y(), ready.z());
         }
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         return level == null || !level.isLoaded(pos) ? null : itemHandler(level.getBlockEntity(pos));
     }
 
@@ -704,7 +704,7 @@ public final class SummoningRitualAltarBatchDelegate extends AbstractBatchDelega
                 AltarBindingRegistry.getBoundMachinesForRecipe(player, type, recipe.getId())) {
             String key = machine.dim() + "@" + machine.pos().asLong();
             if (!seen.add(key)) continue;
-            ServerLevel level = CraftPacketUtils.resolveLevel(player.server, machine.dim(), player);
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, machine.dim(), player);
             if (level == null || !level.isLoaded(machine.pos())) continue;
             ItemStack icon = level != null && level.isLoaded(machine.pos())
                     ? new ItemStack(level.getBlockState(machine.pos()).getBlock()) : ItemStack.EMPTY;

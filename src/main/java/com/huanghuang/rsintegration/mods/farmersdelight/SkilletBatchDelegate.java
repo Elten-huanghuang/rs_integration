@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
@@ -14,7 +18,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.CampfireRecipeSupport;
@@ -74,7 +77,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -127,7 +130,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
         if (handler != null) {
             return handler.getIngredients(recipe);
         }
-        return CraftPacketUtils.extractIngredientSpecs(recipe);
+        return RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
@@ -146,13 +149,13 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
 
         List<ItemStack> materials = new ArrayList<>();
         try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null && !hasStorageAccess()) return false;
             ledger.setStorageEndpoint(storageEndpoint());
 
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
-                ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                 if (reserved.isEmpty()) {
                     return false;
@@ -496,7 +499,7 @@ public final class SkilletBatchDelegate extends AbstractBatchDelegate {
         List<Component> warnings = new ArrayList<>();
         boolean arcaneStove = false;
         if (pos != null) {
-            ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
             if (level != null && level.hasChunkAt(pos)
                     && ArcaneStoveSupport.isArcaneStove(level.getBlockEntity(pos))) {
                 arcaneStove = true;

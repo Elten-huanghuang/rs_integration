@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.crafting.FlatCraftExecutor;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
@@ -19,7 +23,6 @@ import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
@@ -235,7 +238,7 @@ public final class FaCraftPacket {
         }
 
         // Count available materials
-        CraftStorageEndpoint endpoint = CraftPacketUtils.resolveEndpointForCraft(
+        CraftStorageEndpoint endpoint = CraftEndpointSelection.resolveEndpointForCraft(
                 player, altarDim, pos).orElse(null);
 
         // Pre-check essences per-type before material extraction
@@ -250,7 +253,7 @@ public final class FaCraftPacket {
             List<ResourceLocation> autoSteps = CraftingResolver.resolveStepsForStacks(needed, allAvailable, level, missing);
 
             if (!missing.isEmpty()) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missing)));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missing)));
                 return;
             }
 
@@ -261,7 +264,7 @@ public final class FaCraftPacket {
                     wrapped.add(new ResolutionStep(id, ModType.GENERIC,
                             new ResourceLocation("minecraft:crafting")));
                 }
-                if (!CraftPacketUtils.executeCraftingSteps(player, wrapped, endpoint)) {
+                if (!FlatCraftExecutor.executeCraftingSteps(player, wrapped, endpoint)) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
                     return;
                 }
@@ -314,7 +317,7 @@ public final class FaCraftPacket {
                 mainTemplate = ensureMaterialAvailable(player, altarDim, pos, mainIng, 1, ledger);
                 if (mainTemplate.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
-                            CraftPacketUtils.describeIngredient(mainIng)));
+                            CraftingText.describeIngredient(mainIng)));
                     return;
                 }
             }
@@ -327,7 +330,7 @@ public final class FaCraftPacket {
                 ItemStack t = ensureMaterialAvailable(player, altarDim, pos, ing, amt, ledger);
                 if (t.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
-                            CraftPacketUtils.describeIngredient(ing)));
+                            CraftingText.describeIngredient(ing)));
                     return;
                 }
                 inputTemplates.add(t);
@@ -487,12 +490,12 @@ public final class FaCraftPacket {
     private static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                       BlockPos altarPos, Ingredient ingredient, int count,
                                                       ExtractionLedger ledger) {
-        return CraftPacketUtils.ensureMaterialAvailable(player, altarDim, altarPos, ingredient, count, ledger);
+        return MaterialAccess.ensureMaterialAvailable(player, altarDim, altarPos, ingredient, count, ledger);
     }
 
     private static ServerLevel resolveLevel(MinecraftServer server, ResourceLocation dim,
                                             ServerPlayer player) {
-        return CraftPacketUtils.resolveLevel(server, dim, player);
+        return ServerLevelLookup.resolveLevel(server, dim, player);
     }
 
     // ── rollback ───────────────────────────────────────────────

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
@@ -103,7 +103,7 @@ public final class JeiSubtreeBuilder {
         List<Ingredient> declared = recipe.getIngredients();
         if (declared != null && declared.stream().anyMatch(
                 ingredient -> ingredient != null && !ingredient.isEmpty())) return declared;
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         if (specs == null) return declared == null ? List.of() : declared;
         return specs.stream().filter(spec -> spec != null && !spec.isEmpty())
                 .map(IngredientSpec::ingredient).toList();

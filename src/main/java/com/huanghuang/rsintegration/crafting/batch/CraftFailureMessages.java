@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.RSICraftException;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
@@ -76,7 +76,7 @@ final class CraftFailureMessages {
             Item item = BuiltInRegistries.ITEM.getOptional(material.itemId()).orElse(null);
             Component name = item == null
                     ? Component.literal(material.itemId().toString())
-                    : CraftPacketUtils.missingMaterialName(item.getDescriptionId());
+                    : CraftingText.missingMaterialName(item.getDescriptionId());
             result.append(name);
             String nbt = material.nbt();
             if (material.runtimeNbt()) {

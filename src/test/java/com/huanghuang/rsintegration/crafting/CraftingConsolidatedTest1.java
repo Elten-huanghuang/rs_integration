@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.recipe.CraftTweakerRecipeInputs;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingIngredientRoles;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.blamejared.crafttweaker.api.ingredient.transform.type.TransformDamage;
 import com.huanghuang.rsintegration.ModType;
@@ -486,18 +491,18 @@ class CraftingConsolidatedTest1 {
     }
 
     @Nested
-    class CraftPacketUtilsCatalystTest extends BootstrapTest {
+    class CraftingIngredientCatalystTest extends BootstrapTest {
 
         @Test
         void unchangedForgeRemainderIsReusableCatalyst() {
             Ingredient ingredient = Ingredient.of(Items.SHEARS);
-            DemandRole role = CraftPacketUtils.craftingDemandRole(
+            DemandRole role = CraftingIngredientRoles.craftingDemandRole(
                     ingredient, stack -> stack.copyWithCount(1));
             IngredientSpec spec = new IngredientSpec(ingredient, 1, role);
 
             assertEquals(DemandRole.CATALYST, spec.role());
-            assertEquals(1, CraftPacketUtils.requiredCount(spec, 16));
-            assertEquals(1, CraftPacketUtils.remainderExecutions(
+            assertEquals(1, RecipeConsumption.requiredCount(spec, 16));
+            assertEquals(1, RecipeConsumption.remainderExecutions(
                     new ItemStack(Items.SHEARS), List.of(spec), 16));
         }
 
@@ -505,14 +510,14 @@ class CraftingConsolidatedTest1 {
         void replacementContainerStillScalesPerExecution() {
             ShapelessRecipe recipe = recipe("replacement_container", Ingredient.of(Items.WATER_BUCKET));
 
-            IngredientSpec spec = CraftPacketUtils.extractCraftingIngredientSpecs(recipe).get(0);
+            IngredientSpec spec = RecipeIngredients.extractCraftingIngredientSpecs(recipe).get(0);
 
             assertEquals(DemandRole.CONTAINER_RETURNING, spec.role());
-            assertEquals(16, CraftPacketUtils.requiredCount(spec, 16));
-            List<ItemStack> remainders = CraftPacketUtils.getRecipeRemainders(
+            assertEquals(16, RecipeConsumption.requiredCount(spec, 16));
+            List<ItemStack> remainders = CraftingGridOperations.getRecipeRemainders(
                     recipe, new ItemStack[]{new ItemStack(Items.WATER_BUCKET)});
             assertTrue(remainders.get(0).is(Items.BUCKET));
-            assertEquals(16, CraftPacketUtils.remainderExecutions(remainders.get(0), List.of(spec), 16));
+            assertEquals(16, RecipeConsumption.remainderExecutions(remainders.get(0), List.of(spec), 16));
         }
 
         @Test
@@ -520,7 +525,7 @@ class CraftingConsolidatedTest1 {
             Ingredient mixed = Ingredient.of(Items.SHEARS, Items.IRON_INGOT);
 
             assertEquals(DemandRole.CONTAINER_RETURNING,
-                    CraftPacketUtils.craftingDemandRole(mixed, stack ->
+                    CraftingIngredientRoles.craftingDemandRole(mixed, stack ->
                             stack.is(Items.SHEARS) ? stack.copyWithCount(1) : ItemStack.EMPTY));
         }
 
@@ -533,11 +538,11 @@ class CraftingConsolidatedTest1 {
     }
 
     @Nested
-    class CraftPacketUtilsCraftTweakerDamageTest extends BootstrapTest {
+    class CraftTweakerDamageTest extends BootstrapTest {
 
         @Test
         void transformDamageUsesActualDamageAmountAndDurabilityScaling() {
-            InputConsumption consumption = CraftPacketUtils
+            InputConsumption consumption = CraftTweakerRecipeInputs
                     .craftTweakerTransformerConsumption(new TransformDamage(5));
 
             assertEquals(InputConsumption.Kind.DURABILITY, consumption.kind());

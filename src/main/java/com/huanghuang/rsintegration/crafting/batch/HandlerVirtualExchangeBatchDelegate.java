@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
@@ -38,7 +39,7 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
     @Override
     protected boolean validateExchangeAccess(ServerPlayer player, ResourceLocation recipeId,
                                              @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return false;
@@ -88,7 +89,7 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
                 || !handler.isAvailableForPlanning(recipe, player)) {
             return false;
         }
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         return specs != null && !specs.stream().allMatch(IngredientSpec::isEmpty)
                 && !ModRecipeHandlers.tryGetResultItem(
                 recipe, level.registryAccess()).isEmpty();
@@ -99,7 +100,7 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
 
         @Override
         public List<IngredientSpec> costSpecs() {
-            List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+            List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
             return specs == null ? List.of() : List.copyOf(specs);
         }
 

@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import java.lang.reflect.Method;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -191,7 +191,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         // endpoint must remain authoritative and must never be replaced by an
         // RS lookup during preparation.
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, level.dimension(), pos).orElse(null));
         }
         // cleanup resets AbstractBatchDelegate before the surrounding
@@ -266,7 +266,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
         if (storageEndpoint() == null && storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myLevel.dimension(), myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myLevel.dimension(), myPos).orElse(null));
         }
         return tryStartWithExtraction(player, false, null);
     }
@@ -1337,7 +1337,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
         CraftStorageEndpoint endpoint = storageEndpoint();
         if (endpoint == null) endpoint = catalystReturnEndpoint;
         if (endpoint == null && returnPlayer != null) {
-            endpoint = CraftPacketUtils.resolveEndpointForCraft(
+            endpoint = CraftEndpointSelection.resolveEndpointForCraft(
                     returnPlayer, myLevel.dimension(), myPos).orElse(null);
         }
         if (endpoint != null && returnPlayer != null) {
@@ -1361,7 +1361,7 @@ public final class MalumSpiritCrucibleBatchDelegate extends AbstractBatchDelegat
                                     int count, ExtractionLedger ledger, boolean useShared) {
         CraftStorageEndpoint endpoint = storageEndpoint();
         if (endpoint == null) {
-            endpoint = CraftPacketUtils.resolveEndpointForCraft(
+            endpoint = CraftEndpointSelection.resolveEndpointForCraft(
                     player, myLevel.dimension(), myPos).orElse(null);
         }
         return endpoint == null ? ItemStack.EMPTY

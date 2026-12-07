@@ -1,12 +1,13 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
@@ -125,7 +126,7 @@ extends DrivenMachineDelegate {
             return false;
         }
         this.player = player;
-        ServerLevel lvl = CraftPacketUtils.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
+        ServerLevel lvl = ServerLevelLookup.resolveLevel((MinecraftServer)player.server, (ResourceLocation)dim, (ServerPlayer)player);
         if (lvl == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.dim_not_found");
             return false;
@@ -840,10 +841,10 @@ extends DrivenMachineDelegate {
         RSIntegrationMod.LOGGER.info(
                 "[RSI-Embers-Infer] Paused after {} attempts with {} candidates: missing {}",
                 this.attemptCount, remainingCandidates,
-                CraftPacketUtils.describeIngredient(missing).getString());
+                CraftingText.describeIngredient(missing).getString());
         CraftChatNotifier.sendError(this.player,
                 translationKey,
-                CraftPacketUtils.describeIngredient(missing),
+                CraftingText.describeIngredient(missing),
                 this.attemptCount,
                 remainingCandidates);
         return false;

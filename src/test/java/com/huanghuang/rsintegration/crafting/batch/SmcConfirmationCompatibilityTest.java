@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.google.gson.JsonParser;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -131,7 +131,7 @@ class SmcConfirmationCompatibilityTest extends BootstrapTest {
         PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, stock, root.inputs(), 20);
         assertTrue(result.feasible(), result.toString());
         assertEquals(2, result.steps().size(), "霜铸剑和锌剑必须从原料递归生产");
-        var terminalInputs = CraftPacketUtils.extractCraftingIngredientSpecs(terminal).stream()
+        var terminalInputs = RecipeIngredients.extractCraftingIngredientSpecs(terminal).stream()
                 .map(spec -> ScaledIngredientSpec.of(spec, spec.count())).toList();
         var resolved = PurePlanGraphAdapter.toInputGraph(result, available, terminalInputs);
         assertTrue(resolved.unresolvedDemands().isEmpty());

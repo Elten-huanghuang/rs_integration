@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
@@ -363,7 +363,7 @@ public final class FluidContainerCatalog {
                         case 1 -> { secondary = ModRecipeHandlers.tryGetSecondaryOutputs(recipe, level.registryAccess()).iterator(); step++; }
                         case 2 -> { if (secondary.hasNext()) samples.add(secondary.next()); else step++; }
                         case 3 -> {
-                            List<IngredientSpec> extracted = CraftPacketUtils.extractIngredientSpecs(recipe);
+                            List<IngredientSpec> extracted = RecipeIngredients.extractIngredientSpecs(recipe);
                             specs = extracted == null ? Collections.emptyIterator() : extracted.iterator();
                             step++;
                         }

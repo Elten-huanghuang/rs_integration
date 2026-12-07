@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -33,7 +35,7 @@ final class NonProductiveTagConversionGuard {
         if (family == null || family.size() < 2 || output.isEmpty() || output.hasTag()
                 || !family.contains(output.getItem())) return false;
 
-        List<IngredientSpec> specs = CraftPacketUtils.extractCraftingIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
         if (specs == null || specs.isEmpty()) return false;
         long familyInputs = 0L;
         for (IngredientSpec spec : specs) {
@@ -44,7 +46,7 @@ final class NonProductiveTagConversionGuard {
         if (familyInputs == 0L) return false;
 
         long returnedFamilyItems = 0L;
-        for (ItemStack remainder : CraftPacketUtils.getRecipeRemainders(recipe)) {
+        for (ItemStack remainder : CraftingGridOperations.getRecipeRemainders(recipe)) {
             if (!remainder.isEmpty() && !remainder.hasTag()
                     && family.contains(remainder.getItem())) {
                 returnedFamilyItems += remainder.getCount();
@@ -61,7 +63,7 @@ final class NonProductiveTagConversionGuard {
      */
     static Set<Set<Item>> conversionFamilies(CraftingRecipe recipe, ItemStack output) {
         if (output.isEmpty() || output.hasTag()) return Set.of();
-        List<IngredientSpec> specs = CraftPacketUtils.extractCraftingIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
         if (specs == null || specs.isEmpty()) return Set.of();
 
         Set<Set<Item>> result = new HashSet<>();

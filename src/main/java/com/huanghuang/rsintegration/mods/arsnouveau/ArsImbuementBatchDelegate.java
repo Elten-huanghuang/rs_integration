@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -91,7 +92,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
                                      @Nonnull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim,
                                      @Nonnull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             return PreparationResult.fatal("Dimension unavailable");
         }
@@ -136,7 +137,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
                                    @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim,
                                    @Nonnull BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) return false;
 
         this.player = player;
@@ -238,7 +239,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
         // Later operations keep this batch's reusable catalysts installed.
         if (!pedestalCatalystsInstalled && pedestalLayout != null) {
             if (!hasStorageAccess()) {
-                setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+                setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                         player, level.dimension(), machinePos).orElse(null));
             }
             int recovered = ArsPedestalRecovery.recover(
@@ -577,7 +578,7 @@ public final class ArsImbuementBatchDelegate extends AbstractBatchDelegate {
 
     private void returnCatalyst(ServerPlayer player, ServerLevel level, ItemStack catalyst) {
         if (!hasStorageAccess()) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), machinePos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), machinePos).orElse(null));
         }
         ItemStack remainder = insertIntoStorage(player, catalyst, false);
         if (!remainder.isEmpty()) {

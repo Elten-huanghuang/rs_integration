@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -159,7 +159,7 @@ class ModsFarmersdelightConsolidatedTest {
 
             IngredientSpec tool = specs.get(1);
             assertEquals(DemandRole.DURABILITY, tool.role());
-            assertEquals(2, CraftPacketUtils.requiredCount(tool, 300));
+            assertEquals(2, RecipeConsumption.requiredCount(tool, 300));
         }
 
         @Test
@@ -170,7 +170,7 @@ class ModsFarmersdelightConsolidatedTest {
             IngredientSpec tool = specs.get(1);
             assertEquals(DemandRole.DURABILITY, tool.role());
             // 不可损坏的工具运行时可无限次使用，批量时不该要求 N 个。
-            assertEquals(1, CraftPacketUtils.requiredCount(tool, 64));
+            assertEquals(1, RecipeConsumption.requiredCount(tool, 64));
         }
 
         @Test

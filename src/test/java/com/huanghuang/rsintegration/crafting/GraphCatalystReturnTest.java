@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -177,8 +178,8 @@ class GraphCatalystReturnTest extends BootstrapTest {
         DagScheduler scheduler = field(chain, "graphScheduler", DagScheduler.class);
         NodeAdmissionCoordinator admissions = field(chain, "graphAdmissions", NodeAdmissionCoordinator.class);
         when(fixture.player.getInventory()).thenReturn(physical);
-        try (var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
-            utils.when(() -> CraftPacketUtils.extractCraftingIngredientSpecs(fixture.recipe))
+        try (var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
+            utils.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(fixture.recipe))
                     .thenAnswer(call -> fixture.specs);
             Object job = beginJob(chain, fixture, NODE, 22, broker, scheduler, admissions, graph);
             assertTrue(runJobSlice(chain, fixture.player, job, 8));
@@ -230,8 +231,8 @@ class GraphCatalystReturnTest extends BootstrapTest {
         physical.items.set(1, charged(100));
         when(fixture.player.getInventory()).thenReturn(physical);
 
-        try (var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
-            utils.when(() -> CraftPacketUtils.extractCraftingIngredientSpecs(fixture.recipe))
+        try (var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
+            utils.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(fixture.recipe))
                     .thenAnswer(call -> fixture.specs);
             Object first = beginJob(chain, fixture, NODE, 16, broker, scheduler, admissions);
             assertTrue(runJobSlice(chain, fixture.player, first, 8));
@@ -271,8 +272,8 @@ class GraphCatalystReturnTest extends BootstrapTest {
         physical.items.set(0, new ItemStack(Items.LAPIS_LAZULI, 17));
         physical.items.set(1, charged(16));
         when(fixture.player.getInventory()).thenReturn(physical);
-        try (var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
-            utils.when(() -> CraftPacketUtils.extractCraftingIngredientSpecs(fixture.recipe))
+        try (var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
+            utils.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(fixture.recipe))
                     .thenAnswer(call -> fixture.specs);
             Object job = beginJob(chain, fixture, NODE, 16, broker, scheduler, admissions);
             assertFalse(runJobSlice(chain, fixture.player, job, 16));
@@ -517,9 +518,9 @@ class GraphCatalystReturnTest extends BootstrapTest {
         FlatCraftExecutor.Status execute(int executions) {
             var step = new ResolutionStep(RECIPE, ModType.GENERIC,
                     new ResourceLocation("minecraft", "crafting"), List.of(), List.of(), false, executions);
-            try (var utils = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS);
+            try (var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS);
                  ExtractionLedger ledger = ExtractionLedger.external()) {
-                utils.when(() -> CraftPacketUtils.extractCraftingIngredientSpecs(recipe)).thenAnswer(call -> specs);
+                utils.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(recipe)).thenAnswer(call -> specs);
                 return FlatCraftExecutor.executeDetailed(List.of(step), player, inventory, ledger, false,
                         new FlatCraftExecutor.Context(level, CraftLogContext.create(player.getUUID(), RECIPE),
                                 step.recipeId(), null, mock(FlatCraftExecutor.Host.class), Map.of(), state)).status();

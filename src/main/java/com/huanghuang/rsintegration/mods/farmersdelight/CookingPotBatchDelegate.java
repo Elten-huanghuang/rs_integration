@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -8,7 +11,6 @@ import java.util.Arrays;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -81,7 +83,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -176,7 +178,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return handler != null
                 ? handler.getIngredients(recipe)
-                : CraftPacketUtils.extractIngredientSpecs(recipe);
+                : RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
@@ -588,7 +590,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
                 RSIntegrationMod.LOGGER.warn(
                         "[RSI-Batch-CookingPot] 食材校验失败 recipe={} slot={} required={} supplied={} ingredient={}",
                         recipe.getId(), slot, requiredCount, mat.getCount(),
-                        CraftPacketUtils.describeIngredient(spec.ingredient()).getString());
+                        CraftingText.describeIngredient(spec.ingredient()).getString());
                 forceChunkLoad(false);
                 return false;
             }
@@ -929,7 +931,7 @@ public class CookingPotBatchDelegate extends AbstractBatchDelegate {
         }
         boolean arcaneCombination = false;
         if (pos != null) {
-            ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
             if (level != null && level.hasChunkAt(pos) && level.hasChunkAt(pos.below())) {
                 BlockEntity pot = level.getBlockEntity(pos);
                 if (GoetyDelightCookingPotSupport.usesNecroticCooking(pot, recipe)) {

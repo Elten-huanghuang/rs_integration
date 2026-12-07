@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
 
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -213,9 +213,9 @@ class RSInventoryTransferPacketTest extends BootstrapTest {
             return CompletableFuture.completedFuture(null);
         });
         try (var networks = mockStatic(RSIntegrationNetwork.class);
-             var ingredients = mockStatic(CraftPacketUtils.class)) {
+             var ingredients = mockStatic(RecipeIngredients.class)) {
             networks.when(() -> RSIntegrationNetwork.resolveNetworkFromPlayer(player)).thenReturn(network);
-            ingredients.when(() -> CraftPacketUtils.extractIngredientSpecs(recipe)).thenReturn(specs);
+            ingredients.when(() -> RecipeIngredients.extractIngredientSpecs(recipe)).thenReturn(specs);
             RSInventoryTransferPacket.handle(new RSInventoryTransferPacket(RECIPE_ID), () -> context);
         }
         verify(player, times(20)).drop(any(ItemStack.class), eq(false));

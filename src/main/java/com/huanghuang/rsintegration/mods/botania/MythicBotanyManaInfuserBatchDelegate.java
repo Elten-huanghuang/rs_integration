@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.mods.botania;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -104,7 +105,7 @@ public final class MythicBotanyManaInfuserBatchDelegate extends AbstractBatchDel
         this.requiredMaterials = List.copyOf(specs);
         this.expected = output.copy();
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, resolved.dimension(), infuserPos).orElse(null));
         }
         return PreparationResult.ready();
@@ -169,7 +170,7 @@ public final class MythicBotanyManaInfuserBatchDelegate extends AbstractBatchDel
     public boolean startSingleOperation(@Nonnull ServerPlayer player) {
         if (recipe == null || level == null || infuserPos == null || requiredMaterials == null) return false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
                     player, level.dimension(), infuserPos).orElse(null));
         }
         if (storageEndpoint() == null) return false;
@@ -178,7 +179,7 @@ public final class MythicBotanyManaInfuserBatchDelegate extends AbstractBatchDel
         this.ledger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : requiredMaterials) {
-            ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                     player, level.dimension(), infuserPos,
                     spec.ingredient(), spec.count(), ledger);
             if (reserved.isEmpty()) {

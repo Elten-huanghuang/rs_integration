@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
@@ -59,7 +59,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Aetherworks"));
             return false;
         }
-        ServerLevel lvl = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel lvl = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (lvl == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -442,7 +442,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         if (dim != null && pos != null) {
             try {
-                ServerLevel lvl = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                ServerLevel lvl = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 if (lvl != null && lvl.isLoaded(pos)) {
                     BlockEntity be = lvl.getBlockEntity(pos);
                     if (be != null && AetherworksReflection.anvilBEClass != null && AetherworksReflection.anvilBEClass.isInstance(be)) {

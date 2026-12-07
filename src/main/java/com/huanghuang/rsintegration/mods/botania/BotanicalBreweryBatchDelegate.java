@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.mods.botania;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -48,7 +50,7 @@ public final class BotanicalBreweryBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation id, @Nullable ResourceLocation dim, BlockPos at) {
-        level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(at) || !(level.getBlockEntity(at) instanceof BreweryBlockEntity tile)
                 || !(tile instanceof NativeItemOutput)) return false;
         if (!(level.getRecipeManager().byKey(id).orElse(null) instanceof BotanicalBreweryRecipe candidate)) return false;
@@ -59,7 +61,7 @@ public final class BotanicalBreweryBatchDelegate extends AbstractBatchDelegate {
         recipe = candidate;
         expected = candidate.getOutput(vial());
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, level.dimension(), pos).orElse(null));
         }
         return hasStorageAccess() && expected != null && !expected.isEmpty();
     }
@@ -92,7 +94,7 @@ public final class BotanicalBreweryBatchDelegate extends AbstractBatchDelegate {
         List<ItemStack> materials = new ArrayList<>();
         try {
             for (IngredientSpec spec : recipeSlots()) {
-                ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                         player, level.dimension(), pos, spec.ingredient(), spec.count(), ledger);
                 if (stack.isEmpty()) return false;
                 materials.add(stack);

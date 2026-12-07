@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation.CraftPhase;
@@ -344,9 +344,9 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
         }
 
         PreparationResult prepare() {
-            try (MockedStatic<CraftPacketUtils> context = mockStatic(CraftPacketUtils.class);
+            try (MockedStatic<ServerLevelLookup> context = mockStatic(ServerLevelLookup.class);
                  MockedStatic<ModRecipeHandlers> handlers = mockStatic(ModRecipeHandlers.class)) {
-                context.when(() -> CraftPacketUtils.resolveLevel(player.server, null, player)).thenReturn(level);
+                context.when(() -> ServerLevelLookup.resolveLevel(player.server, null, player)).thenReturn(level);
                 EmbersBoilingRecipeHandler handler = new EmbersBoilingRecipeHandler();
                 handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
                         .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));

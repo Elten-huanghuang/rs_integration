@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -12,7 +17,6 @@ import java.util.Arrays;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -182,7 +186,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.activeVirtualOperations = 1;
         this.pendingVirtualResults.clear();
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -299,7 +303,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.ledger = materialAccess().newLedger();
         this.usingSharedLedger = false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null) {
                 setStorageEndpoint(CraftStorageEndpoints.resolveDefault(player).orElse(null));
             }
@@ -324,7 +328,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null) {
                 setStorageEndpoint(CraftStorageEndpoints.resolveDefault(player).orElse(null));
             }
@@ -348,7 +352,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     }
 
     List<IngredientSpec> recipeSlots() {
-        List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
         return recipe instanceof SmithingTransformRecipe smithing
                 ? SmithingRecipeHandler.requireDemandedOutputTag(smithing, specs, targetOutput) : specs;
     }
@@ -483,7 +487,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null) setStorageEndpoint(CraftStorageEndpoints.resolveDefault(player).orElse(null));
         }
         this.craftDone = false;
@@ -575,7 +579,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null) {
                 setStorageEndpoint(CraftStorageEndpoints.resolveDefault(player).orElse(null));
             }
@@ -643,12 +647,12 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         ItemStack inputTemplate = ItemStack.EMPTY;
         if (!input.isEmpty()) {
             ExtractionLedger activeLedger = usingSharedLedger ? sharedLedger : ledger;
-            inputTemplate = CraftPacketUtils.ensureMaterialAvailable(
+            inputTemplate = MaterialAccess.ensureMaterialAvailable(
                     player, myDim, myPos, input, 1, activeLedger);
             if (inputTemplate.isEmpty()) {
                 CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.missing_materials",
-                        CraftPacketUtils.describeIngredient(input)));
+                        CraftingText.describeIngredient(input)));
                 return false;
             }
         }
@@ -952,7 +956,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         List<ItemStack> extracted = new ArrayList<>();
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty()) continue;
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(
                     player, myDim, myPos, spec.ingredient(), spec.count(), activeLedger);
             if (stack.isEmpty()) {
                 if (!usingSharedLedger) {
@@ -1008,10 +1012,10 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
 
         Ingredient input = ingredients.get(0);
         ExtractionLedger activeLedger = usingSharedLedger ? sharedLedger : ledger;
-        ItemStack material = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, input, 1, activeLedger);
+        ItemStack material = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, input, 1, activeLedger);
         if (material.isEmpty()) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
-                    CraftPacketUtils.describeIngredient(input)));
+                    CraftingText.describeIngredient(input)));
             return false;
         }
 

@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 
@@ -12,6 +16,7 @@ import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.CraftLogContext;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -24,6 +29,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Executes bounded vanilla/flat recipe slices against a chain-owned inventory. */
-final class FlatCraftExecutor {
+public final class FlatCraftExecutor {
     enum Status {
         SUCCESS,
         DEFERRED,
@@ -95,6 +101,77 @@ final class FlatCraftExecutor {
 
     private FlatCraftExecutor() {}
 
+    /** 使用虚拟库存传递中间产物执行合成步骤，最后原子提交账本。 */
+    public static boolean executeCraftingSteps(@Nonnull ServerPlayer player,
+                                               @Nonnull List<ResolutionStep> steps,
+                                               @Nullable CraftStorageEndpoint endpoint) {
+        ResourceLocation primaryRecipe = steps.isEmpty() ? new ResourceLocation("rsintegration", "empty_chain")
+                : steps.get(0).recipeId();
+        CraftLogContext ctx = CraftLogContext.create(player.getUUID(), primaryRecipe);
+        try (ExtractionLedger ledger = ExtractionLedger.external()) {
+            ledger.setLogContext(ctx);
+            if (endpoint != null) ledger.setStorageEndpoint(endpoint);
+            List<ItemStack> virtualInventory = new ArrayList<>();
+            FlatCraftExecutor.Host host = new FlatCraftExecutor.Host() {
+                @Override
+                public ItemStack reserve(ExtractionLedger target, Ingredient ingredient,
+                                         int amount, ServerPlayer online) {
+                    ItemStack reserved = endpoint == null ? ItemStack.EMPTY
+                            : target.reserveFromEndpoint(ingredient, amount, endpoint, online);
+                    return reserved.isEmpty()
+                            ? target.reserveFromInventory(ingredient, amount, online)
+                            : reserved;
+                }
+
+                @Override
+                public void onMissing(Ingredient ingredient, ResourceLocation stepId,
+                                      ExtractionLedger target, boolean allowPhysicalFallback) {
+                    RSIntegrationMod.LOGGER.error(ctx.format(
+                            "Step {}: missing ingredient, aborting"), stepId);
+                }
+
+                @Override
+                public void logVirtualInventory(String context) {
+                    RSIntegrationMod.LOGGER.debug(ctx.format(
+                            "Virtual inventory " + context));
+                }
+
+                @Override
+                public void logLedgerState(ExtractionLedger target) {
+                    RSIntegrationMod.LOGGER.debug(ctx.format(
+                            "Ledger state " + target.state()));
+                }
+            };
+            boolean crafted = FlatCraftExecutor.execute(steps, player, virtualInventory,
+                    ledger, true, new FlatCraftExecutor.Context(
+                            player.serverLevel(), ctx, steps.isEmpty() ? null : steps.get(steps.size() - 1).recipeId(),
+                            null, host, Map.of()));
+            if (!crafted) return false;
+
+            if (!ledger.commitToEndpoint(endpoint, player)) {
+                RSIntegrationMod.LOGGER.error(ctx.format("executeCraftingSteps: commit failed for {} steps"), steps.size());
+                return false;
+            }
+
+            // 剩余虚拟库存写回存储，装不下的返还给玩家。
+            for (ItemStack vi : virtualInventory) {
+                if (!vi.isEmpty()) {
+                    if (endpoint != null) {
+                        ItemStack remainder = CraftStorageEndpoint.insertInternal(endpoint, player, vi, false)
+                                .remainder().orElse(ItemStack.EMPTY);
+                        if (!remainder.isEmpty()) {
+                            PlayerUtils.safeGiveToStorage(player, remainder, endpoint);
+                        }
+                    } else {
+                        PlayerUtils.safeGiveToStorage(player, vi.copy(), null);
+                    }
+                }
+            }
+
+            return true;
+        }
+    }
+
     static boolean execute(List<ResolutionStep> vanillaSteps,
                            ServerPlayer online, List<ItemStack> workingInventory,
                            ExtractionLedger executionLedger, boolean allowPhysicalFallback,
@@ -139,7 +216,7 @@ final class FlatCraftExecutor {
             }
 
             if (recipe instanceof CraftingRecipe craftingRecipe) {
-                List<IngredientSpec> specs = CraftPacketUtils.extractCraftingIngredientSpecs(craftingRecipe);
+                List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(craftingRecipe);
                 specs = SlashBladeRecipeHandler.requireOutput(recipe, specs, registryAccess, step.syntheticOutput());
                 specs = MaterialLocks.narrowSpecs(stepId, specs, context.materialLocks());
                 ItemStack terminalOutput = terminalOutputFor(stepId, craftingRecipe, registryAccess, context);
@@ -169,7 +246,7 @@ final class FlatCraftExecutor {
                 continue;
             }
 
-            List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+            List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
             specs = MaterialLocks.narrowSpecs(stepId, specs, context.materialLocks());
             if (recipe instanceof SmithingTransformRecipe smithing) {
                 specs = SmithingRecipeHandler.requireDemandedOutputTag(
@@ -180,7 +257,7 @@ final class FlatCraftExecutor {
             List<ItemStack> consumedInputs = new ArrayList<>();
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
-                int stillNeeded = CraftPacketUtils.requiredCount(spec, executions);
+                int stillNeeded = RecipeConsumption.requiredCount(spec, executions);
                 boolean captured = false;
                 var iterator = workingInventory.iterator();
                 while (iterator.hasNext() && stillNeeded > 0) {
@@ -237,7 +314,7 @@ final class FlatCraftExecutor {
                         ItemStack remainder = stack.getCraftingRemainingItem();
                         if (!remainder.isEmpty()) {
                             addToInventory(workingInventory, remainder.copyWithCount(
-                                    CraftPacketUtils.requiredCount(spec, executions)));
+                                    RecipeConsumption.requiredCount(spec, executions)));
                             break;
                         }
                     } catch (Exception exception) {
@@ -278,7 +355,7 @@ final class FlatCraftExecutor {
             IngredientSpec spec = specs.get(ingIdx);
             if (spec.isEmpty()) continue;
             Ingredient ingredient = spec.ingredient();
-            int stillNeeded = CraftPacketUtils.requiredCount(spec, 1);
+            int stillNeeded = RecipeConsumption.requiredCount(spec, 1);
             boolean captured = false;
             for (int i = 0; i < workingInventory.size() && stillNeeded > 0; i++) {
                 ItemStack available = workingInventory.get(i);
@@ -314,17 +391,17 @@ final class FlatCraftExecutor {
             }
         }
 
-        ItemStack result = CraftPacketUtils.assembleCraftingOutput(recipe, consumed, online);
+        ItemStack result = CraftingGridOperations.assembleCraftingOutput(recipe, consumed, online);
         if (result.isEmpty()) result = ModRecipeHandlers.tryGetResultItem(recipe, registryAccess);
         if (!result.isEmpty()) {
             addToInventory(workingInventory, result);
             context.host().onCrafted(result);
             ExternalItemProgressBridge.enqueueCrafted(online, result);
         }
-        List<ItemStack> remainders = CraftPacketUtils.getRecipeRemaindersBySpec(recipe, consumed);
+        List<ItemStack> remainders = CraftingGridOperations.getRecipeRemaindersBySpec(recipe, consumed);
         if (context.catalystState() != null) context.catalystState().record(specs, consumed, remainders);
         for (ItemStack remainder : remainders) {
-            int remainderExecutions = CraftPacketUtils.remainderExecutions(remainder, specs, 1);
+            int remainderExecutions = RecipeConsumption.remainderExecutions(remainder, specs, 1);
             addToInventory(workingInventory, remainder.copyWithCount(
                     StepExecutor.mulCount(remainder.getCount(), remainderExecutions)));
         }

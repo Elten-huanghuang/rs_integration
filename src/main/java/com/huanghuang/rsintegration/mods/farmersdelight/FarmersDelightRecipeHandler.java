@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
@@ -14,7 +15,6 @@ import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
@@ -111,7 +111,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         if (isDoughRecipe(recipe) && recipe instanceof CraftingRecipe craftingRecipe) {
             // 面团配方没有 getResultItem() 数据，只能按配方自己的匹配条件模拟一次装配取产物。
-            return CraftPacketUtils.assembleCraftingOutput(craftingRecipe, doughGridStacks(), access);
+            return CraftingGridOperations.assembleCraftingOutput(craftingRecipe, doughGridStacks(), access);
         }
         if (recipe instanceof CampfireCookingRecipe) {
             return CampfireRecipeSupport.resolveOutput(recipe, access);

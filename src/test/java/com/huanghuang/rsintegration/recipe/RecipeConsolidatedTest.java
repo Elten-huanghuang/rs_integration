@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.recipe;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
@@ -60,7 +60,7 @@ class RecipeConsolidatedTest {
                     .filter(candidate -> !candidate.isEmpty()).findFirst().orElseThrow();
 
             assertEquals(DemandRole.CONTAINER_RETURNING, spec.role());
-            assertEquals(65, CraftPacketUtils.requiredCount(spec, 65));
+            assertEquals(65, RecipeConsumption.requiredCount(spec, 65));
         }
     }
 

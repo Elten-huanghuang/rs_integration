@@ -1,5 +1,7 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.recipe;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
@@ -31,7 +33,7 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of("keep"), "", null)));
         assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(new HookedGrid(List.of(), "", new Object())));
         assertFalse(KubeJsCraftingSemantics.hasNoPlanningHooks(recipe("missing_bridge", Ingredient.of(Items.STICK))));
-        assertFalse(CraftPacketUtils.isFixedCraftingGrid(new HookedGrid(List.of(), "", null)));
+        assertFalse(CraftingGridOperations.isFixedCraftingGrid(new HookedGrid(List.of(), "", null)));
     }
 
     public static final class HookedGrid extends ShapelessRecipe {
@@ -59,7 +61,7 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         IngredientSpec spec = apply(recipe, new FakeAction("keep", -1, Items.BLAZE_ROD)).get(0);
 
         assertEquals(DemandRole.CATALYST, spec.role());
-        assertEquals(1, CraftPacketUtils.requiredCount(spec, 64));
+        assertEquals(1, RecipeConsumption.requiredCount(spec, 64));
     }
 
     @Test
@@ -74,7 +76,7 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
                 new FakeAction("keep", -1, Items.BLAZE_ROD));
 
         assertEquals(List.of(1, 64, 64, 64), specs.stream()
-                .map(spec -> CraftPacketUtils.requiredCount(spec, 64)).toList());
+                .map(spec -> RecipeConsumption.requiredCount(spec, 64)).toList());
         assertEquals(DemandRole.CATALYST, specs.get(0).role());
     }
 
@@ -87,8 +89,8 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         List<IngredientSpec> specs = apply(recipe,
                 new FakeAction("keep", -1, Items.REDSTONE_TORCH));
 
-        assertEquals(1, CraftPacketUtils.requiredCount(specs.get(0), 64));
-        assertEquals(64, CraftPacketUtils.requiredCount(specs.get(1), 64));
+        assertEquals(1, RecipeConsumption.requiredCount(specs.get(0), 64));
+        assertEquals(64, RecipeConsumption.requiredCount(specs.get(1), 64));
     }
 
     @Test
@@ -110,7 +112,7 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         IngredientSpec transformSpec = specs.get(4);
 
         assertEquals(DemandRole.CATALYST, transformSpec.role());
-        assertEquals(1, CraftPacketUtils.requiredCount(transformSpec, 64));
+        assertEquals(1, RecipeConsumption.requiredCount(transformSpec, 64));
         assertTrue(transformSpec.ingredient().test(new ItemStack(Items.ENDER_PEARL)));
         assertTrue(transformSpec.ingredient().test(new ItemStack(Items.ENDER_EYE)));
         assertFalse(transformSpec.ingredient().test(new ItemStack(Items.GLOWSTONE_DUST)));
@@ -135,7 +137,7 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         IngredientSpec spec = apply(recipe, new FakeAction("consume", -1, Items.WATER_BUCKET)).get(0);
 
         assertEquals(DemandRole.CONSUMED, spec.role());
-        assertEquals(16, CraftPacketUtils.requiredCount(spec, 16));
+        assertEquals(16, RecipeConsumption.requiredCount(spec, 16));
     }
 
     @Test
@@ -147,13 +149,13 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
 
         assertEquals(DemandRole.CONTAINER_RETURNING, replaced.role());
         assertEquals(DemandRole.DURABILITY, damaged.role());
-        assertEquals(32, CraftPacketUtils.requiredCount(replaced, 32));
-        assertEquals(1, CraftPacketUtils.requiredCount(damaged, 32));
-        assertEquals(2, CraftPacketUtils.requiredCount(damaged, 500));
+        assertEquals(32, RecipeConsumption.requiredCount(replaced, 32));
+        assertEquals(1, RecipeConsumption.requiredCount(damaged, 32));
+        assertEquals(2, RecipeConsumption.requiredCount(damaged, 500));
 
         IngredientSpec heavilyDamaged = apply(recipe("heavy_damage", Ingredient.of(Items.IRON_PICKAXE)),
                 new FakeAction("damage", -1, Items.IRON_PICKAXE, 5)).get(0);
-        assertEquals(10, CraftPacketUtils.requiredCount(heavilyDamaged, 500));
+        assertEquals(10, RecipeConsumption.requiredCount(heavilyDamaged, 500));
     }
 
     @Test

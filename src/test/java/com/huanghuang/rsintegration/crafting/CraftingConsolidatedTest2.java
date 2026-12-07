@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.mods.malum.LodestoneRecipeInputs;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.crafting.graph.ConcurrentNodeExecutor;
@@ -66,7 +68,7 @@ import static org.mockito.Mockito.when;
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class CraftingConsolidatedTest2 {
     @Nested
-    class CraftPacketUtilsIngredientWithCountProbeTest extends BootstrapTest {
+    class LodestoneIngredientWithCountProbeTest extends BootstrapTest {
 
         private static final String INGREDIENT_WITH_COUNT_CLASS =
                 "team.lodestar.lodestone.systems.recipe.IngredientWithCount";
@@ -76,30 +78,30 @@ class CraftingConsolidatedTest2 {
             boolean classAvailable;
             try {
                 Class.forName(INGREDIENT_WITH_COUNT_CLASS, false,
-                        CraftPacketUtils.class.getClassLoader());
+                        LodestoneRecipeInputs.class.getClassLoader());
                 classAvailable = true;
             } catch (ClassNotFoundException expected) {
                 classAvailable = false;
             }
             assumeFalse(classAvailable, "This regression test requires Lodestone to be absent");
 
-            assertNull(CraftPacketUtils.extractLodestoneIngredients(new Object()));
-            Field probeField = CraftPacketUtils.class.getDeclaredField("ingredientWithCountProbe");
+            assertNull(LodestoneRecipeInputs.extractLodestoneIngredients(new Object()));
+            Field probeField = LodestoneRecipeInputs.class.getDeclaredField("ingredientWithCountProbe");
             probeField.setAccessible(true);
             Object firstProbe = probeField.get(null);
             assertNotNull(firstProbe);
 
-            assertNull(CraftPacketUtils.extractLodestoneIngredients(new Object()));
+            assertNull(LodestoneRecipeInputs.extractLodestoneIngredients(new Object()));
             assertSame(firstProbe, probeField.get(null));
         }
     }
 
     @Nested
-    class CraftPacketUtilsMissingMaterialNameTest extends BootstrapTest {
+    class CraftingMissingMaterialNameTest extends BootstrapTest {
 
         @Test
         void potionCharmTemplateSuppliesTheMissingPotionNameArgument() {
-            Component name = CraftPacketUtils.missingMaterialName(
+            Component name = CraftingText.missingMaterialName(
                     "item.apotheosis.potion_charm");
 
             TranslatableContents charm = assertInstanceOf(
@@ -115,7 +117,7 @@ class CraftingConsolidatedTest2 {
 
         @Test
         void ordinaryItemNameDoesNotReceiveSpuriousArguments() {
-            Component name = CraftPacketUtils.missingMaterialName("item.minecraft.iron_ingot");
+            Component name = CraftingText.missingMaterialName("item.minecraft.iron_ingot");
 
             TranslatableContents contents = assertInstanceOf(
                     TranslatableContents.class, name.getContents());
@@ -125,9 +127,9 @@ class CraftingConsolidatedTest2 {
 
         @Test
         void plannerItemIdsBecomeClientTranslationKeys() {
-            assertEquals("item.minecraft.iron_ingot", CraftPacketUtils.missingMaterialKey(
+            assertEquals("item.minecraft.iron_ingot", CraftingText.missingMaterialKey(
                     new ResourceLocation("minecraft", "iron_ingot")));
-            assertEquals("missing_mod:unknown_item", CraftPacketUtils.missingMaterialKey(
+            assertEquals("missing_mod:unknown_item", CraftingText.missingMaterialKey(
                     new ResourceLocation("missing_mod", "unknown_item")));
         }
     }

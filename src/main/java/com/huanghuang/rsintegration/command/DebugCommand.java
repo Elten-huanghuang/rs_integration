@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.command;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -532,7 +533,7 @@ public final class DebugCommand {
                     + (result.hasTag() ? " tag=" + result.getTag() : "");
             ctx.getSource().sendSuccess(() -> Component.literal(
                     "  " + d.recipeId() + ": result " + resultDescription), false);
-            List<IngredientSpec> specs = CraftPacketUtils.extractIngredientSpecs(recipe);
+            List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
             if (specs == null || specs.isEmpty()) {
                 ctx.getSource().sendSuccess(() -> Component.literal(
                         "  " + d.recipeId() + ": no ingredient specs"), false);

@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.support.CraftingText;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
@@ -8,7 +12,6 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -100,7 +103,7 @@ final class CraftExecutionRequestService {
             ScaledIngredientSpec missing =
                     index >= 0 && index < specs.size() ? specs.get(index) : null;
             String material = missing == null ? "unknown"
-                    : CraftPacketUtils.describeIngredient(missing.ingredient()).getString();
+                    : CraftingText.describeIngredient(missing.ingredient()).getString();
             String nbtMode = missing == null ? "unknown"
                     : ImmutableRecipeGraphProjector.nbtMatchMode(missing.ingredient()).name();
             RSIntegrationMod.LOGGER.debug(
@@ -162,7 +165,7 @@ final class CraftExecutionRequestService {
     private static List<IngredientSpec> crockPotInputs(Recipe<?> recipe, @Nullable ItemStack target,
             @Nullable CraftStorageEndpoint endpoint, ServerPlayer player,
             @Nullable ResourceLocation dimension, @Nullable BlockPos position) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dimension, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dimension, player);
         var specs = CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                 MaterialAccess.EXTERNAL, recipe, target, endpoint, player, level, CrockPotInventory.planningSlots(level, position)));
         if (specs == null) CraftChatNotifier.sendError(player, Component.translatable("rsi.crockpot.error.food_values"));
@@ -265,13 +268,13 @@ final class CraftExecutionRequestService {
         Component unresolvedIntermediate = CraftPreparationPlans.summarizeUnresolvedInputs(graph);
         Component stillMissing = CraftPreparationPlans.summarizePreparationMissing(graph);
         if (stillMissing == null && !missing.isEmpty()) {
-            stillMissing = CraftPacketUtils.formatMissingSummary(missing);
+            stillMissing = CraftingText.formatMissingSummary(missing);
         }
         CraftPlanGraph executableGraph = CraftPreparationPlans.pruneBlocked(graph);
         if (!CraftPreparationPlans.isExecutable(executableGraph)) {
             if (!graph.unresolvedDemands().isEmpty()) {
                 if (unresolvedIntermediate == null && !missing.isEmpty()) {
-                    unresolvedIntermediate = CraftPacketUtils.formatMissingSummary(missing);
+                    unresolvedIntermediate = CraftingText.formatMissingSummary(missing);
                 }
                 if (unresolvedIntermediate == null) {
                     unresolvedIntermediate = Component.translatable("rsi.plan.unknown_item");
@@ -419,7 +422,7 @@ final class CraftExecutionRequestService {
             return;
         }
         if (recipe instanceof CraftingRecipe craftingRecipe
-                && !CraftPacketUtils.isCraftingRecipeAvailable(craftingRecipe, player)) {
+                && !CraftingGridOperations.isCraftingRecipeAvailable(craftingRecipe, player)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_stage_missing"));
             return;
         }
@@ -450,8 +453,8 @@ final class CraftExecutionRequestService {
                 return;
             }
         } else {
-            specs = CraftPacketUtils.extractIngredientSpecs(recipe);
-            specs = CraftPacketUtils.applyPlanningIngredientContext(recipe, player, specs, inferMode);
+            specs = RecipeIngredients.extractIngredientSpecs(recipe);
+            specs = RecipeIngredients.applyPlanningIngredientContext(recipe, player, specs, inferMode);
         }
         if (modType != null && ModIds.ID_MD_COPPER_POT.equals(modType.id())) {
             specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
@@ -756,7 +759,7 @@ final class CraftExecutionRequestService {
                             forcedRecipes.size(),
                             effectiveDim, effectivePos);
                     CraftChatNotifier.sendError(player, Component.translatable(
-                            "rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missing)));
+                            "rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missing)));
                     return;
                 }
                 ResolutionStep terminalStep = new ResolutionStep(recipeId, modType, recipeId,
@@ -877,7 +880,7 @@ final class CraftExecutionRequestService {
                     cr2, player.serverLevel().registryAccess());
             List<ScaledIngredientSpec> scaledSpecs =
                     CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                    recipe, CraftPacketUtils.extractIngredientSpecs(cr2), recipeOutput, repeatCount);
+                    recipe, RecipeIngredients.extractIngredientSpecs(cr2), recipeOutput, repeatCount);
             CraftPlanGraph inputGraph;
             try {
                 if (capturedStock == null) {
@@ -938,7 +941,7 @@ final class CraftExecutionRequestService {
                             recipeId, planSteps != null ? planSteps.size() : "null", missingCheck);
                 }
                 CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.generic.error.missing_materials", CraftPacketUtils.formatMissingSummary(missingCheck)));
+                        "rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missingCheck)));
                 return;
             }
 
@@ -1059,7 +1062,7 @@ final class CraftExecutionRequestService {
                             recipeId, missing);
                     CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.missing_materials",
-                            CraftPacketUtils.formatMissingSummary(missing)));
+                            CraftingText.formatMissingSummary(missing)));
                     return;
                 }
             }

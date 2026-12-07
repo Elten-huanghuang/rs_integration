@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -536,7 +538,7 @@ final class CandidateEngine {
 
     private static boolean isMachineAvailable(RecipeIndex.Entry entry, ResolutionContext ctx) {
         if (entry.recipe() instanceof CraftingRecipe craftingRecipe
-                && !CraftPacketUtils.isCraftingRecipeAvailable(craftingRecipe, ctx.player)) {
+                && !CraftingGridOperations.isCraftingRecipeAvailable(craftingRecipe, ctx.player)) {
             return false;
         }
         // Binding is an execution authorization, not a prerequisite for
@@ -610,7 +612,7 @@ final class CandidateEngine {
         if (!crafting && nbtStrict && entry.nbtSensitive()) score += 5;
         long start = ctx.profileStart();
         List<IngredientSpec> specs = entry.recipe() instanceof CraftingRecipe recipe
-                ? CraftPacketUtils.extractCraftingIngredientSpecs(recipe)
+                ? RecipeIngredients.extractCraftingIngredientSpecs(recipe)
                 : ingredientSpecs(entry, ctx);
         ctx.profileEnd(Phase.SCORE_INPUT, start);
         start = ctx.profileStart();
@@ -765,7 +767,7 @@ final class CandidateEngine {
     }
 
     static Map<String, IngredientDemand> craftingDemands(CraftingRecipe recipe) {
-        return specDemands(CraftPacketUtils.extractCraftingIngredientSpecs(recipe));
+        return specDemands(RecipeIngredients.extractCraftingIngredientSpecs(recipe));
     }
 
     static Map<String, IngredientDemand> specDemands(List<IngredientSpec> specs) {

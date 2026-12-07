@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -8,7 +9,6 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -193,7 +193,7 @@ class GenericCraftPacketTest extends BootstrapTest {
              var recipes = mockStatic(CraftRecipeResolver.class);
              var bindings = mockStatic(CraftMachineBindingSupport.class);
              var policy = mockStatic(CraftExecutionPolicy.class);
-             var materials = mockStatic(CraftPacketUtils.class)) {
+             var materials = mockStatic(RecipeIngredients.class)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             recipes.when(() -> CraftRecipeResolver.resolve(level, recipeId)).thenReturn(recipe);
             bindings.when(() -> CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, recipe))
@@ -204,11 +204,11 @@ class GenericCraftPacketTest extends BootstrapTest {
                     ModType.byId(ModIds.ID_EMBERS_ALCHEMY))).thenReturn(true);
             policy.when(() -> CraftExecutionPolicy.requiresBoundMachine(
                     recipe, ModType.byId(ModIds.ID_EMBERS_ALCHEMY))).thenReturn(true);
-            materials.when(() -> CraftPacketUtils.extractSingleOperationRecursiveIngredientSpecs(recipe))
+            materials.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.of(input));
-            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
+            materials.when(() -> RecipeIngredients.applyPlanningIngredientContext(
                     recipe, player, List.of(input), false)).thenReturn(List.of(input, catalyst));
-            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(
+            materials.when(() -> RecipeIngredients.applyPlanningIngredientContext(
                     recipe, player, List.of(input), true)).thenReturn(List.of(input));
 
             ImmutableRecipeGraph scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(
@@ -228,7 +228,7 @@ class GenericCraftPacketTest extends BootstrapTest {
             assertEquals(1, CraftPlanningApplicationService.scopedBindingAwareGraph(player, shared, recipeId, true)
                     .graph().recipesById().get(recipeId).inputs().size());
 
-            materials.when(() -> CraftPacketUtils.applyPlanningIngredientContext(recipe, player, List.of(input), false))
+            materials.when(() -> RecipeIngredients.applyPlanningIngredientContext(recipe, player, List.of(input), false))
                     .thenReturn(List.of(input, new IngredientSpec(Ingredient.of(Items.IRON_PICKAXE),
                             1, DemandRole.DURABILITY)));
             assertTrue(CraftPlanningApplicationService.scopedBindingAwareGraph(player, shared, recipeId, false)
@@ -1160,7 +1160,7 @@ class GenericCraftPacketTest extends BootstrapTest {
              var favorites = mockStatic(MachineFavoritesSavedData.class);
              var sources = mockStatic(RegisteredMaterialSources.class, CALLS_REAL_METHODS);
              var materials = mockStatic(MaterialSources.class, CALLS_REAL_METHODS);
-             var ingredientSpecs = mockStatic(CraftPacketUtils.class, CALLS_REAL_METHODS)) {
+             var ingredientSpecs = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             mods.when(ModList::get).thenReturn(mock(ModList.class));
             sources.when(() -> RegisteredMaterialSources.hasEnabled(selection)).thenReturn(true);
@@ -1183,8 +1183,8 @@ class GenericCraftPacketTest extends BootstrapTest {
                                 ingredient.test(new ItemStack(Items.NETHER_STAR))
                                         ? DemandRole.CATALYST : DemandRole.CONSUMED))
                         .toList();
-                ingredientSpecs.when(() -> CraftPacketUtils.extractCraftingIngredientSpecs(recipe)).thenReturn(specs);
-                ingredientSpecs.when(() -> CraftPacketUtils.extractIngredientSpecs(recipe)).thenReturn(specs);
+                ingredientSpecs.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(recipe)).thenReturn(specs);
+                ingredientSpecs.when(() -> RecipeIngredients.extractIngredientSpecs(recipe)).thenReturn(specs);
             }
             RecipeIndex.warmUpBlocking(level);
             assertTrue(RecipeIndex.reusableCatalystRecipeIds(level).contains(aeternalis.getId()));

@@ -130,6 +130,9 @@ import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 
+import static com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection.resolveEndpointCandidatesForCraft;
+import static com.huanghuang.rsintegration.crafting.support.CraftingText.craftCompletedMessage;
+import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
 
 /**
@@ -3749,7 +3752,7 @@ public final class AsyncCraftChain {
                 online.getName().getString(), stepsCount());
         if (online != null) {
             ItemStack completedOutput = displayTarget();
-            CraftChatNotifier.sendSuccess(online, CraftPacketUtils.craftCompletedMessage(
+            CraftChatNotifier.sendSuccess(online, craftCompletedMessage(
                     completedOutput, totalExecutionsForNotification()));
         }
         sendTerminalProgress(online);
@@ -3825,7 +3828,7 @@ public final class AsyncCraftChain {
             candidates.put(endpointKey(storageEndpoint), storageEndpoint);
         }
         for (CraftStorageEndpoint candidate :
-                CraftPacketUtils.resolveEndpointCandidatesForCraft(player, null, null)) {
+                resolveEndpointCandidatesForCraft(player, null, null)) {
             candidates.putIfAbsent(endpointKey(candidate), candidate);
         }
         for (CraftStorageEndpoint candidate : candidates.values()) {
@@ -4333,7 +4336,7 @@ public final class AsyncCraftChain {
      * this runs server-side, where item translation keys cannot be resolved.
      */
     private static Component nameIngredientSafe(Ingredient ing) {
-        return CraftPacketUtils.describeIngredient(ing);
+        return describeIngredient(ing);
     }
 
     private void logMissingIngredient(Ingredient ing, ResourceLocation stepId) {

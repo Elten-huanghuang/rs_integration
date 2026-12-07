@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery;
@@ -22,7 +26,6 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.reflection.probes.WRReflection;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -197,7 +200,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         this.insufficientPedestalsAvailable = -1;
         this.insufficientPedestalsRequired = -1;
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -253,7 +256,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         }
 
         // Resolve network early so validateIdle can access it for crystal rituals
-        resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                 .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
 
         // Validate idle state per machine type
@@ -263,7 +266,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // it during candidate probing. The graph scheduler can then try another
         // bound Iterator instead of committing inputs and failing at start time.
         if (machineType == MachineType.ARCANE_ITERATOR) {
-            List<Ingredient> ingredients = CraftPacketUtils.extractIngredients(recipe);
+            List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
             if (ingredients != null && !ingredients.isEmpty()) {
                 int availablePedestals = pedestalRefs != null ? pedestalRefs.size() : 0;
                 if (!hasIteratorPedestalCapacity(ingredients.size(), availablePedestals)) {
@@ -679,7 +682,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     public boolean startSingleOperation(ServerPlayer player) {
         this.player = player;
         this.ledger = materialAccess().newLedger();
-        resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                 .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         this.ledger.setStorageEndpoint(storageEndpoint());
         this.filledSlotIndices = new ArrayList<>();
@@ -701,7 +704,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // All machine types go through extractIngredients → filterWRCrystal.
         // The crystal catalyst belongs in the crystal block (validated in
         // validateCrystalSetup), not on a pedestal from RS extraction.
-        List<Ingredient> ingredients = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (ingredients == null || ingredients.isEmpty()) {
             RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] Failed to get ingredients from recipe: {}", recipe.getId());
             return false;
@@ -754,7 +757,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 return false;
             }
 
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) return false;
             templates.add(taken);
             filledSlotIndices.add(i);
@@ -865,7 +868,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 templates.add(ItemStack.EMPTY);
                 continue;
             }
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) return false;
             templates.add(taken);
         }
@@ -986,7 +989,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         List<ItemStack> sideTemplates = new ArrayList<>();
         for (Ingredient ing : iteratorSideIngredients) {
             if (ing.getItems().length == 0) { sideTemplates.add(ItemStack.EMPTY); continue; }
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) {
                 ledger.reset();
                 return false; // insufficient materials → graceful stop
@@ -1080,7 +1083,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 return false;
             }
 
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) return false;
             templates.add(taken);
             filledSlotIndices.add(i);
@@ -1170,7 +1173,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 continue;
             }
 
-            ItemStack taken = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (taken.isEmpty()) return false;
             templates.add(taken);
         }
@@ -1236,7 +1239,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // routes it to the private-ledger startSingleOperation path where the
         // per-level scheduler owns extraction and physical-recovery abort.
         if (machineType == MachineType.ARCANE_ITERATOR) return null;
-        List<Ingredient> ingredients = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (ingredients == null || ingredients.isEmpty()) return null;
         List<IngredientSpec> specs = new ArrayList<>();
         for (Ingredient ing : ingredients) {
@@ -1260,7 +1263,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         this.filledPedestals = new ArrayList<>();
         this.waitTicks = 0;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
 
         // Verify the cached BlockEntity is still valid
@@ -1407,7 +1410,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // Map materials back to their original recipe slot indices.
         // recipeSlots() filters empty ingredients, so materials are
         // compacted; we must re-expand them to match the recipe's slot layout.
-        List<Ingredient> recipeIngredients = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> recipeIngredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (recipeIngredients == null) return false;
 
         int matIdx = 0;
@@ -1470,7 +1473,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // Re-expand compacted materials to match recipe ingredient positions.
         // Both recipeSlots() and extractIngredients() filter out the
         // crystal catalyst, so materials and recipeIngredients are aligned.
-        List<Ingredient> recipeIngredients = CraftPacketUtils.extractIngredients(recipe);
+        List<Ingredient> recipeIngredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
         if (recipeIngredients == null || pedestals.size() < recipeIngredients.size()) return false;
 
         int pedOffset = pedestals.size() - recipeIngredients.size();
@@ -2364,7 +2367,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         // If machine is bound, check current wissen
         if (dim != null && pos != null) {
             try {
-                ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+                ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 if (level != null && level.isLoaded(pos)) {
                     BlockEntity be = level.getBlockEntity(pos);
                     if (be != null) {

@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.mods.touhoulittlemaid;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -15,7 +18,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.Capability;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -119,7 +121,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
 
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -350,7 +352,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         this.ledger = materialAccess().newLedger();
         this.ledger.setStorageEndpoint(storageEndpoint());
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.craftEverConfirmed = false;
         this.usingSharedLedger = false;
@@ -392,7 +394,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         for (int i = 0; i < ingredients.size(); i++) {
             Ingredient ing = ingredients.get(i);
             if (ing.isEmpty()) continue;
-            ItemStack t = CraftPacketUtils.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            ItemStack t = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (t.isEmpty()) {
                 RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Ingredient[{}] extraction failed", i);
                 return false;
@@ -465,7 +467,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.sharedLedger = sharedLedger;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
         this.usingSharedLedger = true;
         this.craftEverConfirmed = false;
@@ -1063,7 +1065,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         CraftStorageEndpoint resolved = endpoint;
         if (resolved == null && dim != null && pos != null) {
             ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, dim);
-            resolved = CraftPacketUtils.resolveEndpointForCraft(
+            resolved = CraftEndpointSelection.resolveEndpointForCraft(
                     player, key, pos).orElse(null);
         }
         if (resolved != null) {

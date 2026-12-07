@@ -54,6 +54,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
+
 public final class ExtractionLedger implements AutoCloseable {
     private static final org.apache.logging.log4j.Logger LOGGER =
             org.apache.logging.log4j.LogManager.getLogger("RS Integration");
@@ -1213,7 +1215,7 @@ public final class ExtractionLedger implements AutoCloseable {
                     if (available < ingEntry.getValue()) {
                         LOGGER.warn(
                                 "[RSI-Ledger] Pre-check endpoint: insufficient {} in storage (need {}, have {})",
-                                CraftPacketUtils.describeIngredient(ingEntry.getKey()),
+                                describeIngredient(ingEntry.getKey()),
                                 ingEntry.getValue(), available);
                         return false;
                     }
@@ -1699,7 +1701,7 @@ public final class ExtractionLedger implements AutoCloseable {
                         && relaxed.complete()) {
                     LOGGER.warn(
                             "[RSI-Ledger] Exact material {} missing; used recipe ingredient fallback",
-                            CraftPacketUtils.describeIngredient(entry.originalIngredient));
+                            describeIngredient(entry.originalIngredient));
                     return relaxed;
                 }
                 if (!entry.template.isEmpty()) {

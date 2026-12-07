@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
@@ -118,7 +119,7 @@ public abstract class VirtualExchangeBatchDelegate extends AbstractBatchDelegate
         if (exchangeRecipe == null) return false;
         this.player = player;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, null, null).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, null, null).orElse(null));
         }
         if (!hasStorageAccess()) return false;
 
@@ -128,7 +129,7 @@ public abstract class VirtualExchangeBatchDelegate extends AbstractBatchDelegate
         List<ItemStack> reusableInputs = new ArrayList<>();
         for (IngredientSpec spec : exchangeRecipe.costSpecs()) {
             if (spec.isEmpty()) continue;
-            int amount = CraftPacketUtils.requiredCount(spec, preparedExecutions);
+            int amount = RecipeConsumption.requiredCount(spec, preparedExecutions);
             ItemStack extracted = directLedger.reserve(
                     spec.ingredient(), amount, storageEndpoint(), player, null, null);
             if (extracted.isEmpty() || extracted.getCount() != amount) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
@@ -229,8 +230,8 @@ class AsyncCraftChainProductionTest extends BootstrapTest {
         IngredientSpec catalyst = new IngredientSpec(
                 Ingredient.of(Items.BUCKET), 1, DemandRole.CATALYST);
 
-        assertEquals(20, CraftPacketUtils.requiredCount(consumed, 10));
-        assertEquals(1, CraftPacketUtils.requiredCount(catalyst, 10));
+        assertEquals(20, RecipeConsumption.requiredCount(consumed, 10));
+        assertEquals(1, RecipeConsumption.requiredCount(catalyst, 10));
     }
 
     @Test

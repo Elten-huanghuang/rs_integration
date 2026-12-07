@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.mods.bd;
 
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -66,7 +68,7 @@ public final class BdFurnaceBatchDelegate extends ReceivingMachineDelegate {
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, BlockPos pos) {
         this.pos = pos;
-        level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(pos)
                 || !(level.getBlockEntity(pos) instanceof BaseNetFurnaceBlockEntity<?> machine)
                 || !(machine instanceof BdFurnaceOutputHook<?> outputHook)) {
@@ -110,7 +112,7 @@ public final class BdFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
     @Override
     public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(CraftPacketUtils.extractIngredientSpecs(recipe));
+        return MaterialPlan.graphSlots(RecipeIngredients.extractIngredientSpecs(recipe));
     }
 
     private boolean hasFuelSupply() {
@@ -190,7 +192,7 @@ public final class BdFurnaceBatchDelegate extends ReceivingMachineDelegate {
     public boolean startSingleOperation(ServerPlayer player) {
         ledger = materialAccess().newLedger();
         ledger.setStorageEndpoint(storageEndpoint());
-        ItemStack input = CraftPacketUtils.ensureMaterialAvailable(player, level.dimension(), pos,
+        ItemStack input = MaterialAccess.ensureMaterialAvailable(player, level.dimension(), pos,
                 recipe.getIngredients().get(0), 1, ledger);
         return !input.isEmpty() && ledger.commitToEndpoint(storageEndpoint(), player) && startBatch(input);
     }

@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
@@ -56,7 +58,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                                    @Nullable ResourceLocation dim, BlockPos pos) {
         this.player = player;
         this.pos = pos;
-        ServerLevel resolved = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (resolved == null || !resolved.hasChunkAt(pos)) return false;
         BlockEntity machine = resolved.getBlockEntity(pos);
         Recipe<?> found = BiomancyDigestingRecipeResolver.resolve(resolved, recipeId);
@@ -117,7 +119,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || specs.isEmpty()) return false;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         }
         if (storageEndpoint() == null && !hasStorageAccess()) return false;
 
@@ -126,7 +128,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
             ledger.setStorageEndpoint(storageEndpoint());
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
-                ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                         player, dimension, pos, spec.ingredient(), spec.count(), ledger);
                 if (reserved.isEmpty()) return false;
                 inputs.add(reserved.copy());
@@ -154,7 +156,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
             rememberUnplacedInputs(materials);
         }
         if (sharedLedger.storageEndpoint() != null) setStorageEndpoint(sharedLedger.storageEndpoint());
-        if (storageEndpoint() == null) setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         if (!ensureNutrients(player)) return false;
         if (isBioForge()) return startBioForge(player, materials);
         return placeInputs(player, materials);
@@ -507,7 +509,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                 triedAutoCraft = true;
                 try (ExtractionLedger fuelLedger = materialAccess().newLedger()) {
                     fuelLedger.setStorageEndpoint(storageEndpoint());
-                    ItemStack paste = CraftPacketUtils.ensureMaterialAvailable(player, dimension, pos,
+                    ItemStack paste = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
                             nutrientPasteIngredient(), 1, fuelLedger, storageEndpoint());
                     if (!paste.isEmpty() && fuelLedger.commitToEndpoint(
                             storageEndpoint(), player)) {

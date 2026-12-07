@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.mods.aether;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -7,7 +12,6 @@ import java.util.Arrays;
 import java.util.function.Consumer;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -225,7 +229,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
             return false;
@@ -284,7 +288,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         if (handler != null) {
             return handler.getIngredients(recipe);
         }
-        return CraftPacketUtils.extractIngredientSpecs(recipe);
+        return RecipeIngredients.extractIngredientSpecs(recipe);
     }
 
     @Override
@@ -357,7 +361,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
     private int fuelBufferOperationCapacity(BlockEntity be, IItemHandler handler) {
         int burnUnitsPerOperation = (int) Math.min(Integer.MAX_VALUE,
-                CraftPacketUtils.estimatedFuelBurnUnits(recipe, 1));
+                RecipeConsumption.estimatedFuelBurnUnits(recipe, 1));
         int minimumBurnDuration = fuelMapForMachine(be).values().stream()
                 .filter(duration -> duration != null && duration > 0)
                 .mapToInt(Integer::intValue)
@@ -402,14 +406,14 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
 
         List<ItemStack> materials = new ArrayList<>();
         try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            resolveStorageEndpointIfMissing(() -> CraftPacketUtils
+            resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
                     .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
             if (storageEndpoint() == null && !hasStorageAccess()) return false;
             ledger.setStorageEndpoint(storageEndpoint());
 
             for (IngredientSpec spec : specs) {
                 if (spec.isEmpty()) continue;
-                ItemStack reserved = CraftPacketUtils.ensureMaterialAvailable(
+                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
                         player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
                 if (reserved.isEmpty()) {
                     return false;
@@ -442,7 +446,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         this.player = player;
         this.usingSharedLedger = shared;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
 
         if (!myLevel.hasChunkAt(myPos)) return false;
@@ -506,7 +510,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         // ── Phase 2: Ensure enough fuel (slot 1 for all three machines) ──
         // Aether machines use machine-specific burn values, so calculate the
         // count from the recipe burn units and that value.
-        long requiredBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(
+        long requiredBurnUnits = RecipeConsumption.estimatedFuelBurnUnits(
                 recipe, Math.max(1, activeOperations));
         FuelFillResult fuelFill = fillFuelSlot(
                 be, handler, player, requiredBurnUnits);
@@ -744,7 +748,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
         if (!isAetherMachineType(recipeModTypeId) || recipe == null) return;
         FuelFamily family = fuelFamilyForRecipe(recipe);
         if (family == null) return;
-        long requiredBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount);
+        long requiredBurnUnits = RecipeConsumption.estimatedFuelBurnUnits(recipe, repeatCount);
         FuelChoice choice = chooseFuel(fuelMap(family), itemAvailable,
                 preferredFuelItem(family), requiredBurnUnits);
         if (choice == null) return;
@@ -761,7 +765,7 @@ public final class AetherFurnaceBatchDelegate extends ReceivingMachineDelegate {
     static int fuelAmountForRecipe(Recipe<?> recipe, int repeatCount) {
         FuelFamily family = fuelFamilyForRecipe(recipe);
         if (family == null) return 0;
-        long requiredBurnUnits = CraftPacketUtils.estimatedFuelBurnUnits(recipe, repeatCount);
+        long requiredBurnUnits = RecipeConsumption.estimatedFuelBurnUnits(recipe, repeatCount);
         FuelChoice choice = chooseFuel(fuelMap(family), Map.of(),
                 preferredFuelItem(family), requiredBurnUnits);
         return choice == null ? 0 : choice.requiredItems();

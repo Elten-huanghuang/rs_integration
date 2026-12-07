@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.server;
 
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryWatchPacket;
@@ -9,7 +10,6 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
@@ -422,7 +422,7 @@ public final class PreviewInventorySyncManager {
             if (!materialSources.storageNetwork()) return null;
             if (plan.storageReference() != null) return CraftStorageEndpoints.resolve(plan.storageReference(), player).orElse(null);
             ResourceLocation dimension = ResourceLocation.tryParse(Objects.requireNonNullElse(plan.executionDim(), ""));
-            return CraftPacketUtils.resolveEndpointForCraft(player,
+            return CraftEndpointSelection.resolveEndpointForCraft(player,
                     dimension == null ? player.level().dimension() : ResourceKey.create(Registries.DIMENSION, dimension),
                     new BlockPos(plan.executionPosX(), plan.executionPosY(), plan.executionPosZ())).orElse(null);
         }

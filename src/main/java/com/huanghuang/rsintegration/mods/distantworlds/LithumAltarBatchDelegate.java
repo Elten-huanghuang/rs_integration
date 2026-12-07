@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
+import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftPacketUtils;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -56,7 +58,7 @@ public final class LithumAltarBatchDelegate extends AbstractBatchDelegate {
         this.definition = LithumAltarRecipeResolver.resolve(recipeId);
         if (!LithumAltarRecipeResolver.isComplete(definition)) return false;
         this.definition = definition;
-        this.level = CraftPacketUtils.resolveLevel(player.server, dim, player);
+        this.level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(pos)) return false;
         this.machineDim = level.dimension().location();
         this.dimension = level.dimension();
@@ -80,7 +82,7 @@ public final class LithumAltarBatchDelegate extends AbstractBatchDelegate {
     public boolean startSingleOperation(ServerPlayer player) {
         this.player = player;
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         }
         if (!acquireStaff(player)) return false;
         if (RSIntegrationConfig.ALLOW_DISTANT_WORLDS_FUEL_AUTOMATION.get()
@@ -92,7 +94,7 @@ public final class LithumAltarBatchDelegate extends AbstractBatchDelegate {
         this.ledger.setStorageEndpoint(storageEndpoint());
         List<ItemStack> materials = new ArrayList<>();
         for (IngredientSpec spec : definition.allMaterials()) {
-            ItemStack stack = CraftPacketUtils.ensureMaterialAvailable(player, dimension, pos,
+            ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, dimension, pos,
                     spec.ingredient(), spec.count(), ledger);
             if (stack.isEmpty()) {
                 releaseNetworkStaff();
@@ -127,7 +129,7 @@ public final class LithumAltarBatchDelegate extends AbstractBatchDelegate {
         // The chain already selected the storage endpoint.  Do not replace a
         // BD endpoint with a fresh RS lookup during graph dispatch.
         if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftPacketUtils.resolveEndpointForCraft(player, dimension, pos).orElse(null));
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, dimension, pos).orElse(null));
         }
         if (!acquireStaff(player)) return false;
         if (RSIntegrationConfig.ALLOW_DISTANT_WORLDS_FUEL_AUTOMATION.get()
