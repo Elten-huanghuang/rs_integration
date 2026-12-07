@@ -293,7 +293,7 @@ final class CraftExecutionRequestService {
                 forced, overrides == null ? Map.of() : overrides, locks, preferences);
     }
 
-    private static boolean tryPrepareIntermediateMaterials(
+    private static void tryPrepareIntermediateMaterials(
             ServerPlayer player, ResourceLocation recipeId, Recipe<?> recipe,
             @Nullable ModType modType, List<ScaledIngredientSpec> specs,
             ItemStack recipeOutput,
@@ -318,7 +318,7 @@ final class CraftExecutionRequestService {
         } catch (CraftingPlanningTimeoutException timeout) {
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.preparation.failed", recipeId.toString()));
-            return false;
+            return;
         }
 
         Component unresolvedIntermediate = CraftPreparationPlans.summarizeUnresolvedInputs(graph);
@@ -337,12 +337,12 @@ final class CraftExecutionRequestService {
                 }
                 CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.preparation.blocked", unresolvedIntermediate));
-                return false;
+                return;
             }
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.preparation.none", recipeId.toString(),
                     stillMissing == null ? Component.literal("-") : stillMissing));
-            return false;
+            return;
         }
 
         if (executableGraph.nodes().size() != graph.nodes().size()) {
@@ -357,7 +357,6 @@ final class CraftExecutionRequestService {
         if (stillMissing == null) stillMissing = Component.literal("-");
         CraftExecutionService.launchPreparation(player, executableGraph, recipeId, storageEndpoint,
                 dim, pos, machineSelectionMode, products, stillMissing, materialLocks, forcedOverrides);
-        return true;
     }
 
     private static void launchGraphAsyncChain(ServerPlayer player, CraftPlanGraph graph,
@@ -605,7 +604,6 @@ final class CraftExecutionRequestService {
                 storageEndpoint == null ? "none" : storageEndpoint.session().reference().backendId(),
                 selectedStorageReference == null ? "default" : selectedStorageReference,
                 outputDestination);
-        // 从终端发来的请求可能没指定坐标；先找已绑定的机器，再建立执行图。
         ResourceLocation effectiveDim = dim;
         BlockPos effectivePos = pos;
         if ((effectiveDim == null || effectivePos == null) && modType != null && modType.isVirtual()) {
@@ -666,7 +664,6 @@ final class CraftExecutionRequestService {
         var terminalMode = CraftTerminalSteps.mode(recipe);
         boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
         boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
-        // 备料只提交输入图，必须在任何会执行终端配方的分支前结束。
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
                 CraftChatNotifier.sendError(player, Component.translatable(
@@ -703,11 +700,9 @@ final class CraftExecutionRequestService {
                         "rsi.generic.preparation.none", recipeId.toString(), "-"));
                 return;
             }
-            if (!tryPrepareIntermediateMaterials(player, recipeId, recipe, modType,
+            tryPrepareIntermediateMaterials(player, recipeId, recipe, modType,
                     preparationSpecs, preparationOutput, forcedOverrides,
-                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks)) {
-                return;
-            }
+                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks);
             return;
         }
 
@@ -799,7 +794,6 @@ final class CraftExecutionRequestService {
                 logExecutionAvailability(recipeId, avail);
                 var activeRoot = new ActiveRootRecipe(recipeId, recipeOutput,
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
-                // 可冻结的配方先尝试后台规划，其余保留兼容求解。
                 boolean physicalPureQueued = false;
                 if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())) {
                     physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
@@ -959,7 +953,6 @@ final class CraftExecutionRequestService {
             RSIntegrationMod.debug("[RSI-Generic] Unified resolver: nothing to resolve for {}", recipeId);
         }
 
-        // 物理机器配方必须先确认绑定，再建终端执行图，防止未运行机器就扣掉材料。
         if (CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
                 && (effectiveDim == null || effectivePos == null)) {
             CraftMachineBindingSupport.logBindingRejection("execute-context", player, recipe, modType,
@@ -969,17 +962,29 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        // 顶层解析失败但绑定回退已成功时，补选端点供 ledger 统一提交。
         if (storageEndpoint == null && storageReference == null) {
             storageEndpoint = CraftPlanStorageService.resolveEndpoint(
                     player, player.serverLevel().dimension().location(),
                     player.blockPosition(), modType);
         }
 
-        // 锻造不走上面的工作台解析，因此在这里单独规划中间材料。
-        // 没有存储端点时也必须继续：绑定锻造台后直接从背包锻造是合法路径，
-        // 只有递归出现实体机器步骤时才需要网络（下方按需报 network_unavailable）。
         if (modType == ModType.byId("smithing")) {
+            if (!typedGraphOnly && baseItem != null && recipe instanceof SmithingTransformRecipe smithing
+                    && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
+                try {
+                    var frozen = SmithingRecipeHandler.freezeTransformInputs(smithing, baseItem, targetOutput,
+                            materialLocks, player.serverLevel().registryAccess());
+                    if (frozen != null) {
+                        queueDynamicTarget(player, recipe, modType, frozen, repeatCount, inferMode, false, effectiveDim,
+                                effectivePos, storageEndpoint, executionStorageReference, outputDestination,
+                                machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+                        return;
+                    }
+                } catch (IllegalArgumentException invalid) {
+                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+                    return;
+                }
+            }
             ItemStack smithingOutput = ModRecipeHandlers.tryGetResultItem(
                     recipe, player.serverLevel().registryAccess());
             List<ScaledIngredientSpec> smithingSpecs =
@@ -989,11 +994,6 @@ final class CraftExecutionRequestService {
                 Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
                 DirectReservationCheck directSmithing = probeDirectTerminalReservation(
                         player, recipeId, smithingSpecs, avail, storageEndpoint);
-                // 锻造输入同样是不可变的规划数据：材料不齐时先让后台路线排依赖，
-                // 避免占用服务端线程的兼容解析预算。
-                // 材料已经齐全（directSmithing 可行）时不能在此跳出：终端图仍然必须构造，
-                // 否则锻造配方会掉到末尾的“不支持的机器类型”兜底上。
-                // 后台物理路线需要存储端点，无端点时直接走前台解析。
                 if ((!materialLocks.isEmpty() || !directSmithing.available() && storageEndpoint != null)
                         && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
                         && CraftPureExecutionPlanner.queuePhysical(
@@ -1062,7 +1062,6 @@ final class CraftExecutionRequestService {
                     }
                 }
                 if (!missing.isEmpty()) {
-                    // 锻造缺料也要报缺料，不能落到“不支持的机器类型”误导玩家。
                     RSIntegrationMod.LOGGER.warn(
                             "[RSI-Craft] smithing planning failed recipe={} missing={}",
                             recipeId, missing);

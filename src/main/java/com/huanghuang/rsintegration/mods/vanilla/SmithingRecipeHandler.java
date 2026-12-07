@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.server.ServerLifecycleHooks;
@@ -90,6 +92,28 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
         Ingredient[] variants = options.stream().map(StackKey::toStack)
                 .map(StrictNBTIngredient::of).toArray(Ingredient[]::new);
         return variants.length == 1 ? variants[0] : CompoundIngredient.of(variants);
+    }
+
+    /** 先在原槽位上校验锁，再绑定底材和这件底材实际能组装出的成品。 */
+    @Nullable
+    public static DynamicTargetRecipeProvider.Target freezeTransformInputs(SmithingTransformRecipe recipe,
+            ItemStack base, @Nullable ItemStack requested, Map<String, ItemStack> locks, RegistryAccess registries) {
+        if (recipe.getClass() != SmithingTransformRecipe.class || base.isEmpty()) return null;
+        var original = new SmithingRecipeHandler().getIngredients(recipe);
+        if (original == null || original.size() != 3) return null;
+        var inputs = MaterialLocks.narrowSpecs(recipe.getId(), original, locks);
+        if (!IngredientMatcher.test(inputs.get(1).ingredient(), base)) {
+            throw new IllegalArgumentException("锻造底材与槽位或材料锁冲突");
+        }
+        inputs = requireExactBase(recipe, inputs, base);
+        var output = assembleTransform(recipe, List.of(first(inputs.get(0).ingredient()), base.copyWithCount(1),
+                first(inputs.get(2).ingredient())), registries);
+        if (output.isEmpty() || requested != null && !requested.isEmpty()
+                && (requested.getItem() != output.getItem() || requested.hasTag() && !isDefaultDamageOnly(requested)
+                && !ItemStack.isSameItemSameTags(requested, output))) {
+            throw new IllegalArgumentException("锻造底材不满足指定成品");
+        }
+        return new DynamicTargetRecipeProvider.Target(output, inputs, List.of());
     }
 
     @Override

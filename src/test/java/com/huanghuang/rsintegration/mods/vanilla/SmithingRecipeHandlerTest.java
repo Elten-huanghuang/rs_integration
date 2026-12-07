@@ -6,26 +6,39 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.Reserve
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,6 +47,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class SmithingRecipeHandlerTest extends BootstrapTest {
 
@@ -131,6 +146,60 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
         assertTrue(exact.get(1).ingredient().test(actual));
         assertFalse(exact.get(1).ingredient().test(wrongVariant));
         assertEquals("selected", previewOutput.getTag().getString("rsi_test_variant"));
+    }
+
+    @Test
+    void frozenTransformPreservesTheLockedBaseFromPlanningThroughRealAssembly() throws Exception {
+        var template = new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+        var addition = new ItemStack(Items.NETHERITE_INGOT);
+        var allowedBase = Ingredient.of(Items.DIAMOND_CHESTPLATE, Items.GOLDEN_CHESTPLATE);
+        var recipe = new SmithingTransformRecipe(new ResourceLocation("test:frozen_transform"),
+                Ingredient.of(template), allowedBase, Ingredient.of(addition), new ItemStack(Items.NETHERITE_CHESTPLATE));
+        var chosen = taggedChestplate("chosen");
+        var wrong = taggedChestplate("wrong");
+        String key = MaterialLocks.key(recipe.getId(), allowedBase);
+        var locks = Map.of(key, new ItemStack(Items.DIAMOND_CHESTPLATE));
+        assertThrows(IllegalArgumentException.class, () -> SmithingRecipeHandler.freezeTransformInputs(
+                recipe, chosen, null, Map.of(key, new ItemStack(Items.GOLDEN_CHESTPLATE)), RegistryAccess.EMPTY));
+        var frozen = SmithingRecipeHandler.freezeTransformInputs(recipe, chosen, null, locks, RegistryAccess.EMPTY);
+        var roots = frozen.terminalInputs().stream().map(ImmutableRecipeGraphProjector::projectIngredient).toList();
+        var absent = Map.of(StackKey.of(template, true), 1L, StackKey.of(addition, true), 1L,
+                StackKey.of(wrong, true), 1L);
+        var empty = new ImmutableRecipeGraph(Map.of());
+        assertFalse(PureRecipePlanner.resolve(empty, ImmutableRecipeGraphProjector.projectAvailability(absent),
+                roots, 20).feasible());
+        var stock = new HashMap<>(absent);
+        stock.put(StackKey.of(chosen, true), 1L);
+        var result = PureRecipePlanner.resolve(empty, ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20);
+        var graph = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        var inputs = graph.rootDemands().stream().flatMap(root -> root.allocations().stream())
+                .map(allocation -> allocation.material().toStack((int) allocation.quantity())).toList();
+        var player = mock(ServerPlayer.class);
+        var inventory = new Inventory(player);
+        when(player.getInventory()).thenReturn(inventory);
+        var menu = mock(InventoryMenu.class);
+        var menuField = Player.class.getField("inventoryMenu");
+        menuField.setAccessible(true);
+        menuField.set(player, menu);
+        player.containerMenu = menu;
+        inventory.setItem(0, template.copy());
+        inventory.setItem(1, wrong.copy());
+        inventory.setItem(2, chosen.copy());
+        inventory.setItem(3, addition.copy());
+        try (var ledger = ExtractionLedger.external()) {
+            var reserved = inputs.stream().map(stack -> ledger.reserveExactToEndpoint(
+                    stack, stack.getCount(), null, player, Level.OVERWORLD, BlockPos.ZERO)).toList();
+            assertEquals(3, reserved.stream().mapToInt(ItemStack::getCount).sum());
+            assertTrue(ledger.commitToEndpoint(null, player));
+            var output = SmithingRecipeHandler.assembleTransform(recipe, reserved, RegistryAccess.EMPTY);
+            assertTrue(ItemStack.isSameItemSameTags(frozen.output(), output));
+            assertEquals(chosen.getTag(), output.getTag());
+            assertTrue(inventory.getItem(0).isEmpty());
+            assertTrue(ItemStack.isSameItemSameTags(wrong, inventory.getItem(1)));
+            assertTrue(inventory.getItem(2).isEmpty());
+            assertTrue(inventory.getItem(3).isEmpty());
+            ledger.settleAllCommitted();
+        }
     }
 
     @Test
