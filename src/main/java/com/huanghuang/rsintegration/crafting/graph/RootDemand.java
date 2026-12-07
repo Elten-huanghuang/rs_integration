@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
 import java.util.List;
+import javax.annotation.Nullable;
 import java.util.Objects;
 
 public record RootDemand(
@@ -13,12 +15,18 @@ public record RootDemand(
         long unresolvedQuantity,
         ItemStack displayHint,
         List<RootAllocation> allocations,
-        DemandRole role
+        DemandRole role,
+        @Nullable MachineSlotBinding slotBinding
 ) {
     public RootDemand(Ingredient ingredient, long quantity, long unresolvedQuantity,
                       ItemStack displayHint, List<RootAllocation> allocations) {
         this(ingredient, quantity, unresolvedQuantity, displayHint, allocations,
                 DemandRole.CONSUMED);
+    }
+
+    public RootDemand(Ingredient ingredient, long quantity, long unresolvedQuantity,
+                      ItemStack displayHint, List<RootAllocation> allocations, DemandRole role) {
+        this(ingredient, quantity, unresolvedQuantity, displayHint, allocations, role, null);
     }
 
     public RootDemand {

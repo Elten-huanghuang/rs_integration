@@ -102,7 +102,7 @@ public final class SelfAmplifyingTerminalGraphComposer {
                         : Math.multiplyExact(root.quantity() / terminal.executions(), operations);
                 List<RootAllocation> supply = take(selfInputs.get(i) ? seeds : supplies.get(i), quantity);
                 stageInputs.add(new RootDemand(root.ingredient(), quantity, 0L,
-                        root.displayHint(), supply, root.role()));
+                        root.displayHint(), supply, root.role(), root.slotBinding()));
             }
             ResolutionStep stage = stage(terminal, primary, operations);
             CraftPlanGraph stageBase = new CraftPlanGraph(base.version(), graph.nodes(), graph.allocations(),

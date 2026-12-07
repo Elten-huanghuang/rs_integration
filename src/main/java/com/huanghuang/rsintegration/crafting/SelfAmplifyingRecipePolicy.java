@@ -38,7 +38,10 @@ public final class SelfAmplifyingRecipePolicy {
             long count = input.role() == DemandRole.CATALYST
                     || amplification && selfInput
                     ? input.count() : saturatingMultiply(input.count(), multiplier);
-            scaled.add(new IngredientRef(alternatives, count, input.nbtMatchMode(), input.role()));
+            scaled.add(input.slotBinding() == null
+                    ? new IngredientRef(alternatives, count, input.nbtMatchMode(), input.role())
+                    : new IngredientRef(alternatives, count, input.nbtMatchMode(),
+                            input.role(), input.recursive(), input.slotBinding()));
         }
         return List.copyOf(scaled);
     }

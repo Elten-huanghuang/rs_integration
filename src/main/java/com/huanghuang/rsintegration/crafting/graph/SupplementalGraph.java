@@ -25,7 +25,7 @@ public final class SupplementalGraph {
                         mapping.input(a.consumer()), mapping.source(a.source()), a.material(), a.quantity())).toList(),
                 plan.rootDemands().stream().map(root -> new RootDemand(root.ingredient(), root.quantity(), 0,
                         root.displayHint(), root.allocations().stream().map(a -> new RootAllocation(
-                                mapping.source(a.source()), a.material(), a.quantity())).toList(), root.role())).toList(),
+                                mapping.source(a.source()), a.material(), a.quantity())).toList(), root.role(), root.slotBinding())).toList(),
                 List.of(), plan.topologicalOrder().stream().map(mapping.ids::get).toList(), plan.planningRevision());
     }
 
@@ -34,7 +34,7 @@ public final class SupplementalGraph {
                 node.executions(), node.alternativeIds(), node.alternativeModTypeIds(), node.inferMode(),
                 node.syntheticInput(), node.syntheticOutput(),
                 node.inputs().stream().map(i -> new InputDemand(input(i.id()), i.ingredient(),
-                        i.quantity(), i.consumption(), i.displayHint())).toList(),
+                        i.quantity(), i.consumption(), i.displayHint(), i.slotBinding())).toList(),
                 node.outputs().stream().map(o -> new OutputDeclaration(output(o.id()), o.material(),
                         o.quantity(), o.kind(), o.minimumQuantity(), o.maximumQuantity(), o.probability(),
                         o.dynamicIdentity(), o.sourceInput() == null ? null : input(o.sourceInput()),

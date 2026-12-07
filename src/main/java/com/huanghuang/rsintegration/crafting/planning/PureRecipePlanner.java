@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -231,6 +232,7 @@ public final class PureRecipePlanner {
         IngredientRef unresolved = search.deepestFailure != null
                 ? search.deepestFailure : (roots.isEmpty() ? null : roots.get(0));
         List<IngredientRef> missing = status == Status.SUCCESS || unresolved == null
+                || status != Status.UNRESOLVABLE && roots.stream().anyMatch(root -> root.slotBinding() != null)
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
@@ -238,7 +240,8 @@ public final class PureRecipePlanner {
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
-        if (buildPartialPreview && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT) && !roots.isEmpty()) {
+        if (buildPartialPreview && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT)
+                && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
             PartialPlanBuilder partialBuilder = new PartialPlanBuilder(
                     graph, preciseAvailable, maxSteps, activeRootOutputs,
                     status == Status.UNRESOLVABLE
@@ -824,6 +827,8 @@ public final class PureRecipePlanner {
             private DeterministicRecipePlanner.Prepared fallbackPreparation;
             private DeterministicRecipePlanner.RouteSearch routeSearch;
             private int stockCursor;
+            private List<MaterialRef> slotVariants;
+            private int slotCursor;
             private int wantedCursor;
             private int candidateCursor;
             private boolean partialProduction;
@@ -856,7 +861,8 @@ public final class PureRecipePlanner {
                 this.task = pending.head();
                 // 单一路径没有失败状态复用价值，避免每步复制逐渐增长的库存差量。
                 boolean branching = task instanceof DemandTask demand
-                        && (demand.ingredient().alternatives().size() > 1
+                        && (demand.ingredient().slotBinding() != null
+                        || demand.ingredient().alternatives().size() > 1
                         || candidates(demand.ingredient().alternatives().get(0),
                                 demand.ingredient().nbtMatchMode()).size() > 1);
                 key = maxMemoizedFailures == 0 || !branching ? null
@@ -890,6 +896,9 @@ public final class PureRecipePlanner {
                 if (task instanceof CompleteRecipeTask completed) return complete(completed);
                 DemandTask demand = (DemandTask) task;
                 IngredientRef ingredient = demand.ingredient();
+                if (ingredient.slotBinding() != null && ingredient.nbtMatchMode() != NbtMatchMode.STACK_IDENTITY) {
+                    return bindSlot(demand);
+                }
                 if (!aggregationAttempted) {
                     PersistentTaskQueue<Task> aggregated = aggregateSegment();
                     if (aggregated != null) return aggregated;
@@ -959,7 +968,8 @@ public final class PureRecipePlanner {
                             if (!splittable.contains(candidate) || selfConsumed > 0 || batches <= 1L
                                     || candidates(wanted, ingredient.nbtMatchMode()).size() == 1
                                     && ingredient.alternatives().size() == 1
-                                    && candidate.guaranteedOutputs().size() == 1) {
+                                    && candidate.guaranteedOutputs().size() == 1
+                                    && !canSplitMachineOperations(candidate)) {
                                 candidateCursor++;
                                 continue;
                             }
@@ -986,6 +996,7 @@ public final class PureRecipePlanner {
                                 ? unseededReverseProducer(candidate, wanted, scheduledBatches) : null;
                         // 整批需要补料时保留已有库存能支持的拆批，连一批都无法启动时跳过数量枚举。
                         if (!partialProduction && selfConsumed == 0 && batches > 1L
+                                && !hasWholeBatchSlot(candidate)
                                 && (reverse == null || unseededReverseProducer(candidate, wanted, 1L) == null)) {
                             splittable.add(candidate);
                         }
@@ -1088,6 +1099,21 @@ public final class PureRecipePlanner {
                         }
                     }
                 }
+            }
+
+            private PersistentTaskQueue<Task> bindSlot(DemandTask demand) {
+                IngredientRef ingredient = demand.ingredient();
+                if (slotVariants == null) {
+                    slotVariants = MachineSlotVariants.collect(graph, ingredient, matchingStock(ingredient),
+                            material -> stock.getOrDefault(material, 0L), Search.this::chargeSlotWork);
+                }
+                if (slotCursor == slotVariants.size()) {
+                    if (slotCursor == 0) recordFailure(demand, pending, FailureReason.MISSING_INPUTS, null, null, null);
+                    return null;
+                }
+                MaterialRef chosen = slotVariants.get(slotCursor++);
+                return rest.prepend(new DemandTask(ingredient.bindSlot(chosen), demand.consumer(),
+                        demand.port(), demand.supplyOnly(), false, demand.deferredAtFlow()));
             }
 
             private void loadProducers(IngredientRef ingredient, @Nullable RecipeNode alreadyTried) {
@@ -2172,6 +2198,20 @@ public final class PureRecipePlanner {
                             graph, lookup.material(), lookup.mode()));
         }
 
+        private static boolean hasWholeBatchSlot(RecipeNode recipe) {
+            for (IngredientRef input : recipe.inputs()) {
+                if (input.slotBinding() == MachineSlotBinding.WHOLE_BATCH) return true;
+            }
+            return false;
+        }
+
+        private static boolean canSplitMachineOperations(RecipeNode recipe) {
+            for (IngredientRef input : recipe.inputs()) {
+                if (input.slotBinding() != null) return true;
+            }
+            return false;
+        }
+
         private List<IngredientRef> normalizedInputs(RecipeNode recipe) {
             return normalizedInputCache.computeIfAbsent(recipe,
                     node -> PureDemandNormalizer.mergeEquivalent(node.inputs()));
@@ -2529,6 +2569,11 @@ public final class PureRecipePlanner {
             expandedStates++;
         }
 
+        private void chargeSlotWork() {
+            checkBudget();
+            if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+        }
+
         private void checkBudget() {
             PlanningThreadContext.throwIfCancelled();
             if (deadlineNanos != Long.MAX_VALUE
@@ -2674,6 +2719,7 @@ public final class PureRecipePlanner {
             for (PartialChoice choice : choices) {
                 if (visiting.contains(choice.output())) continue;
                 RecipeNode recipe = choice.recipe();
+                if (recipe.inputs().stream().anyMatch(input -> input.slotBinding() != null)) continue;
                 long batches = Search.batchesFor(remaining, recipe.outputCount());
                 if (batches <= 0L) continue;
                 if (ingredient.alternatives().size() > 1

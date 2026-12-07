@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -238,7 +239,7 @@ public final class CraftPlanGraphCompactor {
                 quantity = SaturatingLongMath.add(quantity, matching.quantity());
             }
             inputs.add(new InputDemand(input.id(), input.ingredient(), quantity,
-                    input.consumption(), input.displayHint()));
+                    input.consumption(), input.displayHint(), input.slotBinding()));
         }
         List<OutputDeclaration> outputs = new ArrayList<>(first.outputs().size());
         for (OutputDeclaration output : first.outputs()) {
@@ -318,7 +319,7 @@ public final class CraftPlanGraphCompactor {
                             allocation.material(), allocation.quantity()))
                     .toList();
             result.add(new RootDemand(root.ingredient(), root.quantity(),
-                    root.unresolvedQuantity(), root.displayHint(), allocations, root.role()));
+                    root.unresolvedQuantity(), root.displayHint(), allocations, root.role(), root.slotBinding()));
         }
         return List.copyOf(result);
     }
@@ -339,11 +340,11 @@ public final class CraftPlanGraphCompactor {
                                  MaterialKey material) {}
 
     private record InputSignature(int port, String ingredient, long perExecution,
-                                  DemandRole role, String display) {
+                                  DemandRole role, String display, @Nullable MachineSlotBinding slotBinding) {
         private static InputSignature from(InputDemand input, int executions) {
             return new InputSignature(input.id().index(), ingredientSignature(input.ingredient()),
                     input.quantity() / Math.max(1, executions),
-                    input.role(), stackSignature(input.displayHint()));
+                    input.role(), stackSignature(input.displayHint()), input.slotBinding());
         }
     }
 

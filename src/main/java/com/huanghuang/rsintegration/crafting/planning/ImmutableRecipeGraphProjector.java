@@ -599,8 +599,7 @@ public final class ImmutableRecipeGraphProjector {
         }
         List<MaterialRef> boundAlternatives = List.copyOf(alternatives);
         if (boundAlternatives.equals(ingredient.alternatives())) return ingredient;
-        return new IngredientRef(boundAlternatives, ingredient.count(),
-                ingredient.nbtMatchMode(), ingredient.role(), ingredient.recursive());
+        return ingredient.withAlternatives(boundAlternatives);
     }
 
     static boolean partialNbtMatches(String expectedSnbt, String actualSnbt) {
@@ -632,6 +631,9 @@ public final class ImmutableRecipeGraphProjector {
         if (actual.kind() != expected.kind()
                 || !actual.resourceId().equals(expected.resourceId())) return false;
         if (mode == NbtMatchMode.ANY) return true;
+        if (mode == NbtMatchMode.STACK_IDENTITY) {
+            return !actual.runtimeNbt() && !actual.constrainedNbt() && actual.equals(expected);
+        }
         if (actual.runtimeNbt()) return false;
         if (mode.custom()) return CustomNbtMatcher.matches(mode, expected, actual);
         // 继承数值的下限不能冒充实际输出的完整 NBT。
@@ -667,7 +669,8 @@ public final class ImmutableRecipeGraphProjector {
 
     static List<RecipeNode> candidates(ImmutableRecipeGraph graph, MaterialRef wanted,
                                        NbtMatchMode mode) {
-        if (mode == NbtMatchMode.EXACT && wanted.nbt().isEmpty()) {
+        if (mode == NbtMatchMode.STACK_IDENTITY && (wanted.runtimeNbt() || wanted.constrainedNbt())) return List.of();
+        if ((mode == NbtMatchMode.EXACT || mode == NbtMatchMode.STACK_IDENTITY) && wanted.nbt().isEmpty()) {
             if (wanted.runtimeNbt()) return List.of();
             List<RecipeNode> direct = graph.recipesByOutput().getOrDefault(wanted, List.of());
             List<RecipeNode> combined = null;
@@ -675,8 +678,10 @@ public final class ImmutableRecipeGraphProjector {
             for (RecipeNode recipe : graph.recipesByOutput().getOrDefault(
                     new MaterialRef(wanted.kind(), wanted.resourceId(),
                             "", true, false), List.of())) {
-                RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted, mode);
-                if (specialized == null || specialized.output().runtimeNbt()) continue;
+                RecipeNode specialized = RecipeOutputNbtSpecializer.bindDemand(recipe, wanted,
+                        mode == NbtMatchMode.STACK_IDENTITY ? NbtMatchMode.EXACT : mode);
+                if (specialized == null || specialized.output().runtimeNbt()
+                        || mode == NbtMatchMode.STACK_IDENTITY && !wanted.equals(specialized.output())) continue;
                 if (combined == null) combined = new ArrayList<>(direct);
                 combined.add(specialized);
             }

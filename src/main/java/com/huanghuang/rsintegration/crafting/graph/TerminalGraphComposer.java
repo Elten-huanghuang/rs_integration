@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
@@ -160,7 +161,7 @@ public final class TerminalGraphComposer {
             RootDemand root = base.rootDemands().get(index);
             InputPortId inputId = new InputPortId(terminalId, index);
             inputs.add(new InputDemand(inputId, root.ingredient(), root.quantity(),
-                    root.role(), root.displayHint()));
+                    InputConsumption.fromDemandRole(root.role()), root.displayHint(), root.slotBinding()));
             for (RootAllocation rootAllocation : root.allocations()) {
                 allocations.add(new MaterialAllocation(new AllocationId(nextAllocationValue++),
                         inputId, rootAllocation.source(), rootAllocation.material(),

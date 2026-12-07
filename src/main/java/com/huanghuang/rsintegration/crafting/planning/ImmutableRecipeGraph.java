@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import net.minecraft.resources.ResourceLocation;
@@ -147,17 +148,35 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         ANY,
         EXACT,
         PARTIAL,
+        /** 发料槽绑定使用实体变体身份，不接受 NBT 等价桥。 */
+        STACK_IDENTITY,
         /** 刀名相同且杀敌数、魂、精炼达到下限。 */
         SLASHBLADE;
 
         public boolean custom() {
-            return this != ANY && this != EXACT && this != PARTIAL;
+            return this == SLASHBLADE;
         }
     }
 
     public record IngredientRef(List<MaterialRef> alternatives, long count,
                                 NbtMatchMode nbtMatchMode, DemandRole role,
-                                boolean recursive) {
+                                boolean recursive, @Nullable MachineSlotBinding slotBinding) {
+        public IngredientRef(List<MaterialRef> alternatives, long count,
+                             NbtMatchMode nbtMatchMode, DemandRole role, boolean recursive) {
+            this(alternatives, count, nbtMatchMode, role, recursive, null);
+        }
+
+        public IngredientRef withSlotBinding(MachineSlotBinding binding) {
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, recursive, binding);
+        }
+
+        IngredientRef bindSlot(MaterialRef variant) {
+            return new IngredientRef(List.of(variant), count, NbtMatchMode.STACK_IDENTITY, role, recursive, slotBinding);
+        }
+
+        IngredientRef withAlternatives(List<MaterialRef> variants) {
+            return new IngredientRef(variants, count, nbtMatchMode, role, recursive, slotBinding);
+        }
         public IngredientRef(List<MaterialRef> alternatives, long count) {
             this(alternatives, count, NbtMatchMode.EXACT, DemandRole.CONSUMED, true);
         }
@@ -184,7 +203,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         }
 
         public IngredientRef withCount(long newCount) {
-            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive);
+            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding);
         }
     }
 

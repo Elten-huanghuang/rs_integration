@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.graph.InputPortId;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
@@ -52,7 +53,10 @@ public final class PurePlanGraphAdapter {
     public static CraftPlanGraph toInputGraph(
             PureRecipePlanner.Result result, Map<StackKey, ? extends Number> available,
             List<ScaledIngredientSpec> terminalInputs) {
-        return replay(result, available).finish(terminalInputs);
+        Builder builder = replay(result, available);
+        List<IngredientRef> roots = result.materialFlow().roots();
+        return roots.stream().anyMatch(root -> root.slotBinding() != null)
+                ? builder.finishOutput(roots, false) : builder.finish(terminalInputs);
     }
 
     /** 自增和反向换算已经按最终产物规划，不得再追加一次原终端配方。 */
@@ -249,7 +253,7 @@ public final class PurePlanGraphAdapter {
                         ? takeRecorded(pending.use().materials()) : take(pending.supply(), quantity);
                 InputPortId port = new InputPortId(node, entry.getKey());
                 demands.add(new InputDemand(port, exactIngredient(supply), quantity,
-                        demand.role(), supply.get(0).material().toStack(1)));
+                        InputConsumption.fromDemandRole(demand.role()), supply.get(0).material().toStack(1), demand.slotBinding()));
                 for (RootAllocation allocation : supply) {
                     allocations.add(new MaterialAllocation(new AllocationId(nextAllocation++),
                             port, allocation.source(), allocation.material(), allocation.quantity()));
@@ -347,7 +351,7 @@ public final class PurePlanGraphAdapter {
                     if (quantity == 0L) throw new IllegalArgumentException("Additional output plan has no production");
                 }
                 roots.add(new RootDemand(exactIngredient(supply), quantity, 0L,
-                        supply.get(0).material().toStack(1), supply, demand.role()));
+                        supply.get(0).material().toStack(1), supply, demand.role(), demand.slotBinding()));
             }
             return graph(roots);
         }

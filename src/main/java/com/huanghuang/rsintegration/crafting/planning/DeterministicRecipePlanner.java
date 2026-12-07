@@ -745,7 +745,7 @@ final class DeterministicRecipePlanner {
     }
 
     static boolean supported(IngredientRef input) {
-        if (input.alternatives().size() != 1
+        if (input.slotBinding() != null || input.alternatives().size() != 1
                 || input.nbtMatchMode() != NbtMatchMode.EXACT && input.nbtMatchMode() != NbtMatchMode.ANY
                 || input.role() != DemandRole.CONSUMED || !input.recursive()) return false;
         MaterialRef material = input.alternatives().get(0);

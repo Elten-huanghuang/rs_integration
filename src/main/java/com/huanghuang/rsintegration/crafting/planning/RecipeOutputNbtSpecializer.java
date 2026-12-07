@@ -92,7 +92,7 @@ public final class RecipeOutputNbtSpecializer {
         List<IngredientRef> inputs = new ArrayList<>(recipe.inputs());
         IngredientRef base = inputs.get(port);
         inputs.set(port, new IngredientRef(sources, base.count(), NbtMatchMode.EXACT,
-                base.role(), base.recursive()));
+                base.role(), base.recursive(), base.slotBinding()));
         return recipe.withOutputAndInputs(output, inputs);
     }
 }

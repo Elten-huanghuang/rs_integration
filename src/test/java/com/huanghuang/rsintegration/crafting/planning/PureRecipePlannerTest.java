@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -27,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,6 +46,91 @@ class PureRecipePlannerTest extends BootstrapTest {
     private static final MaterialRef LOG = material("log");
     private static final MaterialRef PLANK = material("plank");
     private static final MaterialRef STICK = material("stick");
+
+    @Test
+    void singleVariantSlotCombinesStockAndProductionAndBacktracksAcrossVariants() {
+        var oak = minecraftMaterial("oak_planks");
+        var birch = minecraftMaterial("birch_planks");
+        var slot = new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY)
+                .withSlotBinding(MachineSlotBinding.WHOLE_BATCH);
+        var oakRecipe = recipe("cut_oak", oak, 2, ingredient(minecraftMaterial("oak_log"), 1));
+        var birchRecipe = recipe("cut_birch", birch, 2, ingredient(minecraftMaterial("birch_log"), 1));
+        var graph = new ImmutableRecipeGraph(Map.of(oak, List.of(oakRecipe), birch, List.of(birchRecipe)));
+        var mixed = Map.of(oak, 2, birch, 2);
+        var ordinary = PureRecipePlanner.resolve(graph, mixed,
+                List.of(new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY)), 10);
+        assertTrue(ordinary.feasible());
+        assertTrue(ordinary.steps().isEmpty());
+        var missing = PureRecipePlanner.resolve(graph, mixed, List.of(slot), 10);
+        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, missing.feasibility());
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
+        assertEquals(Map.of(oak, 2L, birch, 2L), missing.remaining());
+        for (var selected : List.of(oakRecipe, birchRecipe)) {
+            var stock = new HashMap<>(mixed);
+            stock.put(selected.inputs().get(0).alternatives().get(0), 1);
+            var result = PureRecipePlanner.resolve(graph, stock, List.of(slot), 10);
+            assertTrue(result.feasible(), result.toString());
+            assertEquals(List.of(new PureRecipePlanner.PlannedStep(selected.recipeId(), 1)), result.steps());
+            var rootUse = result.materialFlow().events().stream()
+                    .filter(event -> event instanceof PureRecipePlanner.MaterialUse use && use.consumer() < 0)
+                    .map(PureRecipePlanner.MaterialUse.class::cast).findFirst().orElseThrow();
+            assertEquals(Map.of(selected.output(), 4L), rootUse.materials());
+        }
+        var limited = PureRecipePlanner.resolve(graph, mixed, List.of(slot), 10, 1);
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, limited.status());
+        assertTrue(limited.missing().isEmpty());
+    }
+
+    @Test
+    void independentMachinePortsAndExactLocksSurviveGraphReplay() {
+        var oak = minecraftMaterial("oak_planks");
+        var birch = minecraftMaterial("birch_planks");
+        var slot = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY)
+                .withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
+        var locked = new MaterialRef(oak.itemId(), "{variant:1}");
+        var competing = new MaterialRef(oak.itemId(), "{variant:2}");
+        var lockedStack = new ItemStack(Items.OAK_PLANKS);
+        lockedStack.getOrCreateTag().putInt("variant", 1);
+        var competingStack = new ItemStack(Items.OAK_PLANKS);
+        competingStack.getOrCreateTag().putInt("variant", 2);
+        var minecraftStock = Map.of(
+                StackKey.of(new ItemStack(Items.BIRCH_PLANKS), true), 2L,
+                StackKey.of(lockedStack, true), 2L,
+                StackKey.of(competingStack, true), 1L);
+        var empty = new ImmutableRecipeGraph(Map.of());
+        var lock = new IngredientRef(List.of(locked), 2, NbtMatchMode.EXACT)
+                .withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
+        var result = PureRecipePlanner.resolve(empty, Map.of(locked, 2, birch, 2, competing, 1),
+                List.of(slot, lock), 10);
+        assertTrue(result.feasible(), result.toString());
+        var graph = PurePlanGraphAdapter.toInputGraph(result, minecraftStock, List.of());
+        assertEquals(2, graph.rootDemands().size());
+        assertEquals(Items.BIRCH_PLANKS, graph.rootDemands().get(0).displayHint().getItem());
+        assertEquals(lockedStack.getTag(), graph.rootDemands().get(1).displayHint().getTag());
+        assertEquals(MachineSlotBinding.SHARED_BUFFER, graph.rootDemands().get(1).slotBinding());
+        assertFalse(PureRecipePlanner.resolve(empty, Map.of(competing, 2), List.of(lock), 10).feasible());
+    }
+
+    @Test
+    void separateMachineOperationsAndBufferLoadsCanRebindButWholeBatchCannot() {
+        var oak = minecraftMaterial("oak_planks");
+        var birch = minecraftMaterial("birch_planks");
+        var product = minecraftMaterial("stick");
+        for (var scope : MachineSlotBinding.values()) {
+            var input = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY).withSlotBinding(scope);
+            var machine = recipe("machine_" + scope.name().toLowerCase(Locale.ROOT), product, 1, input);
+            var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(product, List.of(machine))),
+                    Map.of(oak, 2, birch, 2), List.of(ingredient(product, 2)), 20);
+            if (scope == MachineSlotBinding.WHOLE_BATCH) {
+                assertFalse(result.feasible(), result.toString());
+            } else {
+                assertTrue(result.feasible(), result.toString());
+                assertEquals(List.of(1L, 1L), result.steps().stream()
+                        .map(PureRecipePlanner.PlannedStep::batches).toList());
+                assertEquals(Map.of(), result.remaining());
+            }
+        }
+    }
 
     @Test
     @SuppressWarnings("unchecked")
