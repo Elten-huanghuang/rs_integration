@@ -2,13 +2,22 @@ package com.huanghuang.rsintegration.crafting;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -16,7 +25,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 静态检查源码边界，不加载 Minecraft、Forge 或第三方模组。 */
+/** 检查源码和编译后的依赖，不加载被检查的类。 */
 class CraftingLayerBoundaryGuardTest {
     private static final Path MAIN_ROOT = Path.of("src/main/java");
     private static final String PROJECT_PATH = "com/huanghuang/rsintegration/";
@@ -24,6 +33,43 @@ class CraftingLayerBoundaryGuardTest {
     private static final String CRAFTING = PROJECT + "crafting.";
     private static final String MODS = PROJECT + "mods.";
     private static final String RESOLVER_FILE = "crafting/CraftingResolver.java";
+    private static final Path MAIN_CLASSES = Path.of("build/classes/java/main");
+    private static final String CRAFTING_BINARY = PROJECT_PATH + "crafting/";
+    private static final String MOD_TYPE_BINARY = PROJECT_PATH + "ModType";
+    private static final Pattern CLASS_NAME_LITERAL = Pattern.compile("(?:[A-Za-z_$][\\w$]*[./])+(?:[\\w$]+)?");
+
+    private static final Set<String> MOD_TYPE_CLASS_NAMES = Set.of(
+            "com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe",
+            "com.huanghuang.rsintegration.mods.farmingforblockheads.MarketBatchDelegate",
+            "com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper",
+            "com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe",
+            "com.va11halla.casualness_delight.recipe.DeepFryingRecipe",
+            "dev.xkmc.youkaishomecoming.content.pot.cooking.",
+            "net.blay09.mods.farmingforblockheads.",
+            "net.satisfy.farm_and_charm.recipe.CookingPotRecipe");
+
+    // 每行记录一个包到同一强连通分量内其他包的现有边；点号代表 crafting 根包。
+    private static final String CYCLIC_PACKAGE_EDGES = """
+            .: availability batch consumption endpoint external fluid graph loadbalancer plan planning progress recipe recovery
+            availability: . endpoint planning
+            batch: . availability consumption endpoint fluid graph monitor plan plan.server planning progress recipe
+            client: plan.client progress
+            consumption: . graph
+            endpoint: .
+            external: . batch consumption endpoint graph planning progress recovery
+            fluid: . planning recipe
+            graph: . batch consumption
+            loadbalancer: . batch consumption endpoint graph progress
+            monitor: . batch plan.client progress
+            plan: . batch consumption endpoint graph plan.server
+            plan.client: . batch client graph plan planning progress tree
+            plan.server: . batch endpoint plan planning
+            planning: . endpoint graph plan recipe
+            progress: . batch client endpoint graph monitor plan plan.client planning
+            recipe: . batch consumption graph
+            recovery: . endpoint
+            tree: . batch fluid graph plan plan.client recipe
+            """;
 
     // 注释和字符串不构成 Java 类型依赖。普通、静态、通配导入和源码内全限定名共用扫描。
     private static final Pattern NON_CODE = Pattern.compile(
@@ -256,6 +302,7 @@ class CraftingLayerBoundaryGuardTest {
             """;
 
     private static List<Source> sources;
+    private static Map<String, Bytecode> bytecode;
 
     @BeforeAll
     static void readMainSources() throws IOException {
@@ -274,6 +321,74 @@ class CraftingLayerBoundaryGuardTest {
         }
         assertTrue(sources.stream().anyMatch(source -> source.path().startsWith("crafting/model/")),
                 "未读取到 crafting/model 源码");
+    }
+
+    @BeforeAll
+    static void readMainBytecode() throws IOException {
+        bytecode = new HashMap<>();
+        try (var files = Files.walk(MAIN_CLASSES.resolve(PROJECT_PATH))) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".class")).toList()) {
+                try (var input = Files.newInputStream(file)) {
+                    ClassReader reader = new ClassReader(input);
+                    bytecode.put(reader.getClassName(), inspect(reader));
+                }
+            }
+        }
+        for (String required : List.of("crafting/model/IngredientKey", "crafting/plan/PlanResponse",
+                "crafting/plan/server/PreviewInventorySyncManager", "crafting/planning/ImmutableRecipeGraphProjector",
+                "crafting/monitor/MonitorMaterialsResponse", "crafting/progress/MonitorNavigationResultPacket",
+                "crafting/batch/BatchCraftNetworkHandler", "ModType")) {
+            assertTrue(bytecode.containsKey(PROJECT_PATH + required), "未读取到字节码：" + required);
+        }
+    }
+
+    private static Bytecode inspect(ClassReader reader) {
+        Set<String> links = new HashSet<>();
+        Set<String> literals = new HashSet<>();
+        var node = new ClassNode();
+        var collector = new Remapper() {
+            @Override
+            public String map(String name) {
+                links.add(name);
+                return name;
+            }
+        };
+        // 描述符、泛型签名、注解和 invokedynamic 的方法句柄不一定都有单独的类常量。
+        reader.accept(new ClassRemapper(node, collector), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        char[] buffer = new char[reader.getMaxStringLength()];
+        for (int index = 1; index < reader.getItemCount(); index++) {
+            int item = reader.getItem(index);
+            if (item == 0) continue; // long / double 占两个槽。
+            switch (reader.readByte(item - 1)) {
+                case 7 -> {
+                    Type type = (Type) reader.readConst(index, buffer);
+                    while (type.getSort() == Type.ARRAY) type = type.getElementType();
+                    if (type.getSort() == Type.OBJECT) links.add(type.getInternalName());
+                }
+                case 8 -> {
+                    if (outerClass(reader.getClassName()).equals(MOD_TYPE_BINARY)) {
+                        literals.add((String) reader.readConst(index, buffer));
+                    }
+                }
+                default -> { }
+            }
+        }
+        links.remove(reader.getClassName());
+        return new Bytecode(links, literals,
+                clientOnly(node.visibleAnnotations) || clientOnly(node.invisibleAnnotations));
+    }
+
+    private static boolean clientOnly(List<AnnotationNode> annotations) {
+        if (annotations == null) return false;
+        for (var annotation : annotations) {
+            if (!annotation.desc.equals("Lnet/minecraftforge/api/distmarker/OnlyIn;")) continue;
+            for (Object value : annotation.values) {
+                if (value instanceof String[] enumeration
+                        && enumeration[0].equals("Lnet/minecraftforge/api/distmarker/Dist;")
+                        && enumeration[1].equals("CLIENT")) return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -325,6 +440,141 @@ class CraftingLayerBoundaryGuardTest {
         assertNone(unexpected, "禁止新增合成层对模组的直接依赖，请使用注册表或 SPI");
     }
 
+    @Test
+    void sharedBytecodeDoesNotLinkClientTypes() {
+        List<String> violations = new ArrayList<>();
+        bytecode.forEach((name, type) -> {
+            if (!isCommonClass(name)) return;
+            for (String ref : type.links()) {
+                if (isClientType(ref) || disallowedLayer(name, ref)) {
+                    violations.add(new Link(name, ref).toString());
+                }
+            }
+        });
+        assertNone(violations.stream().sorted().toList(), "公共网络、模型或规划字节码越过端别或分层边界");
+    }
+
+    @Test
+    void bytecodeCyclesCanOnlyLoseEdges() {
+        Set<Link> allowed = new HashSet<>();
+        CYCLIC_PACKAGE_EDGES.lines().filter(line -> !line.isBlank()).forEach(line -> {
+            String[] parts = line.split(": ", 2);
+            for (String target : parts[1].split(" ")) allowed.add(new Link(parts[0], target));
+        });
+        var added = cyclicPackageEdges().stream().filter(edge -> !allowed.contains(edge))
+                .map(Link::toString).sorted().toList();
+        assertNone(added, "合成包字节码不得形成新环或扩充现有强连通分量内的边");
+    }
+
+    @Test
+    void modTypeReflectionNamesCanOnlyDecrease() {
+        var added = modTypeClassNames().stream().filter(name -> !MOD_TYPE_CLASS_NAMES.contains(name))
+                .sorted().toList();
+        assertNone(added, "禁止在 ModType 中新增反射类名或包名前缀，请由模组接入");
+    }
+
+    private static boolean isCommonClass(String name) {
+        if (name.startsWith(CRAFTING_BINARY + "model/")
+                || name.startsWith(CRAFTING_BINARY + "planning/")
+                || name.startsWith(CRAFTING_BINARY + "plan/server/")) return true;
+
+        String outer = outerClass(name);
+        String owner = outer.substring(0, outer.lastIndexOf('/') + 1);
+        String simple = outer.substring(owner.length());
+        if (owner.equals(CRAFTING_BINARY + "plan/")) return true;
+        if (owner.equals(CRAFTING_BINARY + "batch/")) {
+            return simple.endsWith("Packet") || simple.equals("BatchCraftNetworkHandler");
+        }
+        if (owner.equals(CRAFTING_BINARY + "monitor/")) {
+            return simple.endsWith("Packet") || simple.endsWith("Request") || simple.endsWith("Response")
+                    || simple.equals("MonitorMaterialCodec");
+        }
+        if (owner.equals(CRAFTING_BINARY + "progress/")) {
+            return simple.endsWith("Packet") || simple.equals("CraftMaterialView");
+        }
+        if (owner.equals(PROJECT_PATH + "mods/rs/monitor/")) return simple.endsWith("Packet");
+        return outer.equals(CRAFTING_BINARY + "network/CraftClientPacketBridge")
+                || outer.equals(PROJECT_PATH + "feature/ftbquests/QuestMissingBookmarkPacket");
+    }
+
+    private static boolean isClientType(String name) {
+        if (platformClientType(name) || name.contains("/client/")) return true;
+        Bytecode target = bytecode.get(name);
+        // 旧监控类仍有未迁包的客户端类，例如 CraftProgressScreen、RsMonitorClient。
+        return target != null && (target.clientOnly() || target.links().stream().anyMatch(
+                CraftingLayerBoundaryGuardTest::platformClientType));
+    }
+
+    private static boolean platformClientType(String name) {
+        return name.startsWith("net/minecraft/client/") || name.startsWith("com/mojang/blaze3d/");
+    }
+
+    private static boolean disallowedLayer(String name, String reference) {
+        if (name.startsWith(CRAFTING_BINARY + "model/")) {
+            return reference.startsWith(CRAFTING_BINARY) && !reference.startsWith(CRAFTING_BINARY + "model/");
+        }
+        if (name.startsWith(CRAFTING_BINARY + "planning/")) {
+            return reference.startsWith(CRAFTING_BINARY + "batch/") || reference.startsWith(CRAFTING_BINARY + "tree/");
+        }
+        return name.startsWith(CRAFTING_BINARY + "plan/") && reference.startsWith(CRAFTING_BINARY + "tree/");
+    }
+
+    private static Set<Link> cyclicPackageEdges() {
+        Map<String, Set<String>> graph = new HashMap<>();
+        bytecode.forEach((name, type) -> {
+            if (!name.startsWith(CRAFTING_BINARY)) return;
+            String from = craftingPackage(name);
+            Set<String> destinations = graph.computeIfAbsent(from, ignored -> new HashSet<>());
+            type.links().stream().filter(ref -> ref.startsWith(CRAFTING_BINARY))
+                    .map(CraftingLayerBoundaryGuardTest::craftingPackage)
+                    .filter(to -> !from.equals(to)).forEach(destinations::add);
+        });
+        Map<String, Set<String>> reachability = new HashMap<>();
+        Set<Link> cyclic = new HashSet<>();
+        graph.forEach((from, outgoing) -> {
+            for (String to : outgoing) {
+                // 一条边处在同一强连通分量，当且仅当终点能回到起点。
+                if (reachability.computeIfAbsent(to, start -> reachable(graph, start)).contains(from)) {
+                    cyclic.add(new Link(from, to));
+                }
+            }
+        });
+        return cyclic;
+    }
+
+    private static Set<String> reachable(Map<String, Set<String>> graph, String from) {
+        Set<String> visited = new HashSet<>();
+        var pending = new ArrayDeque<String>();
+        pending.add(from);
+        while (!pending.isEmpty()) {
+            String current = pending.removeFirst();
+            if (visited.add(current)) pending.addAll(graph.getOrDefault(current, Set.of()));
+        }
+        return visited;
+    }
+
+    private static String craftingPackage(String name) {
+        String relative = name.substring(CRAFTING_BINARY.length());
+        int separator = relative.lastIndexOf('/');
+        return separator < 0 ? "." : relative.substring(0, separator).replace('/', '.');
+    }
+
+    private static Set<String> modTypeClassNames() {
+        return bytecode.entrySet().stream().filter(entry -> outerClass(entry.getKey()).equals(MOD_TYPE_BINARY))
+                .flatMap(entry -> entry.getValue().literals().stream())
+                // 唯一已有的 GUI 语言键不是类名；拼接类名时也检查常量前缀。
+                .filter(value -> !value.equals("gui.rs_integration.jei.fluid_container_craft"))
+                .filter(value -> CLASS_NAME_LITERAL.matcher(value.split("[\\x01\\x02]", 2)[0]).matches()
+                        || value.contains("com.huanghuang.rsintegration.mods.")
+                        || value.contains("com/huanghuang/rsintegration/mods/"))
+                .collect(Collectors.toSet());
+    }
+
+    private static String outerClass(String name) {
+        int nested = name.indexOf('$');
+        return nested < 0 ? name : name.substring(0, nested);
+    }
+
     private static Set<Link> legacyModLinks() {
         Set<Link> links = new HashSet<>();
         String file = null;
@@ -361,6 +611,8 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     private record Source(String path, Set<String> references, boolean linksLegacyResolver) {}
+
+    private record Bytecode(Set<String> links, Set<String> literals, boolean clientOnly) {}
 
     private record Link(String file, String target) {
         @Override
