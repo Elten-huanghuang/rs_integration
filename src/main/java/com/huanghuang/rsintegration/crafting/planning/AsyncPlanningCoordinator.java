@@ -18,7 +18,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/** Owns cancellation and the background-to-server-thread handoff for preview planning. */
+/** 管理后台规划的取消和服务器线程回调。 */
 public final class AsyncPlanningCoordinator implements AutoCloseable {
     private static final AtomicInteger THREAD_IDS = new AtomicInteger();
     private final CooperativePlanningExecutor workers;
@@ -64,8 +64,8 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
     }
 
     /**
-     * The caller must capture {@code snapshot} on the server thread. Computation may only inspect
-     * that snapshot; validation, commit and rollback are dispatched through {@code serverExecutor}.
+     * 调用方在服务器线程采集 {@code snapshot}。后台只读取快照；
+     * 复验、发布和失败回调交给 {@code serverExecutor}。
      */
     public <T> void submit(PlanningSnapshot snapshot,
                            Function<PlanningSnapshot, T> computation,
@@ -73,21 +73,19 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
                            Predicate<PlanningSnapshot> revalidator,
                            Consumer<T> commit,
                            Consumer<Throwable> rollback) {
-        submitInternal(null, false, snapshot, computation, serverExecutor, revalidator,
+        submitInternal(null, snapshot, computation, serverExecutor, revalidator,
                 (ignored, result) -> commit.accept(result), rollback);
     }
 
     /**
-     * Submits a computation that may be shared by identical immutable requests. The latest
-     * callbacks replace the previous callbacks, so a duplicate preview receives exactly one
-     * response while the expensive worker computation runs only once.
+     * 相同冻结请求共享一次计算，响应只交给最新回调。
      */
     public <T> void submitShared(Object key, PlanningSnapshot snapshot,
                                  Function<PlanningSnapshot, T> computation,
                                  Executor serverExecutor,
                                  Predicate<PlanningSnapshot> revalidator,
                                  Consumer<T> commit, Consumer<Throwable> rollback) {
-        submitInternal(key, false, snapshot, computation, serverExecutor, revalidator,
+        submitInternal(key, snapshot, computation, serverExecutor, revalidator,
                 (ignored, result) -> commit.accept(result), rollback);
     }
 
@@ -97,10 +95,10 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
                                  Predicate<PlanningSnapshot> revalidator,
                                  BiConsumer<PlanningSnapshot, T> commit,
                                  Consumer<Throwable> rollback) {
-        submitInternal(key, false, snapshot, computation, serverExecutor, revalidator, commit, rollback);
+        submitInternal(key, snapshot, computation, serverExecutor, revalidator, commit, rollback);
     }
 
-    private <T> void submitInternal(Object sharedKey, boolean shortBranch, PlanningSnapshot snapshot,
+    private <T> void submitInternal(Object sharedKey, PlanningSnapshot snapshot,
                            Function<PlanningSnapshot, T> computation,
                            Executor serverExecutor,
                            Predicate<PlanningSnapshot> revalidator,
@@ -121,7 +119,7 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
 
         try {
             Runnable work = () -> execute(request, computation);
-            Future<?> task = shortBranch ? workers.submitShortBranch(work) : workers.submit(work);
+            Future<?> task = workers.submit(work);
             request.attach(task);
             PerformanceMonitor.recordPlanningSubmitted(workers.getActiveCount(), workers.queuedCount());
         } catch (RejectedExecutionException rejected) {

@@ -6,17 +6,11 @@ import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.FlatCraftExecutor;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.util.TextBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -24,54 +18,25 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 
 /** 提交完整执行图，并在当前 tick 内尽可能立即推进。 */
 public final class CraftExecutionService {
-    private static final ThreadLocal<Boolean> PREPARING_IMMEDIATE_MATERIALS = new ThreadLocal<>();
+    private CraftExecutionService() {}
 
     public static void installRuntimePorts() {
         AsyncCraftChain.installSupplementalPlanning(SupplementalPlanningCoordinator.INSTANCE);
-        MaterialAccess.installImmediatePreparation(CraftExecutionService::prepareImmediateGenericMaterial);
-    }
-    private CraftExecutionService() {}
-
-    /** 仅供独立手动流程；返回成功时账本已提交，材料可供后续流程重新预留。 */
-    public static boolean completeImmediateMaterials(ServerPlayer player, List<ResolutionStep> steps,
-            CraftStorageEndpoint endpoint) {
-        return FlatCraftExecutor.executeCraftingSteps(player, steps, endpoint);
     }
 
-    static boolean prepareImmediateGenericMaterial(ServerPlayer player, CraftStorageEndpoint endpoint,
-                                                   Ingredient ingredient, int count) {
-        if (count <= 0 || Boolean.TRUE.equals(PREPARING_IMMEDIATE_MATERIALS.get())) return false;
-        PREPARING_IMMEDIATE_MATERIALS.set(true);
-        try {
-            // 独立手动入口只允许同步工作台步骤；绝不启动执行链或调用其他机器。
-            var root = ImmutableRecipeGraphProjector.projectMaterialPredicate(ingredient);
-            if (root == null) return false;
-            var stock = MaterialSources.readAllAvailable(player, endpoint, true);
-            if (!stock.snapshotSuccessful()) return false;
-            var steps = ImmediateWorkbenchPlanning.plan(player.serverLevel(), List.of(root.withCount(count)),
-                    stock.counts(), new ArrayList<>());
-            if (steps.isEmpty()) return false;
-            CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", steps.size());
-            return completeImmediateMaterials(player, steps, endpoint);
-        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException | IllegalArgumentException
-                 | CraftingPlanningTimeoutException | CancellationException unavailable) {
-            return false;
-        } finally {
-            PREPARING_IMMEDIATE_MATERIALS.remove();
-        }
+    /** 仅供独立手动流程；执行与结算均完成后，调用方才可重新预留备料。 */
+    public static boolean completeImmediateMaterials(ServerPlayer player, CraftPlanGraph graph,
+            @Nullable CraftStorageEndpoint endpoint) {
+        return AsyncCraftManager.getInstance().completeWorkbenchPrefix(player, graph, endpoint);
     }
 
     public static AsyncCraftChain launchGraph(

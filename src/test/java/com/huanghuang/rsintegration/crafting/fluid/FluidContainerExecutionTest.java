@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.Reserve
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.BulkOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
@@ -82,9 +83,15 @@ class FluidContainerExecutionTest extends BootstrapTest {
         FluidContainerRecipe recipe = FluidContainerCatalogTest.waterFill();
         ServerPlayer player = player();
         GenericBatchDelegate delegate = delegate(recipe, 3);
-        assertTrue(startPrepared(delegate, player,
-                List.of(new ItemStack(Items.BUCKET, 3), FluidContainerCatalogTest.token(new FluidStack(Fluids.WATER, 3000))),
-                ExtractionLedger.external()));
+        var plan = delegate.materialPlan();
+        var assigned = BulkOperationMaterials.tryCreate(plan, 3, List.of(new ItemStack(Items.BUCKET, 3),
+                FluidContainerCatalogTest.token(new FluidStack(Fluids.WATER, 600)),
+                FluidContainerCatalogTest.token(new FluidStack(Fluids.WATER, 2400))), List.of());
+        assertNotNull(assigned);
+        try (var ledger = ExtractionLedger.external()) {
+            assertTrue(delegate.machineOperation().start(OperationStartContext.chainReserved(
+                    player, ledger, plan, assigned.batchMaterials(0, 3), null)));
+        }
         var results = delegate.outputSource().collectFinal(player).stacks();
         assertEquals(1, results.size());
         assertTrue(results.get(0).is(Items.WATER_BUCKET));

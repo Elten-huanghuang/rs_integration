@@ -88,16 +88,16 @@ final class CraftExecutionRequestService {
         return handler == null ? inputs : handler.getScaledTerminalIngredients(recipe, inputs);
     }
 
-    private static int typedResolverBudgetMs() {
+    private static int preparationBudgetMs() {
         try {
-            return typedResolverBudgetMs(
+            return preparationBudgetMs(
                     RSIntegrationConfig.CRAFTING_RESOLVE_TIMEOUT_MS.get());
         } catch (Exception ignored) {
             return RSIntegrationConfig.DEFAULT_CRAFTING_RESOLVE_TIMEOUT_MS;
         }
     }
 
-    static int typedResolverBudgetMs(int resolveTimeoutMs) {
+    static int preparationBudgetMs(int resolveTimeoutMs) {
         return Math.max(1, resolveTimeoutMs);
     }
 
@@ -492,7 +492,7 @@ final class CraftExecutionRequestService {
             }
             CraftPreparationPlans.prepare(player, recipe, preparationSpecs, forcedOverrides,
                     storageEndpoint, machineSelectionMode, dim, pos, materialLocks, safePreferences,
-                    typedResolverBudgetMs());
+                    preparationBudgetMs());
             return;
         }
 

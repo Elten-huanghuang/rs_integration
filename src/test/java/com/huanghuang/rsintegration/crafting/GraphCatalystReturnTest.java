@@ -568,7 +568,7 @@ class GraphCatalystReturnTest extends BootstrapTest {
             try (var utils = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS);
                  ExtractionLedger ledger = ExtractionLedger.external()) {
                 utils.when(() -> RecipeIngredients.extractCraftingIngredientSpecs(recipe)).thenAnswer(call -> specs);
-                return FlatCraftExecutor.executeDetailed(List.of(step), player, inventory, ledger, false,
+                return FlatCraftExecutor.executeDetailed(step, player, inventory,
                         new FlatCraftExecutor.Context(level, CraftLogContext.create(player.getUUID(), RECIPE),
                                 step.recipeId(), null, mock(FlatCraftExecutor.Host.class), Map.of(), state)).status();
             }

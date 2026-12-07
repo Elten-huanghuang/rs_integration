@@ -25,8 +25,6 @@ import java.util.function.LongSupplier;
  */
 final class CooperativePlanningExecutor extends AbstractExecutorService {
     private static final ThreadLocal<Job> CURRENT = new ThreadLocal<>();
-    static final int MAX_SLACK_GRANTS = 4;
-    private static final long MAX_SLACK_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
     private final Object lock = new Object();
     private final Map<Runnable, Job> jobs = new IdentityHashMap<>();
     private final ArrayDeque<Job> ready = new ArrayDeque<>();
@@ -67,19 +65,9 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
 
     @Override
     public void execute(Runnable command) {
-        enqueue(command, false);
-    }
-
-    Future<?> submitShortBranch(Runnable command) {
-        var task = newTaskFor(command, null);
-        enqueue(task, true);
-        return task;
-    }
-
-    private void enqueue(Runnable command, boolean shortBranch) {
         synchronized (lock) {
             if (shutdown || jobs.size() >= capacity) throw new RejectedExecutionException("planning queue full");
-            Job job = new Job(command, shortBranch);
+            Job job = new Job(command);
             jobs.put(command, job);
             ready.addLast(job);
             dispatch();
@@ -130,15 +118,12 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
             if (now >= lane.nextWindow) {
                 lane.until = now + sliceNanos;
                 lane.nextWindow = now + periodNanos;
-                lane.remaining = sliceNanos;
-                lane.slackGrants = 0;
             }
-            boolean inSlack = now >= lane.until;
-            Job job = inSlack ? takeShortBranch(lane) : ready.removeFirst();
-            if (job == null) {
+            if (now >= lane.until) {
                 delay = Math.min(delay, lane.nextWindow - now);
                 continue;
             }
+            Job job = ready.removeFirst();
             if (job.cancelled()) {
                 if (job.thread == null) jobs.remove(job.command);
                 else job.thread.interrupt();
@@ -148,14 +133,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
             }
             lane.owner = job;
             job.lane = lane;
-            lane.grantedAt = now;
             job.sliceEnd = lane.until;
-            if (inSlack) {
-                lane.slackGrants++;
-                job.usedSlack = true;
-                job.inSlack = true;
-                job.sliceEnd = Math.min(lane.nextWindow, now + Math.min(lane.remaining, MAX_SLACK_NANOS));
-            }
             if (job.thread == null) {
                 job.deadline = timeoutNanos == 0L ? Long.MAX_VALUE : now + timeoutNanos;
                 job.thread = factory.newThread(job);
@@ -168,20 +146,6 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
                     Math.max(0L, delay), TimeUnit.NANOSECONDS);
         }
         if (shutdown && jobs.isEmpty()) timer.shutdown();
-    }
-
-    // 常规窗口按原 FIFO 顺序调度。窗口关闭后只能支用该通道本周期的余额。
-    private Job takeShortBranch(Lane lane) {
-        if (lane.remaining <= 0 || lane.slackGrants >= MAX_SLACK_GRANTS) return null;
-        var cursor = ready.iterator();
-        while (cursor.hasNext()) {
-            var job = cursor.next();
-            if (job.shortBranch && !job.usedSlack) {
-                cursor.remove();
-                return job;
-            }
-        }
-        return null;
     }
 
     @Override
@@ -226,34 +190,20 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
         private Job owner;
         private long until;
         private long nextWindow;
-        private long grantedAt;
-        private long remaining;
-        private int slackGrants;
     }
 
     private final class Job implements Runnable {
         private final Runnable command;
-        private final boolean shortBranch;
         private Thread thread;
         private Lane lane;
         private long deadline;
         private long sliceEnd;
-        private boolean usedSlack;
-        private boolean inSlack;
 
-        private Job(Runnable command, boolean shortBranch) {
+        private Job(Runnable command) {
             this.command = command;
-            this.shortBranch = shortBranch;
         }
 
-        private void releaseLane(boolean yielded) {
-            long elapsed = nanoTime.getAsLong() - lane.grantedAt;
-            lane.remaining = Math.max(0L, lane.remaining - elapsed);
-            if (inSlack) {
-                PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.BRANCH_SLACK, elapsed);
-                if (yielded) PerformanceMonitor.recordPlanningLatency(PlanningLatencyPhase.BRANCH_SLACK_YIELD, elapsed);
-                inSlack = false;
-            }
+        private void releaseLane() {
             lane.owner = null;
             lane = null;
         }
@@ -267,7 +217,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
             if (nanoTime.getAsLong() < sliceEnd) return;
             synchronized (lock) {
                 if (cancelled() || Thread.currentThread().isInterrupted()) throw new CancellationException();
-                releaseLane(true);
+                releaseLane();
                 ready.addLast(this);
                 dispatch();
                 if (lane != null) return;
@@ -292,7 +242,7 @@ final class CooperativePlanningExecutor extends AbstractExecutorService {
                 CURRENT.remove();
                 synchronized (lock) {
                     ready.remove(this);
-                    if (lane != null) releaseLane(false);
+                    if (lane != null) releaseLane();
                     jobs.remove(command);
                     dispatch();
                 }

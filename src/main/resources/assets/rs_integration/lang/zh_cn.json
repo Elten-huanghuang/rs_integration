@@ -754,7 +754,6 @@
   "rsi.wr.error.insufficient_xp": "经验等级不足 (当前 %s 级，需要 %s 级) — 奥术迭代器合成过程中会吸取玩家经验",
   "rsi.wr.warn.insufficient_wissen_plan": "§e秘蕴能量可能不足 (当前 %s，需要 %s)",
   "rsi.wr.warn.wissen_cost": "§7需要 %s 秘蕴能量",
-  "rsi.wr.info.iterator_leveling": "奥术迭代器：正在附魔第 %s / %s 级…",
   "rsi.async.earth_heart.info.waiting": "正在等待大地之心被污染……",
   "rsi.async.earth_heart.warn.cursed_ring_missing": "未装备诅咒之戒；大地之心仍会放入背包，请手动污染",
   "rsi.async.earth_heart.error.player_disconnected": "大地之心位于玩家物品栏中时玩家断开了连接",

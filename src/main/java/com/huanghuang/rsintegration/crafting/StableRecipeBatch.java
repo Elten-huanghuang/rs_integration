@@ -2,19 +2,15 @@ package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger.BatchStock;
 import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.progress.BatchMaterialDiagnostic;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -22,10 +18,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
-import net.minecraft.world.item.crafting.StonecutterRecipe;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -56,28 +50,19 @@ final class StableRecipeBatch {
 
     static Outcome tryExecute(ServerLevel level, ResolutionStep step,
                               ServerPlayer player, List<ItemStack> workingInventory,
-                              ExtractionLedger ledger, FlatCraftExecutor.Context context) {
-        return tryExecuteDetailed(level, step, player, workingInventory, ledger, context).outcome();
+                              FlatCraftExecutor.Context context) {
+        return tryExecuteDetailed(level, step, player, workingInventory, context).outcome();
     }
 
     static Result tryExecuteDetailed(
             ServerLevel level, ResolutionStep step,
             ServerPlayer player, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, FlatCraftExecutor.Context context) {
-        if (ledger.hasPreferredResonanceReservations()) {
-            return new Result(Outcome.NOT_APPLICABLE, "resonance reservation preferred");
-        }
+            FlatCraftExecutor.Context context) {
         BatchPlan plan = analyze(level, step, context.targetOutput(), context.materialLocks());
         if (plan == null) return new Result(Outcome.NOT_APPLICABLE, "recipe is not stable batchable");
 
         long requested = Math.max(1, step.executions());
-        Availability availability = maximumAvailableCrafts(
-                plan, requested, workingInventory, ledger, player);
-        if (!availability.snapshotReadable()) {
-            logBatch(context, step, "deferred", requested, availability);
-            return new Result(Outcome.DEFERRED, CraftFailureCode.NETWORK_UNAVAILABLE,
-                    "storage snapshot unavailable (" + availability.detail() + ")");
-        }
+        Availability availability = inspectAvailableCrafts(plan, requested, workingInventory);
         if (availability.availableCrafts() < requested) {
             logBatch(context, step, "insufficient", requested, availability);
             String detail = new BatchMaterialDiagnostic(
@@ -104,44 +89,27 @@ final class StableRecipeBatch {
         while (remainingBatch > 0) {
             int chunk = (int) Math.min(remainingBatch, maxChunk);
             List<Requirement> requirements = resolveChunkRequirements(
-                    plan, chunk, workingInventory, ledger, player);
+                    plan, chunk, workingInventory);
             if (requirements == null) {
                 restoreInventory(workingInventory, inventoryBefore);
                 return new Result(Outcome.FAILURE, "stable stock changed during chunk planning");
             }
-            int reservationMark = ledger.reservationMark();
-            if (!executeChunk(plan, requirements, chunk, player, workingInventory, ledger)) {
-                ledger.cancelReservationsSince(reservationMark);
+            if (!executeChunk(plan, requirements, chunk, player, workingInventory)) {
                 restoreInventory(workingInventory, inventoryBefore);
-                logBatch(context, step, "reservation changed", requested, availability);
-                return new Result(Outcome.DEFERRED, CraftFailureCode.MATERIAL_EXTRACTION_FAILED,
-                        "exact reservation changed during chunk execution");
+                return new Result(Outcome.FAILURE, "assigned stock changed during chunk execution");
             }
             remainingBatch -= chunk;
         }
-        context.host().logVirtualInventory("after stable batch");
         context.host().onCrafted(plan.output(), requested * outputPerCraft);
         return new Result(Outcome.SUCCESS, "completed=" + requested);
     }
 
     private static boolean executeChunk(BatchPlan plan, List<Requirement> requirements,
                                         int crafts, ServerPlayer player,
-                                        List<ItemStack> workingInventory,
-                                        ExtractionLedger ledger) {
+                                        List<ItemStack> workingInventory) {
         for (Requirement requirement : requirements) {
-            long needed = requirement.count();
-            long fromVirtual = consumeFromWorkingInventory(
-                    workingInventory, requirement.template(), needed);
-            long remaining = needed - fromVirtual;
-            if (remaining <= 0) continue;
-
-            int amount = Math.toIntExact(remaining);
-            var endpoint = ledger.storageEndpoint();
-            ItemStack reserved = ledger.reserveExactAcrossNetworkAndInventory(
-                    requirement.template(), amount, endpoint, player);
-            if (reserved.isEmpty() || reserved.getCount() != amount) {
-                return false;
-            }
+            if (consumeFromWorkingInventory(workingInventory, requirement.template(),
+                    requirement.count()) != requirement.count()) return false;
         }
 
         long producedCount = (long) plan.output().getCount() * crafts;
@@ -157,19 +125,11 @@ final class StableRecipeBatch {
                                      @Nullable ItemStack targetOutput,
                                      Map<String, ItemStack> materialLocks) {
         if (step.modType() != ModType.GENERIC) return null;
-        Recipe<?> recipe = level.getRecipeManager().byKey(step.recipeId()).orElse(null);
-        if (recipe == null) return null;
-        boolean explicitContract = recipe instanceof StableBatchRecipe;
-        boolean trustedCrafting = recipe instanceof CraftingRecipe
-                && (recipe.getClass() == ShapedRecipe.class
-                || recipe.getClass() == ShapelessRecipe.class
-                || explicitContract);
-        boolean trustedInstantRecipe = recipe instanceof StonecutterRecipe || explicitContract;
-        if (!trustedCrafting && !trustedInstantRecipe) return null;
+        if (!(level.getRecipeManager().byKey(step.recipeId()).orElse(null) instanceof CraftingRecipe recipe)) return null;
+        if (recipe.getClass() != ShapedRecipe.class && recipe.getClass() != ShapelessRecipe.class
+                && !(recipe instanceof StableBatchRecipe)) return null;
 
-        List<IngredientSpec> specs = recipe instanceof CraftingRecipe craftingRecipe
-                ? RecipeIngredients.extractCraftingIngredientSpecs(craftingRecipe)
-                : RecipeIngredients.extractIngredientSpecs(recipe);
+        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
         if (specs == null || specs.isEmpty()) return null;
         try {
             specs = MaterialLocks.narrowSpecs(step.recipeId(), specs, materialLocks);
@@ -203,21 +163,14 @@ final class StableRecipeBatch {
         }
         if (slots.isEmpty()) return null;
 
-        ItemStack output;
-        if (recipe instanceof CraftingRecipe craftingRecipe) {
-            ItemStack[] sampleGrid = new ItemStack[Math.min(samples.size(), 9)];
-            for (int index = 0; index < sampleGrid.length; index++) {
-                sampleGrid[index] = samples.get(index);
-            }
-            for (ItemStack remainder : CraftingGridOperations.getRecipeRemaindersBySpec(
-                    craftingRecipe, sampleGrid)) {
-                if (!remainder.isEmpty()) return null;
-            }
-            output = CraftingGridOperations.assembleCraftingOutput(
-                    craftingRecipe, sampleGrid, level.registryAccess());
-        } else {
-            output = ModRecipeHandlers.tryGetResultItem(recipe, level.registryAccess());
+        ItemStack[] sampleGrid = new ItemStack[Math.min(samples.size(), 9)];
+        for (int index = 0; index < sampleGrid.length; index++) {
+            sampleGrid[index] = samples.get(index);
         }
+        for (ItemStack remainder : CraftingGridOperations.getRecipeRemaindersBySpec(recipe, sampleGrid)) {
+            if (!remainder.isEmpty()) return null;
+        }
+        ItemStack output = CraftingGridOperations.assembleCraftingOutput(recipe, sampleGrid, level.registryAccess());
         if (output.isEmpty()) return null;
         // 递归链的前置步骤会产出低阶物品，不能拿最终点击的 9x 产物拒绝它们。
         // 目标只用于约束同一种物品之间的 NBT 变体选择。
@@ -227,27 +180,24 @@ final class StableRecipeBatch {
                 output.copyWithCount(1), targetOutput.copyWithCount(1))) {
             return null;
         }
-        // Keep the recipe's real yield. Batch execution multiplies this count
-        // by the number of crafts; reducing it to one silently deletes surplus
-        // such as the remaining three planks from a log-to-planks recipe.
+        // 按配方实际产量结算，保留一次合成产生的多余产物。
         return new BatchPlan(output.copy(),
                 List.copyOf(slots));
     }
 
     @Nullable
     private static List<Requirement> resolveChunkRequirements(
-            BatchPlan plan, long crafts, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, ServerPlayer player) {
+            BatchPlan plan, long crafts, List<ItemStack> workingInventory) {
         LinkedHashMap<StackKey, Requirement> selected = new LinkedHashMap<>();
         Map<StackKey, Long> assigned = new LinkedHashMap<>();
         for (SlotRequirement slot : plan.slots()) {
             long remaining = slot.perCraft() * crafts;
-            Map<StackKey, BatchStock> available =
-                    matchingAvailable(slot.spec().ingredient(), workingInventory, ledger, player);
-            for (Map.Entry<StackKey, BatchStock> entry : available.entrySet()) {
+            Map<StackKey, AssignedStock> available =
+                    matchingAvailable(slot.spec().ingredient(), workingInventory);
+            for (Map.Entry<StackKey, AssignedStock> entry : available.entrySet()) {
                 if (remaining <= 0) break;
                 StackKey key = entry.getKey();
-                BatchStock candidate = entry.getValue();
+                AssignedStock candidate = entry.getValue();
                 long alreadyAssigned = assigned.getOrDefault(key, 0L);
                 long take = Math.min(remaining, Math.max(0L, candidate.count() - alreadyAssigned));
                 if (take <= 0) continue;
@@ -263,56 +213,13 @@ final class StableRecipeBatch {
         return List.copyOf(selected.values());
     }
 
-    private static Availability maximumAvailableCrafts(
-            BatchPlan plan, long requested, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, ServerPlayer player) {
-        List<CraftStorageEndpoint> endpoints = batchEndpoints(ledger, player);
-        if (endpoints.isEmpty()) {
-            ledger.setStorageEndpoint(null);
-            return inspectMaximumAvailableCrafts(
-                    plan, requested, workingInventory, ledger, player, null);
-        }
-
-        Availability best = null;
-        CraftStorageEndpoint bestEndpoint = null;
-        for (CraftStorageEndpoint endpoint : endpoints) {
-            ledger.setStorageEndpoint(endpoint);
-            Availability candidate;
-            try {
-                candidate = inspectMaximumAvailableCrafts(
-                        plan, requested, workingInventory, ledger, player, endpoint);
-            } catch (RuntimeException | LinkageError failure) {
-                candidate = new Availability(0L, false,
-                        "snapshot exception " + failure.getClass().getSimpleName(),
-                        endpoint, null);
-            }
-            if (best == null || preferredAvailability(candidate, best)) {
-                best = candidate;
-                bestEndpoint = endpoint;
-            }
-            if (candidate.snapshotReadable()
-                    && candidate.availableCrafts() >= requested) {
-                break;
-            }
-        }
-        ledger.setStorageEndpoint(bestEndpoint);
-        return best;
-    }
-
-    private static Availability inspectMaximumAvailableCrafts(
-            BatchPlan plan, long requested, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, ServerPlayer player,
-            @Nullable CraftStorageEndpoint endpoint) {
+    private static Availability inspectAvailableCrafts(
+            BatchPlan plan, long requested, List<ItemStack> workingInventory) {
         long upperBound = Long.MAX_VALUE;
         long bottleneckCrafts = Long.MAX_VALUE;
         String bottleneck = null;
         for (SlotRequirement slot : plan.slots()) {
-            ExtractionLedger.BatchMatch backing =
-                    ledger.inspectBatchMatching(slot.spec().ingredient(), player);
-            if (!backing.snapshotReadable()) {
-                return new Availability(0L, false, backing.detail(), endpoint, null);
-            }
-            long slotAvailable = backing.available();
+            long slotAvailable = 0L;
             for (ItemStack stack : workingInventory) {
                 if (matchesWorkingStack(slot.spec().ingredient(), stack)) {
                     slotAvailable = saturatedAdd(slotAvailable, stack.getCount());
@@ -329,51 +236,11 @@ final class StableRecipeBatch {
         long bounded = upperBound == Long.MAX_VALUE
                 ? requestedCrafts : Math.min(upperBound, requestedCrafts);
         if (bounded < requestedCrafts) {
-            return new Availability(
-                    bounded, true, "slot upper bound", endpoint, bottleneck);
+            return new Availability(bounded, bottleneck);
         }
         // 同一物品可能出现在多个输入槽。各槽独立看都有库存并不代表总量足够，
         // 因此用真实批量分配再确认一次，避免把硬缺料误报成执行期库存变化。
-        long available = maximumAllocatableCrafts(
-                plan, requestedCrafts, workingInventory, ledger, player);
-        return new Availability(
-                available, true, "allocation aware", endpoint, bottleneck);
-    }
-
-    private static List<CraftStorageEndpoint> batchEndpoints(
-            ExtractionLedger ledger, ServerPlayer player) {
-        List<CraftStorageEndpoint> endpoints = new ArrayList<>();
-        CraftStorageEndpoint current = ledger.storageEndpoint();
-        if (current != null) endpoints.add(current);
-        try {
-            for (CraftStorageEndpoint candidate :
-                    CraftEndpointSelection.resolveEndpointCandidatesForCraft(player, null, null)) {
-                boolean duplicate = endpoints.stream()
-                        .anyMatch(existing -> sameEndpoint(existing, candidate));
-                if (!duplicate) endpoints.add(candidate);
-            }
-        } catch (RuntimeException | LinkageError ignored) {
-            // 当前端点仍然可用于批量预检，候选解析失败不应让已知库存失效。
-        }
-        return List.copyOf(endpoints);
-    }
-
-    private static boolean sameEndpoint(
-            CraftStorageEndpoint left, CraftStorageEndpoint right) {
-        if (left == right) return true;
-        try {
-            return left.session().reference().equals(right.session().reference());
-        } catch (RuntimeException ignored) {
-            return false;
-        }
-    }
-
-    private static boolean preferredAvailability(
-            Availability candidate, Availability current) {
-        if (candidate.snapshotReadable() != current.snapshotReadable()) {
-            return candidate.snapshotReadable();
-        }
-        return candidate.availableCrafts() > current.availableCrafts();
+        return new Availability(maximumAllocatableCrafts(plan, requestedCrafts, workingInventory), bottleneck);
     }
 
     private static String ingredientLabel(Ingredient ingredient) {
@@ -386,10 +253,9 @@ final class StableRecipeBatch {
     }
 
     private static long maximumAllocatableCrafts(
-            BatchPlan plan, long requested, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, ServerPlayer player) {
+            BatchPlan plan, long requested, List<ItemStack> workingInventory) {
         if (resolveChunkRequirements(
-                plan, requested, workingInventory, ledger, player) != null) {
+                plan, requested, workingInventory) != null) {
             return requested;
         }
         long low = 0L;
@@ -397,7 +263,7 @@ final class StableRecipeBatch {
         while (low < high) {
             long middle = low + (high - low + 1L) / 2L;
             if (resolveChunkRequirements(
-                    plan, middle, workingInventory, ledger, player) != null) {
+                    plan, middle, workingInventory) != null) {
                 low = middle;
             } else {
                 high = middle - 1L;
@@ -406,18 +272,13 @@ final class StableRecipeBatch {
         return low;
     }
 
-    private static Map<StackKey, BatchStock> matchingAvailable(
-            Ingredient ingredient, List<ItemStack> workingInventory,
-            ExtractionLedger ledger, ServerPlayer player) {
-        Map<StackKey, BatchStock> available = new LinkedHashMap<>();
+    private static Map<StackKey, AssignedStock> matchingAvailable(
+            Ingredient ingredient, List<ItemStack> workingInventory) {
+        Map<StackKey, AssignedStock> available = new LinkedHashMap<>();
         for (ItemStack stack : workingInventory) {
             if (matchesWorkingStack(ingredient, stack)) {
                 mergeAvailable(available, stack, stack.getCount());
             }
-        }
-        ExtractionLedger.BatchMatch stored = ledger.inspectBatchMatching(ingredient, player);
-        for (BatchStock stock : stored.stocks()) {
-            mergeAvailable(available, stock.template(), stock.count());
         }
         return available;
     }
@@ -426,13 +287,13 @@ final class StableRecipeBatch {
         return stack != null && !stack.isEmpty() && IngredientMatcher.test(ingredient, stack);
     }
 
-    private static void mergeAvailable(Map<StackKey, BatchStock> available,
+    private static void mergeAvailable(Map<StackKey, AssignedStock> available,
                                        ItemStack template, long count) {
         StackKey key = StackKey.of(template, true);
-        BatchStock existing = available.get(key);
+        AssignedStock existing = available.get(key);
         available.put(key, existing == null
-                ? new BatchStock(template.copyWithCount(1), count)
-                : new BatchStock(existing.template(), saturatedAdd(existing.count(), count)));
+                ? new AssignedStock(template.copyWithCount(1), count)
+                : new AssignedStock(existing.template(), saturatedAdd(existing.count(), count)));
     }
 
     private static void logBatch(FlatCraftExecutor.Context context,
@@ -440,9 +301,9 @@ final class StableRecipeBatch {
                                  String outcome, long requested,
                                  Availability availability) {
         String message = context.logContext().format(
-                "Stable batch {} for {}: requested={} availableCrafts={} snapshot={}");
+                "Stable batch {} for {}: requested={} assignedCrafts={}");
         RSIntegrationMod.LOGGER.debug(message, outcome, step.recipeId(), requested,
-                availability.availableCrafts(), availability.detail());
+                availability.availableCrafts());
     }
 
     private static long consumeFromWorkingInventory(List<ItemStack> inventory,
@@ -494,9 +355,8 @@ final class StableRecipeBatch {
     private record Requirement(ItemStack template, long count) {}
     private record SlotRequirement(IngredientSpec spec, long perCraft) {}
     private record BatchPlan(ItemStack output, List<SlotRequirement> slots) {}
-    private record Availability(long availableCrafts, boolean snapshotReadable,
-                                String detail, @Nullable CraftStorageEndpoint endpoint,
-                                @Nullable String bottleneck) {}
+    private record AssignedStock(ItemStack template, long count) {}
+    private record Availability(long availableCrafts, @Nullable String bottleneck) {}
     record Result(Outcome outcome, CraftFailureCode failureCode, String detail) {
         Result(Outcome outcome, String detail) {
             this(outcome, outcome == Outcome.FAILURE

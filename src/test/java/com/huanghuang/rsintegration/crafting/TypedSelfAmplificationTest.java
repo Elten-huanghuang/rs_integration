@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -77,13 +76,13 @@ class TypedSelfAmplificationTest extends BootstrapTest {
             projector.when(() -> ImmutableRecipeGraphProjector.capture(level)).thenReturn(graph);
             var missing = new ArrayList<String>();
             var stock = Map.of(new StackKey(Items.IRON_NUGGET, null), 2L);
-            var steps = CraftPlanningApplicationService.planImmediateMaterials(
+            var prefix = CraftPlanningApplicationService.planImmediateMaterials(
                     List.of(output.copyWithCount(2)), stock, level, missing);
             assertTrue(missing.isEmpty());
-            assertTrue(steps.stream().allMatch(step -> step.modType() == ModType.GENERIC));
-            assertEquals(2, steps.stream().mapToInt(ResolutionStep::executions).sum());
+            assertTrue(prefix.nodes().stream().allMatch(nodeInPrefix -> ModType.GENERIC.id().equals(nodeInPrefix.modTypeId())));
+            assertEquals(2, prefix.nodes().stream().mapToInt(CraftNode::executions).sum());
             assertTrue(CraftPlanningApplicationService.planImmediateMaterials(
-                    List.of(output.copyWithCount(3)), stock, level, missing).isEmpty());
+                    List.of(output.copyWithCount(3)), stock, level, missing).nodes().isEmpty());
             assertFalse(missing.isEmpty());
         }
     }

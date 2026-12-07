@@ -160,20 +160,20 @@ public final class AsyncPurePlanningService {
             long projectionNanos = System.nanoTime() - projectionStarted;
             var measured = inspectAndSearch(snapshot, routing, repeatCount, maxSteps, maxSearchStates,
                     maxMemoizedFailures, session, routingGraph, forcedRecipesProjected,
-                    routing.projectedAvailabilityFor(snapshot), true);
+                    routing.projectedAvailabilityFor(snapshot));
             logSlowRoute(measured.result(), started, replayNanos, projectionNanos, measured.inspectionNanos(),
                     measured.searchNanos(), routing.previousRoute() == null ? "none" : "fallback");
             return measured.result();
         });
     }
 
-    record MeasuredRoute(RoutedPlan result, long inspectionNanos, long proofNanos, long searchNanos) {}
+    private record MeasuredRoute(RoutedPlan result, long inspectionNanos, long searchNanos) {}
 
-    /** 生产与离线对照共用相同的覆盖检查、供给证明和搜索预算。 */
-    static MeasuredRoute inspectAndSearch(PlanningSnapshot snapshot, RouteInputs routing, int repeatCount,
+    /** 有界覆盖检查、供给证明与搜索共用同一请求截止时间。 */
+    private static MeasuredRoute inspectAndSearch(PlanningSnapshot snapshot, RouteInputs routing, int repeatCount,
             int maxSteps, int maxSearchStates, int maxMemoizedFailures, PlanningSession session,
             ImmutableRecipeGraph routingGraph, boolean forcedRecipesProjected,
-            @Nullable Map<MaterialRef, Long> projectedStock, boolean proofEnabled) {
+            @Nullable Map<MaterialRef, Long> projectedStock) {
         long inspectionStarted = System.nanoTime();
         PureDemandTreeInspector.Result inspection;
         try {
@@ -181,7 +181,7 @@ public final class AsyncPurePlanningService {
             inspection = PureDemandTreeInspector.inspectWithDeadline(routingGraph,
                     routing.available(), snapshot.recipeId(), repeatCount, routing.maxNodes(),
                     routing.catalystOutputs(), routing.catalystRecipes(), routing.incompatibleOutputs(),
-                    session.deadlineNanos(), !routing.incompatibleOutputs().isEmpty());
+                    session.deadlineNanos());
         } finally {
             PerformanceMonitor.recordDemandTreeInspection(System.nanoTime() - inspectionStarted);
         }
@@ -194,21 +194,19 @@ public final class AsyncPurePlanningService {
         var target = routingGraph.recipesById().get(snapshot.recipeId());
         boolean transitions = target != null && target.hasInputTransitions();
         boolean canSearch = forcedRecipesProjected && !snapshot.mainThreadOnly()
-                && (routing.frozenMaterialLocks() || transitions || inspection.backgroundCompatible() || probeCoProduct
+                && (routing.frozenMaterialLocks() || transitions || inspection.supportsSearchWithoutExtraEvidence() || probeCoProduct
                     || quoted && inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
                 snapshot.preferences(), Math.min(session.deadlineNanos(), System.nanoTime() + 100_000_000L))
                 : PurePlanningCoverage.Probe.notChecked();
         boolean boundedProbe = !quoted && (probeCoProduct || coverage.status() == PurePlanningCoverage.Status.GAP);
-        long proofNanos = 0L;
-        if (!transitions && !quoted && proofEnabled && projectedStock != null
+        if (!transitions && !quoted && projectedStock != null
                 && coverage.status() == PurePlanningCoverage.Status.GAP) {
             long start = System.nanoTime();
             coverage = PureSupplyProof.check(coverage, routingGraph, snapshot.recipeId(), projectedStock,
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
                     SUPPLY_PROOF_WORK, Math.min(session.deadlineNanos(), start + SUPPLY_PROOF_NANOS));
-            proofNanos = System.nanoTime() - start;
         }
         // 截止时间包含协作式等待。保留原有时间和状态上限。
         long searchDeadline = boundedProbe
@@ -221,17 +219,8 @@ public final class AsyncPurePlanningService {
                         boundedProbe ? Math.min(maxSearchStates, COVERAGE_GAP_PROBE_STATES) : maxSearchStates,
                         maxMemoizedFailures, session, routingGraph, projectedStock, searchDeadline) : null;
         long searchNanos = runSearch ? System.nanoTime() - searchStarted : 0L;
-        if (!routing.frozenMaterialLocks() && !transitions && !quoted && probeCoProduct && runSearch) {
-            if (plan.feasible() && plan.materialFlow() != null) {
-                inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE,
-                        inspection.visitedNodes(), null, inspection.catalystRouteAvailable());
-            } else {
-                // 类型配方仍可能供料，保留原检查结果并交回类型规划。
-                plan = null;
-            }
-        }
         var result = new RoutedPlan(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage);
-        return new MeasuredRoute(result, inspectionNanos, proofNanos, searchNanos);
+        return new MeasuredRoute(result, inspectionNanos, searchNanos);
     }
 
     @Nullable
@@ -248,8 +237,8 @@ public final class AsyncPurePlanningService {
         setPhase(session, snapshot, PlanningSession.Phase.DEMAND_TREE);
         var inspection = PureDemandTreeInspector.inspectWithDeadline(graph, routing.available(),
                 snapshot.recipeId(), repeatCount, routing.maxNodes(), routing.catalystOutputs(),
-                routing.catalystRecipes(), routing.incompatibleOutputs(), session.deadlineNanos(), false);
-        if (!inspection.backgroundCompatible()) return null;
+                routing.catalystRecipes(), routing.incompatibleOutputs(), session.deadlineNanos());
+        if (!inspection.supportsSearchWithoutExtraEvidence()) return null;
         // 复验只做有界尝试，不能把一次完整搜索预算额外花在旧路线的回溯上。
         int replayStates = (int) Math.min(maxSearchStates,
                 Math.min(4096L, Math.max(64L, graph.recipesById().size() * 8L)));

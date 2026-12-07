@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.mojang.authlib.GameProfile;
 import com.refinedmods.refinedstorage.RSBlocks;
@@ -18,9 +20,13 @@ import com.refinedmods.refinedstorage.blockentity.ControllerBlockEntity;
 import com.refinedmods.refinedstorage.blockentity.CrafterBlockEntity;
 import com.refinedmods.refinedstorage.blockentity.DiskDriveBlockEntity;
 import com.refinedmods.refinedstorage.item.PatternItem;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -31,6 +37,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,7 +45,7 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public final class RefinedStorageCraftingGameTest {
     @GameTest(template = "infinite_water", timeoutTicks = 240)
-    public static void independentLedgerSynchronouslyCraftsAndReservesWorkbenchMaterial(GameTestHelper test) {
+    public static void workbenchPrefixCompletesBeforeIndependentLedgerReservesFromDisk(GameTestHelper test) {
         var controllerPos = new BlockPos(1, 1, 1);
         var drivePos = new BlockPos(2, 1, 1);
         test.setBlock(controllerPos, RSBlocks.CREATIVE_CONTROLLER.get(DyeColor.WHITE).get());
@@ -60,19 +67,39 @@ public final class RefinedStorageCraftingGameTest {
                     var sticks = new ItemStack(Items.STICK);
                     test.assertTrue(network.insertItem(log.copy(), 1, Action.PERFORM).isEmpty(), "原木未入库");
                     var endpoint = CraftStorageEndpoints.fromResolvedNetwork(network);
-                    try (var ledger = ExtractionLedger.external()) {
-                        var reserved = MaterialAccess.ensureMaterialAvailable(player, null, null,
-                                Ingredient.of(Items.STICK), 4, ledger, endpoint);
-                        test.assertTrue(reserved.is(Items.STICK) && reserved.getCount() == 4,
-                                "同步调用返回前应已合成木板与木棍，并预留木棍");
+                    var connection = new Connection(PacketFlow.SERVERBOUND);
+                    var channel = new EmbeddedChannel(connection);
+                    connection.setProtocol(ConnectionProtocol.PLAY);
+                    var players = test.getLevel().getServer().getPlayerList();
+                    players.placeNewPlayer(connection, player);
+                    var position = test.absolutePos(controllerPos);
+                    player.moveTo(position.getX(), position.getY(), position.getZ(), 0, 0);
+                    try {
+                        var missing = new ArrayList<String>();
+                        var stock = MaterialSources.listAllAvailableFresh(player, endpoint);
+                        var prefix = CraftPlanningApplicationService.planImmediateMaterials(
+                                List.of(sticks.copyWithCount(4)), stock, test.getLevel(), missing);
+                        test.assertTrue(missing.isEmpty() && prefix.nodes().size() == 2,
+                                "应先冻结木板和木棍两个工作台节点");
+                        test.assertTrue(CraftExecutionService.completeImmediateMaterials(player, prefix, endpoint),
+                                "工作台前缀应在返回前完成并交付");
                         test.assertTrue(network.getItemStorageCache().getList().getCount(log) == 0,
                                 "工作台前缀应只消耗一根原木");
-                        test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 4,
-                                "私有账本提交前不可提取已预留木棍");
-                        test.assertTrue(ledger.commitToEndpoint(endpoint, player), "木棍预留应能提交");
-                        test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 0,
-                                "提交应精确提取四根木棍");
-                        ledger.settleAllCommitted();
+                        try (var ledger = ExtractionLedger.external()) {
+                            var reserved = MaterialAccess.ensureMaterialAvailable(player, null, null,
+                                    Ingredient.of(Items.STICK), 4, ledger, endpoint);
+                            test.assertTrue(reserved.is(Items.STICK) && reserved.getCount() == 4,
+                                    "独立账本应能预留已交付的四根木棍");
+                            test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 4,
+                                    "私有账本提交前不可提取已预留木棍");
+                            test.assertTrue(ledger.commitToEndpoint(endpoint, player), "木棍预留应能提交");
+                            test.assertTrue(network.getItemStorageCache().getList().getCount(sticks) == 0,
+                                    "提交应精确提取四根木棍");
+                            ledger.settleAllCommitted();
+                        }
+                    } finally {
+                        players.remove(player);
+                        channel.finishAndReleaseAll();
                     }
                 }).thenSucceed();
     }

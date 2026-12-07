@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** 有界探测纯图的目录覆盖缺口；不确定时保守交给类型解析器。 */
+/** 有界检查冻结目录的覆盖缺口，区分未覆盖与预算内无法确认。 */
 public final class PurePlanningCoverage {
     private PurePlanningCoverage() {}
 

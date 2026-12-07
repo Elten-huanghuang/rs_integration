@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.core.BlockPos;
@@ -22,22 +21,10 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /** 节点和委托显式持有的取料来源。外部端点始终只代表公共存储。 */
 public final class MaterialAccess {
     public static final MaterialAccess EXTERNAL = new MaterialAccess(null);
-    private static volatile ImmediatePreparation immediatePreparation = (player, endpoint, ingredient, count) -> false;
-
-    /** 仅供独立手动路径，成功必须表示补齐已完成且可以重新取料。 */
-    @FunctionalInterface
-    public interface ImmediatePreparation {
-        boolean complete(ServerPlayer player, CraftStorageEndpoint endpoint, Ingredient ingredient, int count);
-    }
-
-    public static void installImmediatePreparation(ImmediatePreparation preparation) {
-        immediatePreparation = Objects.requireNonNull(preparation);
-    }
     @Nullable private final RuntimeMaterialAccount account;
 
     MaterialAccess(@Nullable RuntimeMaterialAccount account) { this.account = account; }
@@ -130,7 +117,7 @@ public final class MaterialAccess {
         return ItemStack.EMPTY;
     }
 
-    /** 带账本版本：ledger 非空时仅记账预留而不物理提取；内联补齐中间品仍即时写入存储。 */
+    /** 带账本时只预留现货；任务账本只能领取节点已分配的材料。 */
     public static ItemStack ensureMaterialAvailable(ServerPlayer player, ResourceKey<Level> altarDim,
                                                      BlockPos altarPos, Ingredient ingredient, int count,
                                                      @Nullable ExtractionLedger ledger) {
@@ -142,18 +129,6 @@ public final class MaterialAccess {
                                                      BlockPos altarPos, Ingredient ingredient, int count,
                                                      @Nullable ExtractionLedger ledger,
                                                      @Nullable CraftStorageEndpoint preferredEndpoint) {
-        return accessMaterial(player, altarDim, altarPos, ingredient, count, ledger, preferredEndpoint, true);
-    }
-
-    /** 上层负责补料的流程仅预留现货；失败交由上层处理，取料栈内不再次规划执行。 */
-    public static ItemStack reserveAvailable(ServerPlayer player, ResourceKey<Level> dimension, BlockPos pos,
-            Ingredient ingredient, int count, ExtractionLedger ledger) {
-        return accessMaterial(player, dimension, pos, ingredient, count, ledger, null, false);
-    }
-
-    private static ItemStack accessMaterial(ServerPlayer player, ResourceKey<Level> altarDim, BlockPos altarPos,
-            Ingredient ingredient, int count, @Nullable ExtractionLedger ledger,
-            @Nullable CraftStorageEndpoint preferredEndpoint, boolean allowInlineCraft) {
         if (ledger != null) {
             CraftStorageEndpoint endpoint = preferredEndpoint != null
                     ? preferredEndpoint : ledger.storageEndpoint();
@@ -171,82 +146,24 @@ public final class MaterialAccess {
                         endpointEquals(existing, resolved));
                 if (!duplicate) candidates.add(resolved);
             }
-            ItemStack reserved = ItemStack.EMPTY;
             if (candidates.isEmpty()) {
-                reserved = ledger.reserve(
-                        ingredient, count, (CraftStorageEndpoint) null,
-                        player, altarDim, altarPos);
-            } else {
-                int firstUntried = endpoint == null ? 0 : 1;
-                for (int i = firstUntried; i < candidates.size(); i++) {
-                    CraftStorageEndpoint candidate = candidates.get(i);
-                    reserved = ledger.reserve(
-                            ingredient, count, candidate, player, altarDim, altarPos);
-                    if (!reserved.isEmpty()) {
-                        endpoint = candidate;
-                        break;
-                    }
-                }
+                return ledger.reserve(ingredient, count, (CraftStorageEndpoint) null, player, altarDim, altarPos);
             }
-            if (!reserved.isEmpty()) return reserved;
-
-            if (allowInlineCraft && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() && !ingredient.isEmpty()
-                    && !candidates.isEmpty()) {
-                for (CraftStorageEndpoint candidate : candidates) {
-                    if (!immediatePreparation.complete(player, candidate, ingredient, count)) continue;
-                    // 内联补齐写入了新中间品，需刷新账本缓存的网络快照后再预留。
-                    ledger.invalidateNetworkSnapshot();
-                    reserved = ledger.reserve(ingredient, count, candidate,
-                            player, altarDim, altarPos);
-                    if (!reserved.isEmpty()) {
-                        endpoint = candidate;
-                        return reserved;
-                    }
-                }
+            int firstUntried = endpoint == null ? 0 : 1;
+            for (int i = firstUntried; i < candidates.size(); i++) {
+                ItemStack reserved = ledger.reserve(ingredient, count, candidates.get(i), player, altarDim, altarPos);
+                if (!reserved.isEmpty()) return reserved;
             }
             return ItemStack.EMPTY;
         }
 
-        List<CraftStorageEndpoint> candidates = CraftEndpointSelection.resolveEndpointCandidatesForCraft(
-                player, altarDim, altarPos);
-        CraftStorageEndpoint endpoint = null;
-        ItemStack result = ItemStack.EMPTY;
-        for (CraftStorageEndpoint candidate : candidates) {
-            result = candidate.extractMatching(player, ingredient, count, false)
+        for (CraftStorageEndpoint candidate :
+                CraftEndpointSelection.resolveEndpointCandidatesForCraft(player, altarDim, altarPos)) {
+            ItemStack extracted = candidate.extractMatching(player, ingredient, count, false)
                     .extractedStacks().stream().findFirst().orElse(ItemStack.EMPTY);
-            if (!result.isEmpty()) {
-                endpoint = candidate;
-                break;
-            }
+            if (!extracted.isEmpty()) return extracted;
         }
-        if (!result.isEmpty()) return result;
-        result = extractFromPlayerInventoryAggregated(player, ingredient, count);
-        if (!result.isEmpty()) return result;
-
-        if (!allowInlineCraft || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) return ItemStack.EMPTY;
-        if (ingredient.isEmpty()) return ItemStack.EMPTY;
-        boolean crafted = false;
-        for (CraftStorageEndpoint candidate : candidates) {
-            if (!immediatePreparation.complete(player, candidate, ingredient, count)) continue;
-            endpoint = candidate;
-            crafted = true;
-            break;
-        }
-        if (!crafted) {
-            CraftChatNotifier.sendError(player, "rsi.generic.error.auto_craft_failed");
-            return ItemStack.EMPTY;
-        }
-
-        for (CraftStorageEndpoint candidate : candidates) {
-            MaterialSources.invalidateFor(player, candidate);
-            result = candidate.extractMatching(player, ingredient, count, false)
-                    .extractedStacks().stream().findFirst().orElse(ItemStack.EMPTY);
-            if (!result.isEmpty()) break;
-        }
-        if (!result.isEmpty()) return result;
-        result = extractFromPlayerInventoryAggregated(player, ingredient, count);
-        if (!result.isEmpty()) return result;
-        return ItemStack.EMPTY;
+        return extractFromPlayerInventoryAggregated(player, ingredient, count);
     }
 
     private static boolean endpointEquals(CraftStorageEndpoint left,

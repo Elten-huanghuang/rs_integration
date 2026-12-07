@@ -17,7 +17,6 @@ public final class RSIntegrationConfig {
     // 请求次数沿用 VarInt；按次数汇总的材料和产物数量使用 long。
     public static final int REPEAT_COUNT_ABSOLUTE_MAX = Integer.MAX_VALUE;
     public static final int SERVER_CONFIG_SCHEMA = 11;
-    public static final int DEFAULT_CRAFTING_MAX_DEPTH = 1024;
     public static final List<String> DEFAULT_ANVIL_MEMORY_ADAPTERS = List.of(
             "minecraft_anvil", "goety_dark_anvil", "irons_spellbooks_arcane_anvil");
     public static final List<String> DEFAULT_FREE_WATER_MACHINES = List.of(
@@ -123,7 +122,6 @@ public final class RSIntegrationConfig {
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_ADMISSIONS_PER_TICK = 1;
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS = 3_000;
     public static final int DEFAULT_CRAFTING_RESOLVE_TIMEOUT_MS = 2_000;
-    public static final int DEFAULT_CRAFTING_MAX_ENSURE_CALLS = 10_000;
     public static final int DEFAULT_CRAFTING_VANILLA_OPERATIONS_PER_TICK = 8;
     /** 限制单台机器一次实际展开的操作数，与订单总量、机器数量无关。 */
     public static final int DEFAULT_CRAFTING_EXECUTION_WINDOW = 0;
@@ -396,7 +394,6 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.IntValue SIDE_PANEL_SYNC_INTERVAL;
     public static ForgeConfigSpec.IntValue SIDE_PANEL_EXTRACTION_TIMEOUT;
     public static ForgeConfigSpec.IntValue GUI_OPEN_RATE_LIMIT_MS;
-    public static ForgeConfigSpec.IntValue CRAFTING_MAX_DEPTH;
     public static ForgeConfigSpec.IntValue CRAFTING_MAX_STEPS;
     public static ForgeConfigSpec.IntValue CRAFTING_MAX_GRAPH_NODES;
     public static ForgeConfigSpec.IntValue CRAFTING_PLANNING_WORKERS;
@@ -420,13 +417,11 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.IntValue CRAFTING_TYPED_PREVIEW_QUEUE_CAPACITY;
     public static ForgeConfigSpec.IntValue CRAFTING_TYPED_PREVIEW_ADMISSIONS_PER_TICK;
     public static ForgeConfigSpec.IntValue CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS;
-    public static ForgeConfigSpec.BooleanValue ENABLE_CRAFTING_VARIANT_CONVERSION_GUARD;
     public static ForgeConfigSpec.IntValue CRAFTING_PREVIEW_RATE_LIMIT_MS;
     public static ForgeConfigSpec.IntValue CRAFTING_PLAN_CACHE_TTL_MS;
     public static ForgeConfigSpec.IntValue CRAFTING_PLAN_CACHE_MAX_ENTRIES;
     public static ForgeConfigSpec.IntValue CRAFTING_PLAN_CACHE_MAX_NODES;
     public static ForgeConfigSpec.IntValue CRAFTING_RESOLVE_TIMEOUT_MS;
-    public static ForgeConfigSpec.IntValue CRAFTING_MAX_ENSURE_CALLS;
     public static ForgeConfigSpec.IntValue CRAFTING_VANILLA_OPERATIONS_PER_TICK;
     public static ForgeConfigSpec.IntValue CRAFTING_EXECUTION_WINDOW;
     public static final int DEFAULT_PASSIVE_OBSERVATION_TICKS = 5;
@@ -1230,10 +1225,6 @@ public final class RSIntegrationConfig {
                         "提高上限允许更大的请求，也会增加服务端负载。")
                 .defineInRange("repeatCountMax", REPEAT_COUNT_DEFAULT,
                         1, REPEAT_COUNT_ABSOLUTE_MAX);
-        CRAFTING_MAX_DEPTH = s
-                .comment("兼容规划依赖深度上限",
-                        "限制需要原生配方语义的子配方层数；纯规划不受此限制。服务端严格限流时可降低。")
-                .defineInRange("craftingMaxDepth", DEFAULT_CRAFTING_MAX_DEPTH, 4, DEFAULT_CRAFTING_MAX_DEPTH);
         CRAFTING_MAX_STEPS = s
                 .comment("单次计划步骤上限",
                         "限制单个计划的总步骤；可配置到配方图协议允许的节点上限。",
@@ -1366,10 +1357,6 @@ public final class RSIntegrationConfig {
                         "排队请求的过期宽限时间，不是额外等待或执行预算；过期返回规划器繁忙提示。")
                 .defineInRange("craftingTypedPreviewQueueTimeoutMs",
                         DEFAULT_CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS, 100, 10_000);
-        ENABLE_CRAFTING_VARIANT_CONVERSION_GUARD = s
-                .comment("防止材料变体循环转换",
-                        "跳过对宽泛标签需求没有净收益的颜色和材质转换；明确目标产物的转换仍可使用。")
-                .define("enableCraftingVariantConversionGuard", true);
         CRAFTING_PREVIEW_RATE_LIMIT_MS = s
                 .comment("合成预览最小间隔（毫秒）",
                         "限制同一玩家发送合成预览请求的频率。")
@@ -1406,11 +1393,6 @@ public final class RSIntegrationConfig {
                         "单次计划解析的最长实际时间。深层或互相依赖配方可提高，但解析在服务端线程进行，过大会造成短暂卡顿。")
                 .defineInRange("craftingResolveTimeoutMs",
                         DEFAULT_CRAFTING_RESOLVE_TIMEOUT_MS, 200, 10000);
-        CRAFTING_MAX_ENSURE_CALLS = s
-                .comment("材料递归调用上限",
-                        "限制单个计划的递归材料解析次数；与解析超时共同防止失控递归。")
-                .defineInRange("craftingMaxEnsureCalls",
-                        DEFAULT_CRAFTING_MAX_ENSURE_CALLS, 1000, 100000);
         CRAFTING_PASSIVE_OBSERVATION_TICKS = s
                 .comment("已核实为被动观测的机器在持续加工时，两次完整材料检查的最大间隔（tick）。",
                         "机器剩余加工时间归零时立即检查完成；1 恢复逐 tick 完整检查。",
@@ -1827,10 +1809,6 @@ public final class RSIntegrationConfig {
     public static int migratePurePlanningTimeoutMs(int schema, int currentValue) {
         return schema < 6 && currentValue == 500
                 ? DEFAULT_CRAFTING_PURE_PLANNING_TIMEOUT_MS : currentValue;
-    }
-
-    public static int migrateCraftingMaxDepth(int schema, int currentValue) {
-        return schema < 9 && currentValue == 16 ? DEFAULT_CRAFTING_MAX_DEPTH : currentValue;
     }
 
     public static int migratePlanCacheTtlMs(int schema, int currentValue) {

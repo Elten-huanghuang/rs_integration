@@ -1,5 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.graph.CaptureLeaseRegistry;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
@@ -19,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Drives all active {@link AsyncCraftChain} instances every server tick
@@ -74,6 +80,39 @@ public final class AsyncCraftManager {
         submit(chain);
         tickChain(chain, beginTickWindow(server));
         return chain.isDone();
+    }
+
+    /** 手动流程可在当前 tick 内执行冻结的工作台前缀，未完成时立即结算并终止。 */
+    public boolean completeWorkbenchPrefix(ServerPlayer player, CraftPlanGraph graph,
+                                           @Nullable CraftStorageEndpoint endpoint) {
+        return completeWorkbenchPrefix(player, graph, endpoint, this::beginTickWindow);
+    }
+
+    boolean completeWorkbenchPrefix(ServerPlayer player, CraftPlanGraph graph,
+                                    @Nullable CraftStorageEndpoint endpoint,
+                                    Function<MinecraftServer, CraftTickWindow> tickWindowFor) {
+        MinecraftServer server = player.getServer();
+        if (server == null || !server.isSameThread() || !graph.unresolvedDemands().isEmpty()
+                || graph.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() != 0)) return false;
+        if (graph.nodes().isEmpty()) return true;
+        var recipes = server.overworld().getRecipeManager();
+        if (graph.nodes().stream().anyMatch(node -> !ModType.GENERIC.id().equals(node.modTypeId())
+                || node.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP)
+                || node.physicalRun() != null || !node.magicCosts().isEmpty()
+                || !(recipes.byKey(node.recipeId()).orElse(null) instanceof CraftingRecipe))) return false;
+
+        AsyncCraftChain chain = new AsyncCraftChain(player.getUUID(), server, endpoint, graph);
+        chain.configureImmediateWorkbenchPrefix();
+        try {
+            submit(chain);
+            tickChain(chain, tickWindowFor.apply(server));
+            return chain.state() == AsyncCraftChain.State.COMPLETED;
+        } finally {
+            if (!chain.isDone()) {
+                chain.abort("同步备料未在当前 tick 内完成", Component.translatable("rsi.generic.error.auto_craft_failed"));
+            }
+            activeChains.remove(chain.getCraftId());
+        }
     }
 
     public boolean hasActiveChainFor(UUID playerId) {

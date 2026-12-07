@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -38,7 +39,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.PlannerAction;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -109,8 +109,8 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return true;
         }
-        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(),
-                true, recipeGraph.recipesById().containsKey(recipeId)).action() != PlannerAction.RUN_PURE) return false;
+        if (CraftPlanDecisionRules.unfrozenRequest(bindingGraph.hasUnfrozenInputs(),
+                true, recipeGraph.recipesById().containsKey(recipeId)) != null) return false;
 
         submit(
                 player, recipeId, forcedRecipes, dimension, position, repeatCount, inferMode,
@@ -154,8 +154,8 @@ final class CraftPureExecutionPlanner {
                     recipeId, unavailable.toString());
             return false;
         }
-        if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(),
-                true, true).action() != PlannerAction.RUN_PURE) return false;
+        if (CraftPlanDecisionRules.unfrozenRequest(bindingGraph.hasUnfrozenInputs(),
+                true, true) != null) return false;
         ImmutableRecipeGraph baseGraph = bindingGraph.graph();
         RecipeNode indexed = baseGraph.recipesById().get(recipeId);
         if (indexed != null && SelfAmplifyingRecipePolicy.isSelfAmplifying(indexed)) return false;
@@ -219,7 +219,7 @@ final class CraftPureExecutionPlanner {
                     player, selected, recipe.getId(), inferMode);
             return new CraftPlanningApplicationService.BindingAwareGraph(
                     LockedRecipeProjection.freeze(player, scoped.graph(), recipe.getId(), false, locks),
-                    scoped.blockedOutputIds(), scoped.requiresTypedPlanning());
+                    scoped.blockedOutputIds(), scoped.hasUnfrozenInputs());
         }
         var inputs = new ArrayList<ImmutableRecipeGraph.IngredientRef>();
         var budget = new DynamicTargetRecipeProvider.CaptureBudget();
@@ -258,7 +258,7 @@ final class CraftPureExecutionPlanner {
                     frozen.coProductsByItem(), true, frozen.frozenVariants());
         }
         return new CraftPlanningApplicationService.BindingAwareGraph(
-                frozen, scoped.blockedOutputIds(), scoped.requiresTypedPlanning());
+                frozen, scoped.blockedOutputIds(), scoped.hasUnfrozenInputs());
     }
 
     static final class UnsupportedSlotInput extends IllegalArgumentException {}
@@ -305,7 +305,7 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return true;
         }
-        if (binding.requiresTypedPlanning()) {
+        if (binding.hasUnfrozenInputs()) {
             if (!CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)) return false;
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return true;
@@ -438,7 +438,7 @@ final class CraftPureExecutionPlanner {
         boolean stockOnly = !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
         var prefix = new ImmutableRecipeGraph(stockOnly ? Map.of() : candidates, graph.recipesById(), true);
         return new CraftPlanningApplicationService.BindingAwareGraph(
-                prefix, frozen.blockedOutputIds(), frozen.requiresTypedPlanning());
+                prefix, frozen.blockedOutputIds(), frozen.hasUnfrozenInputs());
     }
 
     static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, @Nullable TerminalMode mode,
@@ -483,7 +483,7 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
-        if (binding.requiresTypedPlanning() || !binding.graph().recipesById().containsKey(id)) {
+        if (binding.hasUnfrozenInputs() || !binding.graph().recipesById().containsKey(id)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
@@ -497,7 +497,7 @@ final class CraftPureExecutionPlanner {
         var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available,
                 selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
-                binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup)
+                binding.hasUnfrozenInputs(), preferences).withBindingAnchor(dim, lookup)
                 .withExtensionStock(quote, !quote.isEmpty()).withFrozenTerminal(machine);
         CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
@@ -573,7 +573,7 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
-        if (binding.requiresTypedPlanning() || !binding.graph().recipesById().containsKey(recipeId)) {
+        if (binding.hasUnfrozenInputs() || !binding.graph().recipesById().containsKey(recipeId)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
@@ -590,7 +590,7 @@ final class CraftPureExecutionPlanner {
         var captured = PlanningSnapshotFactory.capture(player.getUUID(), 0L, recipeId,
                 available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
-                binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup);
+                binding.hasUnfrozenInputs(), preferences).withBindingAnchor(dim, lookup);
         var quote = preparation || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, recipeId);
         var offered = captured.withExtensionStock(quote);
@@ -773,14 +773,15 @@ final class CraftPureExecutionPlanner {
                         CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
                         return;
                     }
-                    var decision = CraftPlanDecisionRules.completedRoute(completed.snapshot(),
+                    var assessment = CraftPlanDecisionRules.assessFrozenPlan(completed.snapshot(),
                             !materialLocks.isEmpty(), completed.forcedRecipesProjected(), completed.inspection(),
                             completed.plan(), completed.coverage(),
                             completed.routing().catalystRecipes().contains(recipeId));
                     PureRecipePlanner.Result result = completed.plan();
-                    if (decision.action() == PlannerAction.RUN_TYPED && (result == null || !result.feasible())) {
-                        CraftChatNotifier.sendError(player, CraftFailureMessages.frozenRouteDiagnostic(
-                                decision.reason(), completed.inspection(), result).translationKey());
+                    if (result == null || !assessment.usable()
+                            && assessment != FrozenPlanAssessment.BUDGET_EXHAUSTED) {
+                        CraftChatNotifier.sendError(player, CraftFailureMessages.frozenPlanDiagnostic(
+                                assessment, completed.inspection(), result).translationKey());
                         return;
                     }
                     if (!result.feasible()) {

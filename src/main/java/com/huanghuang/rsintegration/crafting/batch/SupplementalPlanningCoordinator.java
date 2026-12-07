@@ -142,7 +142,7 @@ final class SupplementalPlanningCoordinator implements SupplementalPlanningPort 
         var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
                 ImmutableRecipeGraphProjector.capture(player.serverLevel()), root, List.of(), budget);
         var scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, ROOT, false);
-        if (scoped.requiresTypedPlanning()) throw new IllegalArgumentException("补料含未冻结的机器输入");
+        if (scoped.hasUnfrozenInputs()) throw new IllegalArgumentException("补料含未冻结的机器输入");
         var locked = LockedRecipeProjection.freeze(player, scoped.graph(), ROOT, true, locks);
         var producers = new HashMap<>(locked.recipesByOutput());
         producers.remove(marker);

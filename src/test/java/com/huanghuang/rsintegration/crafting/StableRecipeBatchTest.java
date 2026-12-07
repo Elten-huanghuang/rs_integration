@@ -1,22 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.storage.StorageBackendId;
-import com.huanghuang.rsintegration.storage.StorageItemKey;
-import com.huanghuang.rsintegration.storage.StorageOperationMode;
-import com.huanghuang.rsintegration.storage.StorageOperationResult;
-import com.huanghuang.rsintegration.storage.StorageReference;
-import com.huanghuang.rsintegration.storage.StorageSession;
-import com.huanghuang.rsintegration.storage.StorageSnapshot;
-import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
-import com.huanghuang.rsintegration.storage.StorageSnapshotStatus;
-import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.CraftLogContext;
 import net.minecraft.core.NonNullList;
@@ -43,12 +31,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -91,14 +77,12 @@ class StableRecipeBatchTest extends BootstrapTest {
         Fixture fixture = fixture(Map.of(tier1, first, tier2, second, tier3, third));
 
         List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.COBBLESTONE, 729)));
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, tier1, 81, inventory, ledger));
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, tier2, 9, inventory, ledger));
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, tier3, 1, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, tier1, 81, inventory));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, tier2, 9, inventory));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, tier3, 1, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.BEDROCK));
@@ -113,10 +97,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 9000)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, tier1, 1000, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, tier1, 1000, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.STONE));
@@ -134,10 +116,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, executions)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    execute(fixture, recipeId, executions, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                execute(fixture, recipeId, executions, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.STONE));
@@ -145,42 +125,20 @@ class StableRecipeBatchTest extends BootstrapTest {
     }
 
     @Test
-    void compressesNetworkStockBeyondTheItemStackLimitWithoutLosingMaterials() {
+    void compressesAssignedStockBeyondTheItemStackLimitWithoutLosingMaterials() {
         ResourceLocation recipeId = new ResourceLocation("test", "large_copper_compression");
         Fixture fixture = fixture(Map.of(recipeId,
                 compressionRecipe(recipeId, Items.COPPER_BLOCK, Items.RAW_COPPER_BLOCK)));
         int executions = Integer.MAX_VALUE;
-        long surplus = 17L;
-        AtomicLong stock = new AtomicLong(9L * executions + surplus);
-        StorageBackendId backend = new StorageBackendId("large-copper");
-        StorageItemKey copper = StorageItemKey.fromItemStack(backend, new ItemStack(Items.COPPER_BLOCK));
-        StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
-        when(session.reference()).thenReturn(new StorageReference(backend, "compression"));
-        when(session.snapshotItems(fixture.player())).thenAnswer(call -> StorageSnapshotResult.success(
-                new StorageSnapshot(backend, List.of(new StoredItem(copper, stock.get())))));
-        when(session.extractExact(eq(fixture.player()), eq(copper), anyLong(), eq(false)))
-                .thenAnswer(call -> {
-                    long requested = call.getArgument(2);
-                    assertTrue(requested <= Integer.MAX_VALUE);
-                    assertTrue(stock.addAndGet(-requested) >= 0);
-                    return StorageOperationResult.extracted(StorageOperationMode.PERFORM, requested,
-                            List.of(copper.displayStack().copyWithCount(Math.toIntExact(requested))));
-                });
-        CraftStorageEndpoint endpoint = () -> session;
         List<ItemStack> inventory = new ArrayList<>();
+        for (int i = 0; i < 9; i++) inventory.add(new ItemStack(Items.COPPER_BLOCK, Integer.MAX_VALUE));
+        inventory.add(new ItemStack(Items.COPPER_BLOCK, 17));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            ledger.setStorageEndpoint(endpoint);
-            StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory, ledger);
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
-            assertTrue(ledger.commitToEndpoint(endpoint, fixture.player()));
-            ledger.settleAllCommitted();
-        }
-
-        assertEquals(surplus, stock.get());
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.RAW_COPPER_BLOCK));
-        assertEquals(executions, inventory.get(0).getCount());
+        var result = executeDetailed(fixture, recipeId, executions, inventory);
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
+        assertEquals(2, inventory.size());
+        assertTrue(inventory.stream().anyMatch(stack -> stack.is(Items.COPPER_BLOCK) && stack.getCount() == 17));
+        assertTrue(inventory.stream().anyMatch(stack -> stack.is(Items.RAW_COPPER_BLOCK) && stack.getCount() == executions));
     }
 
     @Test
@@ -194,10 +152,8 @@ class StableRecipeBatchTest extends BootstrapTest {
                 new ItemStack(Items.COBBLESTONE, Integer.MAX_VALUE),
                 new ItemStack(Items.COBBLESTONE, overflow)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory, ledger);
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
-        }
+        StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory);
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.STONE));
@@ -217,14 +173,12 @@ class StableRecipeBatchTest extends BootstrapTest {
                 new ItemStack(Items.DIAMOND, 1),
                 new ItemStack(Items.REDSTONE, 7)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    execute(fixture, recipeId, 1, inventory, ledger));
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    execute(fixture, recipeId, 2, inventory, ledger));
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    execute(fixture, recipeId, 4, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                execute(fixture, recipeId, 1, inventory));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                execute(fixture, recipeId, 2, inventory));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                execute(fixture, recipeId, 4, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.DIAMOND));
@@ -245,10 +199,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.OAK_LOG, 3)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, recipeId, 3, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, recipeId, 3, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.OAK_PLANKS));
@@ -276,10 +228,8 @@ class StableRecipeBatchTest extends BootstrapTest {
                 budget.allowance(8), step.executions(),
                 StableRecipeBatch.isEligible(fixture.level(), step, target, locks)));
         assertEquals(1, budget.used());
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertTrue(FlatCraftExecutor.execute(
-                    List.of(step), fixture.player(), inventory, ledger, false, context));
-        }
+        assertTrue(FlatCraftExecutor.execute(
+                step, fixture.player(), inventory, context));
 
         verify(host).onCrafted(any(ItemStack.class), eq(40_000L));
         assertEquals(2, inventory.size());
@@ -303,13 +253,11 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(List.of(
                 new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 7)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
-                    List.of(step), fixture.player(), inventory, ledger, false, context);
-            assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
-            assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
-            assertTrue(result.detail().contains("available=7 candidate=minecraft:oak_wood"));
-        }
+        FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
+                step, fixture.player(), inventory, context);
+        assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
+        assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
+        assertTrue(result.detail().contains("available=7 candidate=minecraft:oak_wood"));
 
         assertEquals(2, inventory.size());
         assertTrue(inventory.get(0).is(Items.OAK_LOG));
@@ -332,10 +280,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.OAK_LOG, 10)));
 
         assertFalse(StableRecipeBatch.isEligible(fixture.level(), step, null, locks));
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertThrows(IllegalArgumentException.class, () -> FlatCraftExecutor.executeDetailed(
-                    List.of(step), fixture.player(), inventory, ledger, false, context));
-        }
+        assertThrows(IllegalArgumentException.class, () -> FlatCraftExecutor.executeDetailed(
+                step, fixture.player(), inventory, context));
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.OAK_LOG));
         assertEquals(10, inventory.get(0).getCount());
@@ -366,14 +312,12 @@ class StableRecipeBatchTest extends BootstrapTest {
 
         assertTrue(StableRecipeBatch.isEligible(
                 fixture.level(), firstStep, target, locks));
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    StableRecipeBatch.tryExecute(fixture.level(), firstStep,
-                            fixture.player(), inventory, ledger, context));
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    StableRecipeBatch.tryExecute(fixture.level(), secondStep,
-                            fixture.player(), inventory, ledger, context));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                StableRecipeBatch.tryExecute(fixture.level(), firstStep,
+                        fixture.player(), inventory, context));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                StableRecipeBatch.tryExecute(fixture.level(), secondStep,
+                        fixture.player(), inventory, context));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.DEEPSLATE));
@@ -400,11 +344,9 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 243)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    StableRecipeBatch.tryExecute(fixture.level(), genericStep,
-                            fixture.player(), inventory, ledger, context));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                StableRecipeBatch.tryExecute(fixture.level(), genericStep,
+                        fixture.player(), inventory, context));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.STONE));
@@ -420,13 +362,10 @@ class StableRecipeBatchTest extends BootstrapTest {
         Fixture fixture = fixture(Map.of(recipeId, recipe));
         ItemStack taggedSword = new ItemStack(Items.IRON_SWORD);
         taggedSword.getOrCreateTag().putString("runtime_marker", "kept");
-        fixture.player().getInventory().setItem(0, taggedSword);
-        List<ItemStack> inventory = new ArrayList<>();
+        List<ItemStack> inventory = new ArrayList<>(List.of(taggedSword));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    execute(fixture, recipeId, 1, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
+                execute(fixture, recipeId, 1, inventory));
 
         assertTrue(inventory.stream().anyMatch(stack ->
                 stack.is(Items.DIAMOND) && stack.getCount() == 1));
@@ -448,10 +387,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 9)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
-                    fixture, recipeId, 1, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
+                fixture, recipeId, 1, inventory));
         assertEquals(9, inventory.get(0).getCount());
     }
 
@@ -463,10 +400,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.IRON_SWORD)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
-                    fixture, recipeId, 64, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
+                fixture, recipeId, 64, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.IRON_SWORD));
@@ -481,10 +416,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 90)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, recipeId, 10, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, recipeId, 10, inventory));
         assertTrue(inventory.stream().anyMatch(stack ->
                 stack.is(Items.STONE) && stack.getCount() == 10));
         assertEquals(1, recipe.assembleCalls());
@@ -500,10 +433,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.STONE, 90)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, recipeId, 10, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, recipeId, 10, inventory));
         assertTrue(inventory.stream().anyMatch(stack ->
                 stack.is(Items.DEEPSLATE) && stack.getCount() == 10));
         assertTrue(inventory.stream().noneMatch(stack -> stack.is(Items.STONE)));
@@ -520,10 +451,8 @@ class StableRecipeBatchTest extends BootstrapTest {
                 new ItemStack(Items.COBBLESTONE, 45),
                 new ItemStack(Items.STONE, 45)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, recipeId, 10, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, recipeId, 10, inventory));
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.DEEPSLATE));
         assertEquals(10, inventory.get(0).getCount());
@@ -544,40 +473,32 @@ class StableRecipeBatchTest extends BootstrapTest {
                 fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
                 step.recipeId(), null, host, Map.of());
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertTrue(FlatCraftExecutor.execute(
-                    List.of(step), fixture.player(), inventory, ledger, true, context));
-        }
+        assertTrue(FlatCraftExecutor.execute(
+                step, fixture.player(), inventory, context));
         assertEquals(1, inventory.size());
         assertEquals(1000, inventory.get(0).getCount());
         assertTrue(inventory.get(0).is(Items.STONE));
     }
 
     @Test
-    void defersInsteadOfAbortingWhenStorageSnapshotIsTemporarilyUnavailable() {
-        ResourceLocation recipeId = new ResourceLocation("test", "deferred_storage");
+    void emptyAssignmentNeverFallsBackToPublicInventory() {
+        ResourceLocation recipeId = new ResourceLocation("test", "assigned_stock_only");
         ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
         Fixture fixture = fixture(Map.of(recipeId, recipe));
-        StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
-        when(session.reference()).thenReturn(new StorageReference(
-                new StorageBackendId("test"), "deferred-storage"));
-        when(session.snapshotItems(fixture.player()))
-                .thenReturn(StorageSnapshotResult.failure(StorageSnapshotStatus.UNAVAILABLE));
-        CraftStorageEndpoint endpoint = () -> session;
-        ResolutionStep step = new ResolutionStep(
-                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, 1024);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                step.recipeId(), null, mock(FlatCraftExecutor.Host.class), Map.of());
+        Inventory publicInventory = new Inventory(fixture.player());
+        publicInventory.items.set(0, new ItemStack(Items.COBBLESTONE, 9));
+        when(fixture.player().getInventory()).thenReturn(publicInventory);
+        var context = new FlatCraftExecutor.Context(fixture.level(),
+                CraftLogContext.create(UUID.randomUUID(), recipeId), recipeId, null,
+                mock(FlatCraftExecutor.Host.class));
+        var stock = new ArrayList<ItemStack>();
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            ledger.setStorageEndpoint(endpoint);
-            FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
-                    List.of(step), fixture.player(), new ArrayList<>(), ledger, true, context);
-            assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
-            assertTrue(result.detail().contains("storage snapshot unavailable"));
-        }
+        var result = FlatCraftExecutor.executeDetailed(vanillaStep(recipeId, 1), fixture.player(), stock, context);
+
+        assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
+        assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
+        assertTrue(stock.isEmpty());
+        assertEquals(9, publicInventory.items.get(0).getCount());
     }
 
     @Test
@@ -588,10 +509,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 512)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.DEFERRED,
-                    execute(fixture, recipeId, 1024, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.DEFERRED,
+                execute(fixture, recipeId, 1024, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.COBBLESTONE));
@@ -606,71 +525,12 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 8)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.DEFERRED,
-                    execute(fixture, recipeId, 1, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.DEFERRED,
+                execute(fixture, recipeId, 1, inventory));
 
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.COBBLESTONE));
         assertEquals(8, inventory.get(0).getCount());
-    }
-
-    @Test
-    void fallsBackToAnotherEndpointBeforeDeferringStableBatch() {
-        ResourceLocation recipeId = new ResourceLocation("test", "endpoint_fallback");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        CraftStorageEndpoint preferred = storageEndpoint(
-                fixture.player(), "preferred", new ItemStack(Items.COBBLESTONE, 8));
-        CraftStorageEndpoint fallback = storageEndpoint(
-                fixture.player(), "fallback", new ItemStack(Items.COBBLESTONE, 27));
-        List<ItemStack> inventory = new ArrayList<>();
-
-        try (var endpointCandidates = mockStatic(CraftEndpointSelection.class, CALLS_REAL_METHODS);
-             ExtractionLedger ledger = ExtractionLedger.external()) {
-            endpointCandidates.when(() -> CraftEndpointSelection.resolveEndpointCandidatesForCraft(
-                    fixture.player(), null, null)).thenReturn(List.of(preferred, fallback));
-            ledger.setStorageEndpoint(preferred);
-
-            StableRecipeBatch.Result result =
-                    executeDetailed(fixture, recipeId, 3, inventory, ledger);
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    result.outcome(), result.detail());
-            assertEquals(fallback, ledger.storageEndpoint());
-        }
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
-        assertEquals(3, inventory.get(0).getCount());
-    }
-
-    @Test
-    void graphExecutionUsesAFreshLedgerAfterNodeInputsWereCommitted() {
-        ResourceLocation recipeId = new ResourceLocation("test", "graph_fresh_ledger");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        CraftStorageEndpoint endpoint = storageEndpoint(
-                fixture.player(), "graph-fresh", new ItemStack(Items.COBBLESTONE, 9));
-        List<ItemStack> inventory = new ArrayList<>();
-
-        try (ExtractionLedger nodeLedger = ExtractionLedger.external();
-             ExtractionLedger executionLedger = ExtractionLedger.external()) {
-            nodeLedger.setStorageEndpoint(endpoint);
-            assertTrue(nodeLedger.commitToEndpoint(endpoint, fixture.player()));
-            assertTrue(nodeLedger.isCommitted());
-            executionLedger.setStorageEndpoint(endpoint);
-
-            StableRecipeBatch.Result result =
-                    executeDetailed(fixture, recipeId, 1, inventory, executionLedger);
-
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                    result.outcome(), result.detail());
-            assertEquals(ExtractionLedger.State.RESERVING, executionLedger.state());
-        }
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
     }
 
     @Test
@@ -687,10 +547,8 @@ class StableRecipeBatchTest extends BootstrapTest {
         List<ItemStack> inventory = new ArrayList<>(
                 List.of(new ItemStack(Items.COBBLESTONE, 300)));
 
-        try (ExtractionLedger ledger = ExtractionLedger.external()) {
-            assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                    fixture, recipeId, 100, inventory, ledger));
-        }
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
+                fixture, recipeId, 100, inventory));
         assertEquals(2, inventory.size());
         assertTrue(inventory.stream().anyMatch(stack ->
                 stack.is(Items.STONE) && stack.getCount() == 100));
@@ -700,20 +558,20 @@ class StableRecipeBatchTest extends BootstrapTest {
 
     private static StableRecipeBatch.Outcome execute(
             Fixture fixture, ResourceLocation recipeId, int executions,
-            List<ItemStack> inventory, ExtractionLedger ledger) {
-        return executeDetailed(fixture, recipeId, executions, inventory, ledger).outcome();
+            List<ItemStack> inventory) {
+        return executeDetailed(fixture, recipeId, executions, inventory).outcome();
     }
 
     private static StableRecipeBatch.Result executeDetailed(
             Fixture fixture, ResourceLocation recipeId, int executions,
-            List<ItemStack> inventory, ExtractionLedger ledger) {
+            List<ItemStack> inventory) {
         ResolutionStep step = vanillaStep(recipeId, executions);
         FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
         FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
                 fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
                 step.recipeId(), null, host, Map.of());
         return StableRecipeBatch.tryExecuteDetailed(
-                fixture.level(), step, fixture.player(), inventory, ledger, context);
+                fixture.level(), step, fixture.player(), inventory, context);
     }
 
     private static ResolutionStep vanillaStep(ResourceLocation recipeId, int executions) {
@@ -748,19 +606,6 @@ class StableRecipeBatchTest extends BootstrapTest {
             throw new IllegalStateException("failed to install test server", exception);
         }
         return new Fixture(level, player);
-    }
-
-    private static CraftStorageEndpoint storageEndpoint(
-            ServerPlayer player, String id, ItemStack... items) {
-        StorageBackendId backend = new StorageBackendId(id);
-        StorageSession session = mock(StorageSession.class, CALLS_REAL_METHODS);
-        when(session.reference()).thenReturn(new StorageReference(backend, id));
-        when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(
-                new StorageSnapshot(backend, Arrays.stream(items)
-                        .map(stack -> new StoredItem(
-                                StorageItemKey.fromItemStack(backend, stack), stack.getCount()))
-                        .toList())));
-        return () -> session;
     }
 
     private static ShapedRecipe compressionRecipe(ResourceLocation id,

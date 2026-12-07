@@ -327,7 +327,7 @@ class PureDemandTreeInspectorTest {
 
         assertFalse(result.complete());
         assertEquals(PureDemandTreeInspector.Status.NODE_LIMIT, result.status());
-        assertTrue(result.backgroundCompatible(),
+        assertTrue(result.supportsSearchWithoutExtraEvidence(),
                 "node-limit is a conservative probe cutoff, not a typed-only dependency");
     }
 

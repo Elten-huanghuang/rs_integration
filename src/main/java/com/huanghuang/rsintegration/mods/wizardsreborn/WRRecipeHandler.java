@@ -240,17 +240,6 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         return ItemStack.EMPTY;
     }
 
-    /** 旧执行路径未收到有效产物时仍按一次迭代处理。 */
-    public static int inferTargetLevel(Recipe<?> recipe, @Nullable ItemStack clicked) {
-        if (clicked == null || clicked.isEmpty()) return 1;
-        for (int level = 1; level <= 10; level++) {
-            ItemStack candidate = buildEnchantedBookOutput(recipe, level);
-            if (candidate.isEmpty()) break;
-            if (ItemStack.isSameItemSameTags(candidate, clicked)) return level;
-        }
-        return 1;
-    }
-
     static int exactTargetLevel(Recipe<?> recipe, @Nullable ItemStack clicked) {
         if (clicked == null || clicked.isEmpty()) return 0;
         int first = firstIteratorLevel(recipe);

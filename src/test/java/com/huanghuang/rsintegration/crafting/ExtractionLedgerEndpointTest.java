@@ -208,11 +208,7 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
                         stored(new ItemStack(Items.IRON_INGOT, 41))))));
         ledger.setStorageEndpoint(endpoint);
 
-        ExtractionLedger.BatchMatch match = ledger.inspectBatchMatching(
-                Ingredient.of(Items.IRON_INGOT), player);
-
-        assertTrue(match.snapshotReadable());
-        assertEquals(41, match.available());
+        assertEquals(41, ledger.countAvailableExactForBatch(new ItemStack(Items.IRON_INGOT), player));
     }
 
     @Test

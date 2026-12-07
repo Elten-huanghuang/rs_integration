@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
-import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -47,6 +46,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.player.Inventory;
+import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -69,7 +69,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -124,21 +123,14 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
     }
 
     @Test
-    void taskShortageDoesNotStartPreparationButIndependentAccessWaitsForTheMaterial() throws Exception {
+    void taskAccessUsesOnlyAssignedMaterialsAndIndependentAccessOnlyUsesStock() throws Exception {
         var fixture = new Fixture();
         when(fixture.player.getInventory()).thenReturn(new Inventory(fixture.player));
         fixture.stock.clear();
         var account = new RuntimeMaterialAccount(fixture.chain.getCraftId(), fixture.player.getUUID(),
                 fixture.player.server, fixture.endpoint);
-        var calls = new AtomicInteger();
-        MaterialAccess.installImmediatePreparation((player, endpoint, ingredient, count) -> {
-            assertSame(fixture.endpoint, endpoint);
-            assertEquals(1, count);
-            fixture.stock.add(gold(1));
-            calls.incrementAndGet();
-            return true;
-        });
         try (var bindings = mockStatic(CraftEndpointSelection.class);
+             var updates = mockStatic(PlayerUtils.class, CALLS_REAL_METHODS);
              var node = account.access.newLedger();
              var independent = ExtractionLedger.external()) {
             bindings.when(() -> CraftEndpointSelection.resolveEndpointCandidatesForCraft(
@@ -149,19 +141,25 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
                     Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, node).isEmpty());
             assertEquals(1, fixture.stock.get(0).getCount(), "发料调用栈不从公共库存重新取料");
             fixture.stock.clear();
-            assertEquals(0, calls.get());
-            assertEquals(1, MaterialAccess.ensureMaterialAvailable(fixture.player,
-                    Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, independent).getCount());
-            assertEquals(1, calls.get());
-            assertEquals(1, fixture.stock.get(0).getCount(), "私有账本只预留，不提前取走材料");
-            independent.rollback(fixture.player);
+            assertTrue(MaterialAccess.ensureMaterialAvailable(fixture.player,
+                    Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, independent).isEmpty());
+            assertTrue(MaterialAccess.ensureMaterialAvailable(fixture.player,
+                    Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, null).isEmpty());
+            assertTrue(fixture.stock.isEmpty(), "缺料不会在发料栈内启动备料");
+
+            fixture.stock.add(gold(1));
+            try (var afterRestock = ExtractionLedger.external()) {
+                assertEquals(1, MaterialAccess.ensureMaterialAvailable(fixture.player,
+                        Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, afterRestock).getCount());
+                assertEquals(1, fixture.stock.get(0).getCount(), "私有账本只预留现货");
+                afterRestock.rollback(fixture.player);
+            }
+            updates.when(() -> PlayerUtils.broadcastInventoryChanges(fixture.player)).thenAnswer(call -> null);
+            fixture.player.getInventory().items.set(0, gold(1));
             fixture.stock.clear();
             assertEquals(1, MaterialAccess.ensureMaterialAvailable(fixture.player,
                     Level.OVERWORLD, BlockPos.ZERO, GOLD, 1, null).getCount());
-            assertEquals(2, calls.get());
-            assertTrue(fixture.stock.isEmpty(), "无账本入口返回时必须已经取得实物");
-        } finally {
-            CraftExecutionService.installRuntimePorts();
+            assertTrue(fixture.player.getInventory().items.get(0).isEmpty(), "无账本时直接扣取现货");
         }
     }
 

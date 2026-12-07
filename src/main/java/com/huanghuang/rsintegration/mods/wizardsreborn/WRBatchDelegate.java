@@ -23,7 +23,6 @@ import net.minecraft.world.Containers;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.SimpleContainer;
-import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.reflection.probes.WRReflection;
@@ -54,7 +53,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Batch delegate for Wizard's Reborn machines (Crystallizer, Workbench, Iterator, Crystal Ritual). */
+/** Wizard’s Reborn 机器委托：结晶器、工作台、迭代器与水晶仪式。 */
 public final class WRBatchDelegate extends DrivenMachineDelegate {
 
     enum MachineType {
@@ -86,11 +85,9 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     private Map<Object, ItemStack> placedPedestalItems;
     private int waitTicks;
     private boolean craftStarted;
-    // For ARCANE_ITERATOR: tracks whether wissenInCraft was observed > 0,
-    // meaning the craft actually started processing (not just warm-up).
+    // 记录迭代器是否已进入加工，用于区分启动等待和加工完成。
     private boolean iteratorCraftProcessing;
-    // Stall detection: if progress freezes (wissen/XP/health exhausted),
-    // abort early instead of waiting for MAX_WAIT_TICKS.
+    // 进度停滞时提前结束等待。
     private int lastCraftProgress = -1;
     private int stallTicks;
     private int insufficientWissenCurrent = -1;
@@ -99,30 +96,9 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     private int insufficientXpRequired = -1;
     private int insufficientPedestalsAvailable = -1;
     private int insufficientPedestalsRequired = -1;
-    // Timeout: max of 7200 ticks (6 min) or wissenCost/5*2 (double the
-    // theoretical time, accounting for XP/health drain cooldowns).
-    // Stall threshold kicks in at 5 seconds of no progress.
+    // 整体等待最多六分钟，连续五秒无进展可提前回收。
     private static final int MAX_WAIT_TICKS = 7200;
-    private static final int STALL_THRESHOLD = 100; // 5 seconds
-
-    // ── Arcane Iterator per-level scheduler ──
-    // The iterator enchants the center-pedestal book +1 per machine run and
-    // re-places it on the center (NOT consumed), so reaching level N from a plain
-    // book takes N runs, each consuming one fresh side-material set + Wissen. We
-    // grind lazily: run once, then on completion re-supply the next side set and
-    // re-trigger, repeating until the target level is reached or materials/Wissen
-    // run out (graceful degradation — stop and collect the book achieved so far,
-    // never an error, never item loss). Verified against WR 0.2.9 bytecode:
-    // tick() reads getMainPedestal().m_8020_(0), enchant()s it +1, and writes it
-    // back via m_6836_(0, book); side pedestals are emptied one set per run.
-    private int iteratorTargetLevel = 1;
-    private int iteratorCompletedRuns;
-    private List<Ingredient> iteratorSideIngredients;
-    // Snapshot of the center-pedestal book captured just before each machine
-    // run is triggered. After the run we compare it to the current center book:
-    // if unchanged, the machine couldn't enchant further (e.g. target exceeds the
-    // enchantment's max level) → stop instead of wasting more side-material sets.
-    private ItemStack iteratorCenterBefore = ItemStack.EMPTY;
+    private static final int STALL_THRESHOLD = 100;
 
     @Override
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
@@ -190,9 +166,6 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         this.filledPedestals = null;
         this.placedInputs = null;
         this.placedPedestalItems = null;
-        this.iteratorTargetLevel = 1;
-        this.iteratorCompletedRuns = 0;
-        this.iteratorSideIngredients = null;
         this.insufficientWissenCurrent = -1;
         this.insufficientWissenRequired = -1;
         this.insufficientXpCurrent = -1;
@@ -280,9 +253,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
         }
 
-        // Wissen is consumed by the machine when the wand function is invoked.
-        // Check it while the machine is still untouched so graph/flat dispatch
-        // cannot reserve or commit ingredients for a craft that WR will reject.
+        // 投料前检查当前能量，避免为机器无法启动的配方预留材料。
         if (!checkWissen()) {
             RSIntegrationMod.LOGGER.debug(
                     "[RSI-Batch-WR] validateAndInit rejected {}: {}",
@@ -819,24 +790,12 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             return false;
         }
 
-        List<Ingredient> effectiveIngredients = new ArrayList<>(ingredients);
-        if (plannedOutput && WRRecipeHandler.firstIteratorLevel(recipe) > 0) {
-            // 纯图节点已绑定本级产物，只能扣计划要求的前一级书。
-            iteratorTargetLevel = WRRecipeHandler.exactTargetLevel(recipe, getTargetOutput());
-            Ingredient center = WRIteratorTarget.center(recipe, iteratorTargetLevel);
-            if (center.isEmpty()) return false;
-            effectiveIngredients.set(0, center);
-            iteratorCompletedRuns = iteratorTargetLevel - 1;
-        } else {
-            selectLegacyIteratorInput(player, effectiveIngredients);
-        }
-        this.iteratorSideIngredients = effectiveIngredients.size() > 1
-                ? new ArrayList<>(effectiveIngredients.subList(1, effectiveIngredients.size()))
-                : new ArrayList<>();
+        Ingredient center = iteratorCenterIngredient(ingredients.get(0));
+        if (center.isEmpty() && WRRecipeHandler.firstIteratorLevel(recipe) > 0) return false;
 
         List<ItemStack> templates = new ArrayList<>();
-        for (int i = 0; i < effectiveIngredients.size(); i++) {
-            Ingredient ing = effectiveIngredients.get(i);
+        for (int i = 0; i < ingredients.size(); i++) {
+            Ingredient ing = i == 0 ? center : ingredients.get(i);
             if (ing.getItems().length == 0) {
                 templates.add(ItemStack.EMPTY);
                 continue;
@@ -850,40 +809,27 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
 
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
 
-        // 首轮同时投放中心书和侧边材料。
+        // 投放中心物品和侧边材料。
         OperationInputRecovery recovery = new OperationInputRecovery();
         this.placedPedestalItems = new HashMap<>();
         this.filledPedestals = new ArrayList<>();
         if (!placeIteratorInputs(pedestals, 0, templates, recovery, filledPedestals)
-                || !startIteratorRun(pedestals.get(0))) {
+                || !startIteratorRun()) {
             refundIteratorInputs(recovery);
             filledPedestals.clear();
             return false;
         }
 
-        // 启动后中心书可能原地转化；下轮只重新提取侧边材料。
+        // 投入由底座接管，中心物品在本次运行中原地转化。
         ledger.reset();
         craftStarted = true;
         return true;
     }
 
-    /** 仍供旧消费者调用：自行选库存中的最高可用中间级。 */
-    private void selectLegacyIteratorInput(ServerPlayer player, List<Ingredient> ingredients) {
-        iteratorTargetLevel = WRRecipeHandler.inferTargetLevel(recipe, getTargetOutput());
-        iteratorCompletedRuns = 0;
-        if (iteratorTargetLevel < 2) return;
-        var available = materialAccess().available(player, storageEndpoint());
-        for (int level = iteratorTargetLevel - 1; level >= 1; level--) {
-            ItemStack candidate = WRRecipeHandler.buildEnchantedBookOutput(recipe, level);
-            if (candidate.isEmpty()) break;
-            boolean present = available.entrySet().stream().anyMatch(e -> e.getValue() > 0
-                    && ItemStack.isSameItemSameTags(e.getKey().toStack(), candidate));
-            if (present) {
-                ingredients.set(0, StrictNBTIngredient.of(candidate));
-                iteratorCompletedRuns = level;
-                return;
-            }
-        }
+    private Ingredient iteratorCenterIngredient(Ingredient original) {
+        if (WRRecipeHandler.firstIteratorLevel(recipe) <= 0) return original;
+        // 图节点只执行一次，中心书必须是冻结目标的精确前一级。
+        return WRIteratorTarget.center(recipe, WRRecipeHandler.exactTargetLevel(recipe, getTargetOutput()));
     }
 
     private boolean placeIteratorInputs(List<?> pedestals, int offset, List<ItemStack> stacks,
@@ -918,13 +864,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         return current.getCount() == stack.getCount() && MaterialMatcher.equivalentRuntimeFragment(current, stack);
     }
 
-    private boolean startIteratorRun(Object centerPedestal) {
-        try {
-            iteratorCenterBefore = getContainerItem(centerPedestal, 0).copy();
-        } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] 无法读取迭代器中心书", failure);
-            return false;
-        }
+    private boolean startIteratorRun() {
         iteratorCraftProcessing = false;
         if (!WRContainerHelper.invokeWissenWandFunction(be)) return false;
         try {
@@ -938,93 +878,6 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     private void refundIteratorInputs(OperationInputRecovery recovery) {
         ledger.retainCommittedRefunds(recovery.recover(resolveMachineLevel(player)));
         ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-    }
-
-    /**
-     * Extract and place the next level's side-material set, then re-trigger the
-     * machine for another +1 enchant run. Called from the poll loop after a run
-     * completes when the target level has not yet been reached.
-     *
-     * <p>Uses the private ledger purely as a per-level atomic-extraction tool:
-     * reset → reserve → commit → place → reset. On any shortfall the ledger is
-     * reset (reservations are in-memory only, so nothing is half-extracted) and
-     * the method returns false, signalling graceful degradation — the caller
-     * stops and collects the enchant level reached so far. The evolved center
-     * book is always preserved for collection; only side materials are recovered.
-     *
-     * @return true if the next run was started; false on graceful stop.
-     */
-    private boolean supplyNextIteratorLevel() {
-        if (ledger == null || iteratorSideIngredients == null || pedestalRefs == null) return false;
-
-        // Re-fetch pedestals (positional cube scan is stable; reuse cache on miss).
-        List<?> pedestals = pedestalRefs;
-        try {
-            Object refetched = getIteratorPedestals();
-            if (refetched instanceof List<?> l && l.size() > iteratorSideIngredients.size()) {
-                pedestals = l;
-                this.pedestalRefs = l;
-            }
-        } catch (Exception e) { /* reuse cached refs */ }
-        if (pedestals.size() <= iteratorSideIngredients.size()) return false;
-
-        // Fresh atomic extraction: private ledger must be IDLE before reserving.
-        if (ledger.state() != ExtractionLedger.State.IDLE) ledger.reset();
-
-        // Wissen/XP/health gate for this level (sends a specific reason on failure).
-        if (!checkWissen()) return false;
-
-        // Reserve one fresh side set. A miss leaves only in-memory reservations
-        // that reset() discards — never a half-held physical set.
-        List<ItemStack> sideTemplates = new ArrayList<>();
-        for (Ingredient ing : iteratorSideIngredients) {
-            if (ing.getItems().length == 0) { sideTemplates.add(ItemStack.EMPTY); continue; }
-            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
-            if (taken.isEmpty()) {
-                ledger.reset();
-                return false; // insufficient materials → graceful stop
-            }
-            sideTemplates.add(taken);
-        }
-
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            return false; // lost an extraction race → graceful stop
-        }
-
-        // 后续轮次不认领中心书；失败时仍可收取上轮已完成的附魔书。
-        Object centerPed = pedestals.get(0);
-        List<Object> newFilled = new ArrayList<>();
-        newFilled.add(centerPed);
-        this.placedPedestalItems = new HashMap<>();
-        OperationInputRecovery recovery = new OperationInputRecovery();
-        if (!placeIteratorInputs(pedestals, 1, sideTemplates, recovery, newFilled)
-                || !startIteratorRun(centerPed)) {
-            refundIteratorInputs(recovery);
-            this.filledPedestals = List.of(centerPed);
-            return false;
-        }
-        this.filledPedestals = newFilled;
-        ledger.reset();
-
-        // 每轮重新计时，避免沿用上一轮的进度误判停滞。
-        lastCraftProgress = -1;
-        stallTicks = 0;
-        waitTicks = 0;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-WR] ArcaneIterator leveling: started run {} of {}",
-                iteratorCompletedRuns + 1, iteratorTargetLevel);
-        return true;
-    }
-
-    /** Read the current center-pedestal book (index 0 of getPedestals / getMainPedestal). */
-    private ItemStack readIteratorCenterBook() {
-        try {
-            Object mainPed = getIteratorMainPedestal();
-            if (mainPed != null) return getContainerItem(mainPed, 0);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] center book probe failed", e); }
-        if (pedestalRefs != null && !pedestalRefs.isEmpty()) {
-            try { return getContainerItem(pedestalRefs.get(0), 0); } catch (Exception e) { /* ignore */ }
-        }
-        return ItemStack.EMPTY;
     }
 
     private List<?> getIteratorPedestals() throws Exception {
@@ -1347,6 +1200,10 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     }
 
     private boolean startIteratorWithMaterials(ServerPlayer player, List<ItemStack> materials) {
+        if (WRRecipeHandler.firstIteratorLevel(recipe) > 0) {
+            Ingredient center = iteratorCenterIngredient(Ingredient.EMPTY);
+            if (center.isEmpty() || materials.isEmpty() || !center.test(materials.get(0))) return false;
+        }
         if (!checkWissen()) return false;
         List<?> pedestals;
         try {
@@ -1377,18 +1234,11 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             }
         }
 
-        craftStarted = true;
-        iteratorCraftProcessing = false;
-        try {
-            if (!WRContainerHelper.invokeWissenWandFunction(be)) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
+        if (!startIteratorRun()) {
             clearFilledPedestals(!usingSharedLedger);
             return false;
         }
+        craftStarted = true;
         return true;
     }
 
@@ -1547,17 +1397,13 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 return false;
 
             case ARCANE_ITERATOR:
-                // Arcane Iterator reads but does NOT consume the center-pedestal
-                // book — it enchants it +1 in place per run. Output = the evolved
-                // center book. To reach the clicked level N we drive N runs,
-                // re-supplying one side-material set + Wissen between each.
+                // 迭代器在中心底座原地生成本级产物，由图节点校验和交付。
                 for (Object ped : filledPedestals) {
                     syncBlockEntity(ped);
                 }
                 if (isIteratorCraftRunning()) {
                     iteratorCraftProcessing = true;
-                    // Stall detection: if progress freezes (wissen/XP/health
-                    // exhausted mid-run), stop and collect the level reached.
+                    // 能量耗尽等原因令进度停滞时，按现有回收流程结束。
                     int progress = readIteratorProgress();
                     if (progress == lastCraftProgress) {
                         stallTicks++;
@@ -1571,37 +1417,8 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     }
                     return false;
                 }
-                // Not running. If a run was in progress, it just finished.
-                if (iteratorCraftProcessing) {
-                    iteratorCompletedRuns++;
-                    // Guard: if the center book didn't change, the machine could
-                    // not enchant further (target exceeds the enchantment's max
-                    // level) → stop and collect what we have.
-                    ItemStack centerNow = readIteratorCenterBook();
-                    boolean advanced = !ItemStack.matches(centerNow, iteratorCenterBefore);
-                    if (!advanced) {
-                        warnOnce("iterator_capped", "[RSI-Batch-WR] Arcane Iterator center book unchanged after run {} — at max level, stopping", iteratorCompletedRuns);
-                        return true;
-                    }
-                    if (iteratorCompletedRuns >= iteratorTargetLevel) {
-                        return true; // reached target level
-                    }
-                    // More levels wanted: re-supply and re-trigger. If materials/
-                    // Wissen run out, supplyNextIteratorLevel returns false →
-                    // gracefully stop and collect the level achieved so far.
-                    if (iteratorTargetLevel >= 2) {
-                        CraftChatNotifier.sendInfo(player, Component.translatable(
-                                "rsi.wr.info.iterator_leveling",
-                                iteratorCompletedRuns, iteratorTargetLevel));
-                    }
-                    if (supplyNextIteratorLevel()) {
-                        return false; // next run started; keep polling
-                    }
-                    return true; // graceful stop
-                }
-                // Never saw the run process yet — keep waiting for wissenWandFunction
-                // to propagate; MAX_WAIT_TICKS bounds the wait.
-                return false;
+                // 启动尚未传播时继续等待，外层超时负责收口。
+                return iteratorCraftProcessing;
 
             case CRYSTAL_RITUAL:
                 for (Object ped : filledPedestals) {
@@ -1784,14 +1601,11 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                 break;
             }
             case ARCANE_ITERATOR: {
-                // The Arcane Iterator places output on the main pedestal
-                // (two blocks below). Durability-based recipes leave tools
-                // on input pedestals with reduced durability — those are NOT
-                // outputs and must not be collected.
+                // 迭代器主要在中心底座出料；输入底座上的磨损工具不是产物。
                 ItemStack expectedOut = ModRecipeHandlers.tryGetUncachedResultItem(
                         recipe, player.serverLevel().registryAccess());
 
-                // 1. Check main pedestal (canonical output location)
+                // 先检查中心底座。
                 try {
                     Object mainPed = getIteratorMainPedestal();
                     if (mainPed != null) {
@@ -1804,8 +1618,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     }
                 } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] mainPedestal probe failed", e); }
 
-                // 2. Scan input pedestals — only collect items that match
-                //    the expected recipe output (not durability-modified inputs).
+                // 侧边底座仅收取匹配目标的产物。
                 if (fromMachine.isEmpty() && pedestalRefs != null) {
                     for (Object ped : pedestalRefs) {
                         ItemStack stack = getContainerItem(ped, 0);
@@ -1839,8 +1652,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     }
                 }
 
-                // 3. Fallback: getItemsResult() — handles durability-only /
-                //    enchantment recipes where output is computed by the BE.
+                // 耐久和附魔配方也可能由机器直接提供产物。
                 if (fromMachine.isEmpty()) {
                     try {
                         var getResults = Reflect.findMethod(be.getClass(), "getItemsResult", new Class<?>[0]);
@@ -1867,7 +1679,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                     } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] getItemsResult fallback failed", e); }
                 }
 
-                // 4. Last fallback: check the iterator's own slot
+                // 最后检查迭代器自己的槽位。
                 if (fromMachine.isEmpty()) {
                     try {
                         ItemStack result = getContainerItem(be, 0);
@@ -1966,12 +1778,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         clearCrystalOutput();
-        // Abort path. WR commits the ledger BEFORE placement, so items are on
-        // the machine. In the shared-ledger (chain) path the chain's abort()
-        // already refunds them via ledger.refundCommitted() — so we must only
-        // VOID here, not return, or the item is duplicated. In the private-ledger
-        // path (usingSharedLedger=false) nothing else refunds → return.
-        // Read usingSharedLedger before resetState() clears it.
+        // 中止时由共享账本统一退款；委托只清槽。私有账本没有外层退款，由委托归还。
         this.player = player;
         boolean refund = !usingSharedLedger;
         clearFilledSlots(refund);
@@ -1983,10 +1790,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
         clearCrystalOutput();
-        // Success path. The chain does ledger.reset() (no refund), so any item
-        // still on the machine is real and uncounted → always return it. Normally
-        // inputs were consumed and the output was already taken by collectResult,
-        // so this is just a safety net for stragglers.
+        // 完成后账本不会退款，因此归还仍留在机器上的物品。
         this.player = player;
         clearFilledSlots(true);
         clearFilledPedestals(true);
@@ -2020,22 +1824,7 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         return machineType == MachineType.CRYSTAL_RITUAL;
     }
 
-    //
-    // WR commits the ledger BEFORE placing items (unlike Goety). Whether a
-    // clear must physically RETURN the machine contents to RS, or merely VOID
-    // them, depends on who else refunds the committed ledger:
-    //
-    //   • Success (cleanup): the chain does ledger.reset() (no refund),
-    //     so any item still on the machine is real and uncounted → RETURN it.
-    //   • Abort, shared ledger (usingSharedLedger): the chain's abort() calls
-    //     ledger.refundCommitted(), which re-inserts every committed template.
-    //     Returning here too would DOUBLE-refund (item duplication) → VOID only.
-    //   • Abort, private ledger: nothing else refunds → RETURN it.
-    //
-    // Callers pass refund=true on success and refund=!usingSharedLedger on abort
-    // so the shared-ledger abort path never duplicates.
-
-    /** Recover (or void) items from Wissen Crystallizer / Arcane Workbench slots, then clear. */
+    /** 清理知识结晶器或奥术工作台的槽位，按退款归属决定是否归还实物。 */
     private void clearFilledSlots(boolean refund) {
         if (filledSlotIndices == null) return;
         for (int idx : filledSlotIndices) {

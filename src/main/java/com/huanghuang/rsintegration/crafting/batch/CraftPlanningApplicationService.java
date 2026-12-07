@@ -15,9 +15,6 @@ import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.PlannerAction;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteDecision;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteReason;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
@@ -86,6 +83,7 @@ import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -174,7 +172,7 @@ public final class CraftPlanningApplicationService {
         return plan.view();
     }
 
-    public static List<ResolutionStep> planImmediateMaterials(List<ItemStack> needed,
+    public static CraftPlanGraph planImmediateMaterials(List<ItemStack> needed,
             Map<StackKey, Long> available, Level level, List<String> missing) {
         return ImmediateWorkbenchPlanning.planStacks(level, needed, available, missing);
     }
@@ -194,7 +192,7 @@ public final class CraftPlanningApplicationService {
     record BindingAwareGraph(
             ImmutableRecipeGraph graph,
             Set<ResourceLocation> blockedOutputIds,
-            boolean requiresTypedPlanning
+            boolean hasUnfrozenInputs
     ) {
         BindingAwareGraph(ImmutableRecipeGraph graph,
                           Set<ResourceLocation> blockedOutputIds) {
@@ -592,10 +590,10 @@ public final class CraftPlanningApplicationService {
     }
 
     private record CompletedPurePreview(CraftPlanGraph graph,
-                                         ItemStack output, List<TypedRootKey> roots,
+                                         ItemStack output, List<RootDemandKey> roots,
                                          Map<Integer, ParallelPlan> parallelPlans, @Nullable PlanGraphView view) {}
 
-    private record TypedRootKey(Class<?> predicateType, Object predicate, long count,
+    private record RootDemandKey(Class<?> predicateType, Object predicate, long count,
                                 InputConsumption consumption) {}
 
     private static void scheduleBindingCapture(
@@ -659,7 +657,7 @@ public final class CraftPlanningApplicationService {
         new CaptureTask().enqueue();
     }
 
-    private static List<TypedRootKey> typedRootKeys(List<ScaledIngredientSpec> roots) {
+    private static List<RootDemandKey> rootDemandKeys(List<ScaledIngredientSpec> roots) {
         return roots.stream().filter(root -> root != null && !root.isEmpty())
                 .map(root -> {
                     Object predicate;
@@ -670,7 +668,7 @@ public final class CraftPlanningApplicationService {
                         // 无法序列化的原生谓词只认同一实例，不能当作相同的材料集合。
                         predicate = root.ingredient();
                     }
-                    return new TypedRootKey(root.ingredient().getClass(), predicate, root.count(), root.consumption());
+                    return new RootDemandKey(root.ingredient().getClass(), predicate, root.count(), root.consumption());
                 })
                 .toList();
     }
@@ -1212,7 +1210,7 @@ public final class CraftPlanningApplicationService {
                                         terminalBinding != null || dynamicBinding != null, materialLocks),
                         network, binding,
                         bindingGraph.blockedOutputIds(),
-                        bindingGraph.requiresTypedPlanning()
+                        bindingGraph.hasUnfrozenInputs()
                                 || !(recipe instanceof CraftingRecipe) && !backgroundProjectable,
                         safePreferences).withBindingAnchor(planDimKey, pos)
                         .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
@@ -1319,7 +1317,6 @@ public final class CraftPlanningApplicationService {
 
         PerformanceMonitor.recordPlanningLatency(PerformanceMonitor.PlanningLatencyPhase.PREPARATION,
                 System.nanoTime() - planStartNanos);
-        long demandTreeElapsed = 0L;
         PureDemandTreeInspector.Result demandTree;
         Set<ResourceLocation> reusableCatalystOutputIds =
                 RSIntegrationConfig.ENABLE_CATALYST_RECIPE_PREFERENCE.get()
@@ -1397,12 +1394,12 @@ public final class CraftPlanningApplicationService {
                     });
             return;
         }
-        if (!pureTerminal && dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && CraftPlanDecisionRules.initialRoute(
+        if (!pureTerminal && dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && CraftPlanDecisionRules.unfrozenRequest(
                 planningSnapshot.mainThreadOnly(),
                 effectiveOverrides.isEmpty() || ForcedRecipeGraphProjector.apply(
                         planningSnapshot.recipeGraph(), effectiveOverrides) != null,
                 planningSnapshot.recipeGraph().recipesById().containsKey(recipeId))
-                .action() == PlannerAction.RUN_PURE) {
+                == null) {
             var routing = AsyncPurePlanningService.RouteInputs.fromItems(
                     planningSnapshot.availableItems(), demandMaxNodes,
                     reusableCatalystOutputIds, reusableCatalystRecipeIds, pureIncompatibleOutputIds);
@@ -1441,13 +1438,11 @@ public final class CraftPlanningApplicationService {
         if (directTerminalPlan || pureTerminal || dynamicTarget != null || pureSlotTarget) {
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.COMPLETE, 0, null, false);
-            demandTreeElapsed = 0L;
         } else if (planningSnapshot.mainThreadOnly()) {
             // 无法冻结的上下文不能交给后台。
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED, 0,
                     null, false);
-            demandTreeElapsed = 0L;
         } else if (matchesRoutedSnapshot
                 && routedPlan.routing().matchesPolicy(demandMaxNodes, reusableCatalystOutputIds,
                         reusableCatalystRecipeIds, pureIncompatibleOutputIds)) {
@@ -1468,17 +1463,16 @@ public final class CraftPlanningApplicationService {
                         reusableCatalystOutputIds, reusableCatalystRecipeIds,
                         pureIncompatibleOutputIds);
             } finally {
-                demandTreeElapsed = System.nanoTime() - demandTreeStarted;
-                PerformanceMonitor.recordDemandTreeInspection(demandTreeElapsed);
+                PerformanceMonitor.recordDemandTreeInspection(System.nanoTime() - demandTreeStarted);
             }
         }
         boolean projectedOverrides = effectiveOverrides.isEmpty()
                 || matchesRoutedSnapshot && routedPlan.forcedRecipesProjected();
-        RouteDecision routeDecision = directTerminalPlan
-                ? new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS)
+        FrozenPlanAssessment assessment = directTerminalPlan
+                ? FrozenPlanAssessment.FEASIBLE
                 : pureTerminal || dynamicTarget != null || pureSlotTarget
-                ? CraftPlanDecisionRules.frozenTargetRoute(precomputedPlan)
-                : CraftPlanDecisionRules.completedRoute(planningSnapshot, !materialLocks.isEmpty(),
+                ? CraftPlanDecisionRules.assessSearchResult(precomputedPlan)
+                : CraftPlanDecisionRules.assessFrozenPlan(planningSnapshot, !materialLocks.isEmpty(),
                         projectedOverrides, demandTree, precomputedPlan,
                         routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage(),
                         targetUsesReusableCatalyst);
@@ -1488,9 +1482,9 @@ public final class CraftPlanningApplicationService {
             return;
         }
         boolean timedOutMissingRoute = !pureTerminal && dynamicTarget == null && !pureSlotTarget && !extensionPlanning
-                && materialLocks.isEmpty() && routeDecision.action() == PlannerAction.REPORT_FAILURE
+                && materialLocks.isEmpty() && assessment == FrozenPlanAssessment.BUDGET_EXHAUSTED
                 && CraftPlanDecisionRules.canOpenBoundedMissingPlan(precomputedPlan, demandTree);
-        if (routeDecision.action() == PlannerAction.REPORT_FAILURE
+        if (assessment == FrozenPlanAssessment.BUDGET_EXHAUSTED
                 && !timedOutMissingRoute) {
             RSIntegrationMod.LOGGER.warn(
                     "[RSI-plan] bounded planner result recipe={} status={} feasibility={} missing={} states={} backtracks={} memoHits={} directReservation=false",
@@ -1504,10 +1498,8 @@ public final class CraftPlanningApplicationService {
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
-        boolean selectedPureResolver = routeDecision.action() == PlannerAction.USE_PURE_RESULT
-                || timedOutMissingRoute || precomputedPlan != null && precomputedPlan.feasible();
-        if (!selectedPureResolver) {
-            var code = CraftFailureMessages.frozenRouteDiagnostic(routeDecision.reason(), demandTree, precomputedPlan);
+        if (!assessment.usable() && !timedOutMissingRoute) {
+            var code = CraftFailureMessages.frozenPlanDiagnostic(assessment, demandTree, precomputedPlan);
             var diagnostic = IntegrationDiagnostic.error(code);
             if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE
                     || code == IntegrationDiagnosticCode.PLANNING_TIMEOUT || code == IntegrationDiagnosticCode.COMPLEXITY_LIMIT) {
@@ -1536,17 +1528,14 @@ public final class CraftPlanningApplicationService {
         List<ResourceLocation> stepIds;
         boolean usedPurePlan = false;
 
-        boolean selectedDirectTerminalResolver = false;
         if (directTerminalPlan) {
             resolutionSteps = List.of();
             cacheInputGraph = CraftIngredientPlanMath.directTerminalInputGraph(
                     recipeSpecs, directPreviewAllocation);
-            selectedDirectTerminalResolver = true;
         } else if (directRecursiveTerminalPlan) {
             resolutionSteps = List.of();
             cacheInputGraph = CraftIngredientPlanMath.directTerminalInputGraph(
                     recursiveRecipeSpecs, directRecursiveAllocation);
-            selectedDirectTerminalResolver = true;
         } else {
             usedPurePlan = true;
         }
@@ -1570,7 +1559,7 @@ public final class CraftPlanningApplicationService {
         }
         if (usedPurePlan && precomputedPlan.feasible()) {
             if (completedPure != null && (!ItemStack.matches(completedPure.output(), planTargetOutput)
-                    || !completedPure.roots().equals(typedRootKeys(recursiveRecipeSpecs)))) {
+                    || !completedPure.roots().equals(rootDemandKeys(recursiveRecipeSpecs)))) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 return;
@@ -1609,7 +1598,7 @@ public final class CraftPlanningApplicationService {
                 var level = player.serverLevel();
                 var currentSnapshot = planningSnapshot;
                 var work = new ParallelPlanEstimator.Request(player, aggregateAvailableItems(available)).start(graph);
-                var roots = typedRootKeys(recursiveRecipeSpecs);
+                var roots = rootDemandKeys(recursiveRecipeSpecs);
                 schedulePreviewWork(player, recipeId, previewGeneration, currentSnapshot,
                         () -> player.serverLevel() == level && currentSnapshot.bindingFingerprint().equals(
                                 PlanningStateValidator.bindingFingerprint(player, planDimKey, pos)),

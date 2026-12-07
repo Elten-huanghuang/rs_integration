@@ -12,7 +12,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.ArrayList;
@@ -37,64 +36,12 @@ class CooperativePlanningExecutorTest {
     }
 
     @Test
-    void shortBurstSpendsOnlyFourGrantsAndLeavesNextWindowForQueuedSearch() throws Exception {
-        var clock = new AtomicLong();
-        var executor = executor(1, 8, 30, 500, 0, clock::get);
-        try {
-            executor.submit(() -> {}).get(2, TimeUnit.SECONDS);
-            await(() -> executor.getActiveCount() == 0);
-            clock.set(TimeUnit.MILLISECONDS.toNanos(50));
-            var order = new ArrayList<Integer>();
-            Future<?> ordinary = executor.submit(() -> order.add(-1));
-            for (int i = 0; i < CooperativePlanningExecutor.MAX_SLACK_GRANTS; i++) {
-                int value = i;
-                executor.submitShortBranch(() -> order.add(value)).get(2, TimeUnit.SECONDS);
-            }
-            await(() -> executor.getActiveCount() == 0);
-            var overflow = executor.submitShortBranch(() -> order.add(99));
-            assertFalse(ordinary.isDone());
-            assertFalse(overflow.isDone());
-            assertEquals(2, executor.queuedCount());
-            clock.set(TimeUnit.MILLISECONDS.toNanos(500));
-            executor.shutdown();
-            overflow.get(2, TimeUnit.SECONDS);
-            ordinary.get(2, TimeUnit.SECONDS);
-            assertEquals(List.of(0, 1, 2, 3, -1, 99), order);
-        } finally { executor.shutdownNow(); }
-    }
-
-    @Test
-    void overBudgetBranchResumesItsExistingStackBehindQueuedLongJob() throws Exception {
-        var clock = new AtomicLong();
-        var executor = executor(1, 4, 30, 500, 0, clock::get);
-        try {
-            executor.submit(() -> {}).get(2, TimeUnit.SECONDS);
-            await(() -> executor.getActiveCount() == 0);
-            clock.set(TimeUnit.MILLISECONDS.toNanos(50));
-            var order = new ArrayList<Integer>();
-            var ordinary = executor.submit(() -> order.add(2));
-            var shortJob = executor.submitShortBranch(() -> {
-                order.add(1);
-                clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(3));
-                PlanningThreadContext.throwIfCancelled();
-                order.add(3);
-            });
-            await(() -> executor.queuedCount() == 2 && executor.getActiveCount() == 0);
-            clock.set(TimeUnit.MILLISECONDS.toNanos(500));
-            executor.shutdown();
-            shortJob.get(2, TimeUnit.SECONDS);
-            ordinary.get(2, TimeUnit.SECONDS);
-            assertEquals(List.of(1, 2, 3), order);
-        } finally { executor.shutdownNow(); }
-    }
-
-    @Test
-    void queuedAndInFlightShortBranchesShareCapacityAndCanBeCancelled() throws Exception {
+    void queuedAndInFlightSearchesShareCapacityAndCanBeCancelled() throws Exception {
         var executor = executor(1, 1, 10, 100, 0);
         try {
             CountDownLatch started = new CountDownLatch(1);
             CountDownLatch exited = new CountDownLatch(1);
-            var running = executor.submitShortBranch(() -> {
+            var running = executor.submit(() -> {
                 started.countDown();
                 try {
                     new CountDownLatch(1).await();
@@ -104,11 +51,11 @@ class CooperativePlanningExecutorTest {
             });
             assertTrue(started.await(2, TimeUnit.SECONDS));
             AtomicInteger runs = new AtomicInteger();
-            var queued = executor.submitShortBranch(runs::incrementAndGet);
-            assertThrows(RejectedExecutionException.class, () -> executor.submitShortBranch(runs::incrementAndGet));
+            var queued = executor.submit(runs::incrementAndGet);
+            assertThrows(RejectedExecutionException.class, () -> executor.submit(runs::incrementAndGet));
             assertTrue(queued.cancel(true));
             executor.remove((Runnable) queued);
-            var replacement = executor.submitShortBranch(runs::incrementAndGet);
+            var replacement = executor.submit(runs::incrementAndGet);
             assertTrue(running.cancel(true));
             assertTrue(exited.await(2, TimeUnit.SECONDS));
             replacement.get(2, TimeUnit.SECONDS);

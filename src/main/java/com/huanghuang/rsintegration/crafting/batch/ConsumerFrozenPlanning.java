@@ -97,7 +97,7 @@ final class ConsumerFrozenPlanning {
             binding = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
             needsTerminal = true;
         }
-        if (binding.requiresTypedPlanning() || !binding.graph().recipesById().containsKey(id)) {
+        if (binding.hasUnfrozenInputs() || !binding.graph().recipesById().containsKey(id)) {
             throw new IllegalArgumentException("配方依赖无法冻结");
         }
         var graph = LockedRecipeProjection.freeze(player, binding.graph(), id, needsTerminal, locks);

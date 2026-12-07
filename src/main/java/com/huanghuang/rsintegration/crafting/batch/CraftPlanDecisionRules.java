@@ -26,7 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** 纯规划结果与执行前路由判断，不读写世界、玩家或缓存。 */
+/** 校验冻结请求，归类规划证据与执行准入结果。 */
 public final class CraftPlanDecisionRules {
     private CraftPlanDecisionRules() {}
 
@@ -41,96 +41,91 @@ public final class CraftPlanDecisionRules {
                         .allMatch(root -> root.unresolvedQuantity() == 0);
     }
 
-    enum PlannerAction { RUN_PURE, RUN_TYPED, USE_PURE_RESULT, REPORT_FAILURE }
+    enum FrozenPlanAssessment {
+        UNFROZEN_CONTEXT, FORCED_RECIPE_UNPROJECTED, TARGET_NOT_PROJECTED, UNPROJECTED_DEPENDENCY,
+        COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, FEASIBLE, PROVEN_INFEASIBLE,
+        BUDGET_EXHAUSTED, SEARCH_UNAVAILABLE, NO_FROZEN_SUPPLY;
 
-    enum RouteReason {
-        PROJECTABLE, MAIN_THREAD_REQUIRED, FORCED_RECIPE_UNPROJECTED,
-        TARGET_NOT_PROJECTED, UNPROJECTED_DEPENDENCY,
-        COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, PURE_SUCCESS,
-        PROVEN_INFEASIBLE, BUDGET_EXHAUSTED, PURE_NOT_RUN, PROVEN_NO_PURE_SUPPLY
+        boolean usable() {
+            return this == FEASIBLE || this == PROVEN_INFEASIBLE;
+        }
     }
 
-    record RouteDecision(PlannerAction action, RouteReason reason) {}
-
-    /** 首次准入与计算完成分开，避免用 null 结果同时表示“尚未提交”和“未能计算”。 */
-    static RouteDecision initialRoute(boolean mainThreadOnly,
-                                      boolean forcedRecipesProjected, boolean targetProjected) {
-        if (mainThreadOnly) return typed(RouteReason.MAIN_THREAD_REQUIRED);
-        if (!forcedRecipesProjected) return typed(RouteReason.FORCED_RECIPE_UNPROJECTED);
-        if (!targetProjected) return typed(RouteReason.TARGET_NOT_PROJECTED);
-        return new RouteDecision(PlannerAction.RUN_PURE, RouteReason.PROJECTABLE);
+    /** 冻结失败时返回明确原因。 */
+    @Nullable
+    static FrozenPlanAssessment unfrozenRequest(boolean unfrozenContext,
+                                                boolean forcedRecipesProjected, boolean targetProjected) {
+        if (unfrozenContext) return FrozenPlanAssessment.UNFROZEN_CONTEXT;
+        if (!forcedRecipesProjected) return FrozenPlanAssessment.FORCED_RECIPE_UNPROJECTED;
+        if (!targetProjected) return FrozenPlanAssessment.TARGET_NOT_PROJECTED;
+        return null;
     }
 
-    static RouteDecision completedRoute(PlanningSnapshot snapshot, boolean hasMaterialLocks,
+    static FrozenPlanAssessment assessFrozenPlan(PlanningSnapshot snapshot, boolean hasMaterialLocks,
                                          boolean forcedRecipesProjected,
                                          PureDemandTreeInspector.Result inspection,
                                          @Nullable PureRecipePlanner.Result result,
                                          PurePlanningCoverage.Probe coverage,
                                          boolean targetUsesReusableCatalyst) {
-        RouteDecision eligibility = initialRoute(snapshot.mainThreadOnly(),
+        FrozenPlanAssessment ineligible = unfrozenRequest(snapshot.mainThreadOnly(),
                 forcedRecipesProjected,
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
+        if (ineligible != null) return ineligible;
+        // 成功材料流已给出实际供给；未使用的目录缺口不能否定该证明。
+        if (result != null && result.feasible()) return FrozenPlanAssessment.FEASIBLE;
         var target = snapshot.recipeGraph().recipesById().get(snapshot.recipeId());
-        if (eligibility.action() == PlannerAction.RUN_PURE && hasMaterialLocks && result != null
+        if (hasMaterialLocks && result != null
                 && (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
                     || coverage.status() != PurePlanningCoverage.Status.GAP
                     || coverage.uncovered() == null
                     || !missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId())))) {
-            return frozenTargetRoute(result);
+            return assessSearchResult(result);
         }
-        if (result != null && target != null && target.hasInputTransitions()
-                && forcedRecipesProjected && !snapshot.mainThreadOnly()) {
+        if (result != null && target != null && target.hasInputTransitions()) {
             if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
                     || coverage.status() == PurePlanningCoverage.Status.COMPLETE
-                    || coverage.status() == PurePlanningCoverage.Status.NOT_CHECKED) return frozenTargetRoute(result);
+                    || coverage.status() == PurePlanningCoverage.Status.NOT_CHECKED) return assessSearchResult(result);
         }
-        if (eligibility.action() == PlannerAction.RUN_TYPED) return eligibility;
-        if (result == null && coverage.noSupply() != null) return typed(RouteReason.PROVEN_NO_PURE_SUPPLY);
+        if (result == null && coverage.noSupply() != null) return FrozenPlanAssessment.NO_FROZEN_SUPPLY;
         if (result != null && (snapshot.extensionPlanning() || targetUsesReusableCatalyst
                 || inspection.catalystRouteAvailable())) {
-            // 仅缺料结果能证明命中了尚未迁移的能力；物理库存探测不含外部报价。
+            // 外部报价与催化剂可能改变供给；只归因于影响实际缺口的覆盖问题。
             if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE) {
-                return frozenTargetRoute(result);
+                return assessSearchResult(result);
             }
-            if (shouldRetryTypedPlanning(result, snapshot.bindingBlockedOutputIds())) {
-                return typed(RouteReason.BINDING_BLOCKED_DEPENDENCY);
+            if (isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
+                return FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
             }
             if (coverage.status() == PurePlanningCoverage.Status.GAP && coverage.uncovered() != null
                     && missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId()))) {
-                return typed(RouteReason.UNPROJECTED_DEPENDENCY);
+                return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
             }
-            return frozenTargetRoute(result);
+            return assessSearchResult(result);
         }
-        if (!inspection.backgroundCompatible()) return typed(RouteReason.UNPROJECTED_DEPENDENCY);
-        if (result == null) return typed(RouteReason.PURE_NOT_RUN);
-        if (result.feasible()) return new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS);
-        // 成功解不受未使用生产者的覆盖缺口影响；失败解必须保留未知与已证实缺口的区别。
+        if (!inspection.supportsSearchWithoutExtraEvidence()) return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
+        if (result == null) return FrozenPlanAssessment.SEARCH_UNAVAILABLE;
+        // 失败时区分覆盖缺口与探测预算耗尽。
         if (coverage.status() == PurePlanningCoverage.Status.GAP) {
-            return typed(RouteReason.UNPROJECTED_DEPENDENCY);
+            return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
         }
         if (coverage.status() == PurePlanningCoverage.Status.UNCERTAIN) {
-            return typed(RouteReason.COVERAGE_UNCERTAIN);
+            return FrozenPlanAssessment.COVERAGE_UNCERTAIN;
         }
-        if (shouldRetryTypedPlanning(result, snapshot.bindingBlockedOutputIds())) {
-            return typed(RouteReason.BINDING_BLOCKED_DEPENDENCY);
+        if (isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
+            return FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
         }
         if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
-            return new RouteDecision(PlannerAction.REPORT_FAILURE, RouteReason.BUDGET_EXHAUSTED);
+            return FrozenPlanAssessment.BUDGET_EXHAUSTED;
         }
-        return new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PROVEN_INFEASIBLE);
+        return FrozenPlanAssessment.PROVEN_INFEASIBLE;
     }
 
-    /** 已签收的终端只接受冻结图结果；未知不当作缺料，也不转旧轨。 */
-    static RouteDecision frozenTargetRoute(PureRecipePlanner.Result result) {
+    static FrozenPlanAssessment assessSearchResult(PureRecipePlanner.Result result) {
         return switch (result.feasibility()) {
-            case FEASIBLE -> new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS);
-            case INFEASIBLE -> new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PROVEN_INFEASIBLE);
-            case UNKNOWN -> new RouteDecision(PlannerAction.REPORT_FAILURE, RouteReason.BUDGET_EXHAUSTED);
+            case FEASIBLE -> FrozenPlanAssessment.FEASIBLE;
+            case INFEASIBLE -> FrozenPlanAssessment.PROVEN_INFEASIBLE;
+            case UNKNOWN -> FrozenPlanAssessment.BUDGET_EXHAUSTED;
         };
-    }
-
-    private static RouteDecision typed(RouteReason reason) {
-        return new RouteDecision(PlannerAction.RUN_TYPED, reason);
     }
 
     static boolean hasNbtMismatch(Map<IngredientKey, PlanResponse.Availability> materials,
@@ -223,7 +218,7 @@ public final class CraftPlanDecisionRules {
                 blockedOutputIds.contains(material.itemId())));
     }
 
-    static boolean shouldRetryTypedPlanning(
+    static boolean isBindingBlockedShortage(
             PureRecipePlanner.Result result,
             Set<ResourceLocation> blockedOutputIds) {
         return result != null

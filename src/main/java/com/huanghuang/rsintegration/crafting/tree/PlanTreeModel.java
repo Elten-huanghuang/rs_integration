@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
@@ -114,7 +113,7 @@ public final class PlanTreeModel {
 
     private static TreeLimits treeLimits() {
         // 兼容 1024 层依赖，另外为界面根、终端配方与原材料叶保留空间。
-        return new TreeLimits(RSIntegrationConfig.DEFAULT_CRAFTING_MAX_DEPTH + 4, 20_000);
+        return new TreeLimits(1028, 20_000);
     }
 
     private record TreeLimits(int maxDepth, int maxNodes) {}

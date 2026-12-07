@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.util.SharedText;
 import java.lang.reflect.Field;
@@ -113,9 +113,9 @@ public final class FaCraftPacket {
         if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
             Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, endpoint);
             List<String> missing = new ArrayList<>();
-            List<ResolutionStep> steps;
+            CraftPlanGraph prefix;
             try {
-                steps = CraftPlanningApplicationService.planImmediateMaterials(needed, available, level, missing);
+                prefix = CraftPlanningApplicationService.planImmediateMaterials(needed, available, level, missing);
             } catch (CraftingPlanningTimeoutException timeout) {
                 CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
                 return;
@@ -131,11 +131,11 @@ public final class FaCraftPacket {
                         CraftingText.formatMissingSummary(missing)));
                 return;
             }
-            if (!steps.isEmpty() && endpoint != null) {
+            if (!prefix.nodes().isEmpty()) {
                 int mainSlot = FaRitualHelper.getMainSlot();
                 ItemStack previousMain = FaRitualHelper.getForgeSlot(altar.forge(), mainSlot).copy();
-                CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", steps.size());
-                if (!CraftExecutionService.completeImmediateMaterials(player, steps, endpoint)) {
+                CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", prefix.nodes().size());
+                if (!CraftExecutionService.completeImmediateMaterials(player, prefix, endpoint)) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
                     return;
                 }
@@ -325,7 +325,7 @@ public final class FaCraftPacket {
         try (ExtractionLedger ledger = ExtractionLedger.external()) {
             ledger.setStorageEndpoint(endpoint);
             if (mainIng != null && !mainIng.isEmpty()) {
-                mainTemplate = MaterialAccess.reserveAvailable(player, altarDim, pos, mainIng, 1, ledger);
+                mainTemplate = MaterialAccess.ensureMaterialAvailable(player, altarDim, pos, mainIng, 1, ledger);
                 if (mainTemplate.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftingText.describeIngredient(mainIng)));
@@ -338,7 +338,7 @@ public final class FaCraftPacket {
                 Ingredient ing = (Ingredient) FaRitualHelper.invoke(ri, "ingredient");
                 int amt = inputAmounts[i];
                 if (ing == null) continue;
-                ItemStack t = MaterialAccess.reserveAvailable(player, altarDim, pos, ing, amt, ledger);
+                ItemStack t = MaterialAccess.ensureMaterialAvailable(player, altarDim, pos, ing, amt, ledger);
                 if (t.isEmpty()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                             CraftingText.describeIngredient(ing)));

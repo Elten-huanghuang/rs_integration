@@ -754,7 +754,6 @@
   "rsi.wr.error.insufficient_xp": "Not enough XP levels (have %s, need %s) — Arcane Iterator drains XP during craft",
   "rsi.wr.warn.insufficient_wissen_plan": "§eWissen may be insufficient (have %s, need %s)",
   "rsi.wr.warn.wissen_cost": "§7Requires %s Wissen energy",
-  "rsi.wr.info.iterator_leveling": "Arcane Iterator: enchanting level %s of %s…",
   "rsi.async.earth_heart.info.waiting": "Waiting for Heart of the Earth to be tainted...",
   "rsi.async.earth_heart.warn.cursed_ring_missing": "Ring of the Seven Curses is not equipped; Heart of the Earth will still be placed in your inventory for manual tainting.",
   "rsi.async.earth_heart.error.player_disconnected": "Player disconnected while the Earth Heart was in their inventory",

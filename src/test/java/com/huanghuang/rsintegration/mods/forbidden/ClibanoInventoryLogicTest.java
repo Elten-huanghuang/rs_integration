@@ -5,7 +5,8 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
@@ -51,7 +52,8 @@ class ClibanoInventoryLogicTest extends BootstrapTest {
         ResourceLocation ritualId = new ResourceLocation("rsi", "test");
         Object ritual = new Object();
         Object manager = new Object();
-        var steps = List.of(mock(ResolutionStep.class));
+        var prefix = mock(CraftPlanGraph.class);
+        when(prefix.nodes()).thenReturn(List.of(mock(CraftNode.class)));
         when(player.level()).thenReturn(level);
         when(level.dimension()).thenReturn(Level.OVERWORLD);
         when(level.hasChunkAt(pos)).thenReturn(true);
@@ -73,8 +75,8 @@ class ClibanoInventoryLogicTest extends BootstrapTest {
                     .thenReturn(Optional.of(endpoint));
             inventory.when(() -> MaterialSources.listAllAvailable(player, endpoint)).thenReturn(Map.of());
             planning.when(() -> CraftPlanningApplicationService.planImmediateMaterials(anyList(), anyMap(),
-                    eq(level), anyList())).thenReturn(steps);
-            execution.when(() -> CraftExecutionService.completeImmediateMaterials(player, steps, endpoint))
+                    eq(level), anyList())).thenReturn(prefix);
+            execution.when(() -> CraftExecutionService.completeImmediateMaterials(player, prefix, endpoint))
                     .thenAnswer(call -> {
                         when(level.getBlockEntity(pos)).thenReturn(null);
                         return true;
@@ -82,7 +84,7 @@ class ClibanoInventoryLogicTest extends BootstrapTest {
 
             FaCraftPacket.tryCraft(player, ritualId, null, pos);
 
-            execution.verify(() -> CraftExecutionService.completeImmediateMaterials(player, steps, endpoint));
+            execution.verify(() -> CraftExecutionService.completeImmediateMaterials(player, prefix, endpoint));
             chat.verify(() -> CraftChatNotifier.sendError(player, Component.translatable("rsi.fa.error.forge_not_found")));
             rituals.verify(() -> FaRitualHelper.findPedestals(pos, level), never());
         } finally {

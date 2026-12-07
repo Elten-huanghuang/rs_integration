@@ -358,119 +358,6 @@ public final class ExtractionLedger implements AutoCloseable {
         return new BatchAvailability(available, true, "success");
     }
 
-    /**
-     * 按 Ingredient 的真实匹配语义统计批量材料。
-     *
-     * <p>普通物品配方不能只用无 NBT 的模板做精确计数；库存中带运行时 NBT 的
-     * 同类物品仍然可能被原生 Ingredient 接受。</p>
-     */
-    BatchMatch inspectBatchMatching(@Nonnull Ingredient ingredient,
-                                    @Nonnull ServerPlayer player) {
-        requireState(State.IDLE, State.RESERVING);
-        if (ingredient.isEmpty()) return new BatchMatch(true, List.of(), "empty ingredient");
-
-        if (materialAccount != null) {
-            if (!canUseAccount(player, null)) return new BatchMatch(false, List.of(), "任务材料来源不符或不可用");
-            List<BatchStock> available = new ArrayList<>();
-            materialAccount.available(player).forEach((key, amount) -> {
-                ItemStack template = key.toStack();
-                if (amount > 0L && IngredientMatcher.test(ingredient, template)) {
-                    available.add(new BatchStock(template, amount));
-                }
-            });
-            return new BatchMatch(materialAccount.usable(), List.copyOf(available), "task account");
-        }
-        Map<StackKey, ItemStack> matches = new LinkedHashMap<>();
-        Map<StackKey, Long> counts = new LinkedHashMap<>();
-        collectMatchingInventory(selectedMainInventory(player), ingredient, matches, counts);
-        collectMatchingInventory(selectedOffhand(player), ingredient, matches, counts);
-        try {
-            for (IItemHandler backpack : selectedBackpackInventories(player)) {
-                for (int slot = 0; slot < backpack.getSlots(); slot++) {
-                    collectMatchingStack(backpack.getStackInSlot(slot), ingredient, matches, counts);
-                }
-            }
-        } catch (RuntimeException exception) {
-            LOGGER.debug(fmt("Backpack material probe failed for batch inspection"), exception);
-        }
-
-        if (storageEndpoint != null) {
-            StorageSnapshotResult snapshot = reservationSnapshotResult(storageEndpoint, player);
-            if (!snapshot.successful()) {
-                return new BatchMatch(false, List.of(),
-                        snapshot.status() + "/" + snapshot.diagnosticCode());
-            }
-            StorageSnapshot loaded = snapshot.snapshot().orElseThrow();
-            for (StoredItem stored : loaded.match(ingredient).items()) {
-                collectMatchingStored(stored, ingredient, matches, counts);
-            }
-        }
-
-        List<BatchStock> available = new ArrayList<>();
-        counts.forEach((key, count) -> {
-            long remaining = Math.max(0L, count - pendingInv.getOrDefault(key, 0L));
-            if (remaining <= 0L) return;
-            available.add(new BatchStock(matches.get(key), remaining));
-        });
-        return new BatchMatch(true, List.copyOf(available), "success");
-    }
-
-    private static void collectMatchingInventory(
-            Iterable<ItemStack> stacks, Ingredient ingredient,
-            Map<StackKey, ItemStack> matches,
-            Map<StackKey, Long> counts) {
-        for (ItemStack stack : stacks) {
-            collectMatchingStack(stack, ingredient, matches, counts);
-        }
-    }
-
-    private static void collectMatchingStack(
-            ItemStack stack, Ingredient ingredient,
-            Map<StackKey, ItemStack> matches,
-            Map<StackKey, Long> counts) {
-        collectMatchingStack(stack, ingredient, matches, counts, 0L);
-    }
-
-    private static void collectMatchingStack(
-            ItemStack stack, Ingredient ingredient,
-            Map<StackKey, ItemStack> matches,
-            Map<StackKey, Long> counts, long alreadyPending) {
-        if (stack == null || stack.isEmpty()) return;
-        boolean accepted;
-        try {
-            accepted = IngredientMatcher.test(ingredient, stack);
-        } catch (RuntimeException | LinkageError ignored) {
-            return;
-        }
-        if (!accepted) return;
-        long amount = Math.max(0L, stack.getCount() - alreadyPending);
-        if (amount <= 0L) return;
-        StackKey key = StackKey.of(stack, true);
-        matches.putIfAbsent(key, stack.copyWithCount(1));
-        counts.merge(key, amount, ExtractionLedger::saturatedAdd);
-    }
-
-    private void collectMatchingStored(
-            StoredItem stored, Ingredient ingredient,
-            Map<StackKey, ItemStack> matches,
-            Map<StackKey, Long> counts) {
-        ItemStack display = stored.stack();
-        if (display == null || display.isEmpty()) return;
-        boolean accepted;
-        try {
-            accepted = IngredientMatcher.test(ingredient, display);
-        } catch (RuntimeException | LinkageError ignored) {
-            return;
-        }
-        if (!accepted) return;
-        StackKey key = StackKey.of(display, true);
-        long amount = Math.max(0L, stored.amount()
-                - pendingNet.getOrDefault(key, 0L));
-        if (amount <= 0L) return;
-        matches.putIfAbsent(key, display.copyWithCount(1));
-        counts.merge(key, amount, ExtractionLedger::saturatedAdd);
-    }
-
     public long countAvailableExactForBatch(@Nonnull ItemStack template,
                                             @Nonnull ServerPlayer player) {
         return inspectBatchAvailability(template, player).available();
@@ -1458,12 +1345,6 @@ public final class ExtractionLedger implements AutoCloseable {
         clearReservationSnapshot();
     }
 
-    /** 刷新网络快照时保留已有预留，例如两次预留之间有合成产物入库。 */
-    public void invalidateNetworkSnapshot() {
-        endpointEntryCache.clear();
-        clearReservationSnapshot();
-    }
-
     public int size() { return entries.size(); }
     public boolean isCommitted() { return state == State.COMMITTED; }
     public State state() { return state; }
@@ -1649,24 +1530,6 @@ public final class ExtractionLedger implements AutoCloseable {
         public BatchAvailability {
             available = Math.max(0L, available);
             detail = detail == null ? "" : detail;
-        }
-    }
-
-    // ItemStack 只表示物品变体，库存总量可能超过单栈的整数上限。
-    record BatchStock(ItemStack template, long count) {}
-
-    record BatchMatch(boolean snapshotReadable, List<BatchStock> stocks, String detail) {
-        BatchMatch {
-            stocks = List.copyOf(stocks);
-            detail = detail == null ? "" : detail;
-        }
-
-        long available() {
-            long total = 0L;
-            for (BatchStock stock : stocks) {
-                total = saturatedAdd(total, stock.count());
-            }
-            return total;
         }
     }
 

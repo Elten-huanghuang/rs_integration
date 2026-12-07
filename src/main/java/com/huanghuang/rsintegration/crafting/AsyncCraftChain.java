@@ -129,7 +129,6 @@ import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 
-import static com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection.resolveEndpointCandidatesForCraft;
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.craftCompletedMessage;
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
@@ -277,6 +276,7 @@ public final class AsyncCraftChain {
     private final Map<OutputPortId, Long> publishedOutputQuantities = new HashMap<>();
     private final CraftProductionHistory productionHistory = new CraftProductionHistory();
     private boolean publishSuccessEvent = true;
+    private boolean immediateWorkbenchPrefix;
     private final Map<NodeId, String> graphFailureDetails = new HashMap<>();
     private final Map<NodeId, CraftFailureCode> graphFailureCodes = new HashMap<>();
     /** Prevents an unavailable machine/material from being rescanned every tick. */
@@ -342,7 +342,6 @@ public final class AsyncCraftChain {
         private final ResolutionStep step;
         private final NodeAdmissionCoordinator.Admission admission;
         private final ExtractionLedger nodeLedger;
-        private final ExtractionLedger executionLedger;
         private final OperationExecutionKernel.Session operation;
         private final List<ItemStack> inventory;
         private final CraftingCatalystState catalystState;
@@ -353,7 +352,6 @@ public final class AsyncCraftChain {
                 ResolutionStep step,
                 NodeAdmissionCoordinator.Admission admission,
                 ExtractionLedger nodeLedger,
-                ExtractionLedger executionLedger,
                 OperationExecutionKernel.Session operation,
                 List<ItemStack> inventory,
                 int remainingExecutions,
@@ -363,7 +361,6 @@ public final class AsyncCraftChain {
             this.step = step;
             this.admission = admission;
             this.nodeLedger = nodeLedger;
-            this.executionLedger = executionLedger;
             this.operation = operation;
             this.inventory = inventory;
             this.remainingExecutions = remainingExecutions;
@@ -842,8 +839,10 @@ public final class AsyncCraftChain {
                     this::isConcurrentGraphNode);
             long start = System.nanoTime();
             try {
-                sendStartedPacket(online);
-                sendProgressSnapshot(online, buildProgressSnapshot(false));
+                if (!immediateWorkbenchPrefix) {
+                    sendStartedPacket(online);
+                    sendProgressSnapshot(online, buildProgressSnapshot(false));
+                }
             } finally {
                 logSlowExecutionPhase("initial_progress", start);
             }
@@ -1000,9 +999,6 @@ public final class AsyncCraftChain {
         ExtractionLedger nodeLedger = materialAccess.newLedger();
         nodeLedger.setLogContext(ctx);
         if (storageEndpoint != null) nodeLedger.setStorageEndpoint(storageEndpoint);
-        ExtractionLedger executionLedger = materialAccess.newLedger();
-        executionLedger.setLogContext(ctx);
-        if (storageEndpoint != null) executionLedger.setStorageEndpoint(storageEndpoint);
         OperationExecutionKernel.Session operation = operationKernel.prepareLogical();
         MaterialBroker.Checkout checkout = graphMaterials.checkout(admission.materialToken());
         List<ItemStack> operationInventory = new ArrayList<>(checkout.producerStacks());
@@ -1012,7 +1008,6 @@ public final class AsyncCraftChain {
                 graphAdmissions.releaseMaterial(admission);
                 nodeLedger.rollback(online);
                 operation.close();
-                executionLedger.close();
                 retryGraphVanillaNode(nodeId, "initial materials unavailable", Reason.WAITING_MATERIALS);
                 return null;
             }
@@ -1023,7 +1018,6 @@ public final class AsyncCraftChain {
             if (nodeLedger.isCommitted()) refundCommitted(nodeLedger, online);
             else nodeLedger.rollback(online);
             operation.close();
-            executionLedger.close();
             String detail = nodeLedger.commitFailureDetail();
             if (detail.isEmpty()) detail = "材料提取未完成";
             if (nodeLedger.commitFailureStatus() == StorageOperationStatus.INVALID_REQUEST
@@ -1043,7 +1037,7 @@ public final class AsyncCraftChain {
         clearGraphRetry(nodeId);
         graphMonitorDiagnostics.remove(nodeId);
         return new GraphVanillaJob(nodeId, step, admission, nodeLedger,
-                executionLedger, operation, operationInventory, executions, graphNodes.get(nodeId).inputs());
+                operation, operationInventory, executions, graphNodes.get(nodeId).inputs());
     }
 
     /** 普通合成也使用统一退避与截止时间，暂时缺料时保留节点等待恢复。 */
@@ -1096,19 +1090,12 @@ public final class AsyncCraftChain {
             GraphVanillaJob job, int executions, ServerPlayer online) {
         ResolutionStep slice = job.step.withExecutions(executions);
         OperationExecutionKernel.StartAction run = () -> {
-            var result = executeVanillaStepsInlineDetailed(
-                    List.of(slice), online, job.inventory, job.executionLedger, false,
+            var result = executeWorkbenchNodeSlice(
+                    slice, online, job.inventory,
                     job.catalystState, isGraphTerminalNode(job.nodeId) ? slice.recipeId() : null);
-            if (result.status() != FlatCraftExecutor.Status.SUCCESS) {
-                graphFailureDetails.put(job.nodeId, result.detail());
-                graphFailureCodes.put(job.nodeId, result.failureCode());
-                return false;
-            }
-            if (commitLedger(job.executionLedger, online)) return true;
-            String detail = job.executionLedger.commitFailureDetail();
-            graphFailureDetails.put(job.nodeId, detail.isBlank()
-                    ? "vanilla material commit failed for " + slice.recipeId() : detail);
-            graphFailureCodes.put(job.nodeId, CraftFailureCode.MATERIAL_EXTRACTION_FAILED);
+            if (result.status() == FlatCraftExecutor.Status.SUCCESS) return true;
+            graphFailureDetails.put(job.nodeId, result.detail());
+            graphFailureCodes.put(job.nodeId, result.failureCode());
             return false;
         };
         return job.operation.startAttempted() ? run.start() : job.operation.tryStart(run);
@@ -1160,14 +1147,12 @@ public final class AsyncCraftChain {
             graphAdmissions.settleMaterial(job.admission);
         }
         if (job.nodeLedger.isCommitted()) job.nodeLedger.settleAllCommitted();
-        if (job.executionLedger.isCommitted()) job.executionLedger.settleAllCommitted();
     }
 
     private void closeGraphVanillaJob(GraphVanillaJob job) {
         graphVanillaJobs.remove(job.nodeId);
         job.operation.close();
         job.nodeLedger.close();
-        job.executionLedger.close();
     }
 
     private void logGraphNodeMappings(CraftPlanGraph plan) {
@@ -1224,11 +1209,12 @@ public final class AsyncCraftChain {
 
     enum RetryPreparation { READY, PLANNING, WAITING_DEPENDENCIES, WAITING_MATERIALS, FAILED }
 
-    private static volatile SupplementalPlanningPort defaultSupplementalPlanning =
+    private static final SupplementalPlanningPort NO_SUPPLEMENTAL_PLANNING =
             (player, request, complete) -> {
                 complete.accept(SupplementalPlanningPort.Result.of(SupplementalPlanningPort.Status.UNSUPPORTED));
                 return () -> {};
             };
+    private static volatile SupplementalPlanningPort defaultSupplementalPlanning = NO_SUPPLEMENTAL_PLANNING;
     private SupplementalPlanningPort supplementalPlanning = defaultSupplementalPlanning;
 
     public static void installSupplementalPlanning(SupplementalPlanningPort port) {
@@ -3007,6 +2993,13 @@ public final class AsyncCraftChain {
     public boolean isAborted() { return state == State.ABORTED; }
     public State state() { return state; }
 
+    /** 同步备料由上层报告结果，不能发布独立任务或发起新的补料轮。 */
+    void configureImmediateWorkbenchPrefix() {
+        immediateWorkbenchPrefix = true;
+        suppressNativeSuccessEvent();
+        setSupplementalPlanning(NO_SUPPLEMENTAL_PLANNING);
+    }
+
     public void suppressNativeSuccessEvent() { publishSuccessEvent = false; }
     public String abortReason() { return abortReason; }
     @Nullable public TerminationCoordinator.Report terminationReport() { return terminationReport; }
@@ -3459,48 +3452,20 @@ public final class AsyncCraftChain {
         return waitingForVanillaBudget;
     }
 
-    private FlatCraftExecutor.ExecutionResult executeVanillaStepsInlineDetailed(
-            List<ResolutionStep> vanillaSteps,
-            ServerPlayer online, List<ItemStack> workingInventory,
-            ExtractionLedger executionLedger, boolean allowPhysicalFallback,
+    private FlatCraftExecutor.ExecutionResult executeWorkbenchNodeSlice(
+            ResolutionStep step, ServerPlayer online, List<ItemStack> workingInventory,
             @Nullable CraftingCatalystState catalystState, @Nullable ResourceLocation terminalRecipe) {
         ServerLevel overworld = server.overworld();
         if (overworld == null) {
             return FlatCraftExecutor.ExecutionResult.failure("overworld unavailable");
         }
-        return FlatCraftExecutor.executeDetailed(vanillaSteps, online, workingInventory,
-                executionLedger, allowPhysicalFallback,
+        return FlatCraftExecutor.executeDetailed(step, online, workingInventory,
                 new FlatCraftExecutor.Context(overworld, ctx, terminalRecipe, targetOutput,
                         new FlatCraftExecutor.Host() {
                             @Override
-                            public ItemStack reserve(ExtractionLedger ledger,
-                                                      Ingredient ingredient, int amount,
-                                                      ServerPlayer player) {
-                                return reserveIngredient(ledger, ingredient, amount, player);
-                            }
-
-                            @Override
-                            public void onMissing(Ingredient ingredient, ResourceLocation stepId,
-                                                   ExtractionLedger ledger,
-                                                   boolean allowPhysicalFallback) {
+                            public void onMissing(Ingredient ingredient, ResourceLocation stepId) {
                                 logMissingIngredient(ingredient, stepId);
                                 logVirtualInventory("at failure for step " + stepId);
-                                logLedgerState(ledger);
-                                if (allowPhysicalFallback) {
-                                    abort("Missing: " + describeIngredientSafe(ingredient),
-                                            Component.translatable("rsi.generic.error.missing_materials",
-                                                    nameIngredientSafe(ingredient)));
-                                }
-                            }
-
-                            @Override
-                            public void logVirtualInventory(String context) {
-                                AsyncCraftChain.this.logVirtualInventory(context);
-                            }
-
-                            @Override
-                            public void logLedgerState(ExtractionLedger ledger) {
-                                AsyncCraftChain.this.logLedgerState(ledger);
                             }
 
                             @Override
@@ -3510,7 +3475,7 @@ public final class AsyncCraftChain {
                         }, supplementalMaterialLocks, catalystState));
     }
 
-    //  multi-block step execution
+    // 多方块节点执行
 
     static int genericBatchLimit(IBatchDelegate delegate, int remainingOperations,
                                  int configuredLimit) {
@@ -3842,6 +3807,8 @@ public final class AsyncCraftChain {
                     }
                     recordFinalDelivery(vi, delivered);
                 }
+                // 终止可能发生在分批结算之间；已交付的堆叠不能再进入退款基线。
+                virtualInventory.set(finalSettlementCursor - 1, ItemStack.EMPTY);
             }
         }
 
@@ -3854,7 +3821,7 @@ public final class AsyncCraftChain {
         Diagnostics.record(Diagnostics.Category.CHAIN_STATE, "->OMPLETED steps=" + stepsCount());
         RSIntegrationMod.LOGGER.info(ctx.format("COMPLETED for player {}: {} steps"),
                 online.getName().getString(), stepsCount());
-        if (online != null) {
+        if (!immediateWorkbenchPrefix) {
             ItemStack completedOutput = displayTarget();
             CraftChatNotifier.sendSuccess(online, craftCompletedMessage(
                     completedOutput, totalExecutionsForNotification()));
@@ -3921,33 +3888,6 @@ public final class AsyncCraftChain {
     private void refundCommitted(ExtractionLedger target, @Nullable ServerPlayer player) {
         if (storageEndpoint != null) target.setStorageEndpoint(storageEndpoint);
         target.refundCommittedToEndpoint(storageEndpoint, player);
-    }
-
-    private ItemStack reserveIngredient(ExtractionLedger target, Ingredient ingredient,
-                                        int amount, ServerPlayer player) {
-        if (amount <= 0 || ingredient.isEmpty()) return ItemStack.EMPTY;
-        if (target.usesTaskAccount()) return target.reserve(ingredient, amount, storageEndpoint, player, null, null);
-        Map<String, CraftStorageEndpoint> candidates = new LinkedHashMap<>();
-        if (storageEndpoint != null) {
-            candidates.put(endpointKey(storageEndpoint), storageEndpoint);
-        }
-        for (CraftStorageEndpoint candidate :
-                resolveEndpointCandidatesForCraft(player, null, null)) {
-            candidates.putIfAbsent(endpointKey(candidate), candidate);
-        }
-        for (CraftStorageEndpoint candidate : candidates.values()) {
-            ItemStack stored = target.reserveFromEndpoint(ingredient, amount, candidate, player);
-            if (!stored.isEmpty()) return stored;
-        }
-        return target.reserveFromInventory(ingredient, amount, player);
-    }
-
-    private static String endpointKey(CraftStorageEndpoint endpoint) {
-        try {
-            return endpoint.session().reference().toString();
-        } catch (RuntimeException ignored) {
-            return "endpoint@" + System.identityHashCode(endpoint);
-        }
     }
 
     private ItemStack reserveExact(ExtractionLedger target, ItemStack template,
@@ -4321,6 +4261,7 @@ public final class AsyncCraftChain {
     }
 
     private void maybeSendProgress(ServerPlayer online, boolean terminal) {
+        if (immediateWorkbenchPrefix) return;
         if (terminal) {
             sendTerminalProgress(online);
             return;
@@ -4343,6 +4284,7 @@ public final class AsyncCraftChain {
     }
 
     private void sendTerminalProgress(ServerPlayer online) {
+        if (immediateWorkbenchPrefix) return;
         sendProgressSnapshot(online, buildProgressSnapshot(true));
     }
 
@@ -4471,15 +4413,4 @@ public final class AsyncCraftChain {
         RSIntegrationMod.LOGGER.debug(sb.toString());
     }
 
-    private void logLedgerState() {
-        logLedgerState(ledger);
-    }
-
-    private void logLedgerState(ExtractionLedger sourceLedger) {
-        if (!RSIntegrationMod.LOGGER.isDebugEnabled()) return;
-        RSIntegrationMod.LOGGER.debug(ctx.format("Ledger entries={} committed={}"),
-                sourceLedger.size(), sourceLedger.isCommitted());
-        RSIntegrationMod.LOGGER.debug(ctx.format("Network available (sample): {}"),
-                sourceLedger.describePending());
-    }
 }

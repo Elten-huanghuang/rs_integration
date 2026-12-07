@@ -100,7 +100,7 @@ final class FrozenMaterialPlanning {
         var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), captureBudget);
         if (player != null) {
             var bound = CraftPlanningApplicationService.scopedBindingAwareGraph(player, scoped, ROOT, false);
-            if (bound.requiresTypedPlanning()) throw new UnsupportedInput();
+            if (bound.hasUnfrozenInputs()) throw new UnsupportedInput();
             scoped = LockedRecipeProjection.freeze(player, bound.graph(), ROOT, true, locks);
         }
         var filtered = new HashMap<MaterialRef, List<RecipeNode>>();
@@ -195,7 +195,7 @@ final class FrozenMaterialPlanning {
                 reason = "已指定其他生产配方";
             } else {
                 var bound = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
-                reason = bound.requiresTypedPlanning() ? "上下文输入无法冻结"
+                reason = bound.hasUnfrozenInputs() ? "上下文输入无法冻结"
                         : !bound.graph().recipesById().containsKey(id) ? "当前执行上下文或机器绑定不可用" : "";
             }
             result.add(new CraftPlanningApplicationService.CandidateTrace(id, type, !reason.isEmpty(), reason));

@@ -73,9 +73,8 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
         for (var status : List.of(PureRecipePlanner.Status.SEARCH_LIMIT, PureRecipePlanner.Status.TIME_LIMIT)) {
             var result = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(),
                     List.of(), Map.of(), status, 0, 0, 0);
-            var route = CraftPlanDecisionRules.frozenTargetRoute(result);
-            assertEquals(CraftPlanDecisionRules.PlannerAction.REPORT_FAILURE, route.action());
-            assertEquals(CraftPlanDecisionRules.RouteReason.BUDGET_EXHAUSTED, route.reason());
+            assertEquals(CraftPlanDecisionRules.FrozenPlanAssessment.BUDGET_EXHAUSTED,
+                    CraftPlanDecisionRules.assessSearchResult(result));
             assertEquals("rsi.plan.failure.complexity_limit", CraftPlanDecisionRules.purePlanningFailureKey(result, Map.of()));
         }
     }
