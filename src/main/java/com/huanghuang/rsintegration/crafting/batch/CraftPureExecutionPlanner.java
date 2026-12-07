@@ -203,13 +203,20 @@ final class CraftPureExecutionPlanner {
 
     static CraftPlanningApplicationService.BindingAwareGraph captureSlotTarget(
             ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs, int repeatCount,
-            boolean inferMode, boolean allowDependencies, Map<String, ItemStack> locks) {
+            boolean inferMode, boolean allowDependencies, Map<String, ItemStack> locks,
+            @Nullable ItemStack selectedOutput) {
         var graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
         var indexed = graph.recipesById().get(recipe.getId());
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         if (indexed == null || handler == null) return new CraftPlanningApplicationService.BindingAwareGraph(
                 new ImmutableRecipeGraph(Map.of()), Set.of(), false);
         if (handler.requiresFrozenPlanningRoot(recipe)) {
+            if (selectedOutput != null && !selectedOutput.isEmpty()) {
+                var output = ImmutableRecipeGraphProjector.material(selectedOutput, true);
+                indexed = graph.recipesByOutput().getOrDefault(output, List.of()).stream()
+                        .filter(node -> node.recipeId().equals(recipe.getId())).findFirst()
+                        .orElseThrow(UnsupportedSlotInput::new);
+            }
             if (!allowDependencies) graph = new ImmutableRecipeGraph(Map.of());
             var selected = ImmutableRecipeGraphProjector.captureDynamicTarget(
                     graph, indexed, List.of(), new DynamicTargetRecipeProvider.CaptureBudget());
@@ -268,13 +275,14 @@ final class CraftPureExecutionPlanner {
             Map<String, String> forced, Map<ResourceLocation, ResourceLocation> overrides,
             Map<String, ItemStack> locks, PlanningPreferences preferences) {
         ItemStack output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
-        if (output.isEmpty() || target != null && !target.isEmpty() && !ItemStack.isSameItemSameTags(output, target)) {
+        output = CraftTerminalSteps.selectFrozenItemTarget(recipe, output, target);
+        if (output.isEmpty()) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
         queueSlotTarget(player, recipe, executions, inferMode,
                 CraftIngredientPlanMath.scaleTerminalIngredientSpecs(recipe, specs, output, executions),
-                dim, position, endpoint, reference, target, destination, machineMode, forced, overrides, locks, preferences);
+                dim, position, endpoint, reference, output, destination, machineMode, forced, overrides, locks, preferences);
     }
 
     /** 已签收的槽位使用冻结图，连同本次请求涉及的外部报价一起求解。 */
@@ -291,7 +299,7 @@ final class CraftPureExecutionPlanner {
         var locked = MaterialLocks.narrowScaledSpecs(recipeId, specs, locks);
         final CraftPlanningApplicationService.BindingAwareGraph binding;
         try {
-            binding = captureSlotTarget(player, recipe, locked, repeatCount, inferMode, allowDependencies, locks);
+            binding = captureSlotTarget(player, recipe, locked, repeatCount, inferMode, allowDependencies, locks, targetOutput);
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
             return true;

@@ -235,9 +235,6 @@ final class CraftExecutionRequestService {
                     : CraftTerminalSteps.composeEquivalentTerminalGraph(
                             cached.resolvedGraph(), terminalStep, recipeOutput,
                             player.serverLevel());
-            RSIntegrationMod.debug(
-                    "[RSI-Generic] Executing revalidated preview input graph for {} nodes={}",
-                    recipeId, completeGraph.nodes().size());
             CraftExecutionService.launchGraph(player, storageEndpoint, completeGraph,
                     recipeId, null, targetOutput, outputDestination,
                     machineSelectionMode, dim, pos, forcedRecipes, materialLocks,
@@ -259,7 +256,11 @@ final class CraftExecutionRequestService {
     static ItemStack resolveCachedRecipeOutput(
             Recipe<?> recipe, RegistryAccess access, @Nullable ItemStack targetOutput) {
         var provider = DynamicTargetRecipeProvider.find(recipe);
-        if (provider == null) return ModRecipeHandlers.tryGetResultItem(recipe, access);
+        if (provider == null) {
+            var output = ModRecipeHandlers.tryGetResultItem(recipe, access);
+            return CraftTerminalSteps.requiresFrozenRoot(recipe)
+                    ? CraftTerminalSteps.selectFrozenItemTarget(recipe, output, targetOutput) : output;
+        }
         var selection = provider.freeze(recipe, targetOutput);
         return selection == null ? ItemStack.EMPTY : selection.output();
     }
@@ -699,7 +700,6 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        // 预览指纹来自请求位置；自动选择的执行机器不能替换预览的校验上下文。
         var cachedPreview = CraftPlanningApplicationService.findValidatedExecutionPlan(
                 player, recipeId, forcedRecipes, repeatCount, targetOutput, modType,
                 dim, pos, executionStorageReference, materialLocks, confirmedPreviewRequestId, inferMode);
@@ -1189,7 +1189,7 @@ final class CraftExecutionRequestService {
                 "[RSI-ExecAvailAudit] recipe={} endpoint={} missing={} matchingKeys={}",
                 recipeId, reference, missing,
                 matching.isEmpty() ? "<none>" : matching);
-    }
+        }
 
     @Nullable
     static Map<StackKey, Long> refreshMissingAvailability(

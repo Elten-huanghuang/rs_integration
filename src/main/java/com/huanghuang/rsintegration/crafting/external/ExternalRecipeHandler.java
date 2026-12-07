@@ -328,13 +328,13 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
         if (!frozen.available()) return true; // 等待当前代际的冻结结果，不能改走同步求解。
         var view = frozen.view();
         var primary = ExternalRecipeProjection.primaryOutput(view);
-        // 物品主链目前可无损重放这一组声明；其他声明仍由原有执行契约承接。
+        // 已冻结的非递归材料仍是实际输入；求解器只允许从现有供给满足该端口。
         return view.flags().recursivePlanning() && !view.materials().isEmpty()
-                && view.materials().stream().allMatch(MaterialRequirement::recursive)
                 && view.fluids().isEmpty() && view.outputs().stream().allMatch(output ->
                         output.resource().kind() == IntegrationResourceKey.ResourceKind.ITEM)
                 && primary != null && primary.supportsDeterministicProjection() && !primary.dynamicIdentity()
-                && view.outputs().stream().noneMatch(output -> output != primary && output.targetProducing());
+                && view.outputs().stream().noneMatch(output -> output != primary && output.targetProducing()
+                        && (!output.supportsDeterministicProjection() || output.dynamicIdentity()));
     }
 
     @Override

@@ -142,6 +142,51 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
     }
 
     @Test
+    void freezesNonRecursiveMaterialAndIndependentGuaranteedTarget() {
+        var primary = view();
+        var input = primary.materials().get(0);
+        var direct = new MaterialRequirement(input.entryId(), input.ingredient(), input.amount(),
+                input.consumption(), input.inputGroup(), input.inputSlot(), false);
+        var bonus = new OutputDeclaration(id("bonus"), "output", IntegrationResourceKey.item(new ItemStack(Items.APPLE)),
+                OutputAmount.exactly(3L), OutputKind.SECONDARY, OutputProbability.guaranteed(), false, true, null);
+        var view = new RecipeView(primary.recipeId(), id("process"), List.of(direct), List.of(),
+                List.of(primary.outputs().get(0), bonus), new RecipeFlags(true, true, true, false, false, true, true));
+        var inspections = new AtomicInteger();
+        var server = mock(MinecraftServer.class);
+        when(server.isSameThread()).thenReturn(true);
+        var handler = new ExternalRecipeHandler(new RecipeIntegration<Recipe<?>>() {
+            @Override public ResourceLocation id() { return ExternalRecipeHandlerTest.id("frozen_bonus"); }
+            @Override public boolean supports(Recipe<?> recipe) { return true; }
+            @Override public RecipeInspectionResult inspect(RecipeContext context, Recipe<?> recipe) {
+                assertFalse(PlanningThreadContext.isBackgroundPlanningThread());
+                inspections.incrementAndGet();
+                return new RecipeInspectionResult(view, List.of());
+            }
+        }, ModType.EXTERNAL_INTEGRATION, 1, recipe -> true);
+        Recipe<?> recipe = mock(Recipe.class);
+        when(recipe.getId()).thenReturn(view.recipeId());
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
+            assertTrue(handler.requiresFrozenPlanningRoot(recipe));
+            var nodes = handler.projectImmutableRecipes(recipe);
+            var selected = nodes.stream().filter(node -> node.outputCount() == 3L).findFirst().orElseThrow();
+            var required = selected.inputs().get(0);
+            assertFalse(required.recursive());
+            var supply = new ImmutableRecipeGraph.RecipeNode(id("supply"), required.alternatives().get(0), 2L,
+                    List.of(new ImmutableRecipeGraph.IngredientRef(List.of(nodes.get(0).output()), 1)));
+            var graph = new ImmutableRecipeGraph(Map.of(selected.output(), List.of(selected),
+                    supply.output(), List.of(supply)));
+            var demand = List.of(new ImmutableRecipeGraph.IngredientRef(List.of(selected.output()), 3L));
+            assertFalse(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                    graph, Map.of(nodes.get(0).output(), 1), demand, 20)).feasible());
+            assertTrue(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                    graph, Map.of(supply.output(), 2), demand, 20)).feasible());
+            assertEquals(1, inspections.get());
+        }
+    }
+
+    @Test
     void declaredOutputsPreserveProbabilityAndQuantityRange() {
         IntegrationResourceKey input = new IntegrationResourceKey(
                 IntegrationResourceKey.ResourceKind.ITEM,

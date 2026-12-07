@@ -1355,6 +1355,10 @@ public final class CraftPlanningApplicationService {
         Map<ResourceLocation, ResourceLocation> effectiveOverrides =
                 forcedOverrides == null ? Map.of() : forcedOverrides;
         boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
+        if (frozenRoot && (targetOutput = CraftTerminalSteps.selectFrozenItemTarget(recipe, targetOutput, clickedOutput)).isEmpty()) {
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE));
+            return;
+        }
         boolean slotTarget = frozenRoot || CraftExecutionPolicy.hasBoundMachineSlots(recipe);
         Map<StackKey, Long> available;
         PlanningSnapshot planningSnapshot;
@@ -1391,7 +1395,7 @@ public final class CraftPlanningApplicationService {
                         : CraftPureExecutionPlanner.captureDynamicTarget(
                                 player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs);
                 var slotBinding = slotTarget ? CraftPureExecutionPlanner.captureSlotTarget(
-                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks) : null;
+                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput) : null;
                 var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(
                         player, recipe, recipeModType, CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available)) : null;
                 ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
@@ -1556,7 +1560,7 @@ public final class CraftPlanningApplicationService {
         ModRecipeHandler recursiveHandler = ModRecipeHandlers.claimFor(recipe).winner();
         List<ScaledIngredientSpec> recursiveRecipeSpecs = pureTerminal
                 ? CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available)
-                : directTerminalPlan && !maxCraftableProbe
+                : frozenRoot || directTerminalPlan && !maxCraftableProbe
                 || recursiveHandler == null
                 ? recipeSpecs
                 : recursiveHandler.getRecursiveScaledIngredients(recipe, recipeSpecs);
@@ -1693,12 +1697,6 @@ public final class CraftPlanningApplicationService {
                 demandTreeElapsed = System.nanoTime() - demandTreeStarted;
                 PerformanceMonitor.recordDemandTreeInspection(demandTreeElapsed);
             }
-        }
-        if (demandTreeElapsed >= 100_000_000L) {
-            RSIntegrationMod.LOGGER.warn(
-                    "[RSI-plan] Slow demand-tree inspection: recipe={} elapsedMs={} status={} nodes={} unresolved={}",
-                    recipeId, demandTreeElapsed / 1_000_000L, demandTree.status(),
-                    demandTree.visitedNodes(), demandTree.unresolved());
         }
         boolean projectedOverrides = effectiveOverrides.isEmpty()
                 || matchesRoutedSnapshot && routedPlan.forcedRecipesProjected();
