@@ -109,6 +109,7 @@ public final class GoetyRSModule implements IModIntegration {
 
     @Override
     public void registerRecipeHandler() {
+        GoetyDynamicRitualRecipe.registerTargets();
         CraftPrerequisiteChecks.SERVER.registerPreview((binding, steps) -> {
             var check = GoetyBatchDelegate.checkPlanPrerequisites(binding.player(), binding.recipe(),
                     binding.dimension(), binding.position());

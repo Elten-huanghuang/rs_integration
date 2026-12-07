@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import net.minecraft.resources.ResourceLocation;
+import javax.annotation.Nullable;
 import java.util.stream.Collectors;
 
 import java.util.LinkedHashMap;
@@ -18,16 +19,16 @@ import java.util.Set;
 public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                    Map<ResourceLocation, RecipeNode> recipesById,
                                    Map<ResourceLocation, Set<MaterialRef>> coProductsByItem,
-                                   boolean requestLocal) {
+                                   boolean requestLocal, List<RecipeNode> frozenVariants) {
     public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                 Map<ResourceLocation, RecipeNode> recipesById,
                                 Map<ResourceLocation, Set<MaterialRef>> coProductsByItem) {
-        this(recipesByOutput, recipesById, coProductsByItem, false);
+        this(recipesByOutput, recipesById, coProductsByItem, false, List.of());
     }
 
     public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                 Map<ResourceLocation, RecipeNode> recipesById, boolean requestLocal) {
-        this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput), requestLocal);
+        this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput), requestLocal, List.of());
     }
 
     public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
@@ -43,12 +44,22 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
         recipesByOutput = recipesByOutput.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
         recipesById = Map.copyOf(recipesById);
+        frozenVariants = List.copyOf(frozenVariants);
         coProductsByItem = coProductsByItem.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> Set.copyOf(entry.getValue())));
     }
 
+    public ImmutableRecipeGraph withFilteredOutputs(Map<MaterialRef, List<RecipeNode>> filtered) {
+        Map<ResourceLocation, RecipeNode> indexed = indexById(filtered);
+        recipesById.forEach((id, node) -> {
+            if (filtered.getOrDefault(node.output(), List.of()).contains(node)) indexed.put(id, node);
+        });
+        return new ImmutableRecipeGraph(filtered, indexed, indexCoProducts(filtered), requestLocal,
+                frozenVariants.stream().filter(node -> indexed.containsKey(node.recipeId())).toList());
+    }
+
     /** 仅作延后需求的静态筛选，不能用于检索可生产目标。 */
-    private static Map<ResourceLocation, Set<MaterialRef>> indexCoProducts(
+    static Map<ResourceLocation, Set<MaterialRef>> indexCoProducts(
             Map<MaterialRef, List<RecipeNode>> recipesByOutput) {
         Map<ResourceLocation, Set<MaterialRef>> indexed = new LinkedHashMap<>();
         for (List<RecipeNode> candidates : recipesByOutput.values()) {
@@ -184,7 +195,28 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
                              List<MagicResourceCost> magicCosts,
                              boolean hasFluidOutputs,
                              boolean dynamicIdentityTargetable,
-                             Map<MaterialRef, Long> guaranteedOutputs) {
+                             Map<MaterialRef, Long> guaranteedOutputs, boolean boundExecutionOutput) {
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId, ResourceLocation recipeTypeId,
+                          List<MagicResourceCost> magicCosts, boolean hasFluidOutputs,
+                          boolean dynamicIdentityTargetable, Map<MaterialRef, Long> guaranteedOutputs) {
+            this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId, magicCosts,
+                    hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false);
+        }
+
+        public RecipeNode withBoundExecutionOutput() {
+            if (output.runtimeNbt() || output.constrainedNbt()) {
+                throw new IllegalStateException("只有已知精确产物可绑定执行输出");
+            }
+            return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, true);
+        }
+
+        @Nullable
+        public MaterialRef executionOutput() {
+            return boundExecutionOutput ? output : null;
+        }
+
         public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
                           List<IngredientRef> inputs, String modTypeId,
                           ResourceLocation recipeTypeId, List<MagicResourceCost> magicCosts,
@@ -200,7 +232,7 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
             outputs.merge(selected, outputCount, Math::addExact);
             return new RecipeNode(recipeId, selected, outputs.get(selected), newInputs,
                     modTypeId, recipeTypeId, magicCosts, hasFluidOutputs,
-                    dynamicIdentityTargetable, outputs);
+                    dynamicIdentityTargetable, outputs, boundExecutionOutput);
         }
 
         public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,

@@ -1381,9 +1381,11 @@ public final class PureRecipePlanner {
                 produced.put(completed.output(), afterProduction - completed.consumeCount());
                 produced.forEach(Search.this::setStock);
                 RecipeNode source = graph.recipesById().get(completed.recipeId());
-                MaterialRef demanded = source != null && ("smithing".equals(source.modTypeId())
-                        || completed.output().constrainedNbt()) && !completed.output().nbt().isEmpty()
-                        ? completed.output() : null;
+                MaterialRef demanded = completed.recipe().executionOutput();
+                if (demanded == null && source != null && ("smithing".equals(source.modTypeId())
+                        || completed.output().constrainedNbt()) && !completed.output().nbt().isEmpty()) {
+                    demanded = completed.output();
+                }
                 steps.add(new PlannedStep(completed.recipeId(), completed.batches(), demanded));
                 flow.add(new Production(completed.node(), completed.recipe(), completed.batches(),
                         completed.output(), demanded));
@@ -1597,7 +1599,8 @@ public final class PureRecipePlanner {
             for (Task task : pending) {
                 if (task instanceof CompleteRecipeTask completion) {
                     partial.add(new PlannedStep(completion.recipeId(), completion.batches(),
-                            completion.output().constrainedNbt() ? completion.output() : null));
+                            completion.output().constrainedNbt() ? completion.output()
+                                    : completion.recipe().executionOutput()));
                 }
             }
             bestFailureDepth = depth;
@@ -1892,10 +1895,7 @@ public final class PureRecipePlanner {
             ResourceLocation forced = ForcedRecipeGraphProjector
                     .forcedRecipeFor(wanted, forcedRecipes);
             if (forced == null) return preferSavedCandidate(wanted, candidates);
-            for (RecipeNode candidate : candidates) {
-                if (candidate.recipeId().equals(forced)) return List.of(candidate);
-            }
-            return List.of();
+            return candidates.stream().filter(candidate -> candidate.recipeId().equals(forced)).toList();
         }
 
         private List<RecipeNode> preferSavedCandidate(MaterialRef wanted,
@@ -2742,7 +2742,7 @@ public final class PureRecipePlanner {
                 steps.add(new PlannedStep(recipe.recipeId(), batches,
                         ("smithing".equals(recipe.modTypeId()) || recipe.output().constrainedNbt())
                                 && !recipe.output().nbt().isEmpty()
-                                ? recipe.output() : null));
+                                ? recipe.output() : recipe.executionOutput()));
                 for (var output : recipe.guaranteedOutputs().entrySet()) {
                     long surplus = output.getValue() > Long.MAX_VALUE / batches
                             ? Long.MAX_VALUE : output.getValue() * batches;
@@ -2795,7 +2795,7 @@ public final class PureRecipePlanner {
                 var children = new ArrayList<PreviewDemand>();
                 consumeAvailable(input.withCount(batches * input.count()), children);
                 int producer = steps.size();
-                steps.add(new PlannedStep(recipe.recipeId(), batches));
+                steps.add(new PlannedStep(recipe.recipeId(), batches, recipe.executionOutput()));
                 inputs.add(List.copyOf(children));
                 long produced = batches * recipe.outputCount();
                 long used = Math.min(remaining, produced);

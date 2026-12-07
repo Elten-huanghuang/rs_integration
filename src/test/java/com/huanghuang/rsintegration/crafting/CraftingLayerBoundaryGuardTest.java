@@ -135,7 +135,7 @@ class CraftingLayerBoundaryGuardTest {
             > batch/CraftExecutionRequestService.java
             arsnouveau.ArsDynamicApparatusRecipe crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
             crockpot.CrockPotRecipeHandler farmersdelight.FarmersDelightRecipeHandler
-            farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate goety.GoetyDynamicRitualRecipe
+            farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate
             goety.GoetyRecipeHandler historystages.HistoryStagesCompat
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
             > batch/CraftMachineBindingSupport.java
@@ -148,7 +148,7 @@ class CraftingLayerBoundaryGuardTest {
             crockpot.CrockPotRecipeHandler embers.EmbersPlanInfo embers.EreAlchemyDelegateMode
             farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
             farmingforblockheads.MarketRecipeWrapper forbidden.FaRitualWrapper
-            goety.GoetyDynamicRitualRecipe goety.GoetyInitialMaterials goety.GoetyRecipeHandler
+            goety.GoetyInitialMaterials goety.GoetyRecipeHandler
             historystages.HistoryStagesCompat immortalersdelight.EnchantalCoolerBatchDelegate
             slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler

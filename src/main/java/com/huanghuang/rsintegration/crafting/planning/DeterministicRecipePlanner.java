@@ -954,8 +954,9 @@ final class DeterministicRecipePlanner {
                     if (node.recipe.guaranteedOutputs().size() > 1) budget.tick();
                     remaining.merge(output.getKey(), Math.multiplyExact(output.getValue(), count), Math::addExact);
                 }
-                plan.add(new PlannedStep(node.recipe.recipeId(), count));
-                flow.add(new Production(node.id, node.recipe, count, node.material, null));
+                MaterialRef executionOutput = node.recipe.executionOutput();
+                plan.add(new PlannedStep(node.recipe.recipeId(), count, executionOutput));
+                flow.add(new Production(node.id, node.recipe, count, node.material, executionOutput));
             }
             for (int port = 0; port < roots.size(); port++) {
                 budget.tick();

@@ -97,6 +97,15 @@ public final class CraftPlanDecisionRules {
         return new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PROVEN_INFEASIBLE);
     }
 
+    /** 已签收的动态目标只接受冻结图结果；未知不当作缺料，也不转旧轨。 */
+    static RouteDecision dynamicTargetRoute(PureRecipePlanner.Result result) {
+        return switch (result.feasibility()) {
+            case FEASIBLE -> new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS);
+            case INFEASIBLE -> new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PROVEN_INFEASIBLE);
+            case UNKNOWN -> new RouteDecision(PlannerAction.REPORT_FAILURE, RouteReason.BUDGET_EXHAUSTED);
+        };
+    }
+
     private static RouteDecision typed(RouteReason reason) {
         return new RouteDecision(PlannerAction.RUN_TYPED, reason);
     }

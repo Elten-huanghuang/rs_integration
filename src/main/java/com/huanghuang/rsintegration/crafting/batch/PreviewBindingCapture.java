@@ -66,6 +66,7 @@ final class PreviewBindingCapture {
 
     BindingAwareGraph result() {
         if (output != null || outputs.hasNext()) throw new IllegalStateException("配方绑定采集尚未完成");
-        return new BindingAwareGraph(changed ? new ImmutableRecipeGraph(filtered) : graph, Set.copyOf(blocked));
+        if (!changed) return new BindingAwareGraph(graph, Set.copyOf(blocked));
+        return new BindingAwareGraph(graph.withFilteredOutputs(filtered), Set.copyOf(blocked));
     }
 }

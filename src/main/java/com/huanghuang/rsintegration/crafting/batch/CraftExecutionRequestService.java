@@ -40,7 +40,8 @@ import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.goety.GoetyBatchDelegate;
-import com.huanghuang.rsintegration.mods.goety.GoetyDynamicRitualRecipe;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
@@ -182,7 +183,7 @@ final class CraftExecutionRequestService {
             OutputDestination outputDestination, MachineSelectionMode machineSelectionMode,
             @Nullable CraftStorageEndpoint storageEndpoint,
             PlanCache.Entry cached, Map<String, ItemStack> materialLocks, long confirmedPreviewRequestId,
-            @Nullable Runnable refreshQuote) {
+            @Nullable Runnable refreshQuote, @Nullable DynamicTargetRecipeProvider.Target dynamicTarget) {
         ModType terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
@@ -194,9 +195,10 @@ final class CraftExecutionRequestService {
         }
         // 回传物品只用于确认身份；显示同步字段不能覆盖服务端计划的产物 NBT 或能力。
         targetOutput = CraftConfirmationTarget.executionTarget(cached.plan()).copy();
-        ItemStack recipeOutput = resolveCachedRecipeOutput(
-                recipe, player.serverLevel().registryAccess(), targetOutput);
-        if (recipeOutput.isEmpty()) {
+        ItemStack recipeOutput = dynamicTarget == null ? resolveCachedRecipeOutput(
+                recipe, player.serverLevel().registryAccess(), targetOutput) : dynamicTarget.output();
+        if (recipeOutput.isEmpty() || dynamicTarget != null
+                && !ItemStack.isSameItemSameTags(recipeOutput, targetOutput)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.plan.failure.planning_cancelled"));
             return true;
         }
@@ -205,10 +207,14 @@ final class CraftExecutionRequestService {
                 ? CraftTerminalSteps.genericTerminalStep(recipeId, repeatCount)
                 : CraftTerminalSteps.backgroundPhysicalTerminalStep(
                         recipeId, terminalType, inferMode, repeatCount);
-        recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(recipe, recipeOutput, targetOutput);
+        if (dynamicTarget == null) {
+            recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(recipe, recipeOutput, targetOutput);
+        }
         try {
             CraftPlanGraph completeGraph = cached.terminalEmbedded()
                     ? cached.resolvedGraph()
+                    : dynamicTarget != null
+                    ? CraftTerminalSteps.composeBoundTerminal(cached.resolvedGraph(), terminalStep, recipeOutput, recipe)
                     : CraftTerminalSteps.composeEquivalentTerminalGraph(
                             cached.resolvedGraph(), terminalStep, recipeOutput,
                             player.serverLevel());
@@ -232,11 +238,37 @@ final class CraftExecutionRequestService {
 
     static ItemStack resolveCachedRecipeOutput(
             Recipe<?> recipe, RegistryAccess access, @Nullable ItemStack targetOutput) {
-        ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(recipe, access);
-        if (GoetyDynamicRitualRecipe.isSupported(recipe)) {
-            recipeOutput = GoetyDynamicRitualRecipe.validatedOutput(recipe, targetOutput);
+        var provider = DynamicTargetRecipeProvider.find(recipe);
+        if (provider == null) return ModRecipeHandlers.tryGetResultItem(recipe, access);
+        var selection = provider.freeze(recipe, targetOutput);
+        return selection == null ? ItemStack.EMPTY : selection.output();
+    }
+
+    private static void queueDynamicTarget(
+            ServerPlayer player, Recipe<?> recipe, @Nullable ModType modType,
+            DynamicTargetRecipeProvider.Target target, int repeatCount, boolean inferMode, boolean preparation,
+            @Nullable ResourceLocation dim, @Nullable BlockPos pos, @Nullable CraftStorageEndpoint endpoint,
+            @Nullable StorageReference reference, OutputDestination destination, MachineSelectionMode machineMode,
+            Map<String, String> forced, @Nullable Map<ResourceLocation, ResourceLocation> overrides,
+            Map<String, ItemStack> locks, PlanningPreferences preferences) {
+        if (preparation && !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.auto_craft_disabled");
+            return;
         }
-        return recipeOutput;
+        if (preparation && endpoint == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.network_unavailable");
+            return;
+        }
+        if (modType == null || !CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, modType)) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.no_bound_machine");
+            return;
+        }
+        var specs = MaterialLocks.narrowScaledSpecs(recipe.getId(),
+                CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
+                        recipe, target.terminalInputs(), target.output(), repeatCount), locks);
+        CraftPureExecutionPlanner.queueDynamicTarget(player, recipe, target, modType.id(), repeatCount,
+                inferMode, specs, preparation, dim, pos, endpoint, reference, destination, machineMode,
+                forced, overrides == null ? Map.of() : overrides, locks, preferences);
     }
 
     private static boolean tryPrepareIntermediateMaterials(
@@ -438,7 +470,18 @@ final class CraftExecutionRequestService {
         }
 
         boolean arsDynamic = ArsDynamicApparatusRecipe.isSupported(recipe);
-        boolean goetyDynamic = GoetyDynamicRitualRecipe.isSupported(recipe);
+        var dynamicProvider = DynamicTargetRecipeProvider.find(recipe);
+        final DynamicTargetRecipeProvider.Target dynamicTarget;
+        try {
+            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput);
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        }
+        if (dynamicProvider != null && dynamicTarget == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
+        }
         List<IngredientSpec> specs;
         if (arsDynamic) {
             ItemStack validated = ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput);
@@ -447,13 +490,8 @@ final class CraftExecutionRequestService {
                 CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
                 return;
             }
-        } else if (goetyDynamic) {
-            ItemStack validated = GoetyDynamicRitualRecipe.validatedOutput(recipe, targetOutput);
-            specs = GoetyDynamicRitualRecipe.buildMaterials(recipe, targetOutput);
-            if (validated.isEmpty() || specs.isEmpty()) {
-                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                return;
-            }
+        } else if (dynamicTarget != null) {
+            specs = dynamicTarget.terminalInputs();
         } else {
             specs = RecipeIngredients.extractIngredientSpecs(recipe);
             specs = RecipeIngredients.applyPlanningIngredientContext(recipe, player, specs, inferMode);
@@ -552,7 +590,6 @@ final class CraftExecutionRequestService {
         // backend reference.  Execution may arrive with a legacy/null packet
         // reference, so validate against the endpoint actually selected above
         // or the cache will be rejected on every confirmation.
-        final StorageReference executionStorageReference = selectedStorageReference;
 
         // Auto-select a bound machine for mod recipes when dim/pos are not
         // explicitly provided (e.g. triggered from RS terminal instead of
@@ -603,6 +640,16 @@ final class CraftExecutionRequestService {
                 }
                 break;
             }
+        }
+
+        final StorageReference executionStorageReference = dynamicTarget != null && storageEndpoint != null
+                ? storageEndpoint.session().reference() : selectedStorageReference;
+
+        if (dynamicTarget != null && partialPreparation) {
+            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, true,
+                    dim, pos, storageEndpoint, executionStorageReference, outputDestination,
+                    machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+            return;
         }
 
         // Explicit preparation mode is deliberately handled before every
@@ -657,7 +704,14 @@ final class CraftExecutionRequestService {
                 && tryExecuteCachedCraftingPlan(player, recipe, recipeId, forcedRecipes,
                 dim, pos, repeatCount, inferMode, baseItem, targetOutput,
                 outputDestination, machineSelectionMode, storageEndpoint,
-                cachedPreview.entry(), materialLocks, confirmedPreviewRequestId, refreshQuote)) {
+                cachedPreview.entry(), materialLocks, confirmedPreviewRequestId, refreshQuote, dynamicTarget)) {
+            return;
+        }
+
+        if (dynamicTarget != null) {
+            queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, false,
+                    dim, pos, storageEndpoint, executionStorageReference, outputDestination,
+                    machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
         }
 
@@ -682,10 +736,7 @@ final class CraftExecutionRequestService {
                 // material allocation.
                 ItemStack recipeOutput = arsDynamic
                         ? ArsDynamicApparatusRecipe.validatedOutput(recipe, targetOutput)
-                        : goetyDynamic
-                                ? GoetyDynamicRitualRecipe.validatedOutput(recipe, targetOutput)
-                                : ModRecipeHandlers.tryGetResultItem(
-                                        recipe, player.serverLevel().registryAccess());
+                        : ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
                 recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(modType, recipeOutput);
                 // Physical machine recipes used to ignore the preview DAG and
                 // always re-enter the bounded server-thread resolver. Reuse

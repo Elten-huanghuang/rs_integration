@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
+import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
@@ -77,6 +78,16 @@ public final class CraftTerminalSteps {
                 && missing != null && missing.isEmpty()
                 && ((flatSteps != null && !flatSteps.isEmpty())
                 || !inputGraph.rootDemands().isEmpty());
+    }
+
+    static CraftPlanGraph composeBoundTerminal(CraftPlanGraph input, ResolutionStep terminal,
+                                               ItemStack output, Recipe<?> recipe) {
+        var bound = new ResolutionStep(terminal.recipeId(), terminal.modType(), terminal.recipeTypeId(),
+                terminal.alternativeIds(), terminal.alternativeModTypes(), terminal.inferMode(),
+                terminal.executions(), null, output, null, MagicResourceCostCatalog.costsFor(recipe));
+        return TerminalGraphComposer.compose(input, bound,
+                List.of(TerminalGraphComposer.TerminalOutput.item(
+                        MaterialKey.of(output), output.getCount(), OutputKind.PRIMARY)));
     }
 
     public static CraftPlanGraph composeEquivalentTerminalGraph(

@@ -415,10 +415,32 @@ public final class ImmutableRecipeGraphProjector {
                 graph, targetRecipeId, captureInputs));
     }
 
+    /** 冻结候选仅用于确定采集范围，具体可达状态由后台展开。 */
+    public static ImmutableRecipeGraph captureDynamicTarget(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants) {
+        return captureDynamicTarget(graph, root, variants, new DynamicTargetRecipeProvider.CaptureBudget());
+    }
+
+    public static ImmutableRecipeGraph captureDynamicTarget(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget) {
+        PlanningThreadContext.requireMainThread("动态目标投影");
+        return PlanningLookupCache.run(() -> restrictToDependencies(
+                graph, root.recipeId(), null, root, variants, budget::checkpoint));
+    }
+
     private static ImmutableRecipeGraph restrictToDependenciesUncached(
             ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
-        RecipeNode target = graph.recipesById().get(targetRecipeId);
+        return restrictToDependencies(graph, targetRecipeId, captureInputs, null, List.of(),
+                PlanningThreadContext::throwIfCancelled);
+    }
+
+    private static ImmutableRecipeGraph restrictToDependencies(
+            ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
+            @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
+            @Nullable RecipeNode dynamicRoot, List<RecipeNode> variants, Runnable checkpoint) {
+        RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetRecipeId) : dynamicRoot;
         if (target == null) return graph;
 
         Map<ResourceLocation, List<IngredientRef>> replacements = new HashMap<>();
@@ -426,23 +448,27 @@ public final class ImmutableRecipeGraphProjector {
         Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
         ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
         visitedRecipes.add(target.recipeId());
-        for (IngredientRef input : captureInputs(target, captureInputs, replacements)) {
+        List<IngredientRef> targetInputs = new ArrayList<>(captureInputs(target, captureInputs, replacements));
+        for (RecipeNode variant : variants) targetInputs.addAll(variant.inputs());
+        for (IngredientRef input : targetInputs) {
             for (MaterialRef alternative : input.alternatives()) {
+                if (dynamicRoot != null) checkpoint.run();
                 ResourceLookup key = ResourceLookup.of(alternative);
                 if (neededResources.add(key)) pendingResources.addLast(key);
             }
         }
 
         while (!pendingResources.isEmpty()) {
-            PlanningThreadContext.throwIfCancelled();
+            checkpoint.run();
             ResourceLookup resource = pendingResources.removeFirst();
             for (RecipeNode producer : PlanningLookupCache.producers(
-                    graph, resource.id())) {
+                    graph, resource.id(), checkpoint)) {
                 if (producer.output().kind() != resource.kind()
                         || !producer.output().resourceId().equals(resource.id())
                         || !visitedRecipes.add(producer.recipeId())) continue;
                 for (IngredientRef input : captureInputs(producer, captureInputs, replacements)) {
                     for (MaterialRef alternative : input.alternatives()) {
+                        if (dynamicRoot != null) checkpoint.run();
                         ResourceLookup key = ResourceLookup.of(alternative);
                         if (neededResources.add(key)) {
                             pendingResources.addLast(key);
@@ -452,23 +478,27 @@ public final class ImmutableRecipeGraphProjector {
             }
         }
 
-        if (visitedRecipes.size() == graph.recipesById().size() && replacements.isEmpty()) return graph;
+        if (dynamicRoot == null && visitedRecipes.size() == graph.recipesById().size()
+                && replacements.isEmpty()) return graph;
 
         // 只检查命中配方的输出桶；同 ID 的 NBT/动态变体也必须完整保留。
         Set<MaterialRef> selectedOutputs = new LinkedHashSet<>();
         Map<ResourceLocation, RecipeNode> selectedById = new LinkedHashMap<>();
         for (ResourceLocation recipeId : visitedRecipes) {
-            PlanningThreadContext.throwIfCancelled();
+            checkpoint.run();
+            if (dynamicRoot != null && recipeId.equals(targetRecipeId)) continue;
             selectedOutputs.addAll(PlanningLookupCache.recipeOutputs(graph, recipeId));
             RecipeNode canonical = graph.recipesById().get(recipeId);
             if (canonical != null) selectedById.put(recipeId, replaceInputs(canonical, replacements));
         }
         Map<MaterialRef, List<RecipeNode>> projected = new LinkedHashMap<>();
         for (MaterialRef output : selectedOutputs) {
-            PlanningThreadContext.throwIfCancelled();
+            checkpoint.run();
             List<RecipeNode> selected = new ArrayList<>();
             for (RecipeNode recipe : graph.recipesByOutput().getOrDefault(output, List.of())) {
-                if (visitedRecipes.contains(recipe.recipeId())) {
+                if (dynamicRoot != null) checkpoint.run();
+                if (visitedRecipes.contains(recipe.recipeId())
+                        && (dynamicRoot == null || !targetRecipeId.equals(recipe.recipeId()))) {
                     RecipeNode contextual = replaceInputs(recipe, replacements);
                     selected.add(contextual);
                     selectedById.putIfAbsent(recipe.recipeId(), contextual);
@@ -476,7 +506,17 @@ public final class ImmutableRecipeGraphProjector {
             }
             if (!selected.isEmpty()) projected.put(output, selected);
         }
-        return new ImmutableRecipeGraph(projected, selectedById);
+        if (dynamicRoot != null) {
+            List<RecipeNode> withRoot = new ArrayList<>(projected.getOrDefault(dynamicRoot.output(), List.of()));
+            withRoot.add(dynamicRoot);
+            projected.put(dynamicRoot.output(), withRoot);
+            selectedById.put(targetRecipeId, dynamicRoot);
+        }
+        var result = new ImmutableRecipeGraph(projected, selectedById, ImmutableRecipeGraph.indexCoProducts(projected),
+                dynamicRoot != null || graph.requestLocal(),
+                dynamicRoot == null ? graph.frozenVariants() : variants);
+        if (dynamicRoot != null) checkpoint.run();
+        return result;
     }
 
     private static List<IngredientRef> captureInputs(
@@ -537,7 +577,7 @@ public final class ImmutableRecipeGraphProjector {
             }
             projected.put(entry.getKey(), recipes == null ? entry.getValue() : recipes);
         }
-        return changed ? new ImmutableRecipeGraph(projected, indexed) : graph;
+        return changed ? new ImmutableRecipeGraph(projected, indexed, graph.requestLocal()) : graph;
     }
 
     static IngredientRef bindIngredient(IngredientRef ingredient,

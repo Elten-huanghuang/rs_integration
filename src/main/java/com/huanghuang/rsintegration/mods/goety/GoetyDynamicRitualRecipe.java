@@ -2,7 +2,11 @@ package com.huanghuang.rsintegration.mods.goety;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.reflection.probes.GoetyReflection;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.EnchantedBookItem;
@@ -20,13 +24,50 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Resolves Goety enchant rituals whose JSON only declares a generic book.
- * Goety applies one level to the centre item at runtime, so the concrete
- * clicked output determines the exact NBT-bearing centre input.
- */
+/** Goety 附魔仪式的 JSON 只声明书，实际产物等级由中心物品决定。 */
 public final class GoetyDynamicRitualRecipe {
     private GoetyDynamicRitualRecipe() {}
+
+    static void registerTargets() {
+        DynamicTargetRecipeProvider.register(GoetyDynamicRitualRecipe::isSupported,
+                GoetyDynamicRitualRecipe::freezeTarget);
+    }
+
+    @Nullable
+    private static DynamicTargetRecipeProvider.Target freezeTarget(Recipe<?> recipe, @Nullable ItemStack requested) {
+        ItemStack target = validatedOutput(recipe, requested);
+        if (target.isEmpty()) return null;
+        List<IngredientSpec> terminalInputs = buildMaterials(recipe, target);
+        List<RecipeNode> candidates = freezePredecessors(recipe, target);
+        return terminalInputs.isEmpty() || candidates == null ? null
+                : new DynamicTargetRecipeProvider.Target(target, terminalInputs, candidates);
+    }
+
+    @Nullable
+    private static List<RecipeNode> freezePredecessors(Recipe<?> recipe, ItemStack target) {
+        return freezePredecessors(recipe, enchantment(recipe), target);
+    }
+
+    @Nullable
+    static List<RecipeNode> freezePredecessors(Recipe<?> recipe, Enchantment enchantment, ItemStack target) {
+        int level = inferTargetLevel(enchantment, target);
+        // 避免异常的自定义附魔等级让主线程扫描无界；较大的合法目标走明确的预算诊断。
+        if (level > 64) throw new DynamicTargetRecipeProvider.FreezeLimit();
+        var type = recipe.getType() == null ? null : ForgeRegistries.RECIPE_TYPES.getKey(recipe.getType());
+        if (type == null) type = new ResourceLocation("goety", "ritual");
+        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
+        List<RecipeNode> nodes = new ArrayList<>();
+        for (int current = 1; current < level; current++) {
+            budget.checkpoint();
+            ItemStack output = buildOutput(enchantment, current);
+            List<IngredientSpec> inputs = materialsWithCentre(recipe, buildInput(enchantment, current, output));
+            RecipeNode node = ImmutableRecipeGraphProjector.projectRecipe(recipe, output, inputs, "goety", type);
+            if (node == null) return null;
+            nodes.add(node.withBoundExecutionOutput());
+        }
+        budget.checkpoint();
+        return List.copyOf(nodes);
+    }
 
     public static boolean isSupported(@Nullable Recipe<?> recipe) {
         if (recipe == null || !GoetyRecipeHandler.isRitualRecipe(recipe)) return false;
@@ -94,9 +135,7 @@ public final class GoetyDynamicRitualRecipe {
         if (level == 0) return ItemStack.EMPTY;
         ItemStack canonical = buildOutput(recipe, level);
         if (requestedOutput == null || requestedOutput.isEmpty()) return canonical;
-        // The packet is client supplied. Only accept one of Goety JEI's canonical
-        // level outputs, otherwise forged name/lore/extra-enchantment NBT could be
-        // mistaken for a result the ritual can guarantee.
+        // 只接受仪式可保证的标准产物；客户端附加的名称、描述或附魔不能参与兑现。
         return ItemStack.isSameItemSameTags(canonical, requestedOutput)
                 ? canonical : ItemStack.EMPTY;
     }
@@ -124,6 +163,10 @@ public final class GoetyDynamicRitualRecipe {
         if (!isSupported(recipe)) return List.of();
         int level = inferTargetLevel(recipe, requestedOutput);
         ItemStack centre = buildInput(recipe, level, requestedOutput);
+        return materialsWithCentre(recipe, centre);
+    }
+
+    private static List<IngredientSpec> materialsWithCentre(Recipe<?> recipe, ItemStack centre) {
         if (centre.isEmpty()) return List.of();
         List<IngredientSpec> specs = new ArrayList<>();
         specs.add(new IngredientSpec(StrictNBTIngredient.of(centre), 1, DemandRole.CONSUMED));

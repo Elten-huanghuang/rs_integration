@@ -34,14 +34,67 @@ final class DynamicRecipeStateClosure {
     static ImmutableRecipeGraph bind(
             ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> supplied,
             List<IngredientRef> roots) {
+        return bind(graph, supplied, roots, new Budget());
+    }
+
+    static ImmutableRecipeGraph bind(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> supplied,
+                                     List<IngredientRef> roots, Budget budget) {
         return PlanningLookupCache.run(() -> {
-            List<IngredientRef> normalizedRoots = PureDemandNormalizer.mergeEquivalent(roots);
-            Budget budget = new Budget();
-            Set<ResourceLocation> relevantItems = relevantItems(graph, normalizedRoots, budget);
+            budget.check();
+            List<IngredientRef> normalized = PureDemandNormalizer.mergeEquivalent(roots);
+            if (!graph.frozenVariants().isEmpty()) {
+                ImmutableRecipeGraph bound = expandFrozenVariants(graph, normalized, budget);
+                return expand(bound, supplied, relevantItems(bound, normalized, budget), budget);
+            }
+            Set<ResourceLocation> relevantItems = relevantItems(graph, normalized, budget);
             return PlanningLookupCache.reusePreparation(
                     PlanningLookupCache.PreparationStage.SMITHING, graph, supplied,
                     relevantItems, () -> expand(graph, supplied, relevantItems, budget));
         });
+    }
+
+    /** 从需求反向展开冻结规则，因此初始库存不必持有中间状态。 */
+    private static ImmutableRecipeGraph expandFrozenVariants(
+            ImmutableRecipeGraph graph, List<IngredientRef> roots, Budget budget) {
+        Map<ResourceLocation, List<RecipeNode>> candidates = new HashMap<>();
+        for (RecipeNode recipe : graph.frozenVariants()) {
+            budget.check();
+            candidates.computeIfAbsent(recipe.output().itemId(), ignored -> new ArrayList<>()).add(recipe);
+        }
+        Set<PlanningLookupCache.MatchKey> visited = new LinkedHashSet<>();
+        Set<ResourceLocation> staticVisited = new LinkedHashSet<>();
+        Set<RecipeNode> accepted = new LinkedHashSet<>();
+        ArrayDeque<IngredientRef> pending = new ArrayDeque<>(roots);
+        while (!pending.isEmpty()) {
+            budget.check();
+            IngredientRef demand = pending.removeFirst();
+            if (!demand.recursive() || !visited.add(PlanningLookupCache.MatchKey.of(demand))) continue;
+            budget.state();
+            for (MaterialRef wanted : demand.alternatives()) {
+                for (RecipeNode recipe : candidates.getOrDefault(wanted.itemId(), List.of())) {
+                    budget.node();
+                    if (ImmutableRecipeGraphProjector.matchesAlternative(recipe.output(), wanted, demand.nbtMatchMode())
+                            && accepted.add(recipe)) {
+                        pending.addAll(recipe.inputs());
+                    }
+                }
+                if (!staticVisited.add(wanted.itemId())) continue;
+                for (RecipeNode producer : PlanningLookupCache.producers(graph, wanted.itemId(), budget::check)) {
+                    budget.node();
+                    pending.addAll(producer.inputs());
+                }
+            }
+        }
+        Map<MaterialRef, List<RecipeNode>> projected = new LinkedHashMap<>(graph.recipesByOutput());
+        for (RecipeNode recipe : accepted) {
+            budget.check();
+            List<RecipeNode> variants = new ArrayList<>(projected.getOrDefault(recipe.output(), List.of()));
+            if (!variants.contains(recipe)) variants.add(recipe);
+            projected.put(recipe.output(), variants);
+        }
+        var result = new ImmutableRecipeGraph(projected, graph.recipesById(), true);
+        budget.check();
+        return result;
     }
 
     private static ImmutableRecipeGraph expand(

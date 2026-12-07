@@ -1,5 +1,13 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import java.util.Map;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
@@ -9,6 +17,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -21,6 +32,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 class CraftPlanOutcomeResolverTest extends BootstrapTest {
+    @Test
+    void confirmedDynamicTerminalUsesTheBoundOutputAndExactMaterialAllocation() {
+        ItemStack input = new ItemStack(Items.ENCHANTED_BOOK);
+        input.getOrCreateTag().putInt("level", 2);
+        ItemStack output = input.copy();
+        output.getOrCreateTag().putInt("level", 3);
+        ItemStack wrong = input.copy();
+        wrong.getOrCreateTag().putInt("level", 1);
+        var spec = new IngredientSpec(StrictNBTIngredient.of(input), 1);
+        var specs = List.of(ScaledIngredientSpec.of(spec, 1));
+        var stock = Map.of(StackKey.of(input, true), 1L, StackKey.of(wrong, true), 9L);
+        var allocation = DirectMaterialAllocator.allocateScaledSingleVariant(specs, stock);
+        var confirmed = CraftIngredientPlanMath.directTerminalInputGraph(specs, allocation);
+        var id = new ResourceLocation("test", "dynamic_terminal");
+        var step = CraftTerminalSteps.backgroundPhysicalTerminalStep(id, ModType.GENERIC, false, 1);
+        var launched = CraftTerminalSteps.composeBoundTerminal(confirmed, step, output, mock(Recipe.class));
+        var node = launched.nodes().get(0);
+        assertTrue(ItemStack.isSameItemSameTags(output, node.syntheticOutput()));
+        assertEquals(MaterialKey.of(output), node.outputs().get(0).material());
+        assertEquals(MaterialKey.of(input), launched.allocations().get(0).material());
+    }
+
+    @Test
+    void dynamicTargetBudgetExhaustionNeverBecomesMissingOrTypedFallback() {
+        for (var status : List.of(PureRecipePlanner.Status.SEARCH_LIMIT, PureRecipePlanner.Status.TIME_LIMIT)) {
+            var result = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(),
+                    List.of(), Map.of(), status, 0, 0, 0);
+            var route = CraftPlanDecisionRules.dynamicTargetRoute(result);
+            assertEquals(CraftPlanDecisionRules.PlannerAction.REPORT_FAILURE, route.action());
+            assertEquals(CraftPlanDecisionRules.RouteReason.BUDGET_EXHAUSTED, route.reason());
+            assertEquals("rsi.plan.failure.complexity_limit", CraftPlanDecisionRules.purePlanningFailureKey(result, Map.of()));
+        }
+    }
+
     @Test
     void previewUsesTheChosenBindingAndSeparatesAdviceFromBlocking() {
         var registry = new CraftPrerequisiteChecks();

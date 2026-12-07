@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import java.util.concurrent.CancellationException;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.*;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -18,6 +20,43 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RuntimeNbtPlanningTest extends BootstrapTest {
+    @Test
+    void closureBudgetAndCancellationCannotPublishPartialVariantsOrPoisonLaterSearch() {
+        MaterialRef broken = new MaterialRef(new ResourceLocation("test", "dynamic_book"), "{level:0}");
+        MaterialRef one = new MaterialRef(broken.itemId(), "{level:1}");
+        MaterialRef two = new MaterialRef(broken.itemId(), "{level:2}");
+        MaterialRef unrelated = new MaterialRef(broken.itemId(), "{level:99}");
+        var id = new ResourceLocation("test", "dynamic");
+        RecipeNode lower = new RecipeNode(id, one, 1, List.of(new IngredientRef(List.of(broken), 1)));
+        RecipeNode upper = new RecipeNode(id, two, 1, List.of(new IngredientRef(List.of(one), 1)));
+        RecipeNode unused = new RecipeNode(id, unrelated, 1, List.of(new IngredientRef(List.of(broken), 1)));
+        RecipeNode root = new RecipeNode(id, unrelated, 1, List.of(new IngredientRef(List.of(two), 1)));
+        var original = new ImmutableRecipeGraph(Map.of());
+        var snapshot = ImmutableRecipeGraphProjector.captureDynamicTarget(original, root, List.of(lower, upper, unused));
+        var roots = root.inputs();
+        Map<MaterialRef, Long> stock = Map.of(broken, 1L);
+        assertThrows(DynamicRecipeStateClosure.LimitReached.class, () -> DynamicRecipeStateClosure.bind(
+                snapshot, stock, roots, new DynamicRecipeStateClosure.Budget(1, 8)));
+        assertThrows(DynamicRecipeStateClosure.LimitReached.class, () -> DynamicRecipeStateClosure.bind(
+                snapshot, stock, roots, new DynamicRecipeStateClosure.Budget(32, 1)));
+        var oldBudget = new DynamicRecipeStateClosure.Budget();
+        CraftPlanningRevision.bump();
+        assertThrows(CancellationException.class, () -> DynamicRecipeStateClosure.bind(snapshot, stock, roots, oldBudget));
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(CancellationException.class, () -> DynamicRecipeStateClosure.bind(snapshot, stock, roots));
+        } finally {
+            Thread.interrupted();
+        }
+        var expanded = DynamicRecipeStateClosure.bind(snapshot, stock, roots);
+        assertEquals(List.of(lower), expanded.recipesByOutput().get(one));
+        assertEquals(List.of(upper), expanded.recipesByOutput().get(two));
+        assertEquals(List.of(root), expanded.recipesByOutput().get(unrelated));
+        assertEquals(1, snapshot.recipesByOutput().size());
+        assertTrue(original.recipesByOutput().isEmpty());
+        assertTrue(PureRecipePlanner.resolve(snapshot, stock, roots, 32).feasible());
+    }
+
     private static final MaterialRef RAW = material("avaritia:diamond_lattice");
     private static final MaterialRef DUST = material("forbidden_arcanus:arcane_crystal_dust");
     private static final MaterialRef EMBER = material("embers:ember_crystal");

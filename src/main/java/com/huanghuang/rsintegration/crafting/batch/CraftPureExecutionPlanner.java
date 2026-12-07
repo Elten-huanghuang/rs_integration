@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -16,6 +15,8 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -40,6 +41,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -146,6 +148,122 @@ final class CraftPureExecutionPlanner {
                 bindingGraph.blockedOutputIds(),
                 "physical", List.copyOf(scaledSpecs));
         return true;
+    }
+
+    static CraftPlanningApplicationService.BindingAwareGraph captureDynamicTarget(
+            ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
+            String modType, List<ScaledIngredientSpec> lockedInputs) {
+        ImmutableRecipeGraph graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
+        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
+        List<ImmutableRecipeGraph.IngredientRef> inputs = new ArrayList<>();
+        for (ScaledIngredientSpec spec : lockedInputs) {
+            budget.checkpoint();
+            if (spec.isEmpty()) continue;
+            var input = ImmutableRecipeGraphProjector.projectIngredient(spec);
+            if (input == null) return new CraftPlanningApplicationService.BindingAwareGraph(
+                    new ImmutableRecipeGraph(Map.of()), Set.of(), true);
+            inputs.add(input);
+        }
+        ItemStack output = target.output();
+        RecipeNode root = new RecipeNode(recipe.getId(), ImmutableRecipeGraphProjector.material(output, true),
+                output.getCount(), inputs, modType, recipe.getId()).withBoundExecutionOutput();
+        var variants = RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get() ? target.candidates() : List.<RecipeNode>of();
+        var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, variants, budget);
+        var capture = CraftPlanningApplicationService.bindingCapture(player, scoped, false, recipe.getId());
+        capture.advance(() -> {
+            budget.checkpoint();
+            return true;
+        });
+        var filtered = capture.result();
+        budget.checkpoint();
+        return filtered;
+    }
+
+    static void queueDynamicTarget(
+            ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target, String modTypeId,
+            int repeatCount, boolean inferMode, List<ScaledIngredientSpec> specs, boolean preparation,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+            @Nullable CraftStorageEndpoint endpoint, @Nullable StorageReference reference, OutputDestination destination,
+            MachineSelectionMode machineSelectionMode, Map<String, String> forcedRecipes,
+            Map<ResourceLocation, ResourceLocation> overrides, Map<String, ItemStack> locks,
+            PlanningPreferences preferences) {
+        final CraftPlanningApplicationService.BindingAwareGraph binding;
+        ResourceLocation recipeId = recipe.getId();
+        try {
+            binding = captureDynamicTarget(player, recipe, target, modTypeId, specs);
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+            return;
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        }
+        if (!binding.graph().recipesById().containsKey(recipeId)) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
+        }
+        MaterialSources.invalidateFor(player, endpoint);
+        var physical = MaterialSources.readAllAvailable(player, endpoint, false);
+        if (!physical.snapshotSuccessful()) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.material_stock_unavailable");
+            return;
+        }
+        ResourceKey<Level> dim = dimension == null ? player.serverLevel().dimension()
+                : ResourceKey.create(Registries.DIMENSION, dimension);
+        BlockPos lookup = position == null ? player.blockPosition() : position;
+        Map<StackKey, Long> available = physical.counts();
+        PlanningSnapshot snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, recipeId,
+                available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
+                PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
+                binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup);
+        CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
+                RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
+                    PureRecipePlanner.Result result = completed.result();
+                    if (!result.feasible()) {
+                        CraftPlanningApplicationService.sendPurePlanningFailure(
+                                player, result, available, snapshot.bindingBlockedOutputIds());
+                        return;
+                    }
+                    try (var sources = preferences.materialSources().enter()) {
+                        CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, available, specs);
+                        if (!preparation) {
+                            ResolutionStep terminal = CraftTerminalSteps.backgroundPhysicalTerminalStep(
+                                    recipeId, CraftPlanningApplicationService.modTypeForCachedExecution(recipe),
+                                    inferMode, repeatCount);
+                            graph = CraftTerminalSteps.composeBoundTerminal(graph, terminal, target.output(), recipe);
+                        }
+                        if (PlanningStateValidator.executionGraphState(player, snapshot, graph, dim, lookup, reference)
+                                != PlanningStateValidator.ExecutionState.CURRENT) {
+                            CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                            return;
+                        }
+                        if (preparation) {
+                            if (!CraftPreparationPlans.isExecutable(graph)) {
+                                CraftChatNotifier.sendError(player, "rsi.generic.preparation.none", recipeId, "-");
+                                return;
+                            }
+                            var products = CraftPreparationPlans.summarizePreparedOutputs(graph);
+                            CraftExecutionService.launchPreparation(player, graph, recipeId, endpoint, dimension,
+                                    position, machineSelectionMode, products == null
+                                            ? Component.translatable("rsi.plan.unknown_item") : products,
+                                    Component.literal("-"), locks, overrides);
+                        } else {
+                            CraftExecutionService.launchGraph(player, endpoint, graph, recipeId, null, target.output(),
+                                    destination, machineSelectionMode, dimension, position, forcedRecipes,
+                                    locks, 0L, chain -> {});
+                        }
+                    } catch (IllegalArgumentException | ArithmeticException mismatch) {
+                        RSIntegrationMod.LOGGER.warn("动态目标执行图无法按记录分配材料: {}", recipeId, mismatch);
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                    }
+                }, failure -> {
+                    if (failure instanceof StalePlanningResultException) {
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                    } else if (!(failure instanceof CancellationException)) {
+                        RSIntegrationMod.LOGGER.warn("动态目标规划未完成: {}", recipeId, failure);
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.internal_error");
+                    }
+                });
     }
 
     /**

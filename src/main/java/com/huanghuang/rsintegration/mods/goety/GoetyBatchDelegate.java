@@ -21,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulCraftingTask;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
@@ -46,6 +45,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.biome.Biome;
@@ -60,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.BiPredicate;
 import java.util.Optional;
 import java.util.Set;
 
@@ -1133,7 +1134,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
             if (resolved.isPresent() && resolved.get() instanceof IItemHandler handler) {
                 ItemStack claimed = isDeferredSubstituteRitual()
                         ? claimGoeticLegacySubstituteOutput(handler, 0, substituteActivationTemplate)
-                        : claimMatchingOutput(handler, 0, expected);
+                        : claimMatchingOutput(handler, 0, expected, this::matchesExpectedRitualResult);
                 if (!claimed.isEmpty()) {
                     pendingRitualResult = claimed;
                     RSIntegrationMod.LOGGER.debug(
@@ -1158,22 +1159,27 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     }
 
     static ItemStack claimMatchingOutput(IItemHandler handler, int slot, ItemStack expected) {
+        return claimMatchingOutput(handler, slot, expected, IBatchDelegate::matchesProducedItem);
+    }
+
+    static ItemStack claimMatchingOutput(IItemHandler handler, int slot, ItemStack expected,
+                                         BiPredicate<ItemStack, ItemStack> matches) {
         if (handler == null || expected.isEmpty() || expected.getCount() <= 0
                 || slot < 0 || slot >= handler.getSlots()) {
             return ItemStack.EMPTY;
         }
         ItemStack available = handler.getStackInSlot(slot);
-        if (!IBatchDelegate.matchesProducedItem(available, expected)
+        if (!matches.test(available, expected)
                 || available.getCount() < expected.getCount()) {
             return ItemStack.EMPTY;
         }
         ItemStack simulated = handler.extractItem(slot, expected.getCount(), true);
-        if (!IBatchDelegate.matchesProducedItem(simulated, expected)
+        if (!matches.test(simulated, expected)
                 || simulated.getCount() < expected.getCount()) {
             return ItemStack.EMPTY;
         }
         ItemStack claimed = handler.extractItem(slot, expected.getCount(), false);
-        if (!IBatchDelegate.matchesProducedItem(claimed, expected)
+        if (!matches.test(claimed, expected)
                 || claimed.getCount() != expected.getCount()) {
             return ItemStack.EMPTY;
         }
@@ -1209,9 +1215,14 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     }
 
     private boolean matchesExpectedRitualResult(ItemStack actual, ItemStack expected) {
-        return isDeferredSubstituteRitual()
-                ? matchesGoeticLegacySubstituteResult(actual, substituteActivationTemplate)
-                : IBatchDelegate.matchesProducedItem(actual, expected);
+        if (isDeferredSubstituteRitual()) {
+            return matchesGoeticLegacySubstituteResult(actual, substituteActivationTemplate);
+        }
+        if (targetOutput != null && ritualRecipe instanceof Recipe<?> recipe
+                && GoetyDynamicRitualRecipe.isSupported(recipe)) {
+            return ItemStack.isSameItemSameTags(actual, expected);
+        }
+        return IBatchDelegate.matchesProducedItem(actual, expected);
     }
 
     private boolean isBrazierCraftComplete(ServerLevel level) {

@@ -272,6 +272,15 @@ public final class AsyncPurePlanningService {
         Map<ImmutableRecipeGraph.MaterialRef, Long> stock =
                 projectedStock != null ? projectedStock : ImmutableRecipeGraphProjector.projectAvailability(
                         snapshot.availableItems());
+        // 动态快照已在服务端裁剪。让求解器按冻结根递归展开，并在每个材料需求上应用强制配方。
+        if (projectedGraph == null && snapshot.recipeGraph().requestLocal()) {
+            var graph = snapshot.recipeGraph();
+            RecipeNode root = graph.recipesById().get(snapshot.recipeId());
+            if (root == null) return new PureRecipePlanner.Result(false, List.of(), List.of(), stock);
+            setPhase(session, snapshot, PlanningSession.Phase.RECURSIVE_SEARCH);
+            return resolveInScope(graph, stock, root, repeatCount, maxSteps, maxSearchStates,
+                    maxMemoizedFailures, session.deadlineNanos(), snapshot.forcedRecipes(), snapshot.preferences());
+        }
         ImmutableRecipeGraph planningGraph;
         if (projectedGraph != null) {
             // 路由阶段已经完成依赖裁剪和强制选择投影，直接复用该图。
