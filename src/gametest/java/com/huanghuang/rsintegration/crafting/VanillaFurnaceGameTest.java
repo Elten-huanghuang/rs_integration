@@ -29,7 +29,10 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.mods.vanilla.CookingMachineBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.FurnaceOutputHook;
+import com.huanghuang.rsintegration.network.binding.BindingStorage;
 import com.mojang.authlib.GameProfile;
+import com.refinedmods.refinedstorage.RSBlocks;
+import com.refinedmods.refinedstorage.RSItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -38,6 +41,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -189,13 +193,11 @@ public final class VanillaFurnaceGameTest {
                                 && player.getInventory().countItem(Items.BIRCH_PLANKS) == 2
                                 && player.getInventory().countItem(Items.OAK_LOG) == 0,
                         "只应从指定橡木原木补料一次，并保留白桦木板");
-                // 清掉上一单的多产木板，确保取消场景有依赖节点，不会同步交付。
-                var inventory = player.getInventory();
-                for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-                    if (inventory.getItem(slot).is(Items.OAK_PLANKS)) inventory.setItem(slot, ItemStack.EMPTY);
-                }
-                inventory.setItem(3, new ItemStack(Items.OAK_LOG));
-                assertConsumerCancel(test, api, player, request, lockedRecipe);
+                var finished = api.cancel(player, consumer, submitted.value().orderId(),
+                        new ConsumerExternalRequestId(UUID.randomUUID()));
+                test.assertTrue(!finished.successful()
+                                && finished.diagnostics().get(0).code() == ConsumerDiagnosticCode.ORDER_NOT_CANCELLABLE,
+                        "已交付的订单不能取消：" + finished);
                 assertConsumerMachineSlot(test, api, player, consumer);
                 var missing = api.openInspection(player, new ConsumerInspectionRequest(consumer,
                         new ConsumerInspectionRequestId(UUID.randomUUID()),
@@ -222,38 +224,76 @@ public final class VanillaFurnaceGameTest {
         });
     }
 
-    private static void assertConsumerCancel(GameTestHelper test, RSICraftConsumerApi api, FakePlayer player,
-            ConsumerInspectionRequest original, ConsumerRecipeKey recipe) {
-        var request = new ConsumerInspectionRequest(original.consumerId(), new ConsumerInspectionRequestId(UUID.randomUUID()),
-                List.of(recipe), original.machineSelector(), original.storageSelector(), original.outputDestination(),
-                new ConsumerInspectionOptions(1, true));
-        var opened = api.openInspection(player, request);
-        test.assertTrue(opened.successful(), "应打开取消场景的检查");
-        awaitConsumerPage(test, api, player, opened.value().ticketId(), page -> {
+    @GameTest(template = "infinite_water", timeoutTicks = 400)
+    public static void publicConsumerCancelsBoundFurnaceOrder(GameTestHelper test) {
+        var api = RSICraftConsumerApi.get().orElseThrow();
+        if (api.state() != ConsumerServiceState.READY) {
+            test.runAfterDelay(1, () -> publicConsumerCancelsBoundFurnaceOrder(test));
+            return;
+        }
+        var furnacePos = new BlockPos(1, 1, 1);
+        var controllerPos = new BlockPos(2, 1, 1);
+        test.setBlock(furnacePos, Blocks.FURNACE);
+        test.setBlock(controllerPos, RSBlocks.CREATIVE_CONTROLLER.get(DyeColor.WHITE).get());
+        var furnace = (FurnaceBlockEntity) test.getBlockEntity(furnacePos);
+        furnace.setItem(1, new ItemStack(Items.COAL));
+        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSICancel"));
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        connection.setProtocol(ConnectionProtocol.PLAY);
+        var players = test.getLevel().getServer().getPlayerList();
+        players.placeNewPlayer(connection, player);
+        var position = test.absolutePos(furnacePos);
+        player.moveTo(position.getX(), position.getY(), position.getZ(), 0, 0);
+        var dimension = test.getLevel().dimension().location();
+        var controller = test.absolutePos(controllerPos);
+        var terminal = new ItemStack(RSItems.CREATIVE_WIRELESS_GRID.get());
+        var tag = terminal.getOrCreateTag();
+        tag.putString("Dimension", dimension.toString());
+        tag.putInt("NodeX", controller.getX());
+        tag.putInt("NodeY", controller.getY());
+        tag.putInt("NodeZ", controller.getZ());
+        test.assertTrue(BindingStorage.addBinding(player.server, terminal, dimension, position,
+                "vanilla_furnace||block.minecraft.furnace", "minecraft:furnace",
+                new ItemStack(Blocks.FURNACE), player.getUUID()), "应登记真实熔炉绑定");
+        var rawIron = new ItemStack(Items.RAW_IRON);
+        rawIron.getOrCreateTag().putString("rsi_test_variant", "cancel");
+        player.getInventory().setItem(0, rawIron.copy());
+        player.getInventory().setItem(1, terminal);
+        var consumer = ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "consumer_cancel_gametest");
+        var recipe = new ConsumerRecipeKey(ResourceLocation.fromNamespaceAndPath("minecraft", "iron_ingot_from_smelting_raw_iron"),
+                null, new ConsumerRequestAmount.Executions(1), ConsumerPlanningPreferences.empty());
+        test.runAfterDelay(20, () -> awaitConsumerPage(test, api, player,
+                openPublicInspection(test, api, player, consumer, recipe), page -> {
             var plan = page.results().get(0);
             test.assertTrue(plan.status() == ConsumerCraftabilityStatus.READY, "待取消计划应可提交：" + plan);
-            var submitted = api.submit(player, new ConsumerOrderRequest(original.consumerId(),
+            var submitted = api.submit(player, new ConsumerOrderRequest(consumer,
                     new ConsumerExternalRequestId(UUID.randomUUID()), plan.planId()));
             test.assertTrue(submitted.successful(), "应接受待取消订单：" + submitted);
             var id = submitted.value().orderId();
-            var requestId = new ConsumerExternalRequestId(UUID.randomUUID());
-            var cancelled = api.cancel(player, original.consumerId(), id, requestId);
-            test.assertTrue(cancelled.successful() && cancelled.value().state() == ConsumerOrderState.CANCELLED,
-                    "订单应能在调度前取消：" + cancelled);
-            var replay = api.cancel(player, original.consumerId(), id, requestId);
-            test.assertTrue(replay.idempotentReplay() && replay.value().equals(cancelled.value()),
-                    "重复取消必须返回原结果：" + replay);
-            test.runAfterDelay(10, () -> {
-                var status = api.status(player, original.consumerId(), id);
-                int logs = player.getInventory().countItem(Items.OAK_LOG);
-                int planks = player.getInventory().countItem(Items.OAK_PLANKS);
-                test.assertTrue(status.successful() && status.value().state() == ConsumerOrderState.CANCELLED
-                        && player.getInventory().countItem(Items.STICK) == 4
-                        && player.getInventory().countItem(Items.BIRCH_PLANKS) == 2
-                        && logs * 4 + planks == 4,
-                        "取消后只能退回原木或已经制成的木板，不能交付最终产物或重复结算：" + status);
-            });
-        });
+            test.startSequence().thenWaitUntil(() -> test.assertTrue(ItemStack.matches(rawIron, furnace.getItem(0)),
+                    "取消前应确认带标签的原料已经发给熔炉"))
+                    .thenExecute(() -> {
+                        var requestId = new ConsumerExternalRequestId(UUID.randomUUID());
+                        var cancelled = api.cancel(player, consumer, id, requestId);
+                        test.assertTrue(cancelled.successful() && cancelled.value().state() == ConsumerOrderState.CANCELLED,
+                                "运行中的熔炉订单应能取消：" + cancelled);
+                        var replay = api.cancel(player, consumer, id, requestId);
+                        test.assertTrue(replay.idempotentReplay() && replay.value().equals(cancelled.value()),
+                                "重复取消必须返回原结果：" + replay);
+                    }).thenIdle(10).thenExecute(() -> {
+                        var status = api.status(player, consumer, id);
+                        test.assertTrue(status.successful() && status.value().state() == ConsumerOrderState.CANCELLED
+                                        && player.getInventory().countItem(Items.IRON_INGOT) == 0
+                                        && player.getInventory().countItem(Items.RAW_IRON) == 1
+                                        && ItemStack.matches(rawIron, player.getInventory().getItem(0))
+                                        && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty(),
+                                "取消应原样退还一份原料且不交付产物：" + status);
+                        BindingStorage.removeBinding(player.server, terminal, dimension, position);
+                        players.remove(player);
+                        channel.finishAndReleaseAll();
+                    }).thenSucceed();
+        }));
     }
 
     private static void assertConsumerMachineSlot(GameTestHelper test, RSICraftConsumerApi api,
