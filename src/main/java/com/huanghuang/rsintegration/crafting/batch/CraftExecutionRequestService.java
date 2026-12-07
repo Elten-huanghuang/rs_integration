@@ -50,6 +50,7 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -150,6 +151,17 @@ final class CraftExecutionRequestService {
     private record DirectReservationCheck(boolean available, String missingMaterial,
                                           String nbtMode) {}
 
+    private static List<ScaledIngredientSpec> selectedTerminalInputs(ServerPlayer player,
+            Recipe<?> recipe, @Nullable ModType type, List<IngredientSpec> specs, ItemStack output, int count,
+            ResourceLocation dim, BlockPos pos, Map<String, ItemStack> materialLocks) {
+        var inputs = MaterialLocks.narrowScaledSpecs(recipe.getId(),
+                CraftIngredientPlanMath.scaleTerminalIngredientSpecs(recipe, specs, output, count), materialLocks);
+        if (type != null && ModIds.ID_SUMMONING_RITUALS.equals(type.id())) {
+            inputs = SummoningRitualAltarBatchDelegate.planningScaledMaterials(player, recipe, dim, pos, inputs);
+        }
+        return ModRecipeHandlers.claimFor(recipe).winner().getRecursiveScaledIngredients(recipe, inputs);
+    }
+
     private static int typedResolverBudgetMs() {
         try {
             return typedResolverBudgetMs(
@@ -185,6 +197,7 @@ final class CraftExecutionRequestService {
             @Nullable Runnable refreshQuote, @Nullable DynamicTargetRecipeProvider.Target dynamicTarget) {
         ModType terminalType = ModType.findById(cached.plan().executionModTypeId());
         if (terminalType == null) terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
+        var terminalMode = CraftTerminalSteps.mode(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
             CraftChatNotifier.sendError(player, Component.translatable(
@@ -198,12 +211,16 @@ final class CraftExecutionRequestService {
         ItemStack recipeOutput = dynamicTarget == null ? resolveCachedRecipeOutput(
                 recipe, player.serverLevel().registryAccess(), targetOutput) : dynamicTarget.output();
         recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(terminalType, recipeOutput);
-        if (recipeOutput.isEmpty() || dynamicTarget != null
+        if ((recipeOutput.isEmpty() && terminalMode != TerminalMode.SIDE_EFFECT) || dynamicTarget != null
                 && !ItemStack.isSameItemSameTags(recipeOutput, targetOutput)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.plan.failure.planning_cancelled"));
             return true;
         }
-        ResolutionStep terminalStep = terminalType == ModType.GENERIC
+        ResolutionStep terminalStep = terminalMode != null
+                ? CraftTerminalSteps.selectedTerminalStep(recipeId, terminalType, inferMode,
+                        repeatCount, terminalMode, CraftTerminalSteps.selectedOutput(
+                                recipe, terminalMode, recipeOutput, targetOutput))
+                : terminalType == ModType.GENERIC
                 && recipe instanceof CraftingRecipe
                 ? CraftTerminalSteps.genericTerminalStep(recipeId, repeatCount)
                 : CraftTerminalSteps.backgroundPhysicalTerminalStep(
@@ -643,6 +660,7 @@ final class CraftExecutionRequestService {
             return;
         }
 
+        var terminalMode = CraftTerminalSteps.mode(recipe);
         // 备料只提交输入图，必须在任何会执行终端配方的分支前结束。
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
@@ -653,6 +671,16 @@ final class CraftExecutionRequestService {
             if (storageEndpoint == null) {
                 CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.network_unavailable"));
+                return;
+            }
+            if (terminalMode != null) {
+                var output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
+                var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
+                        repeatCount, effectiveDim, effectivePos, materialLocks);
+                CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,
+                        repeatCount, inferMode, inputs, output, true, dim, pos, storageEndpoint,
+                        executionStorageReference, outputDestination, machineSelectionMode,
+                        forcedRecipes, forcedOverrides, materialLocks, safePreferences);
                 return;
             }
             ItemStack preparationOutput = CraftMachineBindingSupport.routeRecipeOutput(modType,
@@ -701,6 +729,28 @@ final class CraftExecutionRequestService {
             queueDynamicTarget(player, recipe, modType, dynamicTarget, repeatCount, inferMode, false,
                     dim, pos, storageEndpoint, executionStorageReference, outputDestination,
                     machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+            return;
+        }
+
+        if (terminalMode != null) {
+            if (effectiveDim == null || effectivePos == null) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.no_bound_machine");
+                return;
+            }
+            var output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
+            if (terminalMode == TerminalMode.ACTUAL_OUTPUT) {
+                output = CraftTerminalSteps.selectedOutput(recipe, terminalMode, output, targetOutput);
+                if (output.isEmpty()) {
+                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+                    return;
+                }
+            }
+            var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
+                    repeatCount, effectiveDim, effectivePos, materialLocks);
+            CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,
+                    repeatCount, inferMode, inputs, output, false, effectiveDim, effectivePos, storageEndpoint,
+                    executionStorageReference, outputDestination, machineSelectionMode,
+                    forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
         }
 

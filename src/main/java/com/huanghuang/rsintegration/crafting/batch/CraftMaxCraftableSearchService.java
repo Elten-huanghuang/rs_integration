@@ -57,7 +57,7 @@ final class CraftMaxCraftableSearchService {
                             resultSink.success(prepared, snapshot);
                             return;
                         }
-                        boolean fullyProjected = snapshot.recipeGraph().recipesById()
+                        boolean fullyProjected = !snapshot.recipeGraph().requestLocal() && snapshot.recipeGraph().recipesById()
                                 .containsKey(request.recipeId())
                                 && prepared.steps().stream().allMatch(step ->
                                 snapshot.recipeGraph().recipesById()

@@ -57,6 +57,11 @@ public final class PmmoSalvageRecipeHandler implements ModRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return TerminalMode.ATTEMPTS;
+    }
+
+    @Override
     public boolean supportsTargetedProduction(@Nonnull Recipe<?> recipe) {
         return recipe instanceof PmmoSalvageRecipeWrapper;
     }

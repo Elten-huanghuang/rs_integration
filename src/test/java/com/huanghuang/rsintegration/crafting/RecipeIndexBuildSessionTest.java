@@ -41,6 +41,8 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import com.huanghuang.rsintegration.mods.untileternity.EndCraftingRecipeHandler;
 import com.huanghuang.rsintegration.mods.untileternity.UntilEternityRSModule;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.resources.ResourceLocation;
@@ -386,6 +388,40 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 assertEquals(ModIds.ID_MD_COPPER_POT, graph.nodes().get(0).modTypeId());
                 assertTrue(graph.nodes().get(0).inputs().stream().anyMatch(input ->
                         input.displayHint().is(Items.GLASS_BOTTLE) && input.quantity() == 2L));
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(TerminalMode.class)
+    void terminalCatalogEntryNeverProvidesGuaranteedRecursiveSupply(TerminalMode mode) throws Exception {
+        withServer((level, manager) -> {
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            var recipe = mock(Recipe.class);
+            var id = ResourceLocation.parse("test:selected_terminal");
+            when(recipe.getId()).thenReturn(id);
+            doReturn(List.of(recipe)).when(manager).getRecipes();
+            var output = new ItemStack(Items.DIAMOND);
+            var ref = ImmutableRecipeGraphProjector.material(output, true);
+            var raw = ImmutableRecipeGraphProjector.material(new ItemStack(Items.IRON_INGOT), true);
+            var handler = mock(ModRecipeHandler.class);
+            when(handler.terminalMode(recipe)).thenReturn(mode);
+            when(handler.modType(recipe)).thenReturn(ModType.GENERIC);
+            when(handler.indexPrimaryOutput(recipe)).thenReturn(true);
+            when(handler.projectImmutableRecipes(recipe)).thenReturn(List.of(
+                    new RecipeNode(id, ref, 1L, List.of(new IngredientRef(List.of(raw), 1L)))));
+            try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
+                handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
+                        .thenReturn(output);
+                var session = newSession(level, new VirtualRecipeCatalogs());
+                assertTrue(session.advance(Long.MAX_VALUE));
+                var result = RecipeIndex.finalizeBuild(session.input());
+                assertSame(recipe, result.index().get(Items.DIAMOND).get(0).recipe());
+                assertFalse(result.graph().recipesById().containsKey(id));
+                assertFalse(PureRecipePlanner.resolve(result.graph(), Map.of(raw, 1L),
+                        List.of(new IngredientRef(List.of(ref), 1L)), 100).feasible());
             }
         });
     }

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -8,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -36,6 +38,7 @@ import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.PlannerAction;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.core.BlockPos;
@@ -45,6 +48,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
@@ -91,7 +95,9 @@ final class CraftPureExecutionPlanner {
         ImmutableRecipeGraph recipeGraph = bindingGraph.graph();
         RecipeNode target = recipeGraph.recipesById().get(recipeId);
         if (storageEndpoint == null && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
-                && (target == null || !target.hasInputTransitions())) return false;
+                && (target == null || !target.hasInputTransitions()
+                        && recipeGraph.recipesById().values().stream().flatMap(node -> node.inputs().stream())
+                                .noneMatch(input -> input.role() == DemandRole.CATALYST))) return false;
         if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(), false,
                 true, recipeGraph.recipesById().containsKey(recipeId)).action() != PlannerAction.RUN_PURE) return false;
 
@@ -337,6 +343,115 @@ final class CraftPureExecutionPlanner {
         var filtered = capture.result();
         budget.checkpoint();
         return filtered;
+    }
+
+    static CraftPlanningApplicationService.BindingAwareGraph captureTerminalPrefix(
+            ServerPlayer player, Recipe<?> recipe, ModType type, List<ScaledIngredientSpec> specs) {
+        var marker = new ItemStack(Items.BARRIER);
+        // 设备终端负责磨损。规划时预留已按容量计算的工具实物，不能再缩放成耐久点。
+        var frozenSpecs = specs.stream().map(spec -> spec.role() == DemandRole.DURABILITY
+                ? new ScaledIngredientSpec(spec.ingredient(), spec.count(), InputConsumption.consumed())
+                : spec).toList();
+        var frozen = captureDynamicTarget(player, recipe,
+                new DynamicTargetRecipeProvider.Target(marker, List.of(), List.of()), type.id(), frozenSpecs);
+        var graph = frozen.graph();
+        var root = graph.recipesById().get(recipe.getId());
+        if (root == null) return frozen;
+        // 保留请求根的输入，但不让终端标记进入生产者索引。
+        var candidates = new HashMap<>(graph.recipesByOutput());
+        var bucket = candidates.getOrDefault(root.output(), List.of()).stream()
+                .filter(node -> !node.equals(root)).toList();
+        if (bucket.isEmpty()) candidates.remove(root.output()); else candidates.put(root.output(), bucket);
+        var prefix = new ImmutableRecipeGraph(candidates, graph.recipesById(), graph.coProductsByItem(), true, List.of());
+        return new CraftPlanningApplicationService.BindingAwareGraph(
+                prefix, frozen.blockedOutputIds(), frozen.requiresTypedPlanning());
+    }
+
+    static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, TerminalMode mode,
+            int count, boolean inferMode, List<ScaledIngredientSpec> specs, ItemStack output, boolean preparation,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+            @Nullable CraftStorageEndpoint endpoint, @Nullable StorageReference reference, OutputDestination destination,
+            MachineSelectionMode machineMode, Map<String, String> forced,
+            @Nullable Map<ResourceLocation, ResourceLocation> overrides, Map<String, ItemStack> locks,
+            PlanningPreferences preferences) {
+        var id = recipe.getId();
+        if (type == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
+        }
+        MaterialSources.invalidateFor(player, endpoint);
+        var physical = MaterialSources.readAllAvailable(player, endpoint, false);
+        if (!physical.snapshotSuccessful()) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.material_stock_unavailable");
+            return;
+        }
+        var prefixSpecs = CraftTerminalSteps.prefixInputs(specs, count, physical.counts());
+        final CraftPlanningApplicationService.BindingAwareGraph binding;
+        try {
+            binding = captureTerminalPrefix(player, recipe, type, prefixSpecs);
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+            return;
+        } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        }
+        if (!binding.graph().recipesById().containsKey(id)) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
+        }
+        ResourceKey<Level> dim = dimension == null ? player.serverLevel().dimension()
+                : ResourceKey.create(Registries.DIMENSION, dimension);
+        BlockPos lookup = position == null ? player.blockPosition() : position;
+        var available = physical.counts();
+        var selected = overrides == null ? Map.<ResourceLocation, ResourceLocation>of() : overrides;
+        var quote = preparation ? StockSnapshot.EMPTY
+                : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, id);
+        var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available,
+                selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
+                PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
+                binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup)
+                .withExtensionStock(quote, !quote.isEmpty());
+        CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
+                RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
+                    var result = completed.result();
+                    if (!result.feasible()) {
+                        CraftPlanningApplicationService.sendPurePlanningFailure(player, result, available, binding.blockedOutputIds());
+                        return;
+                    }
+                    try (var sources = preferences.materialSources().enter()) {
+                        CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, available, prefixSpecs);
+                        if (!preparation) {
+                            var terminal = CraftTerminalSteps.selectedTerminalStep(id, type, inferMode, count, mode, output);
+                            graph = CraftTerminalSteps.composeEquivalentTerminalGraph(graph, terminal, output, player.serverLevel());
+                        }
+                        if (!revalidateExecution(player, snapshot, graph, dim, lookup, reference)) return;
+                        if (preparation) {
+                            if (!CraftPreparationPlans.isExecutable(graph)) {
+                                CraftChatNotifier.sendError(player, "rsi.generic.preparation.none", id, "-");
+                                return;
+                            }
+                            var products = CraftPreparationPlans.summarizePreparedOutputs(graph);
+                            CraftExecutionService.launchPreparation(player, graph, id, endpoint, dimension,
+                                    position, machineMode, products == null ? Component.translatable("rsi.plan.unknown_item") : products,
+                                    Component.literal("-"), locks, selected);
+                        } else {
+                            CraftExecutionService.launchGraph(player, endpoint, graph, id, null, output,
+                                    destination, machineMode, dimension, position, forced, locks, 0L,
+                                    chain -> chain.useInitialSourceQuote(quote));
+                        }
+                    } catch (IllegalArgumentException | ArithmeticException mismatch) {
+                        RSIntegrationMod.LOGGER.warn("终端材料图无法重放：{}", id, mismatch);
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                    }
+                }, failure -> {
+                    if (failure instanceof StalePlanningResultException) {
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                    } else if (!(failure instanceof CancellationException)) {
+                        CraftChatNotifier.sendError(player, failure instanceof RejectedExecutionException
+                                ? "rsi.plan.failure.planner_busy" : "rsi.plan.failure.internal_error");
+                    }
+                });
     }
 
     static void queueDynamicTarget(

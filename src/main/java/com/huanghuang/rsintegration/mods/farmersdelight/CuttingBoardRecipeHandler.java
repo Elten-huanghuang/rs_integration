@@ -59,6 +59,11 @@ public final class CuttingBoardRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return hasDeterministicPrimaryOutput(recipe) ? null : TerminalMode.ACTUAL_OUTPUT;
+    }
+
+    @Override
     public List<ScaledIngredientSpec> getRecursiveScaledIngredients(
             Recipe<?> recipe, @Nullable List<ScaledIngredientSpec> ingredients) {
         return semantics.getRecursiveScaledIngredients(recipe, ingredients);

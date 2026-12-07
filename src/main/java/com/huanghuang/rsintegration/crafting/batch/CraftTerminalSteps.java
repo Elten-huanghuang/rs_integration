@@ -3,6 +3,10 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -18,12 +22,17 @@ import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphCo
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.common.crafting.CompoundIngredient;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraft.world.level.Level;
 
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
@@ -31,10 +40,75 @@ import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisp
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /** 终端步骤构造、等价格组合和点击输出选择。 */
 public final class CraftTerminalSteps {
     private CraftTerminalSteps() {}
+
+    @Nullable
+    static TerminalMode mode(Recipe<?> recipe) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler == null ? null : handler.terminalMode(recipe);
+    }
+
+    static ItemStack selectedOutput(Recipe<?> recipe, TerminalMode mode,
+                                    ItemStack declared, @Nullable ItemStack clicked) {
+        if (mode != TerminalMode.ACTUAL_OUTPUT || clicked == null || clicked.isEmpty()) return declared;
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler != null && handler.requiresTargetedProduction(recipe, clicked)
+                ? clicked.copyWithCount(1) : declared;
+    }
+
+    static ResolutionStep selectedTerminalStep(ResourceLocation recipeId, ModType type,
+            boolean inferMode, int requested, @Nullable TerminalMode mode, ItemStack target) {
+        var step = backgroundPhysicalTerminalStep(recipeId, type, inferMode, requested);
+        if (mode != TerminalMode.ACTUAL_OUTPUT) return step;
+        if (target == null || target.isEmpty()) throw new IllegalArgumentException("实际产量目标不能为空");
+        return new ResolutionStep(recipeId, type, step.recipeTypeId(), List.of(), List.of(),
+                inferMode, Math.max(1, requested), null, null,
+                ProductionTarget.of(IntegrationResourceKey.item(target), Math.max(1, requested)), List.of());
+    }
+
+    /** 终端委托负责实际磨损；纯图前缀只供应足以支撑首轮操作的实物工具。 */
+    static List<ScaledIngredientSpec> prefixInputs(List<ScaledIngredientSpec> specs, int operations,
+                                                  Map<StackKey, Long> available) {
+        var result = new ArrayList<ScaledIngredientSpec>(specs.size());
+        for (var spec : specs) {
+            if (spec.role() != DemandRole.DURABILITY) {
+                result.add(spec);
+                continue;
+            }
+            long work = (long) operations * spec.consumption().unitsPerOperation();
+            var choices = new LinkedHashMap<StackKey, Long>();
+            available.forEach((key, count) -> {
+                if (count > 0 && IngredientMatcher.test(spec.ingredient(), key)) choices.put(key, count);
+            });
+            for (ItemStack stack : spec.ingredient().getItems()) {
+                if (!stack.isEmpty()) choices.putIfAbsent(StackKey.of(stack, true), 0L);
+            }
+            long capacity = choices.entrySet().stream()
+                    .filter(entry -> entry.getValue() > 0L && toolCapacity(entry.getKey().toStack()) >= work)
+                    .mapToLong(entry -> toolCapacity(entry.getKey().toStack())).min().orElseGet(() ->
+                            choices.keySet().stream().mapToLong(key -> toolCapacity(key.toStack())).max().orElse(0L));
+            if (capacity <= 0L) {
+                result.add(spec);
+                continue;
+            }
+            long required = 1L + (work - 1L) / capacity;
+            Ingredient[] eligible = choices.keySet().stream().map(StackKey::toStack)
+                    .filter(stack -> toolCapacity(stack) >= capacity)
+                    .map(StrictNBTIngredient::of).toArray(Ingredient[]::new);
+            Ingredient ingredient = eligible.length == 1 ? eligible[0] : CompoundIngredient.of(eligible);
+            result.add(new ScaledIngredientSpec(ingredient, required, spec.consumption()));
+        }
+        return List.copyOf(result);
+    }
+
+    private static long toolCapacity(ItemStack stack) {
+        return stack.isDamageableItem() ? Math.max(0, stack.getMaxDamage() - stack.getDamageValue()) : Integer.MAX_VALUE;
+    }
 
     static int totalExecutions(List<ResolutionStep> steps) {
         long total = 0L;
@@ -93,13 +167,14 @@ public final class CraftTerminalSteps {
     public static CraftPlanGraph composeEquivalentTerminalGraph(
             CraftPlanGraph inputGraph, ResolutionStep terminalStep, ItemStack output,
             Level level) {
-        // 召唤祭坛只负责备料，生物及世界掉落均不属于执行图的产物。
-        boolean preparationOnly = ModIds.ID_SUMMONING_RITUALS.equals(terminalStep.modType().id());
+        Recipe<?> recipe = resolveTerminalRecipe(level, terminalStep.recipeId());
+        boolean preparationOnly = ModIds.ID_SUMMONING_RITUALS.equals(terminalStep.modType().id())
+                || recipe != null && mode(recipe) == TerminalMode.SIDE_EFFECT;
         List<TerminalGraphComposer.TerminalOutput> terminalOutputs = preparationOnly
-                ? List.of() : terminalOutputs(terminalStep, output, level);
+                ? List.of() : terminalOutputs(terminalStep, output, level, recipe);
         SelfAmplifyingTerminalGraphComposer.Composition feedback = preparationOnly ? null
                 : SelfAmplifyingTerminalGraphComposer.tryCompose(inputGraph, terminalStep, terminalOutputs,
-                        primaryOutputNbtSourceInput(terminalStep, level));
+                        primaryOutputNbtSourceInput(recipe));
         CraftPlanGraph completeGraph = feedback != null ? feedback.graph() : preparationOnly
                 ? TerminalGraphComposer.composePreparation(inputGraph, terminalStep)
                 : TerminalGraphComposer.compose(inputGraph, terminalStep, terminalOutputs);
@@ -123,10 +198,15 @@ public final class CraftTerminalSteps {
     }
 
     @Nullable
-    private static Integer primaryOutputNbtSourceInput(ResolutionStep terminal, Level level) {
-        Recipe<?> recipe = level.getRecipeManager().byKey(terminal.recipeId()).orElse(null);
+    private static Integer primaryOutputNbtSourceInput(@Nullable Recipe<?> recipe) {
         ModRecipeHandler handler = recipe == null ? null : ModRecipeHandlers.claimFor(recipe).winner();
         return handler == null ? null : handler.getPrimaryOutputNbtSourceInput(recipe);
+    }
+
+    @Nullable
+    private static Recipe<?> resolveTerminalRecipe(Level level, ResourceLocation id) {
+        return level instanceof ServerLevel server ? CraftRecipeResolver.resolve(server, id)
+                : level.getRecipeManager().byKey(id).orElse(null);
     }
 
     static ResolutionStep expectedTerminalStep(
@@ -169,10 +249,8 @@ public final class CraftTerminalSteps {
     }
 
     private static List<TerminalGraphComposer.TerminalOutput> terminalOutputs(
-            ResolutionStep terminalStep, ItemStack primary, Level level) {
+            ResolutionStep terminalStep, ItemStack primary, Level level, @Nullable Recipe<?> recipe) {
         List<TerminalGraphComposer.TerminalOutput> outputs = new ArrayList<>();
-        Recipe<?> recipe = level.getRecipeManager()
-                .byKey(terminalStep.recipeId()).orElse(null);
         ModRecipeHandler handler = recipe == null
                 ? null : ModRecipeHandlers.claimFor(recipe).winner();
         if (recipe != null && handler != null) {
@@ -230,16 +308,18 @@ public final class CraftTerminalSteps {
                 }
                 if (output.kind() == OutputKind.PRIMARY
                         && !handler.hasStructuredOutputContract(recipe)) {
-                    probability =
-                            handler.hasDeterministicPrimaryOutput(recipe)
-                                    ? OutputProbability.guaranteed()
-                                    : OutputProbability.dynamic(
+                    if (handler.hasDeterministicPrimaryOutput(recipe)) {
+                        probability = OutputProbability.guaranteed();
+                    } else {
+                        minimum = 0;
+                        probability = OutputProbability.dynamic(
                                     null,
                                     CraftExecutionPolicy
                                             .probabilityAttemptLimit(
                                                     terminalStep),
                                     "terminal:" + terminalStep.recipeId()
                             );
+                    }
                     dynamicIdentity =
                             handler.hasRuntimeDependentPrimaryNbt(recipe);
                 }

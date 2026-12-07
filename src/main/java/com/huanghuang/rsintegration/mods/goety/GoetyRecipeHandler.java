@@ -107,9 +107,12 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) {
-        // Manual rituals do not publish an item that RSI can guarantee without
-        // the player's final world interaction.
         return !isManualRitual(recipe);
+    }
+
+    @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return isManualRitual(recipe) ? TerminalMode.SIDE_EFFECT : null;
     }
 
     @Override

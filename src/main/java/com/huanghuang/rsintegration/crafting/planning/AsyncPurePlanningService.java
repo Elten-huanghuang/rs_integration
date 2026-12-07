@@ -284,6 +284,12 @@ public final class AsyncPurePlanningService {
             RecipeNode root = graph.recipesById().get(snapshot.recipeId());
             if (root == null) return new PureRecipePlanner.Result(false, List.of(), List.of(), stock);
             setPhase(session, snapshot, PlanningSession.Phase.RECURSIVE_SEARCH);
+            if (!graph.recipesByOutput().getOrDefault(root.output(), List.of()).contains(root)) {
+                // 仅作为入口的终端根已冻结整单材料，不参与保证产出或自增配方判定。
+                return PureRecipePlanner.resolveWithSourceStock(graph, stock, root.inputs(), maxSteps,
+                        maxSearchStates, maxMemoizedFailures, session.deadlineNanos(), Set.of(),
+                        snapshot.forcedRecipes(), snapshot.preferences(), true, snapshot.planningSourceStock());
+            }
             return resolveInScope(graph, stock, root, repeatCount, maxSteps, maxSearchStates,
                     maxMemoizedFailures, session.deadlineNanos(), snapshot.forcedRecipes(), snapshot.preferences(),
                     true, snapshot.planningSourceStock());

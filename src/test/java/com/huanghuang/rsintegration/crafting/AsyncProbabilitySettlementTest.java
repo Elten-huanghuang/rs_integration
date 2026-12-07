@@ -40,6 +40,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;
@@ -67,6 +68,8 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -366,9 +369,52 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         when(delegate.validateExecutionContext(player)).thenReturn(true);
         var runtime = new CraftNodeRuntime(id, "target", delegate, null, admission, null);
         runtime.setChainContext(chain.virtualInventory(), player);
-        chain.attachGraphAttempt(runtime, id).started();
+        var production = chain.attachGraphAttempt(runtime, id);
+        if (production != null) production.started();
         assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe(), runtime::failureReason);
         return chain.completeGraphNode(id, runtime);
+    }
+
+    @ParameterizedTest
+    @EnumSource(TerminalMode.class)
+    void terminalCompletionUsesItsOwnContractAndCancellationStopsFurtherDispatch(TerminalMode mode) throws Exception {
+        var id = new NodeId(0);
+        var output = OutputDeclaration.item(new OutputPortId(id, 0),
+                MaterialKey.of(new ItemStack(Items.EGG)), 3, PRIMARY, 0, 3,
+                OutputProbability.probabilistic(0.35, 16, "egg"), false, null)
+                .withTargetProducing(mode == TerminalMode.ACTUAL_OUTPUT);
+        var graph = mode == TerminalMode.SIDE_EFFECT
+                ? new CraftPlanGraph(1, List.of(new CraftNode(id, ResourceLocation.parse("test:effect"),
+                        ModType.GENERIC.id(), null, 3, List.of(), List.of(), false, null, null,
+                        List.of(), List.of())), List.of(), List.of(), List.of(), List.of(id))
+                : singleNodeGraph(id, output);
+        var server = mock(MinecraftServer.class);
+        when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
+        var player = mock(ServerPlayer.class);
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+        var chain = new AsyncCraftChain(UUID.randomUUID(), server, null, graph);
+        var scheduler = (DagScheduler) field(chain, "graphScheduler");
+        var admissions = (NodeAdmissionCoordinator) field(chain, "graphAdmissions");
+        scheduler.claim(id);
+        var status = attempt(chain, player, admissions, id, List.of(), List.of());
+        if (mode == TerminalMode.ACTUAL_OUTPUT) {
+            assertEquals(ConcurrentNodeExecutor.CompletionStatus.RETRY, status);
+            scheduler.releaseClaim(id);
+            chain.cancel("test", Component.translatable("rsi.plan.failure.planning_cancelled"));
+            assertEquals(RetryPreparation.FAILED, chain.prepareRetryRound(id, player));
+        } else {
+            assertEquals(ConcurrentNodeExecutor.CompletionStatus.SUCCEEDED, status);
+            var pending = new AsyncCraftChain(UUID.randomUUID(), server, null, graph);
+            var pendingScheduler = (DagScheduler) field(pending, "graphScheduler");
+            assertEquals(1, pendingScheduler.readyCount());
+            pending.cancel("test", Component.translatable("rsi.plan.failure.planning_cancelled"));
+            assertTrue(pending.isDone());
+            clearInvocations(server);
+            assertTrue(pending.tick());
+            verifyNoInteractions(server);
+        }
+        assertTrue(chain.virtualInventory().isEmpty());
     }
 
     private final class CompetingRetries {

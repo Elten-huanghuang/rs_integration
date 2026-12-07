@@ -536,7 +536,7 @@ public final class RecipeIndex {
 
         ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
         List<ImmutableRecipeGraph.RecipeNode> resourceNodes =
-                handler == null ? null : handler.projectImmutableRecipes(recipe);
+                handler == null || handler.terminalMode(recipe) != null ? null : handler.projectImmutableRecipes(recipe);
         ModType type;
         ItemStack result;
         if (handler != null) {
@@ -689,6 +689,7 @@ public final class RecipeIndex {
     static boolean isTypedPureProjectionCandidate(ModRecipeHandler handler, ModType type,
                                                    Recipe<?> recipe) {
         return handler != null && type != null && recipe != null
+                && handler.terminalMode(recipe) == null
                 && allowsPureProjection(handler, type, recipe)
                 && handler.supportsBackgroundPlanning(recipe);
     }

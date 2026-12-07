@@ -16,7 +16,7 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.util.List;
 
-/** Recipe semantics for CrockPot's birdcage feeding recipes. */
+/** 鸟笼喂食只保证完成喂食动作，实际世界掉落由鹦鹉决定。 */
 public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
     private static final String RECIPE_CLASS = "com.sihenzhang.crockpot.recipe.ParrotFeedingRecipe";
 
@@ -65,6 +65,11 @@ public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return TerminalMode.SIDE_EFFECT;
+    }
+
+    @Override
     public boolean supportsTargetedProduction(@Nonnull Recipe<?> recipe) {
         // 肉换蛋还依赖具体鹦鹉颜色，继续使用它已有的索引禁入规则。
         return !(recipe instanceof BirdcageEggRecipe);
@@ -72,9 +77,7 @@ public final class ParrotFeedingRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean indexPrimaryOutput(@Nonnull Recipe<?> recipe) {
-        // The actual egg colour is selected by the parrot in the bound cage,
-        // and monster meat may produce no egg at all. Neither is a fixed
-        // recursive producer for a requested egg item.
+        // 蛋的颜色由绑定笼中的鹦鹉决定，不能索引为指定颜色的供给。
         return !(recipe instanceof BirdcageEggRecipe);
     }
 

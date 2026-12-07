@@ -272,6 +272,14 @@ public interface ModRecipeHandler {
                 && OutputSemantics.supportsTargetedProduction(getOutputSemantics(recipe));
     }
 
+    /** 玩家直接点选的非确定性终端；这些配方不能作为递归保证供给。 */
+    enum TerminalMode { ATTEMPTS, ACTUAL_OUTPUT, SIDE_EFFECT }
+
+    @Nullable
+    default TerminalMode terminalMode(Recipe<?> recipe) {
+        return null;
+    }
+
     /** 指定目标是否需要实际产量门槛，包括概率副产物。 */
     default boolean requiresTargetedProduction(@Nonnull Recipe<?> recipe, @Nonnull ItemStack output) {
         if (hasStructuredOutputContract(recipe)) {

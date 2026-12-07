@@ -55,6 +55,11 @@ public final class SummoningRitualRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return TerminalMode.SIDE_EFFECT;
+    }
+
+    @Override
     public boolean indexPrimaryOutput(@Nonnull Recipe<?> recipe) {
         return false;
     }

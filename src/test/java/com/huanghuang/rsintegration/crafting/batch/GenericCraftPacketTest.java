@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
@@ -43,6 +44,10 @@ import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.Planne
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteReason;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
+import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
@@ -93,6 +98,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import net.minecraftforge.fml.ModList;
@@ -1548,6 +1554,61 @@ class GenericCraftPacketTest extends BootstrapTest {
         assertEquals(new ResourceLocation("minecraft", "smithing"), step.recipeTypeId());
         assertFalse(step.inferMode());
         assertEquals(4, step.executions());
+    }
+
+    @ParameterizedTest
+    @EnumSource(TerminalMode.class)
+    void pureMaterialPrefixPreservesSelectedTerminalQuantityAndSettlement(TerminalMode mode) {
+        var id = ResourceLocation.parse("test:selected_terminal");
+        var output = new ItemStack(Items.DIAMOND);
+        var recipe = mock(Recipe.class);
+        var handler = mock(ModRecipeHandler.class);
+        when(handler.terminalMode(recipe)).thenReturn(mode);
+        when(handler.hasStructuredOutputContract(recipe)).thenReturn(true);
+        when(handler.getDeclaredOutputs(recipe, RegistryAccess.EMPTY)).thenReturn(List.of(
+                RecipeOutputSpec.item(MaterialKey.of(output), 1, 0, 1, OutputKind.PRIMARY,
+                        OutputProbability.probabilistic(0.25, 16, "test:terminal"), false, null)));
+        var level = mock(ServerLevel.class);
+        var manager = mock(RecipeManager.class);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        doReturn(Optional.of(recipe)).when(manager).byKey(id);
+        var raw = ImmutableRecipeGraphProjector.material(new ItemStack(Items.IRON_INGOT), true);
+        var middle = ImmutableRecipeGraphProjector.material(new ItemStack(Items.GOLD_INGOT), true);
+        var supplied = ImmutableRecipeGraphProjector.material(new ItemStack(Items.EMERALD), true);
+        var first = new ImmutableRecipeGraph.RecipeNode(ResourceLocation.parse("test:prefix_one"),
+                middle, 1L, List.of(new ImmutableRecipeGraph.IngredientRef(List.of(raw), 1L)));
+        var second = new ImmutableRecipeGraph.RecipeNode(ResourceLocation.parse("test:prefix_two"),
+                supplied, 1L, List.of(new ImmutableRecipeGraph.IngredientRef(List.of(middle), 1L)));
+        var graph = new ImmutableRecipeGraph(Map.of(middle, List.of(first), supplied, List.of(second)));
+        var available = Map.of(StackKey.of(new ItemStack(Items.IRON_INGOT), true), 3L);
+        var stock = ImmutableRecipeGraphProjector.projectAvailability(available);
+        var result = PureRecipePlanner.resolve(graph, stock,
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(supplied), 3L)), 100);
+        assertTrue(result.feasible());
+        assertFalse(PureRecipePlanner.resolve(graph, stock, List.of(new ImmutableRecipeGraph.IngredientRef(
+                List.of(ImmutableRecipeGraphProjector.material(output, true)), 1L)), 100).feasible());
+        var prefix = PurePlanGraphAdapter.toInputGraph(result, available,
+                List.of(new ScaledIngredientSpec(Ingredient.of(Items.EMERALD), 3L, InputConsumption.consumed())));
+
+        try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
+            handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
+                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+            var step = CraftTerminalSteps.selectedTerminalStep(id, ModType.GENERIC, false, 3, mode, output);
+            var execution = CraftTerminalSteps.composeEquivalentTerminalGraph(prefix, step, output, level);
+            var terminal = execution.nodes().get(execution.nodes().size() - 1);
+            assertEquals(3, terminal.executions());
+            assertEquals(3, terminal.inputs().get(0).quantity());
+            assertEquals(2, execution.nodes().size() - 1);
+            if (mode == TerminalMode.SIDE_EFFECT) {
+                assertTrue(terminal.outputs().isEmpty());
+                assertTrue(execution.rootDemands().isEmpty());
+            } else {
+                assertEquals(0L, terminal.outputs().get(0).guaranteedMinimum());
+                assertEquals(mode == TerminalMode.ACTUAL_OUTPUT, terminal.outputs().get(0).targetProducing());
+                assertEquals(3L, execution.rootDemands().get(0).quantity());
+            }
+        }
     }
 
     @Test

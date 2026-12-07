@@ -49,4 +49,9 @@ public final class WishingFountainRecipeHandler implements ModRecipeHandler {
             return false;
         }
     }
+
+    @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return TerminalMode.SIDE_EFFECT;
+    }
 }
