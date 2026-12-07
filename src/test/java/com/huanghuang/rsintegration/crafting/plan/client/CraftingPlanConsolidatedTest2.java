@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
@@ -350,7 +350,7 @@ class CraftingPlanConsolidatedTest2 {
             var first = new PlanStep(new ResourceLocation("test", "iron"), new ItemStack(Items.IRON_INGOT),
                     3, List.of(new ItemStack(Items.REDSTONE, 2)));
             var unknownParent = new PlanStep(new ResourceLocation("test", "target"), target, 1, List.of(new ItemStack(Items.GOLD_INGOT)));
-            var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(), Map.of(), target,
+            var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(), Map.of(), target,
                     List.of(first, unknownParent), 1, null, true);
             assertFalse(bill.feasible());
             var raw = bill.materials().get(IngredientKey.of(new ItemStack(Items.REDSTONE)));
@@ -363,7 +363,7 @@ class CraftingPlanConsolidatedTest2 {
             ItemStack wheat = new ItemStack(Items.WHEAT);
             var root = new PlanGraphView.RootView(wheat, 4, 4, List.of());
             var graph = new PlanGraphView(1, List.of(), List.of(), List.of(root), List.of(), List.of());
-            var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(Items.WHEAT, 4L),
+            var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.WHEAT, 4L),
                     Map.of(StackKey.of(wheat, true), 4L), wheat, List.of(), 1, graph, false);
             assertFalse(bill.feasible());
             var row = bill.materials().get(IngredientKey.of(wheat));

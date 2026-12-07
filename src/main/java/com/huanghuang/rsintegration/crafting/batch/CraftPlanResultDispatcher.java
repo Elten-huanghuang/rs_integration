@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;

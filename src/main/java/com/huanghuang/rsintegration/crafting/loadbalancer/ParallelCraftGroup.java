@@ -18,7 +18,7 @@ import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
 import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;
 import com.huanghuang.rsintegration.crafting.StackCopies;

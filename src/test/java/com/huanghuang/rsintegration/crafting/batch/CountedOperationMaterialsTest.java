@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Origin;
 import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Pool;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;

@@ -17,7 +17,7 @@ import java.util.Arrays;
 import net.minecraft.world.phys.AABB;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.EidolonReflection;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import elucent.eidolon.api.ritual.Ritual;

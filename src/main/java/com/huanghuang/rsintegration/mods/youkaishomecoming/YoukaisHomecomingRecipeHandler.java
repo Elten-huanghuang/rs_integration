@@ -12,7 +12,7 @@ import net.minecraft.world.item.Items;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.ferment.FermentationRecipeOutputs;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.kettle.KettleRecipeSupport;
 import dev.xkmc.youkaishomecoming.content.block.food.PotFoodBlock;

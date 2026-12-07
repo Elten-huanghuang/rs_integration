@@ -4,12 +4,12 @@ import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;

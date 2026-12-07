@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.botania;
 
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import net.minecraft.server.level.ServerLevel;

@@ -2,8 +2,7 @@ package com.huanghuang.rsintegration.crafting.recovery;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
-import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
+import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
 import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -71,7 +70,7 @@ class FluidRefundItemTest extends BootstrapTest {
                 .thenReturn(new FluidStack(Fluids.WATER, 400));
         when(network.insertFluid(any(), eq(400), eq(Action.PERFORM)))
                 .thenReturn(new FluidStack(Fluids.WATER, 400));
-        try (MockedStatic<MaterialSources> materials = mockStatic(MaterialSources.class)) {
+        try (MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
             assertEquals(FluidVoucherRecovery.RestoreResult.PARTIAL,
                     FluidVoucherRecovery.restore(player, voucher, network));
             assertEquals(1, voucher.getCount());
@@ -96,7 +95,7 @@ class FluidRefundItemTest extends BootstrapTest {
         INetwork network = mock(INetwork.class);
         when(network.canRun()).thenReturn(true);
         when(network.insertFluid(any(), eq(250), eq(Action.PERFORM))).thenReturn(FluidStack.EMPTY);
-        try (MockedStatic<MaterialSources> materials = mockStatic(MaterialSources.class)) {
+        try (MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
             assertEquals(FluidVoucherRecovery.RestoreResult.STORED,
                     FluidVoucherRecovery.restore(player, voucher, network));
         }
@@ -136,7 +135,7 @@ class FluidRefundItemTest extends BootstrapTest {
                     token.copyWithCount(400));
         });
         try (MockedStatic<FluidTokenItem> tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
-             MockedStatic<MaterialSources> materials = mockStatic(MaterialSources.class)) {
+             MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
             tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
                     FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), call.getArgument(0)));
             assertEquals(FluidVoucherRecovery.RestoreResult.PARTIAL,
@@ -179,7 +178,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.canRun()).thenReturn(true);
         when(network.insertFluid(any(), eq(250), eq(Action.PERFORM))).thenReturn(FluidStack.EMPTY);
         try (MockedStatic<RSIntegrationNetwork> networks = mockStatic(RSIntegrationNetwork.class);
-             MockedStatic<MaterialSources> materials = mockStatic(MaterialSources.class)) {
+             MockedStatic<MaterialAvailabilityCache> materials = mockStatic(MaterialAvailabilityCache.class)) {
             networks.when(() -> RSIntegrationNetwork.resolveNetworkStrict(
                     isNull(), eq(Level.OVERWORLD), eq(BlockPos.ZERO))).thenReturn(network);
             FluidRefundInteraction.onRightClickBlock(event);
@@ -205,7 +204,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.insertFluid(any(), eq(250), eq(Action.PERFORM))).thenThrow(new IllegalStateException());
         var ledger = new MaterialTransferAuditLedger();
         try (var audits = mockStatic(MaterialTransferAuditLedger.class);
-             var materials = mockStatic(MaterialSources.class)) {
+             var materials = mockStatic(MaterialAvailabilityCache.class)) {
             audits.when(() -> MaterialTransferAuditLedger.get(player.server)).thenReturn(ledger);
             assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN, FluidVoucherRecovery.restore(player, voucher, network));
             var saved = ItemStack.of(voucher.save(new CompoundTag()));
@@ -229,7 +228,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(network.canRun()).thenReturn(true);
         IStorageTracker<FluidStack> tracker = mock(IStorageTracker.class);
         when(network.getFluidStorageTracker()).thenReturn(tracker);
-        try (var waiting = mockStatic(TaskOutputReception.class); var materials = mockStatic(MaterialSources.class)) {
+        try (var waiting = mockStatic(TaskOutputReception.class); var materials = mockStatic(MaterialAvailabilityCache.class)) {
             waiting.when(() -> TaskOutputReception.hasWaitingResources(network)).thenReturn(true);
             when(network.insertFluid(any(), eq(250), eq(Action.PERFORM))).thenAnswer(call -> {
                 assertFalse(NetworkOutputReception.canReceive(network));
@@ -256,7 +255,7 @@ class FluidRefundItemTest extends BootstrapTest {
         var ledger = new MaterialTransferAuditLedger();
         try (var tokens = mockStatic(FluidTokenItem.class);
              var audits = mockStatic(MaterialTransferAuditLedger.class);
-             var materials = mockStatic(MaterialSources.class)) {
+             var materials = mockStatic(MaterialAvailabilityCache.class)) {
             tokens.when(() -> FluidTokenItem.token(any())).thenReturn(token);
             audits.when(() -> MaterialTransferAuditLedger.get(player.server)).thenReturn(ledger);
             assertEquals(FluidVoucherRecovery.RestoreResult.UNKNOWN,

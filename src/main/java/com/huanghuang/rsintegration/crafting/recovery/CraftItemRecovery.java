@@ -1,8 +1,8 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.recovery;
 
 import com.huanghuang.rsintegration.util.PlayerUtils;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.Resolved;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.RefundJournal;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.Resolved;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.RefundJournal;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;

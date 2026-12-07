@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
@@ -7,7 +8,7 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
@@ -69,7 +70,7 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         List<PlanStep> steps = new ArrayList<>(List.of(new PlanStep(id("terminal"), target, 1,
                 List.of(iron.copyWithCount(10)))));
         PurePlanGraphAdapter.attachPreviewTrace(steps, result.previewTrace(), Map.of(), 0);
-        var bill = PlanMaterialBill.summarize(Map.of(Items.IRON_INGOT, netDemand), Map.of(),
+        var bill = PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, netDemand), Map.of(),
                 Map.of(), Map.of(), target, steps, 1, null, true,
                 PurePlanGraphAdapter.previewShortages(result, Map.of()));
         var response = new PlanResponse(false, "", target, steps, bill.materials(),
@@ -95,7 +96,7 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         assertEquals(Map.of(ironKey, 6L), gaps);
 
         var target = new ItemStack(Items.DIAMOND);
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 4L),
+        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 4L),
                 available, target, List.of(), 1, null, true, gaps);
         var draft = new PlanResponse(false, "", target, List.of(), bill.materials(), List.of(),
                 "test:terminal", List.of(), 1, PlanOutcome.BUDGET_EXHAUSTED, List.of());

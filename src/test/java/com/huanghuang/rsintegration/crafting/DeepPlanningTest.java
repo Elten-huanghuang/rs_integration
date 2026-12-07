@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
@@ -298,8 +299,9 @@ class DeepPlanningTest extends BootstrapTest {
             assertEquals(0, graph.rootDemands().get(0).unresolvedQuantity());
 
             var diagnostic = IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNING_TIMEOUT);
+            var draftSnapshot = job.draftSnapshot();
             var response = PlanResponse.incomplete(new ResourceLocation("test", "target"), fixture.target(), 1,
-                    null, null, null, null, null, job.draftView(),
+                    null, null, null, null, null, PlanGraphProjection.fromDraft(draftSnapshot.completed(), draftSnapshot.completedOrders(), draftSnapshot.pendingRoots()),
                     Map.of(new StackKey(Items.STICK, null), 2L), diagnostic);
             var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 17L)).plan();
             assertEquals(response.recipeId(), decoded.recipeId());
@@ -345,7 +347,7 @@ class DeepPlanningTest extends BootstrapTest {
         var response = new PlanResponse(graph.unresolvedDemands().isEmpty(), "deep", fixture.target(),
                 List.of(), Map.of(), List.of(), null, null, null, 0, 0, 0, List.of(), 1,
                 null, null, null, 0, false, false, false, null, Set.of(), Map.of(), null,
-                PlanGraphView.from(graph));
+                PlanGraphProjection.from(graph));
         var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 1L)).plan();
         assertEquals(graph.nodes().size(), decoded.graph().nodes().size());
         assertEquals(graph.allocations().size(), decoded.graph().edges().size());

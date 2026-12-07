@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
 
+import java.util.List;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -355,5 +358,16 @@ public final class IngredientMatcher {
     private static boolean isVanillaPotionContainer(ItemStack stack) {
         return stack.is(Items.POTION) || stack.is(Items.SPLASH_POTION)
                 || stack.is(Items.LINGERING_POTION);
+    }
+
+    public static int remainderExecutions(ItemStack remainder, List<IngredientSpec> specs,
+                                          int executions) {
+        for (IngredientSpec spec : specs) {
+            if (spec.role() == DemandRole.CATALYST
+                    && test(spec.ingredient(), remainder)) {
+                return 1;
+            }
+        }
+        return Math.max(1, executions);
     }
 }

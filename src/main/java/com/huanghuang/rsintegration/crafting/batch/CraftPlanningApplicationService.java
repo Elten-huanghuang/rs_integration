@@ -32,8 +32,8 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
@@ -41,10 +41,8 @@ import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
-import com.huanghuang.rsintegration.crafting.plan.ParallelPlanEstimator;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
@@ -183,6 +181,10 @@ public final class CraftPlanningApplicationService {
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
         return CraftingResolver.resolveGraphForScaledSpecsWithTypes(needed, available, level, player,
                 endpoint, missing, overrides, true, timeoutMs, null, materialLocks, preferences);
+    }
+
+    private static PlanGraphView projectLegacyDraft(CraftingResolver.TypedPreview.DraftSnapshot draft) {
+        return PlanGraphProjection.fromDraft(draft.completed(), draft.completedOrders(), draft.pendingRoots());
     }
 
     /** 手动仪式在调用栈内等齐材料；兼容原有工作台补齐，不把机器任务混进本次执行。 */
@@ -394,7 +396,7 @@ public final class CraftPlanningApplicationService {
                             : CraftStorageEndpoints.resolve(storageReference, player).orElse(null));
         }
         var state = PlanningStateValidator.executionState(player, entry.snapshot(),
-                refreshed != graph ? PlanGraphView.from(refreshed) : entry.plan().graph(),
+                refreshed != graph ? PlanGraphProjection.from(refreshed) : entry.plan().graph(),
                 levelKey, lookupPos, storageReference);
         if (state == PlanningStateValidator.ExecutionState.STOCK_UNAVAILABLE) {
             return new ExecutionPlanLookup(null, "rsi.plan.failure.material_stock_unavailable");
@@ -713,7 +715,7 @@ public final class CraftPlanningApplicationService {
             private IntegrationDiagnostic budgetFailure;
             private ParallelPlanEstimator.Request.GraphEstimate estimates;
             private Map<Integer, ParallelPlan> parallelPlans;
-            private PlanGraphView.Projection projection;
+            private PlanGraphProjection.Projection projection;
             private PlanGraphView view;
 
             void enqueue() {
@@ -809,7 +811,7 @@ public final class CraftPlanningApplicationService {
                     long start = System.nanoTime();
                     try {
                         if (view == null) {
-                            if (projection == null) projection = new PlanGraphView.Projection(graph, parallelPlans);
+                            if (projection == null) projection = new PlanGraphProjection.Projection(graph, parallelPlans);
                             long budget = queue.remainingTickNanos();
                             if (budget > 0 && projection.advance(budget)) view = projection.result();
                             enqueue();
@@ -1705,7 +1707,7 @@ public final class CraftPlanningApplicationService {
             // UNKNOWN means the planner did not prove feasibility. Its
             // diagnostic trace is not an authoritative shortage report.
             sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,
-                    baseItem, clickedOutput, planStorageReference, PlanGraphView.pendingRoots(recipeSpecs), available,
+                    baseItem, clickedOutput, planStorageReference, PlanGraphProjection.pendingRoots(recipeSpecs), available,
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
@@ -1857,7 +1859,7 @@ public final class CraftPlanningApplicationService {
                                 preview, inferMode),
                         diagnostic -> sink.incomplete(PlanResponse.incomplete(recipeId, activeRoot.output(),
                                 repeatCount, dim, pos, baseItem, clickedOutput, planStorageReference,
-                                job.draftView(), available, diagnostic)),
+                                projectLegacyDraft(job.draftSnapshot()), available, diagnostic)),
                         missing, activeRoot.output(), rootKeys);
                 return;
             }
@@ -2501,7 +2503,7 @@ public final class CraftPlanningApplicationService {
         for (var entry : templateIndices.entrySet()) nodeTemplates.put(entry.getKey(), steps.get(entry.getValue()));
         PlanGraphView planGraphView = displayGraph != null
                 ? (reuseTypedEstimates && completedTyped.view() != null ? completedTyped.view()
-                        : PlanGraphView.from(displayGraph, reuseTypedEstimates
+                        : PlanGraphProjection.from(displayGraph, reuseTypedEstimates
                         ? completedTyped.parallelPlans() : parallelEstimates.estimate(displayGraph)))
                         .withNodePresentations(nodeTemplates)
                 : null;
@@ -2575,7 +2577,7 @@ public final class CraftPlanningApplicationService {
             CrockPotFuelPolicy.addPreviewMaterials(available, itemSource, neededCounts,
                     RecipeConsumption.estimatedFuelBurnUnits(recipe, repeatCount));
         }
-        PlanMaterialBill.Result materialBill = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result materialBill = PlanMaterialSummary.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,
                 steps, repeatCount, planGraphView, !missing.isEmpty(),
                 usedPurePlan && planGraphView == null

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan.Allocation;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan.Entry;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import net.minecraft.world.item.crafting.Ingredient;
 
 import java.util.ArrayList;

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.embers;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.util.ModIds;
 
 /** 代理必须使用执行图已承诺的材料布局。 */

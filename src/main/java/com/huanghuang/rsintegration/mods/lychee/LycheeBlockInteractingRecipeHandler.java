@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.lychee;
 
 import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;

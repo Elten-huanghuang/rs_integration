@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.mods.avaritia.CraftingTableBatchDelegate;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;

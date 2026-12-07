@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.mods.common.InventoryListItemHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.CookingPotBatchDelegate;

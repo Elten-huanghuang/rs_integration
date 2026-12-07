@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.constructionwand;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageRestockSupport;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
@@ -35,7 +36,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressPublisher;
 import com.huanghuang.rsintegration.crafting.progress.CraftExecutionClock;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
@@ -1451,11 +1451,9 @@ public final class AsyncCraftChain {
         Recipe<?> recipe = server.overworld().getRecipeManager()
                 .byKey(step.recipeId()).orElse(null);
         String recipeClass = recipe == null ? "" : recipe.getClass().getName();
-        var recipeCapability = ExternalIntegrationRuntime
-                .isExternalType(step.modType())
-                ? ExternalIntegrationRuntime.planningConcurrency(
-                recipe, server.overworld().registryAccess())
-                : GraphConcurrencyEligibility.capabilities(
+        var recipeCapability = delegate == null ? null
+                : delegate.recipeConcurrency(recipe, server.overworld().registryAccess());
+        if (recipeCapability == null) recipeCapability = GraphConcurrencyEligibility.capabilities(
                 new GraphConcurrencyEligibility.Context(
                         step.modType().id(),
                         recipeClass,

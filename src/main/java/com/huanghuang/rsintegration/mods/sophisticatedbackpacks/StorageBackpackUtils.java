@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -225,7 +225,7 @@ public final class StorageBackpackUtils {
         if (session == null || player == null || stack == null || stack.isEmpty()) return;
         StorageOperationResult returned;
         try {
-            returned = NetworkOutputReception.internal(
+            returned = InternalStorageWrite.run(
                     () -> session.insert(player, stack.copy(), false));
         } catch (RuntimeException failure) {
             RSIntegrationMod.LOGGER.error("[RSI-Backpack] 返还失败，不重复发放：{}", stack, failure);

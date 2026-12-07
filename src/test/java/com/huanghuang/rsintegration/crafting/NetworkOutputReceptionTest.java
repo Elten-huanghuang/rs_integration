@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -228,9 +229,9 @@ class NetworkOutputReceptionTest extends BootstrapTest {
         Object a = new Object();
         Object b = new Object();
         try (var first = waiting(a, 3); var second = waiting(b, 3)) {
-            NetworkOutputReception.internal(() -> {
+            InternalStorageWrite.run(() -> {
                 assertEquals(3L, NetworkOutputReception.<Long>route(a, iron, 3, false, left -> left));
-                assertThrows(IllegalStateException.class, () -> NetworkOutputReception.internal(() -> {
+                assertThrows(IllegalStateException.class, () -> InternalStorageWrite.run(() -> {
                     throw new IllegalStateException("test");
                 }));
                 assertEquals(3L, NetworkOutputReception.<Long>route(b, iron, 3, false, left -> left));

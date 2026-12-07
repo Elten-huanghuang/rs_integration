@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.entity.player.Player;

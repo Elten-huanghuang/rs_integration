@@ -1,7 +1,5 @@
-package com.huanghuang.rsintegration.crafting;
+package com.huanghuang.rsintegration.crafting.consumption;
 
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
-import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import net.minecraft.world.item.crafting.Ingredient;
 
 import java.util.Objects;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.embers;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.rekindled.embers.blockentity.MiniBoilerBlockEntity;
 import com.rekindled.embers.recipe.FluidHandlerContext;

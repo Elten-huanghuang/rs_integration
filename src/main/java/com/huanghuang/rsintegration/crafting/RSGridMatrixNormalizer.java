@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -66,7 +67,7 @@ public final class RSGridMatrixNormalizer {
         for (int slot = 0; slot < matrix.getContainerSize(); slot++) {
             ItemStack stack = matrix.getItem(slot);
             if (stack.isEmpty()) continue;
-            ItemStack remainder = NetworkOutputReception.internal(
+            ItemStack remainder = InternalStorageWrite.run(
                     () -> target.insertItem(stack.copy(), stack.getCount(), Action.SIMULATE));
             if (!remainder.isEmpty()) {
                 return false;
@@ -78,7 +79,7 @@ public final class RSGridMatrixNormalizer {
             ItemStack stack = matrix.getItem(slot);
             if (stack.isEmpty()) continue;
 
-            ItemStack remainder = NetworkOutputReception.internal(
+            ItemStack remainder = InternalStorageWrite.run(
                     () -> target.insertItem(stack.copy(), stack.getCount(), Action.PERFORM));
             matrix.setItem(slot, remainder);
             changed = true;

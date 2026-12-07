@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -100,7 +100,7 @@ class MalumConfirmedPreviewTest extends BootstrapTest {
                 recipeId.toString(), malum.id(), Level.OVERWORLD.location().toString(),
                 altar.getX(), altar.getY(), altar.getZ(), List.of(), operations,
                 null, null, null, 0L, false, false, false, null, Set.of(malum.id()), Map.of(),
-                null, PlanGraphView.from(graph), false, List.of(), Map.of(), reference, List.of());
+                null, PlanGraphProjection.from(graph), false, List.of(), Map.of(), reference, List.of());
         cache.put(key, plan, snapshot, null, graph, terminalEmbedded, System.nanoTime());
         cache.retainForRequest(player.getUUID(), 10L, snapshot);
         var original = cache.peekForRequest(key, 10L);

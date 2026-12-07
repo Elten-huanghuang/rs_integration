@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.server;
 
+import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -95,6 +96,15 @@ public final class PreviewInventorySyncManager {
             RSIntegrationMod.LOGGER.debug("[RSI-preview] Inventory projection unavailable", unsupported);
             return null;
         }
+    }
+
+    public static void handleWatchPacket(PlanInventoryWatchPacket packet, Supplier<NetworkEvent.Context> supplier) {
+        var context = supplier.get();
+        context.enqueueWork(() -> {
+            var player = context.getSender();
+            if (player != null) watch(player, packet);
+        });
+        context.setPacketHandled(true);
     }
 
     public static void watch(ServerPlayer player, PlanInventoryWatchPacket packet) {

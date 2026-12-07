@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.farmersrespite;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleRecipeSupport;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;

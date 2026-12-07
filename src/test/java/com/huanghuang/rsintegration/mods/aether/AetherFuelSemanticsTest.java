@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.aether;
 
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;

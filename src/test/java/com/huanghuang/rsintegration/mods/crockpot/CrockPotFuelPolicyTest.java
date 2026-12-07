@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFuelPolicy.Candidate;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -73,7 +73,7 @@ class CrockPotFuelPolicyTest extends BootstrapTest {
                     .thenAnswer(call -> burnTime(call.getArgument(0)));
             CrockPotFuelPolicy.addPreviewMaterials(stock, sources, needed, 1601L);
         }
-        var bill = PlanMaterialBill.summarize(needed, sources, Map.of(Items.LAVA_BUCKET, 64L), stock,
+        var bill = PlanMaterialSummary.summarize(needed, sources, Map.of(Items.LAVA_BUCKET, 64L), stock,
                 new ItemStack(Items.COOKED_COD), List.of(), 1, null, false);
 
         assertFalse(bill.feasible());

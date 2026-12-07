@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
@@ -56,7 +57,7 @@ class TagCyclePlanningTest extends BootstrapTest {
                 new StackKey(Items.COAL, null), (long) count, new StackKey(Items.DIAMOND, null), (long) count);
         var executionGraph = PurePlanGraphAdapter.toOutputGraph(result, stacks);
         CraftPlanValidator.validate(executionGraph);
-        PlanGraphView display = PlanGraphView.from(executionGraph);
+        PlanGraphView display = PlanGraphProjection.from(executionGraph);
         assertEquals(2, display.nodes().size());
         assertTrue(display.unresolved().isEmpty());
         assertTrue(executionGraph.allocations().stream().anyMatch(allocation ->

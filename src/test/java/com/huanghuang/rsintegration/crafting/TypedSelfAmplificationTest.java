@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -9,6 +10,7 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftingResolver.EdgeTracker;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -21,6 +23,7 @@ import com.rekindled.embers.recipe.AlchemyRecipe;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -72,6 +75,41 @@ class TypedSelfAmplificationTest extends BootstrapTest {
             RSIntegrationMod.modBus().getClass();
         }
         EreAlchemyRSModule.INSTANCE.registerModType();
+    }
+
+    @Test
+    void businessAndDebugEntriesKeepTheLegacyRecipeAndShortageSemantics() {
+        var recipe = craftingRecipe("entry_compass", Items.COMPASS, 1, Items.IRON_INGOT);
+        var indexEntries = Map.of(Items.COMPASS, List.of(craftingEntry(recipe)));
+        var level = mock(ServerLevel.class);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var player = mock(ServerPlayer.class);
+        when(player.serverLevel()).thenReturn(level);
+        var target = Ingredient.of(Items.COMPASS);
+        var specs = List.of(new IngredientSpec(target, 1));
+        var stock = Map.of(new StackKey(Items.IRON_INGOT, null), 1L);
+        try (var index = mockStatic(RecipeIndex.class)) {
+            index.when(() -> RecipeIndex.get(level)).thenReturn(indexEntries);
+            var missing = new ArrayList<String>();
+            var graph = CraftPlanningApplicationService.planMaterials(
+                    specs, stock, level, player, null, missing, 10_000);
+            assertTrue(missing.isEmpty());
+            assertEquals(List.of(recipe.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+
+            CraftPlanningApplicationService.planMaterials(
+                    specs, Map.of(), level, player, null, missing, 10_000);
+            assertFalse(missing.isEmpty());
+
+            var legacy = CraftingResolver.traceCandidates(target, level, player, stock);
+            assertFalse(legacy.isEmpty());
+            assertEquals(legacy.stream().map(entry -> new CraftPlanningApplicationService.CandidateTrace(
+                            entry.recipeId(), entry.modType(), entry.score(), entry.skipped(), entry.reason())).toList(),
+                    CraftPlanningApplicationService.traceCandidates(target, level, player, stock));
+            var debugMissing = new ArrayList<String>();
+            var steps = CraftPlanningApplicationService.traceMaterialSteps(target, stock, player, null, debugMissing);
+            assertTrue(debugMissing.isEmpty());
+            assertEquals(List.of(recipe.getId()), steps.stream().map(step -> step.recipeId()).toList());
+        }
     }
 
     @Test

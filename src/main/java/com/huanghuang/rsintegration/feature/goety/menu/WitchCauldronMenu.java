@@ -15,7 +15,7 @@ import com.huanghuang.rsintegration.api.consumer.ConsumerPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.network.gui.RemoteGuiAuth;
 import com.huanghuang.rsintegration.api.storage.*;

@@ -1,8 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.api.execution.CancelReason;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -297,6 +299,12 @@ public interface IBatchDelegate {
 
     /** 流体不进入共享物品槽位布局，由当前任务账户交付给委托。 */
     default boolean usesTaskFluidInputs() { return false; }
+
+    /** 委托需要按配方缩小并行能力时，可提供额外的能力边界。 */
+    @Nullable
+    default BatchConcurrencyCapabilities recipeConcurrency(@Nullable Recipe<?> recipe, RegistryAccess registries) {
+        return null;
+    }
 
     /**
      * 未显式声明的委托按产物形态推断并发契约；只有真正无法并行的形态

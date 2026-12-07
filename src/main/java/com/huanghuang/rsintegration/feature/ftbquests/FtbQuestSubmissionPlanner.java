@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -88,7 +89,7 @@ public final class FtbQuestSubmissionPlanner {
             materials.put(IngredientKey.of(display),
                     new PlanResponse.Availability(spec.count(), have));
         }
-        return new QuestSubmissionPlan(snapshot, graph, PlanGraphView.from(graph),
+        return new QuestSubmissionPlan(snapshot, graph, PlanGraphProjection.from(graph),
                 materials, missing.stream().distinct().toList());
     }
 

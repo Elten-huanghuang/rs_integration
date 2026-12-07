@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.crafting.recovery;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.BiPredicate;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.RefundJournal;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.Resolved;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.RefundJournal;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger.Resolved;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;

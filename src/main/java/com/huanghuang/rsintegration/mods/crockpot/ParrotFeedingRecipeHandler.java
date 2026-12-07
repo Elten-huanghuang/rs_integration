@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.crockpot;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.crockpot.BirdcageEggRecipe;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.Item;

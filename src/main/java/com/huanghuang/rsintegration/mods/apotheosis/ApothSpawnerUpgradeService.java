@@ -1,15 +1,16 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
@@ -100,7 +101,7 @@ public final class ApothSpawnerUpgradeService {
                 missing, -1);
         PENDING.put(player.getUUID(), new PendingPlan(dimension, pos, Map.copyOf(selected),
                 now + PREVIEW_TTL_MS));
-        PlanGraphView graphView = graph == null ? null : PlanGraphView.from(graph);
+        PlanGraphView graphView = graph == null ? null : PlanGraphProjection.from(graph);
         boolean ok = graph == null || graph.unresolvedDemands().isEmpty();
         ItemStack target = new ItemStack(Items.SPAWNER);
         PlanResponse response = new PlanResponse(ok, target.getHoverName().getString(), target,

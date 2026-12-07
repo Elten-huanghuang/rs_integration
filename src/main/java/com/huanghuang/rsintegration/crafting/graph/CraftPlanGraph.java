@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.model.CraftGraphVersion;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 
@@ -20,7 +21,7 @@ public record CraftPlanGraph(
         List<NodeId> topologicalOrder,
         long planningRevision
 ) {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = CraftGraphVersion.CURRENT;
 
     public CraftPlanGraph(int version, List<CraftNode> nodes,
                           List<MaterialAllocation> allocations,

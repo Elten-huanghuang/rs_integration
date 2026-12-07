@@ -8,7 +8,6 @@ import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
-import com.huanghuang.rsintegration.crafting.plan.ParallelPlanEstimator;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
@@ -87,7 +86,7 @@ final class CraftMarketPlanService {
         Map<Item, Long> itemAvailable = new HashMap<>();
         available.forEach((key, count) -> itemAvailable.merge(
                 key.item(), count, SaturatingLongMath::add));
-        PlanGraphView graphView = PlanGraphView.from(
+        PlanGraphView graphView = PlanGraphProjection.from(
                 graph, ParallelPlanEstimator.estimate(player, graph, itemAvailable));
         List<PlanStep> steps = graphView.nodes().stream()
                 .map(PlanGraphView.NodeView::asPlanStep).toList();

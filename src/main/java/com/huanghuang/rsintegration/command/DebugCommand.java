@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.command;
+
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -29,7 +32,7 @@ import com.huanghuang.rsintegration.magic.MagicResourceDiagnostics;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceRouteCounters;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.mods.goety.magic.SoulPlanPreview;
 import com.huanghuang.rsintegration.magic.route.BackendResolution;
 import com.huanghuang.rsintegration.magic.route.Channel;

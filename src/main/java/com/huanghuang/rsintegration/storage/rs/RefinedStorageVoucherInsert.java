@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -29,7 +29,7 @@ public final class RefinedStorageVoucherInsert {
         } catch (RuntimeException | LinkageError unavailable) {
             return refused(fluid, StorageOperationStatus.UNAVAILABLE);
         }
-        FluidStack remainder = NetworkOutputReception.internal(
+        FluidStack remainder = InternalStorageWrite.run(
                 () -> network.insertFluid(fluid.copy(), fluid.getAmount(), Action.PERFORM));
         if (remainder == null || !remainder.isEmpty() && !remainder.isFluidEqual(fluid)
                 || remainder.getAmount() > fluid.getAmount()) {

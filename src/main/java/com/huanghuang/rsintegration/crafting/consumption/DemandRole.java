@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting.graph;
+package com.huanghuang.rsintegration.crafting.consumption;
 
 public enum DemandRole {
     CONSUMED,

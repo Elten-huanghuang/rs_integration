@@ -17,7 +17,7 @@ import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.sihenzhang.crockpot.block.entity.CrockPotBlockEntity;

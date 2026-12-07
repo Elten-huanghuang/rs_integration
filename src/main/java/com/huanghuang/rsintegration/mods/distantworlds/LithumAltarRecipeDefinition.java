@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 

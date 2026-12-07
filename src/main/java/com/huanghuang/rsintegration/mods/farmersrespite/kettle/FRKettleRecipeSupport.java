@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.farmersrespite.kettle;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.FRReflection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;

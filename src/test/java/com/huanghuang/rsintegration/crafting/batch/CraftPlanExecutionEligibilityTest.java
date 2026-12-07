@@ -42,7 +42,7 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)),
                 Map.of(IngredientKey.of(new ItemStack(Items.GLASS)),
                         new PlanResponse.Availability(3, 0, 0)),
-                List.of(), PlanGraphView.from(graph));
+                List.of(), PlanGraphProjection.from(graph));
 
         assertTrue(CraftPlanDecisionRules.canExecuteCachedPlan(plan, graph));
     }
@@ -52,7 +52,7 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
     void otherFailureOutcomesCannotBeRetriedAsMachineContention(PlanOutcome outcome) {
         PlanResponse plan = plan(outcome, false,
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)),
-                Map.of(), List.of(), PlanGraphView.from(graph));
+                Map.of(), List.of(), PlanGraphProjection.from(graph));
 
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(plan, graph));
     }
@@ -64,7 +64,7 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
         PlanResponse plan = plan(PlanOutcome.RUNTIME_UNAVAILABLE, false,
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED),
                         IntegrationDiagnostic.error(code)),
-                Map.of(), List.of(), PlanGraphView.from(graph));
+                Map.of(), List.of(), PlanGraphProjection.from(graph));
 
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(plan, graph));
     }
@@ -73,7 +73,7 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
     void runtimeFailureWithoutAnExplicitLeaseDiagnosticIsRejected() {
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(
                 plan(PlanOutcome.RUNTIME_UNAVAILABLE, false, List.of(),
-                        Map.of(), List.of(), PlanGraphView.from(graph)), graph));
+                        Map.of(), List.of(), PlanGraphProjection.from(graph)), graph));
     }
 
     @Test
@@ -81,14 +81,14 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(
                 plan(PlanOutcome.RUNTIME_UNAVAILABLE, true,
                         List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)),
-                        Map.of(), List.of(), PlanGraphView.from(graph)), graph));
+                        Map.of(), List.of(), PlanGraphProjection.from(graph)), graph));
     }
 
     @Test
     void blockedRecursiveStepsRemainBlocked() {
         PlanResponse plan = plan(PlanOutcome.RUNTIME_UNAVAILABLE, false,
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)),
-                Map.of(), List.of(), PlanGraphView.from(graph),
+                Map.of(), List.of(), PlanGraphProjection.from(graph),
                 Map.of(new ResourceLocation("test", "intermediate"),
                         new PlanResponse.StepIssue(List.of(), true)));
 
@@ -101,12 +101,12 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
                 IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED));
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(
                 plan(PlanOutcome.RUNTIME_UNAVAILABLE, false, diagnostics,
-                        Map.of(), List.of("glass"), PlanGraphView.from(graph)), graph));
+                        Map.of(), List.of("glass"), PlanGraphProjection.from(graph)), graph));
         assertFalse(CraftPlanDecisionRules.canExecuteCachedPlan(
                 plan(PlanOutcome.RUNTIME_UNAVAILABLE, false, diagnostics,
                         Map.of(IngredientKey.of(new ItemStack(Items.GLASS)),
                                 new PlanResponse.Availability(1, 0)),
-                        List.of(), PlanGraphView.from(graph)), graph));
+                        List.of(), PlanGraphProjection.from(graph)), graph));
     }
 
     @Test
@@ -150,7 +150,7 @@ class CraftPlanExecutionEligibilityTest extends BootstrapTest {
     private PlanResponse busyPlan(CraftPlanGraph resolvedGraph) {
         return plan(PlanOutcome.RUNTIME_UNAVAILABLE, false,
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)),
-                Map.of(), List.of(), resolvedGraph == null ? null : PlanGraphView.from(resolvedGraph));
+                Map.of(), List.of(), resolvedGraph == null ? null : PlanGraphProjection.from(resolvedGraph));
     }
 
     private PlanResponse plan(PlanOutcome outcome, boolean blocked,

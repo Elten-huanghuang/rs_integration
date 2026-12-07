@@ -1,20 +1,13 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.graph.CraftNode;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.graph.GraphWork;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
-import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
-import com.huanghuang.rsintegration.crafting.graph.NodeId;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
-import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -24,16 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.ObjLongConsumer;
 
-/**
- * Client-safe, server-authored material-flow DAG carried alongside the legacy
- * PlanStep list. The client may render it but never sends it back as authority;
- * confirmation still asks the server to resolve a fresh plan.
- *
- * <p>The DTO deliberately contains display stacks rather than Ingredient
- * predicates. Predicate matching and NBT policy stay server-side; the wire only
- * needs stable node/port identity, exact chosen material, quantities, and source
- * provenance to render shared edges correctly.</p>
- */
+/** 服务端生成的材料流展示快照；客户端仅展示，提交确认时由服务端重新解析。 */
 public record PlanGraphView(
         int version,
         List<NodeView> nodes,
@@ -66,99 +50,6 @@ public record PlanGraphView(
         Map<IngredientKey, List<RecipeOption>> detached = new LinkedHashMap<>();
         recipeOptions.forEach((material, options) -> detached.put(material, List.copyOf(options)));
         recipeOptions = Collections.unmodifiableMap(detached);
-    }
-
-    public static PlanGraphView from(CraftPlanGraph graph) {
-        return from(graph, Map.of());
-    }
-
-    public static PlanGraphView pendingRoots(List<ScaledIngredientSpec> specs) {
-        var roots = new ArrayList<RootView>();
-        for (var spec : specs) {
-            if (spec.isEmpty()) continue;
-            roots.add(RootView.pending(spec.ingredient(), spec.count(), spec.role()));
-        }
-        return new PlanGraphView(CraftPlanGraph.CURRENT_VERSION, List.of(), List.of(), roots, List.of(), List.of());
-    }
-
-    /**
-     * @param parallelPlans 计划阶段估算的节点并行分派快照；没有估算的节点为 null。
-     */
-    public static PlanGraphView from(CraftPlanGraph graph,
-                                     Map<Integer, ParallelPlan> parallelPlans) {
-        Projection work = new Projection(graph, parallelPlans);
-        work.advance(Long.MAX_VALUE);
-        return work.result();
-    }
-
-    public static final class Projection extends GraphWork {
-        private PlanGraphView result;
-
-        public Projection(CraftPlanGraph graph, Map<Integer, ParallelPlan> parallelPlans) {
-            List<NodeView> nodes = new ArrayList<>(graph.nodes().size());
-            scan(graph.nodes()::iterator, node -> {
-                ItemStack primary = node.outputs().stream()
-                        .filter(output -> output.kind() == OutputKind.PRIMARY
-                                || output.kind() == OutputKind.DYNAMIC)
-                        .findFirst()
-                        .map(output -> output.material().toStack(
-                                Math.max(1, SaturatingLongMath.clampToInt(
-                                        output.quantity() / Math.max(1, node.executions())))))
-                        .orElseGet(() -> node.syntheticOutput() != null
-                                ? node.syntheticOutput().copy() : ItemStack.EMPTY);
-                List<InputView> inputs = node.inputs().stream()
-                        .map(input -> new InputView(input.id().index(), input.displayHint(),
-                                input.quantity(), input.role().ordinal()))
-                        .toList();
-                List<OutputView> outputs = node.outputs().stream()
-                    .map(output -> new OutputView(output.id().index(),
-                                output.material().toStack(SaturatingLongMath.clampToInt(output.quantity())),
-                                output.quantity(), output.kind().ordinal()))
-                        .toList();
-                nodes.add(new NodeView(node.id().value(), node.recipeId(), node.modTypeId(),
-                        node.executions(), primary, node.alternativeIds(), node.alternativeModTypeIds(),
-                        inputs, outputs, parallelPlans.get(node.id().value())));
-            });
-
-            List<EdgeView> edges = new ArrayList<>(graph.allocations().size());
-            scan(graph.allocations()::iterator, allocation -> {
-                SourceView source = source(allocation.source());
-                edges.add(new EdgeView(allocation.consumer().nodeId().value(),
-                        allocation.consumer().index(), source,
-                        allocation.material().toStack(
-                                SaturatingLongMath.clampToInt(allocation.quantity())),
-                        allocation.quantity()));
-            });
-
-            List<RootView> roots = new ArrayList<>();
-            scan(graph.rootDemands()::iterator, root -> roots.add(new RootView(root.displayHint(), root.quantity(), root.unresolvedQuantity(),
-                            root.allocations().stream()
-                                    .map(allocation -> new RootEdgeView(source(allocation.source()),
-                                            allocation.material().toStack(
-                                                    SaturatingLongMath.clampToInt(allocation.quantity())),
-                                            allocation.quantity()))
-                                    .toList(), root.role().ordinal())));
-
-            List<UnresolvedView> unresolved = new ArrayList<>();
-            scan(graph.unresolvedDemands()::iterator, missing -> unresolved.add(new UnresolvedView(missing.consumer().nodeId().value(),
-                            missing.consumer().index(), missing.displayHint(), missing.quantity())));
-            once(() -> result = new PlanGraphView(graph.version(), nodes, edges, roots, unresolved,
-                    graph.topologicalOrder().stream().map(NodeId::value).toList(),
-                    graph.magicCosts()));
-        }
-
-        public PlanGraphView result() {
-            requireComplete();
-            return result;
-        }
-    }
-
-    private static SourceView source(MaterialSource source) {
-        if (source instanceof MaterialSource.ProducerOutput producer) {
-            return SourceView.fromProducer(producer.outputPort().nodeId().value(),
-                    producer.outputPort().index());
-        }
-        return new SourceView(true, -1, -1, ((MaterialSource.InitialPool) source).extensionId());
     }
 
     @Nullable
@@ -196,6 +87,16 @@ public record PlanGraphView(
     }
 
     /** 只枚举外部承担的数量，生产者的输出不再计入初始库存。 */
+    /** 初始库存中由扩展材料来源承诺提供的份额。 */
+    public Map<IngredientKey, Long> extensionAmounts() {
+        var counts = new LinkedHashMap<IngredientKey, Long>();
+        visitExtensionAllocations((source, stack, count) -> {
+            if (stack == null || stack.isEmpty() || count <= 0L) return;
+            counts.merge(IngredientKey.of(stack), count, SaturatingLongMath::add);
+        });
+        return Collections.unmodifiableMap(counts);
+    }
+
     public void visitExternalDemand(ObjLongConsumer<ItemStack> accept) {
         visitInitialAllocations(accept);
         visitUnresolvedDemand(accept);
@@ -405,15 +306,6 @@ public record PlanGraphView(
         /** 已结算的正数量根必有分配或明确缺口；两者都没有表示尚未展开，非执行图状态。 */
         public boolean pending() { return quantity > 0L && unresolvedQuantity == 0L && allocations.isEmpty(); }
 
-        public static RootView pending(Ingredient input, long quantity, DemandRole role) {
-            try {
-                for (var option : input.getItems()) if (!option.isEmpty())
-                    return new RootView(option, quantity, 0L, List.of(), role.ordinal());
-            } catch (RuntimeException | LinkageError unavailable) {
-                // 动态谓词连展示变体也无法提供时，仍保留槽位数量，不伪造物品。
-            }
-            return new RootView(ItemStack.EMPTY, quantity, 0L, List.of(), role.ordinal());
-        }
         public RootView(ItemStack display, long quantity, long unresolvedQuantity,
                         List<RootEdgeView> allocations) {
             this(display, quantity, unresolvedQuantity, allocations, DemandRole.CONSUMED.ordinal());

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.wizardsreborn;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler.MachineInput;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

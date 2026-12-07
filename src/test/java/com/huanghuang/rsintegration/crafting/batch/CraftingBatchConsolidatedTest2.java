@@ -3,12 +3,11 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
@@ -399,7 +398,7 @@ class CraftingBatchConsolidatedTest2 {
                             Ingredient.of(pickaxe), 1, DemandRole.DURABILITY), 1));
             Map<StackKey, Long> stock = Map.of(StackKey.of(shards, true), 20L,
                     StackKey.of(pickaxe, true), 1L);
-            PlanGraphView graph = PlanGraphView.from(CraftIngredientPlanMath.directTerminalInputGraph(
+            PlanGraphView graph = PlanGraphProjection.from(CraftIngredientPlanMath.directTerminalInputGraph(
                     specs, DirectMaterialAllocator.allocateScaled(specs, stock)));
             CuttingBoardRecipe cutting = new CuttingBoardRecipe(
                     new ResourceLocation("farmersdelight", "cutting/amethyst_block"), "",
@@ -420,7 +419,7 @@ class CraftingBatchConsolidatedTest2 {
             }
             PlanStep terminal = new PlanStep(new ResourceLocation("test", "target"),
                     new ItemStack(Items.DIAMOND), 1, List.of(shards.copyWithCount(4), pickaxe));
-            var bill = PlanMaterialBill.summarize(Map.of(), Map.of(),
+            var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(),
                     Map.of(Items.AMETHYST_SHARD, 20L, Items.IRON_PICKAXE, 1L),
                     stock, terminal.output(), List.of(terminal), 1, graph, false);
             PlanResponseDraft draft = new PlanResponseDraft(true, "", terminal.output(),

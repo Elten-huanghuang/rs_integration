@@ -1,5 +1,9 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import net.minecraft.server.level.ServerPlayer;
+import com.huanghuang.rsintegration.crafting.batch.ParallelPlanEstimator;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -46,7 +50,6 @@ public final class EreAlchemyRSModule implements IModIntegration {
 
     @Override
     public void registerBindingTargets() {
-        // Alchemy Tablet is in-world interaction (items placed on pedestals), no container GUI.
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 "embers", ModType.byId(ModIds.ID_EMBERS_ALCHEMY),
                 RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY, List.of(
@@ -58,6 +61,22 @@ public final class EreAlchemyRSModule implements IModIntegration {
     public void registerRecipeHandler() {
         CraftPrerequisiteChecks.SERVER.registerAdvisory(EreAlchemyBatchDelegate::getPlanWarnings, ModIds.ID_EMBERS_ALCHEMY);
         ModRecipeHandlers.register(new EreAlchemyRecipeHandler());
+        ParallelPlanEstimator.registerInferencePolicy(ModIds.ID_EMBERS_ALCHEMY,
+                new ParallelPlanEstimator.InferencePolicy() {
+                    @Override
+                    public boolean pending(ServerPlayer player, PlanStep step) {
+                        if (!step.inferMode()) return false;
+                        var level = player.serverLevel();
+                        var codes = KnownCodeSavedData.get(level);
+                        codes.setWorldSeed(level.getSeed());
+                        return !codes.hasCode(step.recipeId().toString());
+                    }
+
+                    @Override
+                    public boolean pending(CraftNode node) {
+                        return EreAlchemyDelegateMode.shouldUseInference(node);
+                    }
+                });
     }
 
     @Override

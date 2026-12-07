@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -77,7 +77,7 @@ class PlanTreeProductionDisplayTest extends BootstrapTest {
         }
         assertTrue(displayed <= 256);
         assertEquals(50001, graph.nodes().size(), "显示裁剪不改变完整执行图");
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(), Map.of(), previous,
+        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(), Map.of(), previous,
                 List.of(), 1, graph, false);
         assertEquals(Map.of(IngredientKey.of(new ItemStack(Items.IRON_ORE)),
                 new PlanResponse.Availability(1, 0)), bill.materials());

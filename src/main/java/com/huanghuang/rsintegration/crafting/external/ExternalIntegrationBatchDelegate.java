@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.external;
 
+import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -982,6 +983,12 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             ));
         }
         return new OutputContract(ports);
+    }
+
+    @Override
+    @Nullable
+    public BatchConcurrencyCapabilities recipeConcurrency(@Nullable Recipe<?> recipe, RegistryAccess registries) {
+        return ExternalIntegrationRuntime.planningConcurrency(recipe, registries);
     }
 
     @Override

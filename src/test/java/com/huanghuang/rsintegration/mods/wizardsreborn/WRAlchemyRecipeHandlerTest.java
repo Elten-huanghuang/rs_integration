@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;

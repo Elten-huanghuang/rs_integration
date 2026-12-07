@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
@@ -18,7 +19,7 @@ import com.huanghuang.rsintegration.crafting.graph.CraftNodeMergePolicy;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.graph.InputPortId;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -32,7 +33,6 @@ import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
-import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
@@ -624,17 +624,13 @@ public final class CraftingResolver {
             this.original = List.copyOf(original);
         }
 
-        PlanGraphView draft(ResolutionContext context) {
-            var settled = PlanGraphView.from(graph(context));
-            var ordered = new TreeMap<Integer, PlanGraphView.RootView>();
-            var it = settled.roots().iterator();
-            for (int order : roots.keySet()) ordered.put(order, it.next());
+        Map<Integer, ScaledIngredientSpec> pendingDraftRoots() {
+            var pending = new TreeMap<Integer, ScaledIngredientSpec>();
             for (RootSpec root : known.isEmpty() ? original : known.values()) {
-                if (!root.isEmpty() && !ordered.containsKey(root.order()))
-                    ordered.put(root.order(), PlanGraphView.RootView.pending(root.ingredient(), root.count(), root.role()));
+                if (!root.isEmpty() && !roots.containsKey(root.order()))
+                    pending.put(root.order(), new ScaledIngredientSpec(root.ingredient(), root.count(), root.consumption()));
             }
-            return new PlanGraphView(settled.version(), settled.nodes(), settled.edges(), List.copyOf(ordered.values()),
-                    settled.unresolved(), settled.topologicalOrder(), settled.magicCosts());
+            return Map.copyOf(pending);
         }
 
         void resetCompletedRoots() {
@@ -815,11 +811,15 @@ public final class CraftingResolver {
             return checkpoint.graph(context);
         }
 
-        /** 未展开根只进入展示 DTO，不放入可校验、可执行的材料流图。 */
-        public PlanGraphView draftView() {
+        /** 尚未展开的根只放在进度快照中，不放入可执行图。 */
+        public DraftSnapshot draftSnapshot() {
             if (checkpoint == null) throw new IllegalStateException("仅类型预览保留展示进度");
-            return checkpoint.draft(context);
+            return new DraftSnapshot(completedRootsGraph(), List.copyOf(checkpoint.roots.keySet()),
+                    checkpoint.pendingDraftRoots());
         }
+
+        public record DraftSnapshot(CraftPlanGraph completed, List<Integer> completedOrders,
+                                    Map<Integer, ScaledIngredientSpec> pendingRoots) {}
 
         public CraftPlanGraph graph() {
             while (!advanceGraph(Long.MAX_VALUE)) { /* 同步调用者在当前线程完成剩余阶段。 */ }

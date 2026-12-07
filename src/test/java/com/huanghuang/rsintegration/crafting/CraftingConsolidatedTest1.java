@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.CraftTweakerRecipeInputs;
@@ -13,7 +14,7 @@ import com.huanghuang.rsintegration.crafting.batch.CraftProgressPacket;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -392,53 +393,6 @@ class CraftingConsolidatedTest1 {
     }
 
     @Nested
-    class CraftItemRecoveryTest extends BootstrapTest {
-        @Test
-        void mergesAndRoundTripsPendingRefunds() {
-            UUID owner = UUID.randomUUID();
-            CraftItemRecovery recovery = new CraftItemRecovery();
-            recovery.retain(owner, new ItemStack(Items.IRON_INGOT, 3));
-            recovery.retain(owner, new ItemStack(Items.IRON_INGOT, 4));
-
-            CraftItemRecovery loaded =
-                    new CraftItemRecovery(recovery.save(new CompoundTag()));
-            assertEquals(1, loaded.pendingStacksForTests(owner).size());
-            assertEquals(7, loaded.pendingStacksForTests(owner).get(0).getCount());
-        }
-
-        @Test
-        void refundAttemptIdPreventsDuplicateItemsAfterReload() {
-            UUID owner = UUID.randomUUID();
-            UUID refundId = UUID.randomUUID();
-            CraftItemRecovery recovery = new CraftItemRecovery();
-            assertTrue(recovery.retainOnce(owner, new ItemStack(Items.IRON_INGOT, 3), refundId));
-            assertFalse(recovery.retainOnce(owner, new ItemStack(Items.IRON_INGOT, 3), refundId));
-
-            CraftItemRecovery loaded = new CraftItemRecovery(recovery.save(new CompoundTag()));
-            assertFalse(loaded.retainOnce(owner, new ItemStack(Items.IRON_INGOT, 3), refundId));
-            assertEquals(3, loaded.pendingStacksForTests(owner).get(0).getCount());
-        }
-
-        @Test
-        void claimRemovesOnlyStacksAcceptedByThePlayerInventory() {
-            ServerPlayer player = mock(ServerPlayer.class);
-            UUID owner = UUID.randomUUID();
-            when(player.getUUID()).thenReturn(owner);
-            when(player.getInventory()).thenReturn(new Inventory(player));
-            CraftItemRecovery recovery = new CraftItemRecovery();
-            recovery.retain(owner, new ItemStack(Items.IRON_INGOT, 2));
-
-            try (MockedStatic<PlayerUtils> playerUtils = mockStatic(PlayerUtils.class)) {
-                playerUtils.when(() -> PlayerUtils.insertIntoPlayerInventory(
-                        eq(player), any(ItemStack.class))).thenReturn(ItemStack.EMPTY);
-                assertEquals(1, recovery.claim(player));
-            }
-
-            assertFalse(recovery.hasPending(owner));
-        }
-    }
-
-    @Nested
     class CraftOutputInterceptorZoneTest extends BootstrapTest {
 
         @Test
@@ -502,7 +456,7 @@ class CraftingConsolidatedTest1 {
 
             assertEquals(DemandRole.CATALYST, spec.role());
             assertEquals(1, RecipeConsumption.requiredCount(spec, 16));
-            assertEquals(1, RecipeConsumption.remainderExecutions(
+            assertEquals(1, IngredientMatcher.remainderExecutions(
                     new ItemStack(Items.SHEARS), List.of(spec), 16));
         }
 
@@ -517,7 +471,7 @@ class CraftingConsolidatedTest1 {
             List<ItemStack> remainders = CraftingGridOperations.getRecipeRemainders(
                     recipe, new ItemStack[]{new ItemStack(Items.WATER_BUCKET)});
             assertTrue(remainders.get(0).is(Items.BUCKET));
-            assertEquals(16, RecipeConsumption.remainderExecutions(remainders.get(0), List.of(spec), 16));
+            assertEquals(16, IngredientMatcher.remainderExecutions(remainders.get(0), List.of(spec), 16));
         }
 
         @Test

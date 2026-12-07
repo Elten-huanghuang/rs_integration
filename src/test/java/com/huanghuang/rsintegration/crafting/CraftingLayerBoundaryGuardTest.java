@@ -49,26 +49,23 @@ class CraftingLayerBoundaryGuardTest {
             "net.satisfy.farm_and_charm.recipe.CookingPotRecipe");
 
     // 每行记录一个包到同一强连通分量内其他包的现有边；点号代表 crafting 根包。
+    // graph 同时含图描述和运行时，自身包名不代表层级；共享协议不得链接批处理或服务端投影。
     private static final String CYCLIC_PACKAGE_EDGES = """
-            .: availability batch consumption endpoint external fluid graph loadbalancer plan planning progress recipe recovery
-            availability: . endpoint planning
-            batch: . availability consumption endpoint fluid graph monitor plan plan.server planning progress recipe
+            .: availability batch fluid graph loadbalancer planning progress recipe
+            availability: . planning
+            batch: . availability fluid graph monitor plan plan.server planning progress recipe
             client: plan.client progress
-            consumption: . graph
-            endpoint: .
-            external: . batch consumption endpoint graph planning progress recovery
             fluid: . planning recipe
-            graph: . batch consumption
-            loadbalancer: . batch consumption endpoint graph progress
+            graph: . batch
+            loadbalancer: . batch graph progress
             monitor: . batch plan.client progress
-            plan: . batch consumption graph plan.server
-            plan.client: . batch client graph plan planning progress tree
-            plan.server: . batch endpoint plan planning
-            planning: . endpoint graph plan recipe
-            progress: . batch client endpoint graph monitor plan plan.client planning
-            recipe: . batch consumption graph
-            recovery: . endpoint
-            tree: . batch fluid graph plan plan.client recipe
+            plan: . graph
+            plan.client: . batch client plan planning progress tree
+            plan.server: . batch plan planning
+            planning: . graph plan recipe
+            progress: . batch client graph monitor plan plan.client planning
+            recipe: . batch
+            tree: . batch fluid plan plan.client recipe
             """;
 
     // 注释和字符串不构成 Java 类型依赖。普通、静态、通配导入和源码内全限定名共用扫描。
@@ -174,8 +171,6 @@ class CraftingLayerBoundaryGuardTest {
             ironsspellbooks.AlchemistBottleSupport ironsspellbooks.InkBottleFluidHandler
             > loadbalancer/LoadBalancer.java
             ironfurnaces.IronFurnaceMachinePriority
-            > plan/ParallelPlanEstimator.java
-            embers.EreAlchemyDelegateMode embers.KnownCodeSavedData
             > plan/client/CraftingPlanScreen.java
             apotheosis.ApothSpawnerPlanTarget apotheosis.network.ApothSpawnerExecutePacket
             embers.EreAlchemyDelegateMode
@@ -312,6 +307,9 @@ class CraftingLayerBoundaryGuardTest {
                         || source.path().matches("crafting/plan/[^/]+\\.java"),
                 CraftingLayerBoundaryGuardTest::planUiReference,
                 "计划协议和服务端不得引用树展示或客户端");
+        assertNoLinks(source -> source.path().matches("crafting/plan/[^/]+\\.java"),
+                ref -> ref.startsWith(CRAFTING + "batch.") || ref.startsWith(CRAFTING + "plan.server."),
+                "共享计划协议不得回指批处理或服务端作业");
     }
 
     private static boolean planUiReference(String ref) {
@@ -418,7 +416,11 @@ class CraftingLayerBoundaryGuardTest {
         if (name.startsWith(CRAFTING_BINARY + "planning/")) {
             return reference.startsWith(CRAFTING_BINARY + "batch/") || reference.startsWith(CRAFTING_BINARY + "tree/");
         }
-        return name.startsWith(CRAFTING_BINARY + "plan/") && reference.startsWith(CRAFTING_BINARY + "tree/");
+        if (!name.startsWith(CRAFTING_BINARY + "plan/")) return false;
+        if (reference.startsWith(CRAFTING_BINARY + "tree/")) return true;
+        return name.indexOf('/', (CRAFTING_BINARY + "plan/").length()) == -1
+                && (reference.startsWith(CRAFTING_BINARY + "batch/")
+                || reference.startsWith(CRAFTING_BINARY + "plan/server/"));
     }
 
     private static Set<Link> cyclicPackageEdges() {

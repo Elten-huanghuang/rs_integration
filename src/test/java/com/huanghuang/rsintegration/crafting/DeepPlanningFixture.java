@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -13,7 +14,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.FrozenRecipeBranch;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.plan.ParallelPlanEstimator;
+import com.huanghuang.rsintegration.crafting.batch.ParallelPlanEstimator;
 import com.huanghuang.rsintegration.mods.embers.EmbersStamperBatchDelegate;
 import com.huanghuang.rsintegration.mods.embers.EmbersStampingRecipeHandler;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;

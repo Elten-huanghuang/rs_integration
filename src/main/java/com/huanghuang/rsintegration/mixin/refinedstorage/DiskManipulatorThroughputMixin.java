@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
-import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.core.ResourceTable;
@@ -102,14 +102,14 @@ public abstract class DiskManipulatorThroughputMixin {
             target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertItem(Lnet/minecraft/world/item/ItemStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraft/world/item/ItemStack;"), require = 1)
     private ItemStack rsi$returnRejectedItems(INetwork network, ItemStack stack, int amount, Action action,
                                               Operation<ItemStack> original) {
-        return NetworkOutputReception.internal(() -> original.call(network, stack, amount, action));
+        return InternalStorageWrite.run(() -> original.call(network, stack, amount, action));
     }
 
     @WrapOperation(method = "extractFluidFromNetwork", at = @At(value = "INVOKE",
             target = "Lcom/refinedmods/refinedstorage/api/network/INetwork;insertFluid(Lnet/minecraftforge/fluids/FluidStack;ILcom/refinedmods/refinedstorage/api/util/Action;)Lnet/minecraftforge/fluids/FluidStack;"), require = 1)
     private FluidStack rsi$returnRejectedFluids(INetwork network, FluidStack stack, int amount, Action action,
                                                 Operation<FluidStack> original) {
-        return NetworkOutputReception.internal(() -> original.call(network, stack, amount, action));
+        return InternalStorageWrite.run(() -> original.call(network, stack, amount, action));
     }
 
     @Unique
@@ -267,7 +267,7 @@ public abstract class DiskManipulatorThroughputMixin {
         ItemStack extracted = network.extractItem(source.copy(), request, compare, Action.PERFORM);
         if (extracted.isEmpty()) return Step.SKIP;
         ItemStack remainder = disk.insert(extracted, extracted.getCount(), Action.PERFORM);
-        if (!remainder.isEmpty()) NetworkOutputReception.internal(
+        if (!remainder.isEmpty()) InternalStorageWrite.run(
                 () -> network.insertItem(remainder, remainder.getCount(), Action.PERFORM));
         int moved = extracted.getCount() - (remainder.isEmpty() ? 0 : remainder.getCount());
         if (moved > 0) session.passProgress = true;
@@ -453,7 +453,7 @@ public abstract class DiskManipulatorThroughputMixin {
         FluidStack extracted = network.extractFluid(source.copy(), request, compare, Action.PERFORM);
         if (extracted.isEmpty()) return Step.SKIP;
         FluidStack remainder = disk.insert(extracted, extracted.getAmount(), Action.PERFORM);
-        if (!remainder.isEmpty()) NetworkOutputReception.internal(
+        if (!remainder.isEmpty()) InternalStorageWrite.run(
                 () -> network.insertFluid(remainder, remainder.getAmount(), Action.PERFORM));
         int moved = extracted.getAmount() - (remainder.isEmpty() ? 0 : remainder.getAmount());
         if (moved > 0) session.passProgress = true;

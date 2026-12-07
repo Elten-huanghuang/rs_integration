@@ -1,16 +1,15 @@
-package com.huanghuang.rsintegration.crafting.plan;
+package com.huanghuang.rsintegration.crafting.batch;
 
+import java.util.concurrent.ConcurrentHashMap;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.GraphConcurrencyPolicy;
-import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
-import com.huanghuang.rsintegration.mods.embers.KnownCodeSavedData;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -40,6 +39,17 @@ import java.util.Map;
  * 估算不修改世界，也不预留材料。</p>
  */
 public final class ParallelPlanEstimator {
+    private static final Map<String, InferencePolicy> INFERENCE = new ConcurrentHashMap<>();
+
+    public interface InferencePolicy {
+        boolean pending(ServerPlayer player, PlanStep step);
+        boolean pending(CraftNode node);
+    }
+
+    public static void registerInferencePolicy(String machineType, InferencePolicy policy) {
+        INFERENCE.put(machineType, policy);
+    }
+
     private ParallelPlanEstimator() {}
 
     public static Map<Integer, ParallelPlan> estimate(ServerPlayer player, CraftPlanGraph graph,
@@ -119,11 +129,10 @@ public final class ParallelPlanEstimator {
                 inputs.add(new InputAmount(stacks.get(i), role, Math.max(1L, stacks.get(i).getCount())));
             }
             long executions = Math.max(1L, step.batches());
-            boolean inferencePending = step.inferMode()
-                    && ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
-                    && !embersCodeKnown(player, step.recipeId());
+            InferencePolicy policy = INFERENCE.get(step.modType().id());
             return estimate(step.recipeId(), step.modType().id(),
-                    (int) Math.min(Integer.MAX_VALUE, executions), inputs, inferencePending);
+                    (int) Math.min(Integer.MAX_VALUE, executions), inputs,
+                    policy != null && policy.pending(player, step));
         }
 
         @Nullable
@@ -132,9 +141,9 @@ public final class ParallelPlanEstimator {
             for (var input : node.inputs()) {
                 inputs.add(new InputAmount(input.displayHint(), input.role(), Math.max(1L, input.quantity())));
             }
+            InferencePolicy policy = INFERENCE.get(node.modTypeId());
             return estimate(node.recipeId(), node.modTypeId(),
-                    Math.max(1, node.executions()), inputs, ModIds.ID_EMBERS_ALCHEMY.equals(node.modTypeId())
-                            && EreAlchemyDelegateMode.shouldUseInference(node));
+                    Math.max(1, node.executions()), inputs, policy != null && policy.pending(node));
         }
 
         @Nullable
@@ -210,14 +219,6 @@ public final class ParallelPlanEstimator {
             return new ProbeDecision(key.inference()
                     ? "rsi.plan.parallel.limit.infer" : "rsi.plan.parallel.limit.single_machine");
         }
-    }
-
-    /** 无执行图的旧版计划只能根据请求模式和密码缓存估算。 */
-    private static boolean embersCodeKnown(ServerPlayer player, ResourceLocation recipeId) {
-        ServerLevel level = player.serverLevel();
-        KnownCodeSavedData savedData = KnownCodeSavedData.get(level);
-        savedData.setWorldSeed(level.getSeed());
-        return savedData.hasCode(recipeId.toString());
     }
 
     /**

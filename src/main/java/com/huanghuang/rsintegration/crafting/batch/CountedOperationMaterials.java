@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan.Entry;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 import com.huanghuang.rsintegration.crafting.StackCopies;

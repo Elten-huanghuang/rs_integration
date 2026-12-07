@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -11,12 +14,11 @@ import com.huanghuang.rsintegration.crafting.batch.PackReplayConfirmation;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.client.PackReplayPages;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
@@ -36,7 +38,7 @@ import com.sammy.malum.common.recipe.FavorOfTheVoidRecipe;
 import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.crafting.plan.ParallelPlanEstimator;
+import com.huanghuang.rsintegration.crafting.batch.ParallelPlanEstimator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -348,7 +350,8 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
             System.out.println("display_timeout_saved_disks completed_within_budget=true");
         } catch (CraftingPlanningTimeoutException timeout) {
             System.out.println("timeout_material_profile " + job.timeoutSummary());
-            verifyDraft("timeout_saved_disks", job.draftView(), target, stock,
+            var draftSnapshot = job.draftSnapshot();
+            verifyDraft("timeout_saved_disks", PlanGraphProjection.fromDraft(draftSnapshot.completed(), draftSnapshot.completedOrders(), draftSnapshot.pendingRoots()), target, stock,
                     IntegrationDiagnosticCode.PLANNING_TIMEOUT, longest);
         }
     }
@@ -521,7 +524,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                     done = estimates.advance(SLICE_NANOS);
                     times.estimate = Math.max(times.estimate, System.nanoTime() - cut);
                 } while (!done);
-                var projection = new PlanGraphView.Projection(result, estimates.result());
+                var projection = new PlanGraphProjection.Projection(result, estimates.result());
                 do {
                     long cut = System.nanoTime();
                     done = projection.advance(SLICE_NANOS);
@@ -533,7 +536,7 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
                 var terminal = new PlanStep(target.recipeId(), output, 1,
                         target.inputs().stream().map(input -> aliases.get(input.alternatives().get(0))).toList());
                 boolean complete = status.equals("SUCCESS");
-                var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(), stock, output,
+                var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(), stock, output,
                         List.of(terminal), 1, view, !complete);
                 if (complete && !bill.feasible()) {
                     throw new IllegalStateException("没有未分配需求的回放仍超过初始库存");
@@ -610,7 +613,8 @@ public final class PackTypedPlanningReplay extends BootstrapTest {
             boolean timedOut = exhausted instanceof CraftingPlanningTimeoutException;
             status = timedOut
                     ? "TIMEOUT " + job.timeoutSummary() : "LIMIT " + exhausted.getMessage() + " " + job.timeoutSummary();
-            var draft = job.draftView();
+            var draftSnapshot = job.draftSnapshot();
+            var draft = PlanGraphProjection.fromDraft(draftSnapshot.completed(), draftSnapshot.completedOrders(), draftSnapshot.pendingRoots());
             draftRoots = draft.roots().size();
             draftNodes = draft.nodes().size();
             if (run == 2) verifyDraft(label, draft, target, stock, timedOut

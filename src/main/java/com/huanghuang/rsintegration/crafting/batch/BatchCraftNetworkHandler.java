@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
@@ -93,7 +94,7 @@ public final class BatchCraftNetworkHandler {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         ch.registerMessage(NetworkPacketIds.PLAN_INVENTORY_WATCH, PlanInventoryWatchPacket.class,
                 PlanInventoryWatchPacket::encode, PlanInventoryWatchPacket::decode,
-                PlanInventoryWatchPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+                PreviewInventorySyncManager::handleWatchPacket, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(NetworkPacketIds.PLAN_INVENTORY_UPDATE, PlanInventoryUpdatePacket.class,
                 PlanInventoryUpdatePacket::encode, PlanInventoryUpdatePacket::decode,
                 CraftClientPacketBridge::enqueue, Optional.of(NetworkDirection.PLAY_TO_CLIENT));

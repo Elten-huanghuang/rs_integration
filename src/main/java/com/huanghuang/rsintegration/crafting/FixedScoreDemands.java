@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.CandidateEngine.IngredientDemand;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;

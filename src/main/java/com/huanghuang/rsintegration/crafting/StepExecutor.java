@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeInputRepair;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
@@ -17,7 +18,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.graph.InputPortId;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -53,7 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import static com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption.remainderExecutions;
+import static com.huanghuang.rsintegration.crafting.IngredientMatcher.remainderExecutions;
 import static com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption.requiredCount;
 import static com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations.getRecipeRemainders;
 import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.extractCraftingIngredientSpecs;

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.consumption;
 
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;

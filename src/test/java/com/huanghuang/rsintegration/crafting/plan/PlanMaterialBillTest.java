@@ -1,8 +1,10 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -58,7 +60,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         var graph = new PlanGraphView(1, List.of(), List.of(),
                 List.of(new PlanGraphView.RootView(variant, 5, 3, List.of(new PlanGraphView.RootEdgeView(
                         PlanGraphView.SourceView.fromInitial(), variant, 2))),
-                        PlanGraphView.RootView.pending(Ingredient.of(Items.BOOK), 11, DemandRole.CONSUMED)),
+                        PlanGraphProjection.pendingRoot(Ingredient.of(Items.BOOK), 11, DemandRole.CONSUMED)),
                 List.of(new PlanGraphView.UnresolvedView(0, 0, book, 4),
                         new PlanGraphView.UnresolvedView(0, 1, variant, 2)), List.of());
         var plan = PlanResponse.incomplete(TARGET_RECIPE, new ItemStack(Items.DIAMOND), 1, null, null,
@@ -79,7 +81,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         var root = new PlanGraphView.RootView(iron, 5, 3, List.of(new PlanGraphView.RootEdgeView(
                 PlanGraphView.SourceView.fromInitial(), iron, 2)));
         var graph = new PlanGraphView(1, List.of(), List.of(), List.of(root), List.of(), List.of());
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 2L),
+        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 2L),
                 Map.of(StackKey.of(iron, true), 2L), iron, List.of(), 1, graph, true);
         assertEquals(new PlanResponse.Availability(5, 2, 3), bill.materials().get(IngredientKey.of(iron)));
         var plan = new PlanResponse(false, "", iron, List.of(), bill.materials(), List.of(), "test:target",
@@ -115,13 +117,13 @@ class PlanMaterialBillTest extends BootstrapTest {
         assertFalse(intermediatePlan(2, 0, true).feasible());
     }
 
-    private static PlanMaterialBill.Result intermediatePlan(int oreAvailable, int ingotNet,
+    private static PlanMaterialSummary.Result intermediatePlan(int oreAvailable, int ingotNet,
                                                             boolean resolverMissing) {
         ItemStack target = new ItemStack(Items.DIAMOND);
         var producer = new PlanStep(new ResourceLocation("test", "iron"),
                 new ItemStack(Items.IRON_INGOT), 2, List.of(new ItemStack(Items.IRON_ORE)));
         var terminal = new PlanStep(TARGET_RECIPE, target, 1, List.of(new ItemStack(Items.IRON_INGOT, 2)));
-        return PlanMaterialBill.summarize(Map.of(Items.IRON_INGOT, ingotNet, Items.IRON_ORE, 2L),
+        return PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, ingotNet, Items.IRON_ORE, 2L),
                 Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT),
                         Items.IRON_ORE, Ingredient.of(Items.IRON_ORE)),
                 Map.of(Items.IRON_ORE, oreAvailable),
@@ -136,7 +138,7 @@ class PlanMaterialBillTest extends BootstrapTest {
                 new ItemStack(Items.IRON_INGOT), 2, List.of(new ItemStack(Items.IRON_ORE)));
         PlanStep terminal = new PlanStep(TARGET_RECIPE, target, 1,
                 List.of(new ItemStack(Items.IRON_INGOT, 2)));
-        var result = PlanMaterialBill.summarize(Map.of(Items.IRON_INGOT, 0L, Items.IRON_ORE, 2L),
+        var result = PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, 0L, Items.IRON_ORE, 2L),
                 Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT),
                         Items.IRON_ORE, Ingredient.of(Items.IRON_ORE)),
                 Map.of(Items.IRON_ORE, 1L), Map.of(new StackKey(Items.IRON_ORE, null), 1L),
@@ -156,7 +158,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 2,
                 List.of(new ItemStack(Items.IRON_INGOT)));
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 mapOf(Items.IRON_INGOT, 1, Items.DIAMOND, -2),
                 Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
                 Map.of(Items.IRON_INGOT, 1L),
@@ -176,7 +178,7 @@ class PlanMaterialBillTest extends BootstrapTest {
                 List.of(), null, 0, false, 0, 0, List.of(),
                 List.of(DemandRole.CATALYST, DemandRole.CONSUMED));
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 mapOf(Items.DIAMOND, 1, Items.IRON_INGOT, 65),
                 Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND),
                         Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
@@ -205,7 +207,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 1,
                 List.of(new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.GOLD_NUGGET)));
 
-        PlanMaterialBill.Result result = summarizeDiamond(
+        PlanMaterialSummary.Result result = summarizeDiamond(
                 target, List.of(makeIron, makeGold, targetStep), 1, 1);
 
         assertEquals(new PlanResponse.Availability(1, 1),
@@ -226,7 +228,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 1,
                 List.of(new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.GOLD_NUGGET)));
 
-        PlanMaterialBill.Result result = summarizeDiamond(
+        PlanMaterialSummary.Result result = summarizeDiamond(
                 target, List.of(needsTwo, needsOne, targetStep), 2, 2);
 
         assertEquals(new PlanResponse.Availability(2, 2),
@@ -244,7 +246,7 @@ class PlanMaterialBillTest extends BootstrapTest {
                 List.of(), null, 0, false, 0, 0, List.of(),
                 List.of(DemandRole.CONSUMED, DemandRole.CONSUMED));
 
-        PlanMaterialBill.Result result = summarizeDiamond(
+        PlanMaterialSummary.Result result = summarizeDiamond(
                 target, List.of(catalystStep, targetStep), 2, 2);
 
         assertEquals(new PlanResponse.Availability(2, 2),
@@ -266,7 +268,7 @@ class PlanMaterialBillTest extends BootstrapTest {
     @Test
     void mergesMultiOptionDemandAndOffsetsProducedTagMembers() {
         Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.BIRCH_LOG);
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 mapOf(Items.OAK_LOG, 2, Items.BIRCH_LOG, -1),
                 Map.of(Items.OAK_LOG, logs),
                 Map.of(Items.OAK_LOG, 0L, Items.BIRCH_LOG, 1L),
@@ -284,7 +286,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         ItemStack other = new ItemStack(Items.DIAMOND);
         other.getOrCreateTag().putInt("charge", 1);
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.DIAMOND, 2L),
                 Map.of(Items.DIAMOND, StrictNBTIngredient.of(charged)),
                 Map.of(Items.DIAMOND, 10L),
@@ -327,7 +329,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         Map<StackKey, Long> availableStacks = Map.of(
                 new StackKey(Items.ENCHANTED_BOOK, mending.getTag().toString()), 1L,
                 new StackKey(Items.ENCHANTED_BOOK, unbreaking.getTag().toString()), 1L);
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.ENCHANTED_BOOK, 4L),
                 Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(protection)),
                 Map.of(Items.ENCHANTED_BOOK, 2L), availableStacks,
@@ -378,7 +380,7 @@ class PlanMaterialBillTest extends BootstrapTest {
                 List.of(new PlanGraphView.UnresolvedView(2, 0,
                         new ItemStack(Items.GOLD_INGOT), 2)), List.of(1, 2));
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(), Map.of(), Map.of(Items.IRON_ORE, 1L),
                 Map.of(new StackKey(Items.IRON_ORE, null), 1L), target, List.of(), 1,
                 graph, false);
@@ -406,7 +408,7 @@ class PlanMaterialBillTest extends BootstrapTest {
                 new StackKey(Items.ENCHANTED_BOOK, mending.getTag().toString()), 1L,
                 new StackKey(Items.ENCHANTED_BOOK, unbreaking.getTag().toString()), 1L);
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.ENCHANTED_BOOK, 4L),
                 Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(protection)),
                 Map.of(Items.ENCHANTED_BOOK, 2L), availableStacks,
@@ -425,7 +427,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         ItemStack target = new ItemStack(Items.DIAMOND);
         PlanStep terminal = new PlanStep(TARGET_RECIPE, target, 1, List.of(looting));
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.ENCHANTED_BOOK, 1L), Map.of(),
                 Map.of(Items.ENCHANTED_BOOK, 2L),
                 Map.of(
@@ -452,7 +454,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         other.setDamageValue(80);
         other.getOrCreateTag().putString("modifier", "other");
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.IRON_HELMET, 2L),
                 Map.of(Items.IRON_HELMET, Ingredient.of(template)),
                 Map.of(Items.IRON_HELMET, 2L),
@@ -476,7 +478,7 @@ class PlanMaterialBillTest extends BootstrapTest {
         PlanStep targetStep = new PlanStep(TARGET_RECIPE, new ItemStack(Items.EMERALD), 1,
                 List.of(displayTemplate));
 
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 Map.of(Items.IRON_HELMET, 1L),
                 Map.of(Items.IRON_HELMET, Ingredient.of(displayTemplate)),
                 Map.of(Items.IRON_HELMET, 1L),
@@ -491,7 +493,7 @@ class PlanMaterialBillTest extends BootstrapTest {
 
     @Test
     void reportsNonTargetOverproductionAsLeftovers() {
-        PlanMaterialBill.Result result = PlanMaterialBill.summarize(
+        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
                 mapOf(Items.DIAMOND, -1, Items.GOLD_INGOT, -3),
                 Map.of(), Map.of(), Map.of(), new ItemStack(Items.DIAMOND),
                 List.of(), 1, null, false);
@@ -508,11 +510,11 @@ class PlanMaterialBillTest extends BootstrapTest {
         return result;
     }
 
-    private static PlanMaterialBill.Result summarizeDiamond(ItemStack target,
+    private static PlanMaterialSummary.Result summarizeDiamond(ItemStack target,
                                                              List<PlanStep> steps,
                                                              int netNeeded,
                                                              int available) {
-        return PlanMaterialBill.summarize(
+        return PlanMaterialSummary.summarize(
                 Map.of(Items.DIAMOND, (long) netNeeded),
                 Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND)),
                 Map.of(Items.DIAMOND, (long) available),

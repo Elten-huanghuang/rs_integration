@@ -15,7 +15,6 @@ import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
-import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -304,7 +303,7 @@ final class CraftPureExecutionPlanner {
                                 planningGraph.recipesById().get(recipeId), terminalInputs,
                                 executionRecipe, player, repeatCount, inferMode, targetOutput);
                         if (!PlanningStateValidator.revalidateGraphForExecution(
-                                player, snapshot, PlanGraphView.from(graph),
+                                player, snapshot, PlanGraphProjection.from(graph),
                                 ResourceKey.create(Registries.DIMENSION, effectiveDimension),
                                 effectivePosition, selectedReference)) {
                             CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");

@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
@@ -25,7 +24,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.util.PlayerUtils;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
@@ -557,7 +556,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                 craftingRecipe, consumed)) {
             if (remainder != null && !remainder.isEmpty()) {
                 boolean reusable = specs != null
-                        && RecipeConsumption.remainderExecutions(remainder, specs, 2) == 1;
+                        && IngredientMatcher.remainderExecutions(remainder, specs, 2) == 1;
                 if (captureReusableRemainders || !reusable) {
                     pendingSecondary.add(remainder.copy());
                 }

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.network;
 
-import com.huanghuang.rsintegration.crafting.NetworkOutputReception;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer;
 
@@ -700,7 +700,7 @@ public final class RSIntegrationNetwork {
                 // would report a misleading commit failure. Put the partial
                 // result back before returning failure.
                 ItemStack refunding = result.copy();
-                ItemStack refund = NetworkOutputReception.internal(
+                ItemStack refund = InternalStorageWrite.run(
                         () -> network.insertItem(refunding, refunding.getCount(), Action.PERFORM));
                 if (!refund.isEmpty()) {
                     RSIntegrationMod.LOGGER.error("[RSI] partial extraction refund was rejected: {} x{}",
@@ -751,7 +751,7 @@ public final class RSIntegrationNetwork {
                 RSIntegrationMod.LOGGER.warn("[RSI] extractExactFromNetwork: partial extraction — requested {} but only got {}",
                         count, extracted.getCount());
                 if (!simulate) {
-                    ItemStack partialRefund = NetworkOutputReception.internal(
+                    ItemStack partialRefund = InternalStorageWrite.run(
                             () -> network.insertItem(extracted.copy(), extracted.getCount(), Action.PERFORM));
                     if (!partialRefund.isEmpty()) {
                         RSIntegrationMod.LOGGER.error("[RSI] partial exact extraction refund was rejected: {} x{}",
@@ -767,7 +767,7 @@ public final class RSIntegrationNetwork {
             }
             RSIntegrationMod.LOGGER.error("[RSI] Exact extraction returned the wrong identity; refunding {} x{}",
                     itemId(extracted), extracted.getCount());
-            ItemStack leftover = NetworkOutputReception.internal(
+            ItemStack leftover = InternalStorageWrite.run(
                     () -> network.insertItem(extracted, extracted.getCount(), Action.PERFORM));
             if (!leftover.isEmpty()) {
                 RSIntegrationMod.LOGGER.error("[RSI] Exact extraction identity refund left {} x{} unreturned",

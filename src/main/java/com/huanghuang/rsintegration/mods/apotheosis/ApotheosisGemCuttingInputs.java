@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;

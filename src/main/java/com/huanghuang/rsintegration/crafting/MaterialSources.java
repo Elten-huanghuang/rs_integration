@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
@@ -20,13 +21,9 @@ import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class MaterialSources {
 
-    private static final Map<String, Map<StackKey, Long>> cache = new ConcurrentHashMap<>();
-    private static final Object cacheLock = new Object();
-    private static volatile int lastTick = -1;
     private static final LogSampler OVERFLOW_LOGS = new LogSampler(60_000L);
 
     private MaterialSources() {}
@@ -82,11 +79,7 @@ public final class MaterialSources {
         }
     }
 
-    /**
-     * Count all items in a player's main inventory, keyed by
-     * {@link StackKey} (item + NBT tag) for NBT-aware identity.
-     * Only counts the main inventory (36 slots) — not armor or offhand,
-     */
+    /** 统计玩家主背包及按材料来源设置允许访问的背包。 */
     public static Map<StackKey, Long> countInventory(Player player) {
         return countInventoryForTypes(player, null);
     }
@@ -139,15 +132,14 @@ public final class MaterialSources {
         if (fresh) return loadAllAvailable(player, endpoint);
         int currentTick = currentTick(player);
         String cacheKey = cacheKey(player, endpoint) + ":sources=" + MaterialSourceSelection.current().mask();
-        rotateCache(currentTick);
-        Map<StackKey, Long> cached = cache.get(cacheKey);
+        Map<StackKey, Long> cached = MaterialAvailabilityCache.get(cacheKey, currentTick);
         if (cached != null) {
             Map<StackKey, Long> normalized = toLongCounts(cached);
-            if (!normalized.equals(cached)) cache.put(cacheKey, normalized);
+            if (!normalized.equals(cached)) MaterialAvailabilityCache.replace(cacheKey, normalized);
             return new AvailabilityLoad(normalized, true);
         }
         AvailabilityLoad loaded = loadAllAvailable(player, endpoint);
-        if (loaded.snapshotSuccessful()) cache.putIfAbsent(cacheKey, loaded.counts());
+        if (loaded.snapshotSuccessful()) MaterialAvailabilityCache.store(cacheKey, loaded.counts());
         return loaded;
     }
 
@@ -268,20 +260,13 @@ public final class MaterialSources {
         return new AvailabilityLoad(available, true);
     }
 
-    /** Invalidate cached counts for a player after items are consumed mid-tick. */
+    /** 玩家或存储写入后清除该玩家本刻的所有库存视图。 */
     public static void invalidateFor(ServerPlayer player) {
-        String prefix = player.getUUID() + ":";
-        cache.keySet().removeIf(key -> key.startsWith(prefix));
+        MaterialAvailabilityCache.invalidate(player.getUUID());
     }
 
-    /**
-     * Invalidate a player's view and, when known, only the affected legacy RS
-     * network. The broad overload remains for callers that do not know which
-     * storage was mutated.
-     */
     public static void invalidateFor(ServerPlayer player, @Nullable CraftStorageEndpoint endpoint) {
-        String prefix = player.getUUID() + ":";
-        cache.keySet().removeIf(key -> key.startsWith(prefix));
+        invalidateFor(player);
     }
 
     public static Map<StackKey, Long> listAvailableForTypes(ServerPlayer player,
@@ -313,15 +298,4 @@ public final class MaterialSources {
             return player.getUUID() + ":endpoint@" + System.identityHashCode(endpoint);
         }
     }
-
-    private static void rotateCache(int currentTick) {
-        if (currentTick == lastTick) return;
-        synchronized (cacheLock) {
-            if (currentTick != lastTick) {
-                cache.clear();
-                lastTick = currentTick;
-            }
-        }
-    }
-
 }

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.command;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;

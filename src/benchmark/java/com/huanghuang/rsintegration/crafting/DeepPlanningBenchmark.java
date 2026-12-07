@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ReplaySliceTimes.CompatMode;
@@ -133,7 +134,7 @@ public final class DeepPlanningBenchmark extends BootstrapTest {
                     done = estimates.advance(5_000_000L);
                     times.estimate = Math.max(times.estimate, System.nanoTime() - start);
                 } while (!done);
-                var projection = new PlanGraphView.Projection(graph, estimates.result());
+                var projection = new PlanGraphProjection.Projection(graph, estimates.result());
                 do {
                     long start = System.nanoTime();
                     done = projection.advance(5_000_000L);

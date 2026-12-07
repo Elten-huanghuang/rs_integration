@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;

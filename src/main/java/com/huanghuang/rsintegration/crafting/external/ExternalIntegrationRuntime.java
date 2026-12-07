@@ -119,10 +119,6 @@ public final class ExternalIntegrationRuntime {
                 recipeHandlers, machineTargets, boundBlockIds);
     }
 
-    public static boolean isExternalType(ModType type) {
-        return type == ModType.EXTERNAL_INTEGRATION;
-    }
-
     @Nullable
     public static Recipe<?> resolveJeiRecipe(
             @Nullable Object jeiRecipe,

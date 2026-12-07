@@ -4,10 +4,9 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -126,7 +125,7 @@ class GenericCraftPreviewTest extends BootstrapTest {
         steps.add(new PlanStep(targetId, target, 1, List.of(bucket.copyWithCount(2))).withTraceInputs(rootInputs));
         needed.merge(Items.WATER_BUCKET, 2L, SaturatingLongMath::signedAdd);
         sources.put(Items.WATER_BUCKET, Ingredient.of(Items.WATER_BUCKET));
-        var bill = PlanMaterialBill.summarize(needed, sources,
+        var bill = PlanMaterialSummary.summarize(needed, sources,
                 Map.of(Items.BUCKET, 3L, Items.REDSTONE, 59L, Items.FEATHER, 49L,
                         Items.WATER_BUCKET, (long) filledStock,
                         fluid.getItem(), (long) fluidStock),

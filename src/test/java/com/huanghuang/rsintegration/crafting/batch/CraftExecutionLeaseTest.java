@@ -147,7 +147,7 @@ class CraftExecutionLeaseTest extends BootstrapTest {
         PlanResponse plan = new PlanResponse(false, "", output, List.of(), Map.of(), List.of(),
                 recipeId.toString(), type.id(), null, 0, 0, 0, List.of(), 1,
                 null, null, null, 0L, false, false, false, null, Set.of(), Map.of(),
-                null, PlanGraphView.from(graph), false, List.of(), Map.of(), null, List.of(),
+                null, PlanGraphProjection.from(graph), false, List.of(), Map.of(), null, List.of(),
                 PlanOutcome.RUNTIME_UNAVAILABLE,
                 List.of(IntegrationDiagnostic.error(IntegrationDiagnosticCode.MACHINES_LEASED)));
         PlanningSnapshot snapshot = entry(output, null, Map.of()).snapshot();

@@ -1,6 +1,11 @@
-package com.huanghuang.rsintegration.crafting.plan;
+package com.huanghuang.rsintegration.crafting.plan.server;
 
-import com.huanghuang.rsintegration.crafting.plan.server.PreviewInventorySyncManager;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePagePacket;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;

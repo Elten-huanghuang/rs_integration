@@ -1,37 +1,24 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.function.LongFunction;
-import java.util.function.Supplier;
 
 /** 与后端无关的入网分流作用域；不抽取机器、不判断机器进度，也不依赖 RS 或 AE 的返回值约定。 */
 public final class NetworkOutputReception {
     private static final ThreadLocal<Set<Object>> INSERTING = new ThreadLocal<>();
-    private static final ThreadLocal<Integer> INTERNAL = new ThreadLocal<>();
 
     private NetworkOutputReception() {}
 
     /** 无等待项、内部写回或同网嵌套时，后端无需创建资源键和复制 NBT。 */
     public static boolean canReceive(Object network) {
-        if (INTERNAL.get() != null) return false;
+        if (InternalStorageWrite.active()) return false;
         Set<Object> inserting = INSERTING.get();
         return (inserting == null || !inserting.contains(network))
                 && TaskOutputReception.hasWaitingResources(network);
-    }
-
-    /** RSI 已持有资源的退款、恢复和最终写回；嵌套调用、异常返回都恢复原来的隔离层数。 */
-    public static <T> T internal(Supplier<T> writeback) {
-        Integer previous = INTERNAL.get();
-        INTERNAL.set(previous == null ? 1 : previous + 1);
-        try {
-            return writeback.get();
-        } finally {
-            if (previous == null) INTERNAL.remove();
-            else INTERNAL.set(previous);
-        }
     }
 
     /**

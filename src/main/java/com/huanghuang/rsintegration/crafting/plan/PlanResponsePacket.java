@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -17,7 +17,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.model.CraftGraphVersion;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
@@ -660,9 +660,9 @@ public final class PlanResponsePacket {
 
     static PlanGraphView readGraph(FriendlyByteBuf buf) {
         int version = buf.readVarInt();
-        if (version != CraftPlanGraph.CURRENT_VERSION) {
+        if (version != CraftGraphVersion.CURRENT) {
             throw new DecoderException("Unsupported graph protocol version: " + version
-                    + ", expected: " + CraftPlanGraph.CURRENT_VERSION);
+                    + ", expected: " + CraftGraphVersion.CURRENT);
         }
         List<PlanGraphView.NodeView> nodes = new ArrayList<>();
         for (int i = 0, n = readBoundedCount(buf); i < n; i++) {

@@ -1,8 +1,7 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
+import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
@@ -133,7 +132,7 @@ final class FluidVoucherRecovery {
         } else if (outcome == RestoreResult.STORED) voucher.setCount(0);
         else if (outcome == RestoreResult.PARTIAL) raw.putInt("Amount", amount - accepted);
         else return outcome;
-        MaterialSources.invalidateFor(player);
+        MaterialAvailabilityCache.invalidate(player.getUUID());
         FluidRecoveryDelivery.sync(player);
         return outcome;
     }

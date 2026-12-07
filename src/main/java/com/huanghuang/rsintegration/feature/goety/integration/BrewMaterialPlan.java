@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.feature.goety.integration;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
-import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -64,11 +64,11 @@ public final class BrewMaterialPlan {
                 scaled, available, level, player, endpoint, missing, overrides,
                 RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.get(),
                 effectiveLocks, preferences);
-        var view = PlanGraphView.from(graph);
+        var view = PlanGraphProjection.from(graph);
         Map<Item, Long> itemAvailable = new LinkedHashMap<>();
         available.forEach((key, count) ->
                 itemAvailable.merge(key.toStack().getItem(), count, SaturatingLongMath::add));
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), itemAvailable,
+        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), itemAvailable,
                 available, output, List.of(), 1, view, !missing.isEmpty());
         return new PlanResponse(bill.feasible(), output.getHoverName().getString(), output,
                 List.of(), bill.materials(), missing.stream().distinct().toList(), targetId.toString(),

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.kettle;
 
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;

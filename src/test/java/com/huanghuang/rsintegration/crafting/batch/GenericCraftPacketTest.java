@@ -10,16 +10,16 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
-import com.huanghuang.rsintegration.crafting.plan.PlanResponsePublisher;
+import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
@@ -615,7 +615,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                 new ResourceLocation("test", "smithing_output"), "");
         var missing = new ImmutableRecipeGraph.IngredientRef(
                 List.of(smithingOutput), 1, ImmutableRecipeGraph.NbtMatchMode.ANY,
-                com.huanghuang.rsintegration.crafting.graph.DemandRole.CONSUMED);
+                com.huanghuang.rsintegration.crafting.consumption.DemandRole.CONSUMED);
         PureRecipePlanner.Result incomplete = new PureRecipePlanner.Result(
                 PureRecipePlanner.Feasibility.INFEASIBLE, List.of(), List.of(missing),
                 Map.of(), PureRecipePlanner.Status.UNRESOLVABLE, 3, 2, 0);
@@ -642,10 +642,10 @@ class GenericCraftPacketTest extends BootstrapTest {
                 new ResourceLocation("minecraft", "prismarine_shard"), "");
         var blockedDemand = new ImmutableRecipeGraph.IngredientRef(
                 List.of(blockedOutput), 1, ImmutableRecipeGraph.NbtMatchMode.ANY,
-                com.huanghuang.rsintegration.crafting.graph.DemandRole.CONSUMED);
+                com.huanghuang.rsintegration.crafting.consumption.DemandRole.CONSUMED);
         var rawDemand = new ImmutableRecipeGraph.IngredientRef(
                 List.of(rawMaterial), 7, ImmutableRecipeGraph.NbtMatchMode.ANY,
-                com.huanghuang.rsintegration.crafting.graph.DemandRole.CONSUMED);
+                com.huanghuang.rsintegration.crafting.consumption.DemandRole.CONSUMED);
         PureRecipePlanner.Result mixed = new PureRecipePlanner.Result(
                 PureRecipePlanner.Feasibility.INFEASIBLE, List.of(),
                 List.of(blockedDemand, rawDemand), Map.of(),
@@ -664,10 +664,10 @@ class GenericCraftPacketTest extends BootstrapTest {
                 new ResourceLocation("test", "second_machine_output"), "{tier:2}");
         var firstDemand = new ImmutableRecipeGraph.IngredientRef(
                 List.of(firstOutput), 1, ImmutableRecipeGraph.NbtMatchMode.EXACT,
-                com.huanghuang.rsintegration.crafting.graph.DemandRole.CONSUMED);
+                com.huanghuang.rsintegration.crafting.consumption.DemandRole.CONSUMED);
         var secondDemand = new ImmutableRecipeGraph.IngredientRef(
                 List.of(secondOutput), 1, ImmutableRecipeGraph.NbtMatchMode.EXACT,
-                com.huanghuang.rsintegration.crafting.graph.DemandRole.CONSUMED);
+                com.huanghuang.rsintegration.crafting.consumption.DemandRole.CONSUMED);
         PureRecipePlanner.Result blocked = new PureRecipePlanner.Result(
                 PureRecipePlanner.Feasibility.INFEASIBLE, List.of(),
                 List.of(firstDemand, secondDemand), Map.of(),

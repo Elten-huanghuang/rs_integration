@@ -1,8 +1,5 @@
 package com.huanghuang.rsintegration.crafting.consumption;
 
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.ItemStack;
@@ -70,17 +67,6 @@ public final class RecipeConsumption {
         // 即可以反复使用（砧板的剪切工具就是这种情况）。此时若按「每件顶 1 点耐久」
         // 折算，批量 N 次会要求 N 件工具，和实际行为矛盾。
         return kind == InputConsumption.Kind.DURABILITY ? UNLIMITED_USES : 1L;
-    }
-
-    public static int remainderExecutions(ItemStack remainder, List<IngredientSpec> specs,
-                                          int executions) {
-        for (IngredientSpec spec : specs) {
-            if (spec.role() == DemandRole.CATALYST
-                    && IngredientMatcher.test(spec.ingredient(), remainder)) {
-                return 1;
-            }
-        }
-        return Math.max(1, executions);
     }
 
     /** 估算一次或多次配方操作需要消耗多少燃烧值。 */

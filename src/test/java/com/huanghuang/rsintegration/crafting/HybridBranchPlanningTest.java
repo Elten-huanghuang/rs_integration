@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
@@ -361,7 +363,7 @@ class HybridBranchPlanningTest extends BootstrapTest {
             var job = fixture.hybrid(new ArrayList<>(), (branch, callback) -> callback.accept(branch.solve()));
             var failure = assertThrows(PlanningCallbackException.class, () -> finish(job));
             var draft = PlanResponse.incomplete(failure.recipe(), fixture.target(), 1, null, null,
-                    null, null, null, PlanGraphView.from(job.completedRootsGraph()), Map.of(),
+                    null, null, null, PlanGraphProjection.from(job.completedRootsGraph()), Map.of(),
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE));
             assertEquals(PlanOutcome.UNSUPPORTED_SEMANTICS, draft.outcome());
             assertFalse(draft.canConfirmExecution());

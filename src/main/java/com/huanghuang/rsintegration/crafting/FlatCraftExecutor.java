@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
@@ -404,7 +405,7 @@ public final class FlatCraftExecutor {
         List<ItemStack> remainders = CraftingGridOperations.getRecipeRemaindersBySpec(recipe, consumed);
         if (context.catalystState() != null) context.catalystState().record(specs, consumed, remainders);
         for (ItemStack remainder : remainders) {
-            int remainderExecutions = RecipeConsumption.remainderExecutions(remainder, specs, 1);
+            int remainderExecutions = IngredientMatcher.remainderExecutions(remainder, specs, 1);
             addToInventory(workingInventory, remainder.copyWithCount(
                     StepExecutor.mulCount(remainder.getCount(), remainderExecutions)));
         }

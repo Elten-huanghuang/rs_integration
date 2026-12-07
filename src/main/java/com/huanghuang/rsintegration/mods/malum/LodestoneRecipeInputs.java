@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.malum;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;

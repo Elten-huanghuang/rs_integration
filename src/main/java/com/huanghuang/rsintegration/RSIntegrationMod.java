@@ -39,7 +39,7 @@ import com.huanghuang.rsintegration.mods.farmingforblockheads.FarmingForBlockhea
 import com.huanghuang.rsintegration.mods.forbidden.FARSModule;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulBackends;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
-import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.magic.MagicStorageBackendHealth;
 import com.huanghuang.rsintegration.magic.MagicStorageBackends;
 import com.huanghuang.rsintegration.magic.route.AuthorityPolicy;

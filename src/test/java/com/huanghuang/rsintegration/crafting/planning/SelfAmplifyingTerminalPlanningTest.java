@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
@@ -148,7 +149,7 @@ class SelfAmplifyingTerminalPlanningTest extends BootstrapTest {
         var response = new PlanResponse(true, "", terminal.output(), List.of(terminal), Map.of(),
                 List.of(), target.recipeId().toString(), null, null, 0, 0, 0, List.of(), executions,
                 null, null, null, 0, false, false, false, null, Set.of(), Map.of(), null,
-                PlanGraphView.from(graph));
+                PlanGraphProjection.from(graph));
         PlanTreeNode display = PlanTreeModel.from(response).root;
         assertEquals(executions, display.step.batches());
         assertTrue(display.children.stream().allMatch(child -> child.step == null),
