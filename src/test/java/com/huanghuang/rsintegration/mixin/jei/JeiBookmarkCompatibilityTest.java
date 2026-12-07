@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
+import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -53,8 +54,7 @@ class JeiBookmarkCompatibilityTest {
                     mixin.methodDescriptors().get("rsIntegration$bookmarkRemoved"));
             // 回调体必须真的去清理递归禁用偏好，否则取消收藏后拉黑会残留
             String constants = new String(bytes, StandardCharsets.ISO_8859_1);
-            assertTrue(constants.contains(
-                    "com/huanghuang/rsintegration/crafting/plan/ClientRecipeExclusions"));
+            assertTrue(constants.contains(ClientRecipeExclusions.class.getName().replace('.', '/')));
             assertTrue(constants.contains("mezz/jei/gui/bookmarks/RecipeBookmark"));
             assertTrue(constants.contains("clear"));
         }

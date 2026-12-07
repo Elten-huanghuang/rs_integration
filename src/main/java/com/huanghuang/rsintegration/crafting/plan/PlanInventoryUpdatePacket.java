@@ -2,13 +2,9 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 /** 稳定材料行编号 + long 数量。分片收齐后一起应用，避免先显示足量再收到缺料行。 */
 public record PlanInventoryUpdatePacket(long requestId, long watchId, long sequence,
@@ -82,12 +78,5 @@ public record PlanInventoryUpdatePacket(long requestId, long watchId, long seque
         } catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
             throw new DecoderException("invalid inventory update", failure);
         }
-    }
-
-    public static void handle(PlanInventoryUpdatePacket packet, Supplier<NetworkEvent.Context> supplier) {
-        var context = supplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanInventoryClientHandler.handle(packet)));
-        context.setPacketHandled(true);
     }
 }

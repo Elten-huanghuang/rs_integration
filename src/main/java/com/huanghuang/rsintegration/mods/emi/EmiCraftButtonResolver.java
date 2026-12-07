@@ -16,8 +16,8 @@ import com.huanghuang.rsintegration.recipe.viewer.WishingFountainRecipeIdResolve
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.plan.ClientPlanningPreferences;
-import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
 import com.huanghuang.rsintegration.mods.goety.GoetyBindingRules;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistJeiBridge;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.plan.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureClientCommands;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;

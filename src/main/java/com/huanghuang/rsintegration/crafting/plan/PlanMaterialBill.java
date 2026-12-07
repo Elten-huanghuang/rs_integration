@@ -36,7 +36,7 @@ public final class PlanMaterialBill {
         return Collections.unmodifiableMap(gaps);
     }
 
-    static Map<IngredientKey, Long> pendingRoots(PlanResponse plan) {
+    public static Map<IngredientKey, Long> pendingRoots(PlanResponse plan) {
         if (!plan.outcome().incomplete() || plan.graph() == null) return Map.of();
         Map<IngredientKey, Long> pending = new LinkedHashMap<>();
         for (var root : plan.graph().roots()) {

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;

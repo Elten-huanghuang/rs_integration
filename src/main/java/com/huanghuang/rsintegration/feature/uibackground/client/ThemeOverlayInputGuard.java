@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.uibackground.client;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.crafting.plan.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;

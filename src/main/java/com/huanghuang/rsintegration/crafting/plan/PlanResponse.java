@@ -174,7 +174,7 @@ public record PlanResponse(
                         || materials.values().stream().anyMatch(material -> material.missingCount() > 0));
     }
 
-    boolean isQuestSubmission() {
+    public boolean isQuestSubmission() {
         return recipeId != null && QuestSubmissionTargetIds.isQuestSubmission(ResourceLocation.tryParse(recipeId));
     }
 

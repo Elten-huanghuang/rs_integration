@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.plan.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
 import net.minecraft.client.Minecraft;

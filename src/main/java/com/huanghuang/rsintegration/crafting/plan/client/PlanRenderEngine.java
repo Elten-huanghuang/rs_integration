@@ -1,0 +1,397 @@
+package com.huanghuang.rsintegration.crafting.plan.client;
+
+import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.util.SharedText;
+import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
+import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
+import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraftforge.fml.ModList;
+
+import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.util.ModIds;
+import com.huanghuang.rsintegration.util.UIRenderer;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+
+import java.util.Map;
+import java.util.ArrayList;
+import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
+
+import javax.annotation.Nullable;
+
+/** 绘制计划卡片、树连接线以及可滚动的材料区域。 */
+@OnlyIn(Dist.CLIENT)
+public final class PlanRenderEngine {
+    public static final int CARD_BG          = 0xFF1A2A1A;
+    public static final int CARD_BORDER      = 0xFF2D5A2D;
+    public static final int CARD_HOVER_BG    = 0xFF1F3A1F;
+    public static final int TREE_LINE        = 0xFF3A6A3A;
+    public static final int STEP_NUMBER_BG   = 0xFF2D5A2D;
+    public static final int STEP_NUMBER_TEXT = 0xFFE0FFE0;
+    public static final int MATERIAL_SLOT_BG = 0xFF0D1A0D;
+    public static final int TREE_LINE_TOP    = 0xB4334433;
+    public static final int TREE_LINE_BOT    = 0x1E334433;
+
+    private static final int CARD_HEIGHT = 28;
+    private static final int SLOT_SIZE   = 18;
+    private static final int BOOKMARK_BUTTON_Z = 200;
+
+    private final Font font;
+    private final PlanAnimationController animation = new PlanAnimationController();
+
+    public PlanRenderEngine(Font font) {
+        this.font = font;
+    }
+
+    public PlanAnimationController animation() {
+        return animation;
+    }
+
+    /** 计划步骤和树节点共用的模组标签颜色。 */
+    public static int modLabelColor(@Nullable String modTypeId) {
+        if (modTypeId == null) return 0xFF8B8B8B;
+        return switch (modTypeId) {
+            case ModIds.MALUM -> 0xFF442288;
+            case ModIds.EIDOLON -> 0xFF226644;
+            case ModIds.FORBIDDEN_ARCANUS -> 0xFF663322;
+            case ModIds.GOETY, "goety_brazier" -> 0xFF222244;
+            case ModIds.WIZARDS_REBORN -> 0xFF444466;
+            case ModIds.EMBERS -> 0xFFCC6633;
+            case ModIds.AETHERWORKS -> 0xFF3388AA;
+            default -> 0xFF8B8B8B;
+        };
+    }
+
+
+    public void drawStepCard(GuiGraphics gfx, int x, int y, int width,
+                              PlanStep step, int stepIndex,
+                              boolean hovered, boolean selected) {
+        int bgColor = selected ? CARD_HOVER_BG : hovered ? CARD_BORDER : CARD_BG;
+        int alpha = (int) (animation.getAlpha(stepIndex) * 255);
+        int slideX = animation.getSlideOffset(stepIndex, 40);
+
+        int cardX = x + slideX;
+        int cardW = width;
+
+        gfx.fill(cardX, y, cardX + cardW, y + CARD_HEIGHT, bgColor | (alpha << 24));
+        gfx.fill(cardX, y, cardX + 3, y + CARD_HEIGHT, CARD_BORDER | (alpha << 24));
+
+        int numX = cardX + 8;
+        int numY = y + 5;
+        gfx.fill(numX - 1, numY - 1, numX + 17, numY + 17, STEP_NUMBER_BG | (alpha << 24));
+        String num = String.valueOf(stepIndex + 1);
+        gfx.drawString(font, num,
+                numX + 9 - font.width(num) / 2,
+                numY + 9 - font.lineHeight / 2,
+                STEP_NUMBER_TEXT | (alpha << 24));
+
+        ItemStack output = step.output();
+        if (output != null && !output.isEmpty()) {
+            InkFluidRenderer.render(gfx, output, cardX + 30, y + 6);
+        }
+
+        String displayName = formatRecipeName(step.recipeId(), output);
+        if (displayName != null) {
+            int maxNameW = cardW - 80;
+            String truncated = font.plainSubstrByWidth(displayName, maxNameW);
+            gfx.drawString(font, truncated, cardX + 50, y + 4,
+                    0xFFFFFFFF | (alpha << 24));
+        }
+
+        if (step.batches() > 1) {
+            String batch = "×" + step.batches();
+            int batchW = font.width(batch);
+            int batchX = cardX + cardW - batchW - 8;
+            gfx.drawString(font, batch, batchX, y + 4,
+                    0xFFAAAAAA | (alpha << 24));
+        }
+
+        ModType modType = step.modType();
+        if (modType != null) {
+            String modLabel = formatMachineLabel(step);
+            gfx.drawString(font, modLabel, cardX + 50, y + 18,
+                    0xFF6A8A6A | (alpha << 24));
+        }
+    }
+
+
+    /** 绘制父子卡片间的渐变连接线，并在分支点标注步骤号。 */
+    public void drawTreeConnector(GuiGraphics gfx,
+                                   int prevBottom, int currTop,
+                                   int childX, int parentX,
+                                   int indent, int stepIdx) {
+        int stemX = childX - indent / 2;
+        if (stemX < 4) stemX = 4;
+
+        UIRenderer.vLineGradient(gfx, stemX, prevBottom, currTop, 2f,
+                TREE_LINE_TOP, TREE_LINE_BOT);
+
+        if (childX > stemX + 6) {
+            int hY = currTop - 4;
+            int branchSteps = Math.max(1, (childX - stemX) / 4);
+            for (int i = 0; i < branchSteps; i++) {
+                float t = (float) i / branchSteps;
+                int segX = (int) (stemX + t * (childX - stemX));
+                int nextX = (int) (stemX + (t + 1f / branchSteps) * (childX - stemX));
+                int c = UIRenderer.mix(TREE_LINE_TOP, TREE_LINE_BOT, t * 0.5f);
+                gfx.fill(segX, hY, nextX + 1, hY + 2, c);
+            }
+        }
+
+        int circleX = stemX + 1;
+        int circleY = currTop - 6;
+        int circleR = 6;
+        UIRenderer.rounded(gfx, circleX - circleR, circleY - circleR,
+                circleR * 2f, circleR * 2f, circleR, 0xFF1A2A1A);
+        UIRenderer.rounded(gfx, circleX - circleR + 1, circleY - circleR + 1,
+                circleR * 2f - 2, circleR * 2f - 2, circleR - 1, 0xFF2A4A2A);
+
+        String num = String.valueOf(stepIdx + 1);
+        gfx.drawString(font, num,
+                circleX - font.width(num) / 2,
+                circleY - font.lineHeight / 2,
+                0xFF88BB88);
+    }
+
+
+    /** 绘制材料明细并返回面板允许的最大滚动距离。 */
+    public int renderMaterialArea(GuiGraphics gfx, int left, int top,
+                                   int contentW, int areaHeight,
+                                   Map<IngredientKey, PlanResponse.Availability> materials,
+                                   int mouseX, int mouseY, int scrollOffset,
+                                   MaterialTooltipSink tooltipSink,
+                                   MaterialBookmarkSink bookmarkSink) {
+        CraftingUiStyle.surface(gfx, left, top, contentW, areaHeight, CraftingUiStyle.panel(), CraftingUiStyle.border());
+        gfx.drawString(font, Component.translatable("rsi.plan.materials"), left + 8, top + 4, CraftingUiStyle.text(), false);
+        int gridTop = top + 8 + font.lineHeight;
+        int gridBottom = top + areaHeight - 2;
+        int cols = Math.max(1, (contentW - 16) / 110);
+        int cellW = Math.max(1, (contentW - 16) / cols);
+        int rowStride = Math.max(34, font.lineHeight * 3 + 7);
+        int rows = (materials.size() + cols - 1) / cols;
+        int visibleGridH = Math.max(0, gridBottom - gridTop);
+        int maxScroll = Math.max(0, rows * rowStride - visibleGridH);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
+        if (maxScroll > 0) {
+            String more = I18n.get("rsi.plan.materials_scroll");
+            gfx.drawString(font, more, left + contentW - font.width(more) - 8, top + 4, CraftingUiStyle.muted(), false);
+        }
+        var entries = materials.entrySet().stream().toList();
+        // 固定列宽，空白单元格也画到可见区域底部。
+        int firstRow = scrollOffset / rowStride;
+        int lastRow = (scrollOffset + visibleGridH + rowStride - 1) / rowStride;
+        gfx.enableScissor(left + 1, gridTop, left + contentW - 6, gridBottom);
+        try {
+            for (int row = firstRow; row < lastRow; row++) for (int col = 0; col < cols; col++) {
+                int cx = left + 8 + col * cellW;
+                int cy = gridTop + row * rowStride - scrollOffset;
+                int index = row * cols + col;
+                gfx.fill(cx, cy, cx + cellW, cy + rowStride, CraftingUiStyle.border());
+                gfx.fill(cx + 1, cy + 1, cx + cellW - 1, cy + rowStride - 1, CraftingUiStyle.canvas());
+                if (index >= entries.size()) continue;
+                var entry = entries.get(index);
+                long needed = entry.getValue().needed();
+                long have = entry.getValue().available();
+                long missing = entry.getValue().missingCount();
+                long crafting = Math.max(0L, Math.max(0L, needed - have) - missing);
+                gfx.fill(cx + 1, cy + 1, cx + cellW - 1, cy + rowStride - 1,
+                        MaterialCellStyle.preview(have, needed, missing).color());
+                ItemStack stack = entry.getKey().stack(1);
+                int iconX = cx + cellW - 22;
+                InkFluidRenderer.render(gfx, stack, iconX, cy + 7);
+                if (!InkFluidSupport.isToken(stack)) gfx.renderItemDecorations(font, stack, iconX, cy + 7, "");
+                var labels = new ArrayList<Component>();
+                labels.add(Component.translatable("rsi.plan.material.available", formatCompact(have)));
+                if (crafting > 0) labels.add(Component.translatable("rsi.plan.material.crafting", formatCompact(crafting)));
+                if (missing > 0) labels.add(SharedText.MISSING_MATERIAL.text(formatCompact(missing)));
+                if (crafting == 0 && missing == 0) labels.add(Component.translatable("rsi.plan.material.needed", formatCompact(needed)));
+                gfx.pose().pushPose();
+                gfx.pose().translate(cx + 4, cy + 4, 0);
+                for (int line = 0; line < labels.size(); line++) gfx.drawString(font,
+                        CraftingUiStyle.fit(font, labels.get(line).getString(), cellW - 29),
+                        0, line * (font.lineHeight + 1), CraftingUiStyle.text(), false);
+                gfx.pose().popPose();
+                if (tooltipSink != null && mouseY >= gridTop && mouseY < gridBottom
+                        && mouseX >= cx && mouseX < cx + cellW && mouseY >= cy && mouseY < cy + rowStride) {
+                    tooltipSink.setHoveredItem(stack, mouseX, mouseY, have, needed);
+                }
+                if (missing > 0) {
+                    int bookmarkX = cx + cellW - 10;
+                    boolean hovered = mouseY >= gridTop && mouseY < gridBottom
+                            && mouseX >= bookmarkX && mouseX < bookmarkX + 9 && mouseY >= cy + 1 && mouseY < cy + 10;
+                    drawBookmarkAddButton(gfx, bookmarkX, cy + 1, 9, hovered);
+                    if (bookmarkSink != null) {
+                        int hitTop = Math.max(cy + 1, gridTop), hitBottom = Math.min(cy + 10, gridBottom);
+                        if (hitBottom > hitTop) bookmarkSink.addBookmarkButton(stack, bookmarkX, hitTop, 9, hitBottom - hitTop, missing);
+                    }
+                }
+            }
+        } finally {
+            gfx.disableScissor();
+        }
+
+        return maxScroll;
+    }
+
+
+    @FunctionalInterface
+    public interface MaterialTooltipSink {
+        void setHoveredItem(ItemStack stack, int mouseX, int mouseY,
+                            long available, long needed);
+    }
+
+    @FunctionalInterface
+    public interface MaterialBookmarkSink {
+        void addBookmarkButton(ItemStack stack, int x, int y, int width, int height,
+                               long missingCount);
+    }
+
+    /** Compact overlay control that keeps the existing material-cell geometry unchanged. */
+    public static void drawBookmarkAddButton(GuiGraphics gfx, int x, int y, int size,
+                                             boolean hovered) {
+        gfx.pose().pushPose();
+        gfx.pose().translate(0, 0, BOOKMARK_BUTTON_Z);
+        UIRenderer.rounded(gfx, x, y, size, size, 2f,
+                hovered ? 0xEE338855 : 0xDD182A20);
+        int color = hovered ? 0xFFFFFFFF : 0xFF9BE7B5;
+        int center = size / 2;
+        gfx.fill(x + 2, y + center, x + size - 2, y + center + 1, color);
+        gfx.fill(x + center, y + 2, x + center + 1, y + size - 2, color);
+        gfx.pose().popPose();
+    }
+
+
+    public static String formatRecipeName(ResourceLocation recipeId) {
+        return formatRecipeName(recipeId, ItemStack.EMPTY);
+    }
+
+    public static String formatRecipeName(ResourceLocation recipeId, ItemStack output) {
+        if (recipeId == null) return "Unknown";
+        if (isDynamicBrewingRecipe(recipeId)) {
+            String product = output != null && !output.isEmpty()
+                    ? output.getHoverName().getString()
+                    : recipeId.getPath().substring("vanilla_brewing/".length());
+            return Component.translatable(
+                    "rsi.plan.dynamic_brewing_recipe", product).getString();
+        }
+        String path = recipeId.getPath();
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        StringBuilder sb = new StringBuilder();
+        boolean capitalize = true;
+        for (char c : name.toCharArray()) {
+            if (c == '_') {
+                sb.append(' ');
+                capitalize = true;
+            } else if (capitalize) {
+                sb.append(Character.toUpperCase(c));
+                capitalize = false;
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static boolean isDynamicBrewingRecipe(ResourceLocation recipeId) {
+        return "rs_integration".equals(recipeId.getNamespace())
+                && recipeId.getPath().startsWith("vanilla_brewing/");
+    }
+
+    /**
+     * 优先解析配方对应绑定机器的真实名称；没有绑定快照时再使用类型标签。
+     */
+    private static final Map<String, String> MOD_LABEL_CACHE = new ConcurrentHashMap<>();
+
+    public static String formatMachineLabel(PlanStep step) {
+        if (step == null || step.modType() == null) return "?";
+        String bound = findBoundMachineLabel(step.modType().id(), step.recipeId());
+        String base = bound != null ? bound : formatModTypeLabel(step.modType().id());
+        ParallelPlan parallel = step.parallelPlan();
+        if (parallel == null || parallel.workers().isEmpty()) return base;
+        StringBuilder details = new StringBuilder();
+        if (parallel.workerCount() > 1) {
+            details.append(parallel.workerCount()).append("台 ")
+                    .append(parallel.shareSummary());
+        }
+        if (parallel.fuelItems() > 0L) {
+            if (details.length() > 0) details.append(" · ");
+            details.append("燃料×").append(parallel.fuelItems());
+        }
+        if (parallel.catalystItems() > 0L) {
+            if (details.length() > 0) details.append(" · ");
+            details.append("催化×").append(parallel.catalystItems());
+        }
+        if (parallel.durabilityItems() > 0L) {
+            if (details.length() > 0) details.append(" · ");
+            details.append("工具×").append(parallel.durabilityItems());
+        }
+        if (parallel.limitedBy() != null && !parallel.limitedBy().isBlank()) {
+            if (details.length() > 0) details.append(" · ");
+            details.append(formatParallelLimit(parallel.limitedBy()));
+        }
+        return details.length() == 0 ? base : details + " · " + base;
+    }
+
+    /** 将服务端下发的并行限制键（或旧版裸文案）转换为面向玩家的本地化文本。 */
+    public static String formatParallelLimit(@Nullable String limitedBy) {
+        if (limitedBy == null || limitedBy.isBlank()) return "";
+        return I18n.exists(limitedBy) ? I18n.get(limitedBy) : limitedBy;
+    }
+
+    @Nullable
+    public static String findBoundMachineLabel(String modTypeId, ResourceLocation recipeId) {
+        ModType type = ModType.findById(modTypeId);
+        Component name = MachineDisplayNameResolver.findDisplayName(type, recipeId);
+        return name == null ? null : name.getString();
+    }
+
+    public static String formatModTypeLabel(String modTypeId) {
+        // 优先使用显式翻译键。
+        String key = SharedText.machineTypeKey(modTypeId);
+        if (I18n.exists(key)) {
+            return I18n.get(key);
+        }
+        String cached = MOD_LABEL_CACHE.get(modTypeId);
+        if (cached != null) return cached;
+        // 否则使用 Forge 提供的模组名。
+        String forgeName = ModList.get()
+                .getModContainerById(modTypeId)
+                .map(c -> c.getModInfo().getDisplayName())
+                .orElse("");
+        if (!forgeName.isEmpty()) {
+            MOD_LABEL_CACHE.put(modTypeId, forgeName);
+            return forgeName;
+        }
+        // 3. Fallback
+        String fallback = capitalizeWords(modTypeId.replace('_', ' '));
+        MOD_LABEL_CACHE.put(modTypeId, fallback);
+        return fallback;
+    }
+
+    private static String capitalizeWords(String input) {
+        StringBuilder sb = new StringBuilder();
+        boolean cap = true;
+        for (char c : input.toCharArray()) {
+            sb.append(cap ? Character.toUpperCase(c) : c);
+            cap = (c == ' ');
+        }
+        return sb.toString();
+    }
+
+    public static String formatCompact(long n) {
+        return CompactQuantityFormat.format(n);
+    }
+}

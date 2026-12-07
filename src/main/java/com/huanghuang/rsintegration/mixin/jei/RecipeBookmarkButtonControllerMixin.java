@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.plan.ClientRecipeExclusions;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.platform.InputConstants;

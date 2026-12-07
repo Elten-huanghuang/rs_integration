@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.goety.client;
 
-import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.feature.goety.integration.BrewMaterialPlan;
 import com.huanghuang.rsintegration.feature.goety.menu.GoetyRsiMenus;

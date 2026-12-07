@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
-import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;

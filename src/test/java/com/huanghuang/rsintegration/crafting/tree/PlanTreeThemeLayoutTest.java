@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;

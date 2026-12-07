@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
-import com.huanghuang.rsintegration.crafting.plan.ClientRecipeExclusions;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.common.gui.JeiTooltip;
 import mezz.jei.gui.bookmarks.RecipeBookmark;

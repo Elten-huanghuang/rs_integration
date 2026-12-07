@@ -1,15 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
-import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressClientPacketHandler;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
-import java.util.function.Supplier;
-
-/** Server-to-client update for one planning preview request. */
+/** 服务端发出的单次计划预览进度。 */
 public final class PlanningProgressPacket {
     private final PlanningProgressSnapshot snapshot;
 
@@ -48,14 +42,6 @@ public final class PlanningProgressPacket {
                 PlanningProgressSnapshot.State.values()[stateOrdinal],
                 PlanningProgressSnapshot.Phase.values()[phaseOrdinal],
                 elapsedMillis, buf.readComponent()));
-    }
-
-    public static void handle(PlanningProgressPacket packet,
-                              Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanningProgressClientPacketHandler.handle(packet.snapshot)));
-        context.setPacketHandled(true);
     }
 
     public PlanningProgressSnapshot snapshot() {

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.jei;
 
-import com.huanghuang.rsintegration.crafting.plan.ClientRecipeExclusions;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
@@ -73,20 +74,6 @@ class PlanMaterialBillTest extends BootstrapTest {
     }
 
     @Test
-    void partialTraceIncludesKnownInputsEvenWhenTheDisplayCannotLinkTheirProducer() {
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        var first = new PlanStep(new ResourceLocation("test", "iron"), new ItemStack(Items.IRON_INGOT),
-                3, List.of(new ItemStack(Items.REDSTONE, 2)));
-        var unknownParent = new PlanStep(TARGET_RECIPE, target, 1, List.of(new ItemStack(Items.GOLD_INGOT)));
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(), Map.of(), target,
-                List.of(first, unknownParent), 1, null, true);
-        assertFalse(bill.feasible());
-        var raw = bill.materials().get(IngredientKey.of(new ItemStack(Items.REDSTONE)));
-        assertEquals(new PlanResponse.Availability(6, 0, 0), raw);
-        assertEquals("unconfirmed_source", PlanMaterialTable.materialSourceKey(raw, false));
-    }
-
-    @Test
     void missingRootIsBilledOnceAndFillingItsStockRequiresReplanning() {
         ItemStack iron = new ItemStack(Items.IRON_INGOT);
         var root = new PlanGraphView.RootView(iron, 5, 3, List.of(new PlanGraphView.RootEdgeView(
@@ -101,21 +88,6 @@ class PlanMaterialBillTest extends BootstrapTest {
         var inventory = new PreviewInventoryModel(plan);
         inventory.update(IngredientKey.of(iron), 5);
         assertEquals(PreviewInventoryModel.Status.REPLAN, inventory.status());
-    }
-
-    @Test
-    void aDisplayHintWithMatchingStockIsStillNotAnAllocation() {
-        ItemStack wheat = new ItemStack(Items.WHEAT);
-        var root = new PlanGraphView.RootView(wheat, 4, 4, List.of());
-        var graph = new PlanGraphView(1, List.of(), List.of(), List.of(root), List.of(), List.of());
-        var bill = PlanMaterialBill.summarize(Map.of(), Map.of(), Map.of(Items.WHEAT, 4L),
-                Map.of(StackKey.of(wheat, true), 4L), wheat, List.of(), 1, graph, false);
-        assertFalse(bill.feasible());
-        var row = bill.materials().get(IngredientKey.of(wheat));
-        assertEquals(new PlanResponse.Availability(4, 4, 4), row);
-        assertEquals("missing_source", PlanMaterialTable.materialSourceKey(row, true));
-        assertEquals("unconfirmed_source", PlanMaterialTable.materialSourceKey(
-                new PlanResponse.Availability(4, 4, 0), true));
     }
 
     @Test

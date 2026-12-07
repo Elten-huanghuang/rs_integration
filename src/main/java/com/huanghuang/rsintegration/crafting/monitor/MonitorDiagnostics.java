@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
-import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureDiagnosis;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;

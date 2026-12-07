@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei;
 
-import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
 import java.lang.reflect.Modifier;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;

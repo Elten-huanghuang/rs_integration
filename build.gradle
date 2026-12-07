@@ -650,7 +650,7 @@ tasks.register('fastTest', Test) {
                 'crafting.HybridBranchPlanningTest',
                 'crafting.graph.CraftPlanGraphCompactorTest',
                 'crafting.batch.CraftPlanOutcomeResolverTest',
-                'crafting.plan.PlanInventoryClientStateTest',
+                'crafting.plan.client.PlanInventoryClientStateTest',
                 // 执行产物、调度、扣料与退款
                 'crafting.AsyncCraftChainProductionTest',
                 'crafting.loadbalancer.ParallelCraftGroupSchedulingTest',

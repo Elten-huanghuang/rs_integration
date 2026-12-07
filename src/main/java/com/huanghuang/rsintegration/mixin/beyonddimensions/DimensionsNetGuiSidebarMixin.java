@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.beyonddimensions;
 
-import com.huanghuang.rsintegration.crafting.plan.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;

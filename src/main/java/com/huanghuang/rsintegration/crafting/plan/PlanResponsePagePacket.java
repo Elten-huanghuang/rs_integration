@@ -1,16 +1,11 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Supplier;
 
 /** 单个计划响应分页；所有页到齐并校验后才允许客户端安装计划。 */
 public record PlanResponsePagePacket(long sessionId, long requestId,
@@ -78,14 +73,6 @@ public record PlanResponsePagePacket(long sessionId, long requestId,
             throw new DecoderException("trailing bytes in plan response page");
         }
         return new PlanResponsePagePacket(sessionId, requestId, pageIndex, pageCount, payload);
-    }
-
-    public static void handle(PlanResponsePagePacket packet,
-                              Supplier<NetworkEvent.Context> ctxSupplier) {
-        NetworkEvent.Context ctx = ctxSupplier.get();
-        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> PlanResponsePageClientHandler.handle(packet)));
-        ctx.setPacketHandled(true);
     }
 
     private static long readNonNegativeVarLong(FriendlyByteBuf buf, String field) {

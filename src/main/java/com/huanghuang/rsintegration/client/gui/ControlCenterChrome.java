@@ -2,9 +2,9 @@ package com.huanghuang.rsintegration.client.gui;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen;
-import com.huanghuang.rsintegration.crafting.plan.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.huanghuang.rsintegration.util.ModIds;

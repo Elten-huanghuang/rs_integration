@@ -362,7 +362,7 @@ public final class RSSidePanelClient {
     // Screens where the side panel must NOT render — modal overlays that
     // should draw on a clean background rather than on top of the RS grid.
     private static final Set<String> SIDE_PANEL_BLOCKED_SCREENS = Set.of(
-            "com.huanghuang.rsintegration.crafting.plan.CraftingPlanScreen"
+            "com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen"
     );
 
     @SuppressWarnings("resource")

@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.tree.IngredientKey;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
@@ -18,9 +17,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.MagicResourceKind;
@@ -29,7 +25,6 @@ import io.netty.buffer.Unpooled;
 import javax.annotation.Nullable;
 
 import java.util.*;
-import java.util.function.Supplier;
 
 /**
  * Server → Client: sends the resolved crafting plan for display.
@@ -797,26 +792,5 @@ public final class PlanResponsePacket {
 
     public long requestId() {
         return requestId;
-    }
-
-    @SuppressWarnings("resource")
-    public static void handle(PlanResponsePacket packet, Supplier<NetworkEvent.Context> ctxSupplier) {
-        RSIntegrationMod.LOGGER.debug(
-                "[RSI-PlanPkt] Client received PlanResponsePacket: recipeId={} success={} steps={} graphNodes={}",
-                packet.plan.recipeId(), packet.plan.success(), packet.plan.steps().size(),
-                packet.plan.graph() != null ? packet.plan.graph().nodes().size() : 0);
-        NetworkEvent.Context ctx = ctxSupplier.get();
-        ctx.enqueueWork(() -> {
-            try {
-                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> PlanResponseClientPacketHandler.handle(
-                                packet.plan, packet.requestId));
-            } catch (Throwable failure) {
-                RSIntegrationMod.LOGGER.error(
-                        "[RSI-PlanPkt] Client plan response handling failed recipe={} request={}",
-                        packet.plan.recipeId(), packet.requestId, failure);
-            }
-        });
-        ctx.setPacketHandled(true);
     }
 }

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.jei;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.plan.ClientRecipeExclusions;
+import com.huanghuang.rsintegration.crafting.plan.client.ClientRecipeExclusions;
 import com.huanghuang.rsintegration.mixin.jei.RecipeBookmarkButtonAccess;
 import com.mojang.blaze3d.platform.InputConstants;
 import mezz.jei.common.input.IInternalKeyMappings;
