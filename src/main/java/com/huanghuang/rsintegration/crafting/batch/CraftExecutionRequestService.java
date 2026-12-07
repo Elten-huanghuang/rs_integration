@@ -653,6 +653,7 @@ final class CraftExecutionRequestService {
 
         var terminalMode = CraftTerminalSteps.mode(recipe);
         boolean pureTerminal = CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
+        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
         // 备料只提交输入图，必须在任何会执行终端配方的分支前结束。
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
@@ -665,7 +666,7 @@ final class CraftExecutionRequestService {
                         "rsi.generic.error.network_unavailable"));
                 return;
             }
-            if (pureTerminal) {
+            if (pureTerminal || frozenRoot) {
                 var output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
                 var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                         repeatCount, effectiveDim, effectivePos, materialLocks);
@@ -744,6 +745,13 @@ final class CraftExecutionRequestService {
                     repeatCount, inferMode, inputs, output, false, effectiveDim, effectivePos, storageEndpoint,
                     executionStorageReference, outputDestination, machineSelectionMode,
                     forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+            return;
+        }
+
+        if (frozenRoot) {
+            CraftPureExecutionPlanner.queueFrozenRoot(player, recipe, specs, repeatCount, inferMode, effectiveDim,
+                    effectivePos, storageEndpoint, executionStorageReference, targetOutput, outputDestination,
+                    machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
             return;
         }
 

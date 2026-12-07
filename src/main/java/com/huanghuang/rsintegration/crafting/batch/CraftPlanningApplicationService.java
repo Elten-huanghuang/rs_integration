@@ -1350,7 +1350,8 @@ public final class CraftPlanningApplicationService {
 
         Map<ResourceLocation, ResourceLocation> effectiveOverrides =
                 forcedOverrides == null ? Map.of() : forcedOverrides;
-        boolean slotTarget = CraftExecutionPolicy.hasBoundMachineSlots(recipe);
+        boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe);
+        boolean slotTarget = frozenRoot || CraftExecutionPolicy.hasBoundMachineSlots(recipe);
         Map<StackKey, Long> available;
         PlanningSnapshot planningSnapshot;
         if (precomputedSnapshot != null && (!pureTerminal || precomputedPlan != null)) {
@@ -1368,7 +1369,7 @@ public final class CraftPlanningApplicationService {
             try {
                 var physical = MaterialSources.readAllAvailable(player, planningEndpoint, freshPreview);
                 available = physical.counts();
-                boolean backgroundProjectable = pureTerminal || dynamicTarget != null || RecipeIndex.isBackgroundProjectable(recipe);
+                boolean backgroundProjectable = frozenRoot || pureTerminal || dynamicTarget != null || RecipeIndex.isBackgroundProjectable(recipe);
                 boolean projectable = recipe instanceof CraftingRecipe || backgroundProjectable;
                 var level = player.serverLevel();
                 if ((pureTerminal || dynamicTarget != null || slotTarget) && !physical.snapshotSuccessful()) {
@@ -1526,7 +1527,7 @@ public final class CraftPlanningApplicationService {
                 : new DirectMaterialAllocator.Result(false, List.of(), -1, 0);
         var indexedTarget = planningSnapshot.recipeGraph().recipesById().get(recipeId);
         boolean targetHasInputTransitions = indexedTarget != null && indexedTarget.hasInputTransitions();
-        boolean directTerminalPlan = !targetHasInputTransitions && CraftIngredientPlanMath.useDirectTerminalPlan(
+        boolean directTerminalPlan = !frozenRoot && !targetHasInputTransitions && CraftIngredientPlanMath.useDirectTerminalPlan(
                 directPreviewAllocation, recipeSpecs, planTargetOutput);
         if (directTerminalPlan) {
             RSIntegrationMod.LOGGER.info(
@@ -1589,7 +1590,7 @@ public final class CraftPlanningApplicationService {
         }
 
         int demandMaxNodes = RSIntegrationConfig.CRAFTING_PURE_DEMAND_MAX_NODES.get();
-        boolean pureSlotTarget = slotTarget && !planningSnapshot.mainThreadOnly();
+        boolean pureSlotTarget = frozenRoot || slotTarget && !planningSnapshot.mainThreadOnly();
         if ((pureTerminal || dynamicTarget != null || pureSlotTarget) && !directTerminalPlan && precomputedPlan == null) {
             if (asyncAttempted || planningSnapshot.mainThreadOnly()
                     || !planningSnapshot.recipeGraph().recipesById().containsKey(recipeId)) {

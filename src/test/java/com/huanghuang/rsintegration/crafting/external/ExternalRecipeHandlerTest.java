@@ -16,12 +16,19 @@ import com.huanghuang.rsintegration.api.recipe.RecipeFlags;
 import com.huanghuang.rsintegration.api.recipe.RecipeInspectionResult;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
+import com.huanghuang.rsintegration.api.recipe.RecipeProjectionThread;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -31,6 +38,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class ExternalRecipeHandlerTest extends BootstrapTest {
     @Test
@@ -69,6 +80,65 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
         assertEquals(Items.STICK,
                 handler.getResultItem(recipe, RegistryAccess.EMPTY).getItem());
         assertEquals(1, inspections.get());
+    }
+
+    @Test
+    void serverMainProjectionCanBeSearchedWithoutInspectingOrClaimingOnWorkers() {
+        var server = mock(MinecraftServer.class);
+        when(server.isSameThread()).thenReturn(true);
+        var inspections = new AtomicInteger();
+        var claims = new AtomicInteger();
+        var invalidateDuringInspection = new AtomicBoolean();
+        var view = view();
+        var integration = new RecipeIntegration<Recipe<?>>() {
+            @Override public ResourceLocation id() { return ExternalRecipeHandlerTest.id("server_main"); }
+            @Override public boolean supports(Recipe<?> recipe) { return true; }
+            @Override public RecipeInspectionResult inspect(RecipeContext context, Recipe<?> recipe) {
+                assertTrue(server.isSameThread());
+                assertFalse(PlanningThreadContext.isBackgroundPlanningThread());
+                inspections.incrementAndGet();
+                if (invalidateDuringInspection.get()) CraftPlanningRevision.bump();
+                return new RecipeInspectionResult(view, List.of());
+            }
+        };
+        var handler = new ExternalRecipeHandler(integration, ModType.EXTERNAL_INTEGRATION, 1,
+                recipe -> { claims.incrementAndGet(); return true; });
+        Recipe<?> recipe = mock(Recipe.class);
+        when(recipe.getId()).thenReturn(view.recipeId());
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            assertNull(PlanningThreadContext.runInBackground(() -> handler.recipeView(recipe)));
+            assertFalse(PlanningThreadContext.runInBackground(() -> handler.canHandle(recipe)));
+            assertFalse(PlanningThreadContext.runInBackground(() -> handler.isAvailableForPlanning(recipe, null)));
+            when(server.isSameThread()).thenReturn(false);
+            assertNull(handler.recipeView(recipe));
+            assertEquals(0, inspections.get());
+            assertEquals(0, claims.get());
+            when(server.isSameThread()).thenReturn(true);
+            assertTrue(handler.canHandle(recipe));
+            assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
+            assertTrue(handler.requiresFrozenPlanningRoot(recipe));
+            var node = handler.projectImmutableRecipes(recipe).get(0);
+            var graph = new ImmutableRecipeGraph(Map.of(node.output(), List.of(node)));
+            assertTrue(handler.supportsBackgroundPlanning(recipe));
+            assertSame(view, PlanningThreadContext.runInBackground(() -> handler.recipeView(recipe)));
+            var result = PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                    graph, Map.of(node.inputs().get(0).alternatives().get(0), 2),
+                    List.of(new ImmutableRecipeGraph.IngredientRef(List.of(node.output()), 1)), 20));
+            assertTrue(result.feasible(), result.toString());
+            assertEquals(1, inspections.get());
+            assertEquals(1, claims.get());
+
+            CraftPlanningRevision.bump();
+            assertNull(PlanningThreadContext.runInBackground(() -> handler.recipeView(recipe)));
+            invalidateDuringInspection.set(true);
+            assertNull(handler.recipeView(recipe, RegistryAccess.EMPTY));
+            assertNull(PlanningThreadContext.runInBackground(() -> handler.recipeView(recipe)));
+            invalidateDuringInspection.set(false);
+            assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
+            assertEquals(List.of(node), handler.projectImmutableRecipes(recipe));
+            assertEquals(3, inspections.get());
+        }
     }
 
     @Test
@@ -255,6 +325,11 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
             RecipeView view,
             AtomicInteger inspections
     ) implements RecipeIntegration<Recipe<?>> {
+        @Override
+        public RecipeProjectionThread projectionThread() {
+            return RecipeProjectionThread.BACKGROUND_SAFE;
+        }
+
         @Override
         public ResourceLocation id() {
             return new ResourceLocation("test", "integration");

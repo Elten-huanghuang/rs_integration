@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.api.recipe.MaterialRequirement;
 import com.huanghuang.rsintegration.api.recipe.OutputDeclaration;
 import com.huanghuang.rsintegration.api.recipe.OutputProbabilityMode;
@@ -23,6 +24,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -54,6 +56,8 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
     private final RecipeIntegration<?> integration;
     private final ModType modType;
     private final int priority;
+    private final boolean serverMain;
+    private final ResourceLocation integrationId;
     private final Predicate<Recipe<?>> claimed;
     private final Map<ProjectionKey, ExternalRecipeProjection.Result> projections =
             new ConcurrentHashMap<>();
@@ -67,6 +71,8 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
         this.integration = Objects.requireNonNull(integration, "integration");
         this.modType = Objects.requireNonNull(modType, "modType");
         this.priority = priority;
+        this.integrationId = integration.id();
+        this.serverMain = integration.projectionThread() == RecipeProjectionThread.SERVER_MAIN;
         this.claimed = Objects.requireNonNull(claimed, "claimed");
     }
 
@@ -77,7 +83,8 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
-        return claimed.test(recipe);
+        return !PlanningThreadContext.isBackgroundPlanningThread()
+                && (!serverMain || mayCallServerMain()) && claimed.test(recipe);
     }
 
     @Override
@@ -100,6 +107,7 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
             Recipe<?> recipe,
             @Nullable ServerPlayer player
     ) {
+        if (serverMain && !mayCallServerMain()) return false;
         ExternalRecipeProjection.Result projection = project(recipe);
         if (!projection.available()) return false;
         if (!projection.view().fluids().isEmpty()) {
@@ -310,7 +318,23 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
 
     @Override
     public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return integration.projectionThread() == RecipeProjectionThread.BACKGROUND_SAFE;
+        return !serverMain || requiresFrozenPlanningRoot(recipe);
+    }
+
+    @Override
+    public boolean requiresFrozenPlanningRoot(Recipe<?> recipe) {
+        if (!serverMain) return false;
+        var frozen = project(recipe);
+        if (!frozen.available()) return true; // 等待当前代际的冻结结果，不能改走同步求解。
+        var view = frozen.view();
+        var primary = ExternalRecipeProjection.primaryOutput(view);
+        // 物品主链目前可无损重放这一组声明；其他声明仍由原有执行契约承接。
+        return view.flags().recursivePlanning() && !view.materials().isEmpty()
+                && view.materials().stream().allMatch(MaterialRequirement::recursive)
+                && view.fluids().isEmpty() && view.outputs().stream().allMatch(output ->
+                        output.resource().kind() == IntegrationResourceKey.ResourceKind.ITEM)
+                && primary != null && primary.supportsDeterministicProjection() && !primary.dynamicIdentity()
+                && view.outputs().stream().noneMatch(output -> output != primary && output.targetProducing());
     }
 
     @Override
@@ -384,15 +408,12 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
     }
 
     private ExternalRecipeProjection.Result project(Recipe<?> recipe) {
-        RegistryAccess registries = ServerLifecycleHooks.getCurrentServer() == null
-                ? RegistryAccess.EMPTY
-                : ServerLifecycleHooks.getCurrentServer().registryAccess();
-        return project(recipe, registries);
+        return project(recipe, null);
     }
 
     private ExternalRecipeProjection.Result project(
             Recipe<?> recipe,
-            RegistryAccess registries
+            @Nullable RegistryAccess registries
     ) {
         long revision = CraftPlanningRevision.current();
         ProjectionKey key = new ProjectionKey(
@@ -403,12 +424,18 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
                 revision
         );
         ExternalRecipeProjection.Result result = projections.get(key);
-        if (result != null) return result;
+        if (result != null && CraftPlanningRevision.isCurrent(revision)) return result;
+        if (serverMain && !mayCallServerMain()) return deferred(revision);
+        if (registries == null) {
+            var server = ServerLifecycleHooks.getCurrentServer();
+            registries = server == null ? RegistryAccess.EMPTY : server.registryAccess();
+        }
         ExternalRecipeProjection.Result created =
                 ExternalRecipeProjection.inspect(integration, recipe, registries);
+        if (created.revision() != revision || !CraftPlanningRevision.isCurrent(revision)) return deferred(revision);
         projections.keySet().removeIf(candidate ->
                 candidate.recipeId().equals(key.recipeId())
-                        && candidate.revision() != revision);
+                        && candidate.revision() < revision);
         projections.putIfAbsent(key, created);
         if (!created.available()) {
             RSIntegrationMod.LOGGER.warn(
@@ -418,7 +445,20 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
                             .map(IntegrationDiagnostic::code)
                             .toList());
         }
-        return projections.getOrDefault(key, created);
+        if (CraftPlanningRevision.isCurrent(revision)) return projections.getOrDefault(key, created);
+        projections.remove(key, created);
+        return deferred(revision);
+    }
+
+    private static boolean mayCallServerMain() {
+        var server = ServerLifecycleHooks.getCurrentServer();
+        return !PlanningThreadContext.isBackgroundPlanningThread() && server != null && server.isSameThread();
+    }
+
+    private ExternalRecipeProjection.Result deferred(long revision) {
+        return ExternalRecipeProjection.Result.rejected(revision,
+                IntegrationDiagnosticCode.RECIPE_INSPECTION_FAILED, integrationId,
+                "配方尚未在当前代际的服务端线程完成采集");
     }
 
     private RecipeContext recipeContext(RegistryAccess registries, long revision) {

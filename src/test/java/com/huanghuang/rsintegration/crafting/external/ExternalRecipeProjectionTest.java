@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.api.recipe.RecipeFlags;
 import com.huanghuang.rsintegration.api.recipe.RecipeInspectionResult;
 import com.huanghuang.rsintegration.api.recipe.RecipeIntegration;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
+import com.huanghuang.rsintegration.api.recipe.RecipeProjectionThread;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -570,6 +571,11 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
 
     private record StubIntegration(RecipeView view)
             implements RecipeIntegration<Recipe<?>> {
+        @Override
+        public RecipeProjectionThread projectionThread() {
+            return RecipeProjectionThread.BACKGROUND_SAFE;
+        }
+
         @Override
         public ResourceLocation id() {
             return new ResourceLocation("test", "integration");

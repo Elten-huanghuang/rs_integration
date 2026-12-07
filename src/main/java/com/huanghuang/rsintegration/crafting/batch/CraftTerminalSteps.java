@@ -53,6 +53,11 @@ public final class CraftTerminalSteps {
         return handler == null ? null : handler.terminalMode(recipe);
     }
 
+    static boolean requiresFrozenRoot(Recipe<?> recipe) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler != null && handler.requiresFrozenPlanningRoot(recipe);
+    }
+
     static boolean hasFrozenPrefix(Recipe<?> recipe, @Nullable TerminalMode mode) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return mode != null || handler != null && handler.usesFrozenTerminalPrefix(recipe);

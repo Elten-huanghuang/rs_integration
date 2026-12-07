@@ -121,6 +121,11 @@ public interface ModRecipeHandler {
         return ingredients == null ? List.of() : ingredients;
     }
 
+    /** 回调只能在服务端线程进行；选中的配方必须使用目录中的冻结节点参与求解。 */
+    default boolean requiresFrozenPlanningRoot(@Nonnull Recipe<?> recipe) {
+        return false;
+    }
+
     /** 选中的配方由执行侧复核；应用层只冻结并规划它的材料前缀。 */
     default boolean usesFrozenTerminalPrefix(@Nonnull Recipe<?> recipe) {
         return false;
