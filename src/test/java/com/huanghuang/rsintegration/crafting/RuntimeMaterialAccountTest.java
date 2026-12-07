@@ -289,6 +289,35 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
     }
 
     @Test
+    void supplementalReservationUsesTheSameRecipeAndRevisionAsTheQuote() {
+        var source = ResourceLocation.parse("test:supplement_source");
+        var quote = DeepPlanningFixture.paidOffer(source, Items.IRON_INGOT, 1);
+        var plan = new RSICraftingMaterialSources.Plan(ResourceLocation.parse("test:retry"), 7);
+        var context = mock(RSICraftingMaterialSources.Context.class);
+        var hold = mock(RSICraftingMaterialSources.Reservation.class);
+        when(hold.validate()).thenReturn(true);
+        when(hold.commit()).thenReturn(new RSICraftingMaterialSources.Extraction(List.of(IRON.toStack(1)), false));
+        try (var sources = mockStatic(RegisteredMaterialSources.class)) {
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(any())).thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.context(eq(player), eq(endpoint), any(), anySet(),
+                    eq(RSICraftingMaterialSources.Phase.TASK), eq(plan), any())).thenReturn(context);
+            sources.when(() -> RegisteredMaterialSources.capture(context)).thenReturn(quote);
+            sources.when(() -> RegisteredMaterialSources.reserve(eq(source), eq(context), any(), eq(List.of())))
+                    .thenReturn(Optional.of(hold));
+            var account = account();
+            assertTrue(account.ensureSupplement(Map.of(IRON, 1L), List.of(),
+                    Map.of(IRON, Map.of(source, 1L)), quote, player, () -> true, plan));
+            assertEquals(1L, account.count(IRON));
+            assertFalse(account.ensureSupplement(Map.of(IRON, 1L), List.of(),
+                    Map.of(IRON, Map.of(source, 1L)), quote, player, () -> true, plan));
+            assertEquals(RegisteredMaterialSources.QUOTE_CHANGED,
+                    ((TranslatableContents) account.admissionFailure().getContents()).getKey());
+            verify(hold).commit();
+            verify(hold).release();
+        }
+    }
+
+    @Test
     void secondShareReservationFailureReleasesTheFirstWithoutChargingOrRemovingStock() {
         var source = ResourceLocation.parse("test:shared_failure");
         var quote = DeepPlanningFixture.sharedOffers(source, 10, 1, Items.IRON_INGOT, Items.GOLD_INGOT);

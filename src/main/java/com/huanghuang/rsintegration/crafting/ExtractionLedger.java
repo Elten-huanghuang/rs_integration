@@ -54,6 +54,7 @@ import javax.annotation.Nullable;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static com.huanghuang.rsintegration.crafting.support.CraftingText.describeIngredient;
 
@@ -131,10 +132,10 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     void useRegisteredSources(ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
-                              Set<Item> itemTypes, UUID taskId) {
+                              Set<Item> itemTypes, UUID taskId, @Nullable RSICraftingMaterialSources.Plan plan) {
         if (!RegisteredMaterialSources.hasEnabled(materialSources)) return;
         extensionContext = RegisteredMaterialSources.context(player, endpoint, materialSources, itemTypes,
-                RSICraftingMaterialSources.Phase.TASK, null, taskId);
+                RSICraftingMaterialSources.Phase.TASK, plan, taskId);
     }
     boolean hasUncertainTransfers() { return uncertainTransfers; }
     List<UncertainMaterialTransfer> uncertainMaterialTransfers() {
@@ -1082,6 +1083,11 @@ public final class ExtractionLedger implements AutoCloseable {
 
     public boolean commitToEndpoint(@Nullable CraftStorageEndpoint endpoint,
                                     @Nonnull ServerPlayer player) {
+        return commitToEndpoint(endpoint, player, () -> true);
+    }
+
+    boolean commitToEndpoint(@Nullable CraftStorageEndpoint endpoint, @Nonnull ServerPlayer player,
+                             BooleanSupplier stillValid) {
         if (state == State.COMMITTED) return true;
         refundOwner = player.getUUID();
         refundServer = player.server;
@@ -1102,7 +1108,7 @@ public final class ExtractionLedger implements AutoCloseable {
 
         boolean ready;
         try {
-            ready = preCheck(endpoint, player);
+            ready = preCheck(endpoint, player) && stillValid.getAsBoolean();
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.warn("[RSI-Ledger] Material pre-check failed before extraction", failure);
             ready = false;
@@ -1122,6 +1128,10 @@ public final class ExtractionLedger implements AutoCloseable {
         Entry extractingEntry = null;
         try {
             for (Entry entry : entries) {
+                if (!stillValid.getAsBoolean()) {
+                    extractionFailed = true;
+                    break;
+                }
                 extractingEntry = entry;
                 StorageOperationResult result = extractOne(entry, endpoint, player);
                 boolean transferUnknown = result.transferredAmount().isEmpty()
@@ -1156,6 +1166,7 @@ public final class ExtractionLedger implements AutoCloseable {
                     break;
                 }
             }
+            if (!extractionFailed && !stillValid.getAsBoolean()) extractionFailed = true;
         } catch (RuntimeException | LinkageError e) {
             uncertainTransfers = true;
             if (extractingEntry != null) {

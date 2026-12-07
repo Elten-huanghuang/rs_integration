@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** Deterministic graph lifecycle state used by the server-thread executor. */
+/** 服务端执行器使用的 DAG 节点状态。 */
 public final class DagScheduler {
 
     public enum NodeState {
@@ -57,6 +57,11 @@ public final class DagScheduler {
 
     /** 追加节点享有与初始节点相同的调度和停服语义；既有节点的位置和在途操作不变。 */
     public void appendForRetry(NodeId consumer, CraftPlanGraph graph) {
+        prepareRetryAppend(consumer, graph).run();
+    }
+
+    /** 扣料前完成所有图校验；发布操作不再触发配方匹配等外部逻辑。 */
+    public Runnable prepareRetryAppend(NodeId consumer, CraftPlanGraph graph) {
         requireState(consumer, NodeState.RUNNING);
         if (stopping) throw new IllegalStateException("停止后不能追加补料");
         CraftPlanValidator.validate(graph);
@@ -71,13 +76,15 @@ public final class DagScheduler {
                 }
             }
         }
-        register(graph);
-        if (!producers.isEmpty()) {
-            retryDependencies.put(consumer, producers);
-            for (NodeId producer : producers) {
-                dependents.computeIfAbsent(producer, ignored -> new LinkedHashSet<>()).add(consumer);
+        return () -> {
+            register(graph);
+            if (!producers.isEmpty()) {
+                retryDependencies.put(consumer, producers);
+                for (NodeId producer : producers) {
+                    dependents.computeIfAbsent(producer, ignored -> new LinkedHashSet<>()).add(consumer);
+                }
             }
-        }
+        };
     }
 
     public List<NodeId> nodeOrder() { return Collections.unmodifiableList(order); }
@@ -109,11 +116,7 @@ public final class DagScheduler {
         return List.copyOf(claimed);
     }
 
-    /**
-     * Return up to {@code limit} ready nodes in claim order WITHOUT transitioning
-     * them. Lets a caller inspect candidates (e.g. for an exclusivity decision)
-     * before committing to {@link #claim(NodeId)}.
-     */
+    /** 按领取顺序查看就绪节点，不改变节点状态。 */
     public List<NodeId> peekReady(int limit) {
         if (stopping || limit <= 0) return List.of();
         List<NodeId> peeked = new ArrayList<>(Math.min(limit, ready.size()));
@@ -129,7 +132,6 @@ public final class DagScheduler {
         if (ready.remove(nodeId)) ready.add(nodeId);
     }
 
-    /** Claim one specific ready node, transitioning it READY → RUNNING. */
     public void claim(NodeId nodeId) {
         if (stopping) throw new IllegalStateException("cannot claim while stopping: " + nodeId);
         requireState(nodeId, NodeState.READY);

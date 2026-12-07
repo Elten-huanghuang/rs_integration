@@ -11,6 +11,8 @@ import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
+import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort.MissingPort;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,7 +21,7 @@ import java.util.Map;
 
 /** 保留本节点获配的原始份额；每次只交给机器一轮，其余份额不能冒充重试的新库存。 */
 final class TargetNodeProduction {
-    record Round(List<MaterialBroker.Request> assigned, List<IngredientSpec> missing) {}
+    record Round(List<MaterialBroker.Request> assigned, List<MissingPort> missing) {}
     private final List<Slot> slots = new ArrayList<>();
     private final NodeOutputAccumulator outputs;
     private final List<OutputDeclaration> guarantees;
@@ -59,7 +61,7 @@ final class TargetNodeProduction {
 
     Round next() {
         List<MaterialBroker.Request> assigned = new ArrayList<>();
-        List<IngredientSpec> missing = new ArrayList<>();
+        List<MissingPort> missing = new ArrayList<>();
         for (Slot slot : slots) slot.take(assigned, missing);
         return pending = new Round(List.copyOf(assigned), List.copyOf(missing));
     }
@@ -78,7 +80,7 @@ final class TargetNodeProduction {
                     : 1L + (input.quantity() - 1L) / executions;
         }
 
-        void take(List<MaterialBroker.Request> assigned, List<IngredientSpec> missing) {
+        void take(List<MaterialBroker.Request> assigned, List<MissingPort> missing) {
             long needed = perAttempt;
             while (needed > 0 && index < lots.size()) {
                 MaterialAllocation lot = lots.get(index);
@@ -88,8 +90,12 @@ final class TargetNodeProduction {
                 used += take;
                 if (used == lot.quantity()) { index++; used = 0; }
             }
-            if (needed > 0) missing.add(new IngredientSpec(input.ingredient(), Math.toIntExact(needed),
-                    input.consumption()));
+            if (needed > 0) {
+                var predicate = input.slotBinding() == null ? input.ingredient()
+                        : StrictNBTIngredient.of(input.displayHint());
+                missing.add(new MissingPort(new IngredientSpec(predicate, Math.toIntExact(needed),
+                        input.consumption()), input.slotBinding()));
+            }
         }
     }
 }

@@ -80,10 +80,6 @@ import static com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients.ext
 
 public final class CraftingResolver {
 
-    /** Synthetic async step: let Enigmatic Legacy taint an Earth Heart in the
-     * player's inventory, then return that exact instance to the chain. */
-    public static final ResourceLocation TAINT_EARTH_HEART_STEP =
-            new ResourceLocation(RSIntegrationMod.MOD_ID, "internal/taint_earth_heart");
     private static final ResourceLocation EARTH_HEART_ID =
             new ResourceLocation("enigmaticlegacy", "earth_heart");
 
@@ -1093,8 +1089,8 @@ public final class CraftingResolver {
                 long taintedRemaining = remaining;
                 while (taintedRemaining > 0L) {
                     int executions = SaturatingLongMath.clampToInt(taintedRemaining);
-                    ResolutionStep step = new ResolutionStep(TAINT_EARTH_HEART_STEP, ModType.GENERIC,
-                            TAINT_EARTH_HEART_STEP, List.of(), List.of(), false, executions,
+                    ResolutionStep step = new ResolutionStep(ResolutionStep.TAINT_EARTH_HEART_STEP, ModType.GENERIC,
+                            ResolutionStep.TAINT_EARTH_HEART_STEP, List.of(), List.of(), false, executions,
                             plainTemplate, taintedTemplate);
                     ctx.steps.add(step);
 

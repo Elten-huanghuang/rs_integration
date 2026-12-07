@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -71,6 +70,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.graph.SupplementalGraph;
+import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.ModVersionDelegateRegistry;
@@ -84,6 +84,7 @@ import com.huanghuang.rsintegration.crafting.batch.CountedOperationMaterials.Poo
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources.Plan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.loadbalancer.LoadBalancer;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnaceMachinePriority;
@@ -808,7 +809,6 @@ public final class AsyncCraftChain {
             return tickEarthHeartTaint(online);
         }
 
-        // Dynamic player lookup -null means player disconnected
         ServerPlayer online = resolvePlayer();
 
         if (online == null || storageEndpoint != null && !storageEndpoint.isAvailable()) {
@@ -826,7 +826,6 @@ public final class AsyncCraftChain {
             return true;
         }
 
-        // First tick -initialise executor
         if (state == State.PENDING) {
             RSIntegrationMod.LOGGER.debug(ctx.format("PENDING ->EXECUTING (graph, {} nodes, cap={})"),
                     graph.topologicalOrder().size(), graphRunningNodeCap);
@@ -882,7 +881,6 @@ public final class AsyncCraftChain {
             return true;
         }
 
-        // Check for failures
         if (graphScheduler.isStopping() && !graphScheduler.allSucceeded()) {
             if (graphExecutor.runningCount() == 0) {
                 NodeId failedNode = graphScheduler.failedNode();
@@ -902,14 +900,12 @@ public final class AsyncCraftChain {
             }
         }
 
-        // All nodes succeeded -deliver
         if (graphNodes.isEmpty() || graphScheduler.allSucceeded()) {
             state = State.COMPLETING;
             return finish(online);
         }
 
-        // Check after this tick's machine observations and settlements so an
-        // output produced on the deadline tick can renew the idle window.
+        // 先结算本 tick 的机器产物，截止时刻到账的产物也能刷新空闲时限。
         if (graphMachineWaits.stream().anyMatch(nodeId ->
                 hasLeasedMachine(graphWaitingMachines.getOrDefault(nodeId, List.of()), machineLeases))) {
             // 占用方有自己的无进展超时；排队方不因前单正常加工时间长而失败。
@@ -1228,25 +1224,44 @@ public final class AsyncCraftChain {
 
     enum RetryPreparation { READY, PLANNING, WAITING_DEPENDENCIES, WAITING_MATERIALS, FAILED }
 
+    private static volatile SupplementalPlanningPort defaultSupplementalPlanning =
+            (player, request, complete) -> {
+                complete.accept(SupplementalPlanningPort.Result.of(SupplementalPlanningPort.Status.UNSUPPORTED));
+                return () -> {};
+            };
+    private SupplementalPlanningPort supplementalPlanning = defaultSupplementalPlanning;
+
+    public static void installSupplementalPlanning(SupplementalPlanningPort port) {
+        defaultSupplementalPlanning = Objects.requireNonNull(port);
+    }
+
+    void setSupplementalPlanning(SupplementalPlanningPort port) {
+        supplementalPlanning = Objects.requireNonNull(port);
+    }
+
     private static final class SupplementalSearch {
         final TargetNodeProduction.Round round;
-        final CraftingResolver.TypedPreview job;
-        final List<String> missing;
-        boolean solved;
-        CraftPlanGraph result;
+        final SupplementalPlanningPort.Request request;
+        Runnable cancel = () -> {};
+        @Nullable SupplementalPlanningPort.Result result;
 
-        SupplementalSearch(TargetNodeProduction.Round round, CraftingResolver.TypedPreview job, List<String> missing) {
+        SupplementalSearch(TargetNodeProduction.Round round, SupplementalPlanningPort.Request request) {
             this.round = round;
-            this.job = job;
-            this.missing = missing;
+            this.request = request;
         }
     }
 
     RetryPreparation prepareRetryRound(NodeId nodeId, ServerPlayer player) {
         if (isDone()) return RetryPreparation.FAILED;
         var production = productionAttempts.get(nodeId);
-        if (production == null) return RetryPreparation.READY;
-        var round = production.pending();
+        var round = production == null ? null : production.pending();
+        var search = supplementalSearches.get(nodeId);
+        if (search != null && (search.round != round
+                || search.request.round() != production.progress.attempts())) {
+            supplementalSearches.remove(nodeId);
+            search.cancel.run();
+            search = null;
+        }
         if (round == null) return RetryPreparation.READY;
         if (round.missing().isEmpty()) {
             graphRequests.put(nodeId, round.assigned());
@@ -1254,44 +1269,98 @@ public final class AsyncCraftChain {
             return RetryPreparation.READY;
         }
         if (materialAccount == null || materialAccount.uncertain()) {
-            graphFailureDetails.put(nodeId, "补料账户不可用");
-            graphFailureCodes.put(nodeId, CraftFailureCode.MATERIAL_EXTRACTION_FAILED);
-            return RetryPreparation.FAILED;
+            return failSupplement(nodeId, CraftFailureCode.MATERIAL_EXTRACTION_FAILED, "补料账户不可用");
         }
         if (!dispatchAllowed.getAsBoolean()) return RetryPreparation.PLANNING;
-        var search = supplementalSearches.computeIfAbsent(nodeId,
-                ignored -> startSupplementalSearch(nodeId, round, player));
-        if (search.round != round) throw new IllegalStateException("补料会话不属于当前轮次");
-        if (!search.solved) {
-            long slice = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PLANNING_SLICE_MS) * 1_000_000L;
-            search.solved = search.job.advance(slice, dispatchAllowed);
-            graphProgressWatchdog.markProgress();
-            if (!search.solved) return RetryPreparation.PLANNING;
-        }
-        if (!dispatchAllowed.getAsBoolean()) return RetryPreparation.PLANNING;
-        if (search.result == null) search.result = search.job.graph();
-        if (!dispatchAllowed.getAsBoolean()) return RetryPreparation.PLANNING;
-        CraftPlanGraph supplement = search.result;
-        if (!search.missing.isEmpty() || supplement.rootDemands().isEmpty()
-                || !supplement.unresolvedDemands().isEmpty()
-                || supplement.rootDemands().stream().anyMatch(r -> r.unresolvedQuantity() != 0)
-                || (long) graphNodes.size() + supplement.nodes().size() > RSIntegrationConfig.CRAFTING_MAX_STEPS.get()) {
-            graphFailureDetails.put(nodeId, "补产缺少下一次尝试的材料");
-            graphFailureCodes.put(nodeId, CraftFailureCode.PRODUCTION_TARGET_UNMET);
+        if (search == null) search = startSupplementalSearch(nodeId, production, round, player);
+        if (!CraftPlanningRevision.isCurrent(search.request.revision())) {
             supplementalSearches.remove(nodeId);
-            return RetryPreparation.FAILED;
+            search.cancel.run();
+            return RetryPreparation.PLANNING;
         }
-        // 规划暂停期间，其他节点可能追加了同一配方；必须按当前未完成集合重新规划。
-        if (!supplement.nodes().isEmpty()) {
-            var excluded = unfinishedRecipes();
-            if (supplement.nodes().stream().anyMatch(n -> excluded.contains(n.recipeId()))) {
-                supplementalSearches.remove(nodeId);
-                return RetryPreparation.PLANNING;
+        var result = search.result;
+        if (result == null) return RetryPreparation.PLANNING;
+        if (result.status() == SupplementalPlanningPort.Status.STALE
+                || result.status() == SupplementalPlanningPort.Status.RECAPTURE) {
+            supplementalSearches.remove(nodeId);
+            return RetryPreparation.WAITING_MATERIALS;
+        }
+        if (result.status() == SupplementalPlanningPort.Status.BUDGET) {
+            return failSupplement(nodeId, CraftFailureCode.TIMEOUT, "补料搜索超出预算");
+        }
+        if (result.status() == SupplementalPlanningPort.Status.UNSUPPORTED) {
+            return failSupplement(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE, "补料无法冻结为纯图");
+        }
+        if (result.status() == SupplementalPlanningPort.Status.MISSING) {
+            return failSupplement(nodeId, CraftFailureCode.PRODUCTION_TARGET_UNMET, "补产缺少下一次尝试的材料");
+        }
+        CraftPlanGraph supplement = result.graph();
+        if (supplement == null || supplement.rootDemands().isEmpty()
+                || !supplement.unresolvedDemands().isEmpty()
+                || supplement.rootDemands().stream().anyMatch(root -> root.unresolvedQuantity() != 0)) {
+            return failSupplement(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE, "补料图不完整");
+        }
+        if ((long) graphNodes.size() + supplement.nodes().size() > RSIntegrationConfig.CRAFTING_MAX_STEPS.get()) {
+            return failSupplement(nodeId, CraftFailureCode.TIMEOUT, "补料图超出节点预算");
+        }
+        var excluded = unfinishedRecipes();
+        if (supplement.planningRevision() != search.request.revision()) {
+            supplementalSearches.remove(nodeId);
+            return RetryPreparation.PLANNING;
+        }
+        if (supplement.nodes().stream().anyMatch(node -> excluded.contains(node.recipeId()))) {
+            supplementalSearches.remove(nodeId);
+            return RetryPreparation.WAITING_MATERIALS;
+        }
+        var current = search;
+        BooleanSupplier valid = () -> acceptsSupplement(nodeId, production, current)
+                && graphScheduler.state(nodeId) == DagScheduler.NodeState.RUNNING
+                && current.request.excluded().equals(unfinishedRecipes()) && result.contextCurrent().getAsBoolean();
+        if (!valid.getAsBoolean()) {
+            supplementalSearches.remove(nodeId);
+            return RetryPreparation.WAITING_MATERIALS;
+        }
+        RetryPreparation status;
+        try {
+            if (!matchesSupplementRoots(nodeId, round, supplement)) {
+                return failSupplement(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE, "补料图与当前需求不符");
             }
+            status = admitSupplement(nodeId, player, production, round, supplement, result.quote(), valid, current.request);
+        } catch (IllegalArgumentException invalid) {
+            return failSupplement(nodeId, CraftFailureCode.CONTRACT_INCOMPATIBLE, "补料图校验失败");
         }
-        var status = admitSupplement(nodeId, player, production, round, supplement);
         if (status != RetryPreparation.PLANNING) supplementalSearches.remove(nodeId);
         return status;
+    }
+
+    private boolean acceptsSupplement(NodeId nodeId, TargetNodeProduction production, SupplementalSearch search) {
+        var state = graphScheduler.state(nodeId);
+        return !isDone() && supplementalSearches.get(nodeId) == search && search.round == production.pending()
+                && search.request.round() == production.progress.attempts()
+                && CraftPlanningRevision.isCurrent(search.request.revision())
+                && (state == DagScheduler.NodeState.RUNNING || state == DagScheduler.NodeState.READY);
+    }
+
+    private boolean matchesSupplementRoots(NodeId nodeId, TargetNodeProduction.Round round, CraftPlanGraph supplement) {
+        if (round.missing().size() != supplement.rootDemands().size()) return false;
+        var recipe = graphNodes.get(nodeId).recipeId();
+        for (int port = 0; port < round.missing().size(); port++) {
+            var missing = round.missing().get(port);
+            var root = supplement.rootDemands().get(port);
+            var predicate = MaterialLocks.narrow(recipe, missing.spec().ingredient(), supplementalMaterialLocks);
+            if (root.quantity() != missing.spec().count()
+                    || missing.binding() != root.slotBinding()
+                    || root.allocations().stream().anyMatch(a -> !IngredientMatcher.test(predicate, a.material()))) return false;
+        }
+        return true;
+    }
+
+    private RetryPreparation failSupplement(NodeId nodeId, CraftFailureCode code, String detail) {
+        var search = supplementalSearches.remove(nodeId);
+        if (search != null) search.cancel.run();
+        graphFailureDetails.put(nodeId, detail);
+        graphFailureCodes.put(nodeId, code);
+        return RetryPreparation.FAILED;
     }
 
     private Map<MaterialKey, Long> protectedHeld(Map<StackKey, Long> heldMaterials) {
@@ -1318,30 +1387,42 @@ public final class AsyncCraftChain {
         return excluded;
     }
 
-    private SupplementalSearch startSupplementalSearch(NodeId nodeId, TargetNodeProduction.Round round,
-                                                       ServerPlayer player) {
+    private SupplementalSearch startSupplementalSearch(NodeId nodeId, TargetNodeProduction production,
+                                                       TargetNodeProduction.Round round, ServerPlayer player) {
         CraftNode node = graphNodes.get(nodeId);
-        Map<StackKey, Long> usable = new LinkedHashMap<>(MaterialSources.listAllAvailableFresh(player, storageEndpoint));
+        Map<StackKey, Long> surplus = new LinkedHashMap<>();
         for (ItemStack stack : virtualInventory) {
-            if (!stack.isEmpty()) usable.merge(StackKey.of(stack, true), (long) stack.getCount(), SaturatingLongMath::add);
+            if (!stack.isEmpty()) surplus.merge(StackKey.of(stack, true), (long) stack.getCount(), SaturatingLongMath::add);
         }
         var held = materialAccount.heldMaterials();
-        var protectedHeld = protectedHeld(held);
-        held.forEach((key, amount) -> {
-            long free = amount - protectedHeld.getOrDefault(MaterialKey.of(key.toStack()), 0L);
-            if (free > 0) usable.merge(key, free, SaturatingLongMath::add);
+        var protectedAmounts = protectedHeld(held);
+        Map<StackKey, Long> protectedStock = new HashMap<>();
+        held.forEach((key, amount) -> protectedStock.put(key,
+                protectedAmounts.getOrDefault(new MaterialKey(key.item(), key.tag()), 0L)));
+        Map<String, StackKey> locks = new HashMap<>();
+        supplementalMaterialLocks.forEach((key, stack) -> locks.put(key, StackKey.of(stack, true)));
+        var dimension = machinePreference == null ? null : machinePreference.dimension();
+        var position = machinePreference == null ? null : machinePreference.position();
+        if (dimension == null) dimension = player.level().dimension().location();
+        if (position == null) position = player.blockPosition();
+        var request = new SupplementalPlanningPort.Request(craftId, nodeId, production.progress.attempts(),
+                graph.planningRevision(), node.recipeId(), storageEndpoint, dimension, position, locks,
+                supplementalForcedRecipes, unfinishedRecipes(), round.missing(), surplus, held, protectedStock, materialSources);
+        var search = new SupplementalSearch(round, request);
+        supplementalSearches.put(nodeId, search);
+        search.cancel = supplementalPlanning.request(player, request, result -> {
+            if (acceptsSupplement(nodeId, production, search) && search.result == null) {
+                search.result = result;
+                graphProgressWatchdog.markProgress();
+            }
         });
-        List<String> missing = new ArrayList<>();
-        var job = CraftingResolver.startSupplementalGraph(
-                MaterialLocks.narrowSpecs(node.recipeId(), round.missing(), supplementalMaterialLocks),
-                usable, player.serverLevel(), player, storageEndpoint, missing, unfinishedRecipes(),
-                supplementalForcedRecipes, supplementalMaterialLocks, new ActiveRootRecipe(
-                        node.recipeId(), graphNodeTargetOutput(node)), craftId);
-        return new SupplementalSearch(round, job, missing);
+        return search;
     }
 
     private RetryPreparation admitSupplement(NodeId nodeId, ServerPlayer player, TargetNodeProduction production,
-                                              TargetNodeProduction.Round round, CraftPlanGraph supplement) {
+                                              TargetNodeProduction.Round round, CraftPlanGraph supplement,
+                                              RegisteredMaterialSources.StockSnapshot quote, BooleanSupplier valid,
+                                              SupplementalPlanningPort.Request request) {
         // 快照只用于搜索。准入必须重新读取余料和下游预留，不能用开始规划时的余额扣料。
         var protectedHeld = protectedHeld(materialAccount.heldMaterials());
         Map<MaterialKey, Long> surplus = new HashMap<>();
@@ -1350,13 +1431,22 @@ public final class AsyncCraftChain {
         }
         int first = Math.addExact(graphNodes.keySet().stream().mapToInt(NodeId::value).max().orElse(-1), 1);
         supplement = SupplementalGraph.relocate(supplement, first);
+        var append = graphScheduler.prepareRetryAppend(nodeId, supplement);
         InitialMaterialPlan extension = InitialMaterialPlan.from(supplement);
         Map<MaterialKey, Long> required = new LinkedHashMap<>(extension.materials());
-        required.replaceAll((key, amount) -> Math.addExact(amount - Math.min(amount, surplus.getOrDefault(key, 0L)),
-                protectedHeld.getOrDefault(key, 0L)));
+        Map<MaterialKey, Long> nativeRequired = new HashMap<>();
+        required.replaceAll((key, amount) -> {
+            long quoted = extension.sourceShares().getOrDefault(key, Map.of()).values().stream()
+                    .reduce(0L, Math::addExact);
+            long nativeCount = amount - quoted;
+            nativeRequired.put(key, nativeCount);
+            return Math.addExact(amount - Math.min(nativeCount, surplus.getOrDefault(key, 0L)),
+                    protectedHeld.getOrDefault(key, 0L));
+        });
         // 从准入到发布不可切分；本 tick 已用尽则保留求解结果，下次重新核算准入。
         if (!dispatchAllowed.getAsBoolean()) return RetryPreparation.PLANNING;
-        if (!materialAccount.ensure(required, extension.reusable(), extension.sourceShares(), player)) {
+        if (!materialAccount.ensureSupplement(required, extension.reusable(), extension.sourceShares(), quote, player, valid,
+                new Plan(request.recipeId(), request.revision()))) {
             var failure = materialAccount.admissionFailure();
             if (failure == null) return RetryPreparation.WAITING_MATERIALS;
             graphFailureDetails.put(nodeId, failure.getString());
@@ -1364,7 +1454,7 @@ public final class AsyncCraftChain {
             return RetryPreparation.FAILED;
         }
         // 只交接这次真正获配的余料。账户准入未成功时原物仍由终止恢复负责。
-        var toTransfer = new HashMap<>(extension.materials());
+        var toTransfer = nativeRequired;
         for (ItemStack stack : virtualInventory) {
             if (stack.isEmpty()) continue;
             MaterialKey key = MaterialKey.of(stack);
@@ -1377,7 +1467,7 @@ public final class AsyncCraftChain {
         }
         virtualInventory.removeIf(ItemStack::isEmpty);
         snapshotCommittedVirtual();
-        graphScheduler.appendForRetry(nodeId, supplement);
+        append.run();
         initialiseGraphMaterialFlow(supplement);
         List<MaterialBroker.Request> requests = new ArrayList<>(round.assigned());
         for (RootDemand root : supplement.rootDemands()) for (RootAllocation a : root.allocations()) {
@@ -1412,7 +1502,7 @@ public final class AsyncCraftChain {
     private boolean isVanillaGraphNode(NodeId nodeId) {
         ResolutionStep step = graphStep(nodeId);
         return !productionAttempts.containsKey(nodeId) && step.modType() == ModType.GENERIC
-                && !step.recipeId().equals(CraftingResolver.TAINT_EARTH_HEART_STEP);
+                && !step.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP);
     }
 
     private boolean isConcurrentGraphNode(NodeId nodeId) {
@@ -1435,7 +1525,7 @@ public final class AsyncCraftChain {
      */
     private boolean isNodeExclusive(NodeId nodeId) {
         ResolutionStep step = graphStep(nodeId);
-        if (step.recipeId().equals(CraftingResolver.TAINT_EARTH_HEART_STEP)) return true;
+        if (step.recipeId().equals(ResolutionStep.TAINT_EARTH_HEART_STEP)) return true;
         IBatchDelegate probe = createStepDelegate(step, null,
                 EreAlchemyDelegateMode.shouldUseInference(graphNodes.get(nodeId)));
         GraphConcurrencyPolicy.Decision decision = concurrencyDecision(step, probe);
@@ -2911,7 +3001,7 @@ public final class AsyncCraftChain {
      */
     static boolean isEarthHeartTaintStep(ResolutionStep step) {
         return step != null
-                && CraftingResolver.TAINT_EARTH_HEART_STEP.equals(step.recipeId());
+                && ResolutionStep.TAINT_EARTH_HEART_STEP.equals(step.recipeId());
     }
 
     private ResolutionStep graphStep(NodeId nodeId) {
@@ -3990,7 +4080,7 @@ public final class AsyncCraftChain {
         Diagnostics.record(Diagnostics.Category.CHAIN_STATE,
                 "->BORTED policy=" + policy + " reason=" + reason + " atStep=" + currentStep() + "/" + stepsCount());
         state = State.ABORTED;
-        supplementalSearches.values().forEach(search -> search.job.cancel());
+        supplementalSearches.values().forEach(search -> search.cancel.run());
         supplementalSearches.clear();
         terminalCause = cause;
         abortReason = reason;

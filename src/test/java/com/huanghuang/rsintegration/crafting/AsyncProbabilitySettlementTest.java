@@ -39,6 +39,12 @@ import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import java.util.function.Consumer;
+import java.util.LinkedHashMap;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -276,7 +282,11 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         var chain = new AsyncCraftChain(UUID.randomUUID(), server, null, graph);
         ServerPlayer player = mock(ServerPlayer.class);
         when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+        var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
         var scheduler = (DagScheduler) field(chain, "graphScheduler");
         var broker = (MaterialBroker) field(chain, "graphMaterials");
         var admissions = (NodeAdmissionCoordinator) field(chain, "graphAdmissions");
@@ -285,7 +295,7 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         accountField.setAccessible(true);
         accountField.set(chain, account);
         when(account.heldMaterials()).thenReturn(Map.of(StackKey.of(paper.toStack(1), true), 1L));
-        when(account.ensure(anyMap(), anyList(), anyMap(), eq(player))).thenReturn(true);
+        when(account.ensureSupplement(anyMap(), anyList(), anyMap(), eq(StockSnapshot.EMPTY), eq(player), any(), any())).thenReturn(true);
         scheduler.claim(id);
         assertEquals(ConcurrentNodeExecutor.CompletionStatus.RETRY, attempt(chain, player, admissions, id,
                 List.of(new MaterialBroker.Request(initial, paper, 1)), List.of()));
@@ -298,33 +308,31 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         var supplement = new CraftPlanGraph(1, List.of(producer), List.of(),
                 List.of(new RootDemand(Ingredient.of(Items.PAPER), 1, 0, paper.toStack(1),
                         List.of(new RootAllocation(new MaterialSource.ProducerOutput(port), paper, 1)))), List.of(), List.of(id));
-        try (var resolver = mockStatic(CraftingResolver.class); var sources = mockStatic(MaterialSources.class)) {
-            var job = mock(CraftingResolver.TypedPreview.class);
-            when(job.advance(anyLong(), any())).thenReturn(false, false, true);
+        {
+            var replies = new LinkedHashMap<NodeId, Consumer<SupplementalPlanningPort.Result>>();
             var allowed = new AtomicBoolean(true);
             var budget = AsyncCraftChain.class.getDeclaredField("dispatchAllowed");
             budget.setAccessible(true);
             budget.set(chain, (BooleanSupplier) allowed::get);
-            when(job.graph()).thenAnswer(call -> {
-                allowed.set(false);
-                return supplement;
-            });
-            resolver.when(() -> CraftingResolver.startSupplementalGraph(anyList(), anyMap(), any(), eq(player),
-                    isNull(), anyList(), anySet(), anyMap(), anyMap(), any(), eq(chain.getCraftId()))).thenAnswer(call -> {
-                assertTrue(call.getArgument(1, Map.class).isEmpty(), "根需求的纸不能用于补产");
-                assertTrue(call.getArgument(6, Set.class).contains(node.recipeId()));
-                return job;
+            chain.setSupplementalPlanning((actor, request, reply) -> {
+                assertEquals(request.held(), request.protectedHeld());
+                assertTrue(request.excluded().contains(node.recipeId()));
+                replies.put(request.nodeId(), reply);
+                return () -> {};
             });
             for (int tick = 0; tick < 2; tick++) {
                 assertEquals(RetryPreparation.PLANNING, chain.prepareRetryRound(id, player));
                 scheduler.releaseClaim(id);
                 assertEquals(List.of(id), scheduler.nodeOrder());
                 assertEquals(DagScheduler.NodeState.READY, scheduler.state(id));
-                verify(account, never()).ensure(anyMap(), anyList(), anyMap(), any());
+                verify(account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
                 scheduler.claim(id);
             }
+            allowed.set(false);
+            replies.remove(id).accept(new SupplementalPlanningPort.Result(
+                    SupplementalPlanningPort.Status.READY, supplement, StockSnapshot.EMPTY, () -> true));
             assertEquals(RetryPreparation.PLANNING, chain.prepareRetryRound(id, player));
-            verify(account, never()).ensure(anyMap(), anyList(), anyMap(), any());
+            verify(account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
             assertEquals(List.of(id), scheduler.nodeOrder());
             scheduler.releaseClaim(id);
             allowed.set(true);
@@ -339,8 +347,7 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
             scheduler.succeed(extra);
             scheduler.claim(id);
             assertEquals(RetryPreparation.READY, chain.prepareRetryRound(id, player));
-            verify(job, times(1)).graph();
-            verify(account, times(1)).ensure(anyMap(), anyList(), anyMap(), eq(player));
+            verify(account, times(1)).ensureSupplement(anyMap(), anyList(), anyMap(), any(), eq(player), any(), any());
             @SuppressWarnings("unchecked")
             var requests = (Map<NodeId, List<MaterialBroker.Request>>) field(chain, "graphRequests");
             assertEquals(List.of(new MaterialBroker.Request(produced, paper, 1)), requests.get(id));
@@ -392,7 +399,11 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
         var player = mock(ServerPlayer.class);
         when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+        var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
         var chain = new AsyncCraftChain(UUID.randomUUID(), server, null, graph);
         var scheduler = (DagScheduler) field(chain, "graphScheduler");
         var admissions = (NodeAdmissionCoordinator) field(chain, "graphAdmissions");
@@ -426,11 +437,16 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         final DagScheduler scheduler;
         final MaterialBroker broker;
         final NodeId first = new NodeId(0), second = new NodeId(1);
+        final Map<NodeId, Consumer<SupplementalPlanningPort.Result>> replies = new LinkedHashMap<>();
 
         CompetingRetries() throws Exception {
             var server = mock(MinecraftServer.class);
             when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
-            when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+            var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
             when(player.getServer()).thenReturn(server);
             List<CraftNode> nodes = new ArrayList<>();
             List<RootDemand> roots = new ArrayList<>();
@@ -450,6 +466,10 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
             }
             chain = new AsyncCraftChain(UUID.randomUUID(), server, null, new CraftPlanGraph(1, nodes, allocations,
                     roots, List.of(), List.of(first, second)));
+            chain.setSupplementalPlanning((actor, request, reply) -> {
+                replies.put(request.nodeId(), reply);
+                return () -> {};
+            });
             scheduler = (DagScheduler) field(chain, "graphScheduler");
             broker = (MaterialBroker) field(chain, "graphMaterials");
             var admissions = (NodeAdmissionCoordinator) field(chain, "graphAdmissions");
@@ -478,6 +498,14 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
             }
         }
 
+        void complete(NodeId id) {
+            var root = new RootDemand(Ingredient.of(Items.PAPER), 1, 0, paper.toStack(1),
+                    List.of(new RootAllocation(pool, paper, 1)));
+            var graph = new CraftPlanGraph(1, List.of(), List.of(), List.of(root), List.of(), List.of());
+            replies.remove(id).accept(new SupplementalPlanningPort.Result(
+                    SupplementalPlanningPort.Status.READY, graph, StockSnapshot.EMPTY, () -> true));
+        }
+
         RetryPreparation finishSearch(NodeId nodeId) throws Exception {
             for (int tick = 0; tick < 100; tick++) {
                 var result = slice(nodeId, 10000);
@@ -496,21 +524,23 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
                 : Map.of(StackKey.of(f.paper.toStack(1), true), (long) held.get()));
         doAnswer(call -> { held.addAndGet(call.getArgument(0, ItemStack.class).getCount()); return null; })
                 .when(f.account).add(any(ItemStack.class));
-        when(f.account.ensure(anyMap(), anyList(), anyMap(), eq(f.player))).thenAnswer(call ->
+        when(f.account.ensureSupplement(anyMap(), anyList(), anyMap(), any(), eq(f.player), any(), any())).thenAnswer(call ->
                 call.<Map<MaterialKey, Long>>getArgument(0).getOrDefault(f.paper, 0L) <= held.get());
         try (var index = mockStatic(RecipeIndex.class); var sources = mockStatic(MaterialSources.class)) {
             for (int tick = 0; tick < 2; tick++) {
                 for (var id : List.of(f.first, f.second)) assertEquals(RetryPreparation.PLANNING, f.slice(id, 2));
             }
             assertEquals(1, f.chain.virtualInventory().get(0).getCount());
-            verify(f.account, never()).ensure(anyMap(), anyList(), anyMap(), any());
+            verify(f.account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
+            f.complete(f.first);
+            f.complete(f.second);
             assertEquals(RetryPreparation.READY, f.finishSearch(f.first));
             assertEquals(RetryPreparation.READY, f.slice(f.first, 10000));
             assertEquals(1, held.get());
             assertTrue(f.chain.virtualInventory().isEmpty());
             assertEquals(RetryPreparation.WAITING_MATERIALS, f.finishSearch(f.second));
-            verify(f.account).ensure(eq(Map.of(f.paper, 0L)), anyList(), anyMap(), eq(f.player));
-            verify(f.account).ensure(eq(Map.of(f.paper, 2L)), anyList(), anyMap(), eq(f.player));
+            verify(f.account).ensureSupplement(eq(Map.of(f.paper, 0L)), anyList(), anyMap(), any(), eq(f.player), any(), any());
+            verify(f.account).ensureSupplement(eq(Map.of(f.paper, 2L)), anyList(), anyMap(), any(), eq(f.player), any(), any());
             verify(f.account, times(1)).add(any(ItemStack.class));
             assertEquals(1, f.broker.outstanding(f.pool, f.paper));
             assertEquals(List.of(f.first, f.second), f.scheduler.nodeOrder());
@@ -523,14 +553,50 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         try (var index = mockStatic(RecipeIndex.class); var sources = mockStatic(MaterialSources.class)) {
             assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 2));
             f.chain.cancel("test", Component.literal("test"));
+            f.complete(f.first);
             assertTrue(f.chain.isDone());
             assertEquals(RetryPreparation.FAILED, f.chain.prepareRetryRound(f.first, f.player));
             assertTrue(((Map<?, ?>) field(f.chain, "supplementalSearches")).isEmpty());
-            verify(f.account, never()).ensure(anyMap(), anyList(), anyMap(), any());
+            verify(f.account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
             verify(f.account, never()).add(any(ItemStack.class));
             assertEquals(0, f.broker.outstanding(f.pool, f.paper));
             assertEquals(List.of(f.first, f.second), f.scheduler.nodeOrder());
         }
+    }
+
+    @Test
+    void previousRoundAndPreviousRevisionCannotPublishMaterialLots() throws Exception {
+        var f = new CompetingRetries();
+        assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 10000));
+        var old = f.replies.remove(f.first);
+        @SuppressWarnings("unchecked")
+        var attempts = (Map<NodeId, TargetNodeProduction>) field(f.chain, "productionAttempts");
+        attempts.get(f.first).next();
+        assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 10000));
+        old.accept(SupplementalPlanningPort.Result.of(SupplementalPlanningPort.Status.MISSING));
+        assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 10000));
+        try (var revision = mockStatic(CraftPlanningRevision.class, CALLS_REAL_METHODS)) {
+            revision.when(() -> CraftPlanningRevision.isCurrent(anyLong())).thenReturn(false);
+            f.complete(f.first);
+            assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 10000));
+        }
+        verify(f.account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
+        assertEquals(0L, f.broker.outstanding(f.pool, f.paper));
+        assertEquals(List.of(f.first, f.second), f.scheduler.nodeOrder());
+    }
+
+    @Test
+    void retryReportsSearchLimitSeparatelyFromConfirmedShortage() throws Exception {
+        var f = new CompetingRetries();
+        assertEquals(RetryPreparation.PLANNING, f.slice(f.first, 10000));
+        assertEquals(RetryPreparation.PLANNING, f.slice(f.second, 10000));
+        f.replies.get(f.first).accept(SupplementalPlanningPort.Result.of(SupplementalPlanningPort.Status.BUDGET));
+        f.replies.get(f.second).accept(SupplementalPlanningPort.Result.of(SupplementalPlanningPort.Status.MISSING));
+        assertEquals(RetryPreparation.FAILED, f.slice(f.first, 10000));
+        assertEquals(RetryPreparation.FAILED, f.slice(f.second, 10000));
+        assertEquals(Map.of(f.first, CraftFailureCode.TIMEOUT, f.second, CraftFailureCode.PRODUCTION_TARGET_UNMET),
+                field(f.chain, "graphFailureCodes"));
+        verify(f.account, never()).ensureSupplement(anyMap(), anyList(), anyMap(), any(), any(), any(), any());
     }
 
     @Test
@@ -587,7 +653,11 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
         var player = mock(ServerPlayer.class);
         when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+        var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
         for (boolean returnsSecondByproduct : List.of(true, false)) {
             var chain = new AsyncCraftChain(UUID.randomUUID(), server, null, graph);
             var scheduler = (DagScheduler) field(chain, "graphScheduler");
@@ -613,7 +683,11 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
         var player = mock(ServerPlayer.class);
         when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(mock(ServerLevel.class));
+        var level = mock(ServerLevel.class);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
         var chain = new AsyncCraftChain(UUID.randomUUID(), server, null, singleNodeGraph(port.nodeId(), target));
         var scheduler = (DagScheduler) field(chain, "graphScheduler");
         var admissions = (NodeAdmissionCoordinator) field(chain, "graphAdmissions");

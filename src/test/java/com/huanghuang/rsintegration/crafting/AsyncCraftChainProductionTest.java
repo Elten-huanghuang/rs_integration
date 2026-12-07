@@ -52,7 +52,7 @@ class AsyncCraftChainProductionTest extends BootstrapTest {
     @Test
     void earthHeartTaintStepIsRecognizedBeforeGenericRejection() {
         ResolutionStep taint = mock(ResolutionStep.class);
-        when(taint.recipeId()).thenReturn(CraftingResolver.TAINT_EARTH_HEART_STEP);
+        when(taint.recipeId()).thenReturn(ResolutionStep.TAINT_EARTH_HEART_STEP);
         assertTrue(AsyncCraftChain.isEarthHeartTaintStep(taint));
 
         ResolutionStep generic = mock(ResolutionStep.class);

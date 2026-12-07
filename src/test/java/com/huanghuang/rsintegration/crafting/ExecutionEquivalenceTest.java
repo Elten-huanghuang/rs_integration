@@ -101,8 +101,8 @@ class ExecutionEquivalenceTest extends BootstrapTest {
         OutputPortId producerOutput = new OutputPortId(producerId, 0);
         InputPortId taintInput = new InputPortId(taintId, 0);
         CraftNode taint = new CraftNode(taintId,
-                CraftingResolver.TAINT_EARTH_HEART_STEP, ModType.GENERIC.id(),
-                CraftingResolver.TAINT_EARTH_HEART_STEP, 1,
+                ResolutionStep.TAINT_EARTH_HEART_STEP, ModType.GENERIC.id(),
+                ResolutionStep.TAINT_EARTH_HEART_STEP, 1,
                 List.of(), List.of(), false, plainHeart, new ItemStack(Items.NETHER_STAR),
                 List.of(new InputDemand(taintInput, Ingredient.of(Items.HEART_OF_THE_SEA),
                         1, DemandRole.TRANSFORMED, plainHeart)), List.of());
@@ -123,7 +123,7 @@ class ExecutionEquivalenceTest extends BootstrapTest {
                 ExecutionEquivalence.projectFlatSteps(graph);
 
         assertEquals(producer.recipeId(), projected.get(0).recipeId());
-        assertEquals(CraftingResolver.TAINT_EARTH_HEART_STEP,
+        assertEquals(ResolutionStep.TAINT_EARTH_HEART_STEP,
                 projected.get(1).recipeId());
     }
 

@@ -39,6 +39,7 @@ import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
+import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.UnresolvedDemand;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -58,6 +59,7 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyRSModule;
@@ -1033,6 +1035,78 @@ class GenericCraftPacketTest extends BootstrapTest {
                     .filter(PureRecipePlanner.MaterialUse.class::isInstance)
                     .map(PureRecipePlanner.MaterialUse.class::cast)
                     .findFirst().orElseThrow().materials());
+        }
+    }
+
+    @Test
+    void supplementalCoordinatorFreezesLocksForcedRecipesAndProtectedStockBeforeQueuedPlanning() throws Exception {
+        var producerId = ResourceLocation.parse("test:supplement_producer");
+        var targetId = ResourceLocation.parse("test:supplement_consumer");
+        var oak = new ItemStack(Items.OAK_PLANKS);
+        var birch = new ItemStack(Items.BIRCH_PLANKS);
+        var log = new ItemStack(Items.OAK_LOG);
+        var choices = Ingredient.of(Items.OAK_PLANKS, Items.BIRCH_PLANKS);
+        var input = new ImmutableRecipeGraph.IngredientRef(List.of(
+                ImmutableRecipeGraphProjector.material(log, true)), 1);
+        var output = ImmutableRecipeGraphProjector.material(oak, true);
+        var producer = new ImmutableRecipeGraph.RecipeNode(producerId, output, 4, List.of(input));
+        var shared = new ImmutableRecipeGraph(Map.of(output, List.of(producer)));
+        var player = mock(ServerPlayer.class);
+        var level = mock(ServerLevel.class);
+        var server = mock(MinecraftServer.class);
+        var playerId = UUID.randomUUID();
+        var taskId = UUID.randomUUID();
+        var revision = CraftPlanningRevision.current();
+        var serverTasks = new LinkedBlockingQueue<Runnable>();
+        when(player.getUUID()).thenReturn(playerId);
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(server.isSameThread()).thenReturn(true);
+        doAnswer(call -> { serverTasks.add(call.getArgument(0)); return null; }).when(server).execute(any(Runnable.class));
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var projection = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS);
+             var materials = mockStatic(MaterialSources.class);
+             var recipes = mockStatic(CraftRecipeResolver.class);
+             var bindings = mockStatic(PlanningStateValidator.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            bindings.when(() -> PlanningStateValidator.bindingFingerprint(player, Level.OVERWORLD, BlockPos.ZERO))
+                    .thenReturn("test-binding");
+            projection.when(() -> ImmutableRecipeGraphProjector.capture(level)).thenReturn(shared);
+            materials.when(() -> MaterialSources.readAllAvailable(player, null, true))
+                    .thenReturn(new MaterialSources.AvailabilityLoad(
+                            Map.of(StackKey.of(birch, true), 4L, StackKey.of(log, true), 1L), true));
+            for (var excluded : List.of(Set.<ResourceLocation>of(), Set.of(producerId))) {
+                var key = StackKey.of(oak, true);
+                var request = new SupplementalPlanningPort.Request(taskId, new NodeId(0), 1, revision,
+                        targetId, null, Level.OVERWORLD.location(), BlockPos.ZERO,
+                        Map.of(MaterialLocks.key(targetId, choices), key),
+                        Map.of(output.resourceId(), producerId), excluded,
+                        List.of(new SupplementalPlanningPort.MissingPort(
+                                new IngredientSpec(choices, 4), MachineSlotBinding.WHOLE_BATCH)),
+                        Map.of(), Map.of(key, 4L), Map.of(key, 4L), PlanningPreferences.empty().materialSources());
+                var result = new AtomicReference<SupplementalPlanningPort.Result>();
+                var cancel = SupplementalPlanningCoordinator.INSTANCE.request(player, request, result::set);
+                try {
+                    runPlanningUntil(player, serverTasks, () -> result.get() != null);
+                    if (excluded.isEmpty()) {
+                        assertEquals(SupplementalPlanningPort.Status.READY, result.get().status());
+                        var patch = result.get().graph();
+                        assertEquals(List.of(producerId), patch.nodes().stream().map(CraftNode::recipeId).toList());
+                        var root = patch.rootDemands().get(0);
+                        assertEquals(MachineSlotBinding.WHOLE_BATCH, root.slotBinding());
+                        assertEquals(4L, root.quantity());
+                        assertTrue(root.allocations().stream().allMatch(a -> a.material().item() == Items.OAK_PLANKS
+                                && a.source() instanceof MaterialSource.ProducerOutput));
+                    } else {
+                        assertEquals(SupplementalPlanningPort.Status.MISSING, result.get().status());
+                        assertNull(result.get().graph());
+                    }
+                } finally {
+                    cancel.run();
+                }
+            }
+        } finally {
+            CraftPlanningRuntime.removePlayer(playerId);
         }
     }
 

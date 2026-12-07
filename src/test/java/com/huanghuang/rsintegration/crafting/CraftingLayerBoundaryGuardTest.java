@@ -79,7 +79,6 @@ class CraftingLayerBoundaryGuardTest {
 
     // 只允许删除条目。使用旧求解入口、结果回调或递归协作类型的实际文件。
     private static final Set<String> LEGACY_RESOLVER_CALLERS = Set.of(
-            "crafting/AsyncCraftChain.java",
             "crafting/HybridBranchPlanning.java",
             "crafting/MaterialAccess.java",
             "crafting/StepExecutor.java",

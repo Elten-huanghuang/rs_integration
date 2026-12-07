@@ -29,6 +29,9 @@ import java.util.function.Consumer;
 
 /** 提交完整执行图，并在当前 tick 内尽可能立即推进。 */
 public final class CraftExecutionService {
+    public static void installRuntimePorts() {
+        AsyncCraftChain.installSupplementalPlanning(SupplementalPlanningCoordinator.INSTANCE);
+    }
     private CraftExecutionService() {}
 
     /** 仅供独立手动流程；返回成功时账本已提交，材料可供后续流程重新预留。 */

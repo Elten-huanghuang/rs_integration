@@ -22,6 +22,9 @@ public record ResolutionStep(
         @Nullable ProductionTarget productionTarget,
         List<MagicResourceCost> magicCosts
 ) {
+    /** 执行时让大地之心在玩家背包完成转化，再交回同一实例。 */
+    public static final ResourceLocation TAINT_EARTH_HEART_STEP =
+            ResourceLocation.parse("rs_integration:internal/taint_earth_heart");
     public ResolutionStep {
         alternativeIds = List.copyOf(alternativeIds);
         alternativeModTypes = List.copyOf(alternativeModTypes);

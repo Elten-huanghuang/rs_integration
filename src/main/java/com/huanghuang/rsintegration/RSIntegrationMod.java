@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.storage.disk.UnifiedDiskEnabledCondition;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
+import com.huanghuang.rsintegration.crafting.batch.CraftExecutionService;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.mods.aether.AetherRSModule;
 import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisRSModule;
@@ -868,6 +869,7 @@ public final class RSIntegrationMod {
             MachineBindingSyncBridge.install(
                     player -> MachineNetworkHandler.sendCurrentState(player, true));
         }
+        CraftExecutionService.installRuntimePorts();
         BatchCraftNetworkHandler.register();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftingStationModePacket.register();

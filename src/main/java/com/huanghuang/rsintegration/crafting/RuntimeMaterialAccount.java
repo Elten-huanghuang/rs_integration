@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources.Plan;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger.PlannedMaterialShortage;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * 任务实际持有的物品和流体。节点账本只领取这里的资源，原始取料账本负责退回未使用部分。
@@ -182,6 +184,13 @@ final class RuntimeMaterialAccount {
     boolean ensure(Map<MaterialKey, Long> required, List<Ingredient> reusable,
                    Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares,
                    @Nullable RegisteredMaterialSources.StockSnapshot quote, ServerPlayer player) {
+        return ensureSupplement(required, reusable, sourceShares, quote, player, () -> true, null);
+    }
+
+    boolean ensureSupplement(Map<MaterialKey, Long> required, List<Ingredient> reusable,
+                   Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares,
+                   @Nullable RegisteredMaterialSources.StockSnapshot quote, ServerPlayer player,
+                   BooleanSupplier stillValid, @Nullable Plan plan) {
         admissionFailure = null;
         admissionShortage = null;
         if (!usable() || !belongsTo(player)) return false;
@@ -190,7 +199,16 @@ final class RuntimeMaterialAccount {
             long shortfall = amount - count(key);
             if (shortfall > 0) missing.put(key, shortfall);
         });
-        if (missing.isEmpty()) return true;
+        if (plan != null) {
+            for (var allocation : sourceShares.entrySet()) {
+                long quoted = allocation.getValue().values().stream().reduce(0L, Math::addExact);
+                if (missing.getOrDefault(allocation.getKey(), 0L) < quoted) {
+                    admissionFailure = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
+                    return false;
+                }
+            }
+        }
+        if (missing.isEmpty()) return stillValid.getAsBoolean();
         var missingTypes = new HashSet<Item>();
         for (MaterialKey key : missing.keySet()) missingTypes.add(key.item());
         acquiring = true;
@@ -200,7 +218,7 @@ final class RuntimeMaterialAccount {
         }
         acquisition.setStorageEndpoint(endpoint);
         try {
-            acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId);
+            acquisition.useRegisteredSources(player, endpoint, missingTypes, craftId, plan);
             for (Ingredient ingredient : reusable) acquisition.preferResonanceFor(ingredient);
             for (Map.Entry<MaterialKey, Long> entry : missing.entrySet()) {
                 if (!acquisition.reservePlannedMaterial(entry.getKey().toStack(1), entry.getValue(),
@@ -211,7 +229,7 @@ final class RuntimeMaterialAccount {
                     return false;
                 }
             }
-            if (!acquisition.commitToEndpoint(endpoint, player)) {
+            if (!acquisition.commitToEndpoint(endpoint, player, stillValid)) {
                 admissionFailure = acquisition.reservationFailure();
                 if (acquisition.hasUncertainTransfers()) {
                     freeze(acquisition, "材料准入提取结果不明");

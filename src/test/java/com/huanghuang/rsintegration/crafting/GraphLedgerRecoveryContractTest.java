@@ -65,6 +65,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -93,6 +94,26 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
         BEFORE_RESERVATION,
         AFTER_RESERVATION,
         AFTER_COMMIT
+    }
+
+    @Test
+    void supplementalAdmissionRefundsExtractedStockIfContextChangesDuringTake() throws Exception {
+        var fixture = new Fixture();
+        when(fixture.player.getInventory()).thenReturn(new Inventory(fixture.player));
+        var account = new RuntimeMaterialAccount(fixture.chain.getCraftId(), fixture.player.getUUID(),
+                fixture.player.server, fixture.endpoint);
+        var valid = new AtomicBoolean(true);
+        when(fixture.session.extractExact(eq(fixture.player), any(), anyLong(), eq(false))).thenAnswer(call -> {
+            var result = fixture.extract(GOLD, call.getArgument(2));
+            valid.set(false);
+            return result;
+        });
+        long before = fixture.stock.stream().mapToLong(ItemStack::getCount).sum();
+        assertFalse(account.ensureSupplement(Map.of(fixture.goldKey, 1L), List.of(), Map.of(),
+                RegisteredMaterialSources.StockSnapshot.EMPTY, fixture.player, valid::get, null));
+        assertEquals(0, account.count(fixture.goldKey));
+        assertEquals(before, fixture.stock.stream().mapToLong(ItemStack::getCount).sum());
+        verify(fixture.session).extractExact(eq(fixture.player), any(), eq(1L), eq(false));
     }
 
     @ParameterizedTest
