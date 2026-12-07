@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -29,7 +30,6 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.Material
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.MaterialUse;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.PlannedStep;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.Production;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
@@ -343,7 +343,7 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
 
     @Test
     void replayKeepsThePreviewedFluidRecipeEvenWhenBucketsBecomeAvailable() {
-        ItemStack fluid = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack fluid = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 1));
         MaterialRef water = material(fluid);
         RecipeNode melt = new RecipeNode(id("melting"), water, 90,

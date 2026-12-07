@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -82,9 +82,9 @@ class FluidContainerCatalogTest extends BootstrapTest {
                 secondSample, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.DIRT)));
         when(firstManager.getRecipes()).thenReturn(List.of(firstRecipe));
         when(secondManager.getRecipes()).thenReturn(List.of(secondRecipe));
-        try (var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS);
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
              var capabilities = mockStatic(FluidUtil.class, CALLS_REAL_METHODS)) {
-            tokens.when(() -> InkFluidSupport.token(any(FluidStack.class))).thenAnswer(call -> token(call.getArgument(0)));
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call -> token(call.getArgument(0)));
             capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenAnswer(call -> {
                 ItemStack stack = call.getArgument(0);
                 IFluidHandlerItem handler = stack.is(Items.FLINT) || stack.is(Items.STICK)
@@ -227,10 +227,10 @@ class FluidContainerCatalogTest extends BootstrapTest {
                 special, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.DIRT)));
         when(manager.getRecipes()).thenReturn(List.of(specialRecipe));
         var tokenItem = InkFluidTestFixtures.tokenItem();
-        try (var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS);
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
              var capabilities = mockStatic(FluidUtil.class, CALLS_REAL_METHODS)) {
-            tokens.when(() -> InkFluidSupport.token(any(FluidStack.class))).thenAnswer(call ->
-                    InkFluidSupport.token(tokenItem, call.getArgument(0)));
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
+                    FluidTokenItem.token(tokenItem, call.getArgument(0)));
             capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenAnswer(call -> {
                 ItemStack stack = call.getArgument(0);
                 IFluidHandlerItem handler = stack.is(Items.FLINT) || stack.is(Items.STICK)
@@ -291,7 +291,7 @@ class FluidContainerCatalogTest extends BootstrapTest {
             FluidContainerCatalog.invalidate();
         }
     }
-    static ItemStack token(FluidStack fluid) { return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid); }
+    static ItemStack token(FluidStack fluid) { return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid); }
     static List<FluidContainerRecipe> buckets() {
         return FluidContainerCatalog.discover(List.of(new ItemStack(Items.BUCKET), new ItemStack(Items.WATER_BUCKET)),
                 List.of(new FluidStack(Fluids.WATER, 1), new FluidStack(Fluids.LAVA, 1)),
@@ -328,7 +328,7 @@ class FluidContainerCatalogTest extends BootstrapTest {
         assertEquals(2, recipes.size());
         var drain = recipes.stream().filter(r -> !r.filling()).findFirst().orElseThrow();
         assertEquals(1000, drain.output().getCount());
-        assertEquals(Fluids.LAVA, InkFluidSupport.fluid(drain.output()).getFluid());
+        assertEquals(Fluids.LAVA, FluidTokenItem.fluid(drain.output()).getFluid());
         assertEquals(1, drain.secondaryOutputs().size());
         assertTrue(drain.secondaryOutputs().get(0).is(Items.BUCKET));
     }
@@ -354,7 +354,7 @@ class FluidContainerCatalogTest extends BootstrapTest {
         assertTrue(recipes.stream().allMatch(r -> r.filledContainer().is(buckets.filled())
                 && r.emptyContainer().is(Items.BUCKET) && r.fluid().getAmount() == 1000));
         var drain = recipes.stream().filter(r -> !r.filling()).findFirst().orElseThrow();
-        assertEquals(((BucketItem) buckets.filled()).getFluid(), InkFluidSupport.fluid(drain.output()).getFluid());
+        assertEquals(((BucketItem) buckets.filled()).getFluid(), FluidTokenItem.fluid(drain.output()).getFluid());
         assertTrue(drain.secondaryOutputs().get(0).is(Items.BUCKET));
         assertEquals(3, filled.getCount());
         assertFalse(filled.hasTag());
@@ -507,7 +507,7 @@ class FluidContainerCatalogTest extends BootstrapTest {
             assertEquals(capacity, fill.fluid().getAmount());
             assertEquals("special", fill.fluid().getTag().getString("variant"));
             assertEquals(capacity, drain.output().getCount());
-            assertEquals("special", InkFluidSupport.fluid(drain.output()).getTag().getString("variant"));
+            assertEquals("special", FluidTokenItem.fluid(drain.output()).getTag().getString("variant"));
             assertTrue(ItemStack.isSameItemSameTags(empty, drain.secondaryOutputs().get(0)));
             assertFalse(empty.getTag().contains("content"));
         }

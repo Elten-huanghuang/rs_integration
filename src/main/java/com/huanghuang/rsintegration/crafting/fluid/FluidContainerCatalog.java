@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -7,7 +8,6 @@ import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.mojang.logging.LogUtils;
@@ -292,10 +292,10 @@ public final class FluidContainerCatalog {
                 case 4 -> {
                     if (sampleCursor == samples.size()) { phase++; return; }
                     ItemStack sample = samples.get(sampleCursor++);
-                    if (InkFluidSupport.isToken(sample)) fluids.add(InkFluidSupport.fluid(sample));
+                    if (FluidTokenItem.isToken(sample)) fluids.add(FluidTokenItem.fluid(sample));
                 }
                 case 5 -> {
-                    if (discovery == null) discovery = new Discovery(samples, fluids, FluidContainerCatalog::handler, InkFluidSupport::token);
+                    if (discovery == null) discovery = new Discovery(samples, fluids, FluidContainerCatalog::handler, FluidTokenItem::token);
                     if (discovery.advance(shouldYield)) {
                         definitions = discovery.result();
                         staged = definitions.iterator();

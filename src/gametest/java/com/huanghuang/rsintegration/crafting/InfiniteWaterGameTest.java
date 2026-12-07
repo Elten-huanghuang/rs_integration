@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.endpoint.SessionCraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridFluidTransfer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
@@ -98,7 +98,7 @@ public final class InfiniteWaterGameTest {
 
             var admitted = new RuntimeMaterialAccount(UUID.randomUUID(), player.getUUID(), player.server, endpoint);
             var pending = new RuntimeMaterialAccount(UUID.randomUUID(), player.getUUID(), player.server, endpoint);
-            var material = MaterialKey.of(InkFluidSupport.token(water(1)));
+            var material = MaterialKey.of(FluidTokenItem.token(water(1)));
             var order = Map.of(material, 2500L);
             try {
                 test.assertTrue(admitted.ensure(order, List.of(), player) && admitted.count(material) == 2500,
@@ -205,7 +205,7 @@ public final class InfiniteWaterGameTest {
             var network = controller.getNetwork();
             var session = new RefinedStorageBackend().openSession(network);
             var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSILiveWater"));
-            var key = session.itemKey(InkFluidSupport.token(water(1)));
+            var key = session.itemKey(FluidTokenItem.token(water(1)));
             test.assertTrue(session.snapshotItems(player).snapshot().orElseThrow().countExact(key) == Long.MAX_VALUE,
                     "初始快照没有无限水");
             List<Long> amounts = new ArrayList<>();

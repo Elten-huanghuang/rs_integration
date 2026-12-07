@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection.Source;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rect;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -533,7 +533,7 @@ final class PlanPopovers {
                             if (!m.icon().isEmpty()) {
                                 int slotY = cr.y() + (rowH - 20) / 2;
                                 PlanUiDraw.slot(g, cr.x() + 5, slotY, 20, 20);
-                                InkFluidRenderer.render(g, m.icon(), cr.x() + 7, slotY + 2);
+                                FluidTokenRenderer.render(g, m.icon(), cr.x() + 7, slotY + 2);
                                 tx = cr.x() + 29;
                             }
                             String name = m.icon().isEmpty()

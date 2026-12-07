@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.sophisticatedbackpacks;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,9 +14,9 @@ public abstract class StorageScreenFluidFilterMixin {
     @Inject(method = "renderStack", at = @At("HEAD"), cancellable = true)
     private void rsi$renderFluidFilter(GuiGraphics graphics, int x, int y, ItemStack stack,
             boolean highlighted, String count, CallbackInfo ci) {
-        if (!InkFluidSupport.isToken(stack)) return;
+        if (!FluidTokenItem.isToken(stack)) return;
         if (highlighted) graphics.fill(x, y, x + 16, y + 16, 0x80FFFFFF);
-        InkFluidRenderer.render(graphics, stack, x, y);
+        FluidTokenRenderer.render(graphics, stack, x, y);
         ci.cancel();
     }
 }

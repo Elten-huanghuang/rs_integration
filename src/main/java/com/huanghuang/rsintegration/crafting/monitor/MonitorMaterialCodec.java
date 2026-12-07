@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.network.FriendlyByteBuf;
 
 public final class MonitorMaterialCodec {
     private MonitorMaterialCodec() {}
 
     public static void writeRow(FriendlyByteBuf buffer, CraftMaterialView.Row row) {
-        InkFluidSupport.writePacket(buffer, row.material().toStack(1));
+        FluidTokenPacketCodec.write(buffer, row.material().toStack(1));
         buffer.writeVarLong(row.available()).writeVarLong(row.processing()).writeVarLong(row.crafting())
                 .writeVarLong(row.scheduled()).writeVarLong(row.toExtract()).writeVarLong(row.produced())
                 .writeBoolean(row.uncertain());
@@ -21,7 +21,7 @@ public final class MonitorMaterialCodec {
     }
 
     public static MaterialKey readKey(FriendlyByteBuf buffer) {
-        var stack = InkFluidSupport.readPacket(buffer);
+        var stack = FluidTokenPacketCodec.read(buffer);
         if (stack.isEmpty()) throw new IllegalArgumentException("empty monitor material");
         return MaterialKey.of(stack);
     }

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +14,10 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
+
+import java.util.ArrayList;
 import java.util.List;
 
 /** One concrete NBT-sensitive operation exposed by an Iron's Spell Books workstation. */
@@ -58,18 +63,26 @@ public final class IronSpellBooksRecipe implements Recipe<Container> {
     public String spellId() { return spellId; }
     public int spellLevel() { return spellLevel; }
 
+    public List<ItemStack> previewInputs() {
+        List<ItemStack> result = new ArrayList<>(inputs());
+        if (isScrollRecycling()) {
+            result.add(FluidTokenItem.token(new FluidStack(Fluids.WATER, InkFluidSupport.BOTTLE_AMOUNT)));
+        }
+        return result;
+    }
+
     public boolean isScrollRecycling() {
-        return machine == Machine.ALCHEMIST_CAULDRON && !brewing && InkFluidSupport.isToken(output);
+        return machine == Machine.ALCHEMIST_CAULDRON && !brewing && FluidTokenItem.isToken(output);
     }
 
     public boolean isInkBottling() {
-        return isBottling() && InkFluidSupport.isInk(InkFluidSupport.fluid(inputs.get(0)));
+        return isBottling() && InkFluidSupport.isInk(FluidTokenItem.fluid(inputs.get(0)));
     }
 
     public boolean isBottling() {
         return machine == Machine.ALCHEMIST_CAULDRON && inputs.size() == 2
-                && InkFluidSupport.isToken(inputs.get(0)) && inputs.get(1).is(Items.GLASS_BOTTLE)
-                && !InkFluidSupport.isToken(output);
+                && FluidTokenItem.isToken(inputs.get(0)) && inputs.get(1).is(Items.GLASS_BOTTLE)
+                && !FluidTokenItem.isToken(output);
     }
 
     public boolean isBrewing() { return brewing; }

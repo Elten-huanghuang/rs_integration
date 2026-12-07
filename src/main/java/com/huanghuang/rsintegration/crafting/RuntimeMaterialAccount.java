@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -8,7 +9,6 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger.ResourceType;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
@@ -128,8 +128,8 @@ final class RuntimeMaterialAccount {
     }
     long count(MaterialKey key) {
         ItemStack stack = key.toStack(1);
-        if (InkFluidSupport.isToken(stack)) {
-            FluidStack fluid = InkFluidSupport.fluid(stack);
+        if (FluidTokenItem.isToken(stack)) {
+            FluidStack fluid = FluidTokenItem.fluid(stack);
             return fluid.isEmpty() ? 0L : heldFluids.getOrDefault(TaskFluidKey.of(fluid), 0L);
         }
         return heldItems.getOrDefault(key, 0L);
@@ -152,7 +152,7 @@ final class RuntimeMaterialAccount {
         Map<StackKey, Long> result = new LinkedHashMap<>();
         heldItems.forEach((key, amount) -> result.put(StackKey.of(key.toStack(1), true), amount));
         heldFluids.forEach((key, amount) -> {
-            ItemStack token = InkFluidSupport.token(key.toStack(1));
+            ItemStack token = FluidTokenItem.token(key.toStack(1));
             if (!token.isEmpty()) result.merge(StackKey.of(token, true), amount, MaterialSources::saturatedAdd);
         });
         return result;
@@ -281,19 +281,19 @@ final class RuntimeMaterialAccount {
     }
 
     private void recordUnknownStack(ItemStack stack, long amount, String reason) {
-        if (InkFluidSupport.isToken(stack)) {
-            recordUnknown(ResourceType.FLUID, null, InkFluidSupport.fluid(stack), amount, reason);
+        if (FluidTokenItem.isToken(stack)) {
+            recordUnknown(ResourceType.FLUID, null, FluidTokenItem.fluid(stack), amount, reason);
         } else {
             recordUnknown(ResourceType.ITEM, stack, null, amount, reason);
         }
     }
 
     StorageOperationResult take(ItemStack template, int amount) {
-        if (InkFluidSupport.isToken(template)) {
-            FluidStack requested = InkFluidSupport.fluid(template);
+        if (FluidTokenItem.isToken(template)) {
+            FluidStack requested = FluidTokenItem.fluid(template);
             List<FluidStack> taken = takeFluid(requested, amount, false);
             List<ItemStack> tokens = taken.stream()
-                    .map(fluid -> InkFluidSupport.token(template.getItem(), fluid))
+                    .map(fluid -> FluidTokenItem.token(template.getItem(), fluid))
                     .toList();
             return StorageOperationResult.extracted(StorageOperationMode.PERFORM, amount, tokens);
         }
@@ -331,8 +331,8 @@ final class RuntimeMaterialAccount {
     void add(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
         if (closed) throw new IllegalStateException("材料账户已经关闭: " + craftId);
-        if (InkFluidSupport.isToken(stack)) {
-            FluidStack fluid = InkFluidSupport.fluid(stack);
+        if (FluidTokenItem.isToken(stack)) {
+            FluidStack fluid = FluidTokenItem.fluid(stack);
             if (!fluid.isEmpty()) addFluid(fluid);
             return;
         }
@@ -403,8 +403,8 @@ final class RuntimeMaterialAccount {
                 int amount = (int) Math.min(original.getCount(), count(key));
                 if (amount > 0) {
                     remaining.add(original.copyWithCount(amount));
-                    if (InkFluidSupport.isToken(original)) {
-                        FluidStack fluid = InkFluidSupport.fluid(original);
+                    if (FluidTokenItem.isToken(original)) {
+                        FluidStack fluid = FluidTokenItem.fluid(original);
                         subtractFluid(TaskFluidKey.of(fluid), amount);
                     } else {
                         subtractItem(key, amount);

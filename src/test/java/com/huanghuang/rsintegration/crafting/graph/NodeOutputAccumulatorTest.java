@@ -4,8 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -207,7 +206,7 @@ class NodeOutputAccumulatorTest extends BootstrapTest {
     @Test
     void publishesFluidTokenWhenOnlySerializedAmountMetadataDiffers() {
         FluidTokenItem tokenItem = InkFluidTestFixtures.tokenItem();
-        ItemStack declared = InkFluidSupport.token(tokenItem,
+        ItemStack declared = FluidTokenItem.token(tokenItem,
                 new FluidStack(Fluids.WATER, 1000));
         ItemStack actual = declared.copy();
         actual.getOrCreateTag().putInt("Amount", 1000);
@@ -282,7 +281,7 @@ class NodeOutputAccumulatorTest extends BootstrapTest {
         fluidTag.putString("variant", "pure");
         expected.getOrCreateTag().put("Tag", fluidTag);
         ItemStack wrongVariant = fluidToken(1000);
-        ItemStack lava = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack lava = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.LAVA, 1000));
         OutputDeclaration declaration = fluidDeclaration(expected, 1000);
         NodeOutputAccumulator accumulator = new NodeOutputAccumulator(List.of(declaration));
@@ -296,14 +295,14 @@ class NodeOutputAccumulatorTest extends BootstrapTest {
     }
 
     private static ItemStack fluidToken(int amount) {
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, amount));
     }
 
     private static OutputDeclaration fluidDeclaration(ItemStack token, long amount) {
         return new OutputDeclaration(new OutputPortId(new NodeId(10), 0),
                 MaterialKey.of(token), amount, OutputKind.PRIMARY, amount, amount,
-                OutputProbability.guaranteed(), false, null, InkFluidSupport.resource(token));
+                OutputProbability.guaranteed(), false, null, FluidTokenItem.resource(token));
     }
 
     @Test

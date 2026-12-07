@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind;
 import com.huanghuang.rsintegration.feature.experience.ExperienceFluidNormalization;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -462,7 +462,7 @@ public final class TaskOutputReception {
     }
 
     public static IntegrationResourceKey resource(ItemStack stack) {
-        IntegrationResourceKey fluid = InkFluidSupport.resource(stack);
+        IntegrationResourceKey fluid = FluidTokenItem.resource(stack);
         return fluid != null ? ExperienceFluidNormalization.normalizeResource(fluid) : IntegrationResourceKey.item(stack);
     }
 
@@ -471,7 +471,7 @@ public final class TaskOutputReception {
     }
 
     private static ItemStack stack(IntegrationResourceKey resource, int amount) {
-        if (resource.kind() == IntegrationResourceKey.ResourceKind.FLUID) return InkFluidSupport.tokenFor(resource, amount);
+        if (resource.kind() == IntegrationResourceKey.ResourceKind.FLUID) return FluidTokenItem.tokenFor(resource, amount);
         ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(resource.id()), amount);
         if (!resource.identity().isEmpty()) stack.setTag(resource.identity());
         return stack;

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridFluidTransfer;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -52,7 +53,7 @@ class AlchemistPotionTerminalTransferTest extends BootstrapTest {
         ItemStack output = new ItemStack(ForgeRegistries.ITEMS.getValue(
                 new ResourceLocation("irons_spellbooks", "greater_healing_potion")));
         IronSpellBooksRecipe bottle = IronSpellBooksRecipe.bottleRecipe(new ResourceLocation("test", "elixir_bottle"),
-                InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid), output);
+                FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid), output);
         MinecraftServer server = mock(MinecraftServer.class);
         ServerLevel level = mock(ServerLevel.class);
         when(server.overworld()).thenReturn(level);

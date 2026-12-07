@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.rekindled.embers.recipe.IMeltingRecipe;
@@ -21,7 +21,7 @@ public final class EmbersMeltingRecipeHandler implements ModRecipeHandler {
         return blockKey != null && blockKey.contains(ModIds.ID_EMBERS_MELTER);
     }
     @Override public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
-        return InkFluidSupport.token(((IMeltingRecipe) recipe).getDisplayOutput());
+        return FluidTokenItem.token(((IMeltingRecipe) recipe).getDisplayOutput());
     }
     @Override public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         Ingredient input = ((IMeltingRecipe) recipe).getDisplayInput();

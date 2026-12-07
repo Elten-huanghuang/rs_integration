@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
@@ -168,7 +168,7 @@ public final class NodeOutputAccumulator {
         for (ItemStack stack : pending) {
             if (remaining <= 0L) break;
             if (stack.isEmpty()) continue;
-            IntegrationResourceKey resource = InkFluidSupport.resource(stack);
+            IntegrationResourceKey resource = FluidTokenItem.resource(stack);
             if (resource == null || !matchesResource(declaration.resource(), resource)) continue;
             int take = (int) Math.min(remaining, stack.getCount());
             ItemStack fragment = stack.copyWithCount(take);
@@ -248,7 +248,7 @@ public final class NodeOutputAccumulator {
             while (remaining > 0L) {
                 int chunk = (int) Math.min(
                         Integer.MAX_VALUE, remaining);
-                ItemStack token = InkFluidSupport.tokenFor(
+                ItemStack token = FluidTokenItem.tokenFor(
                         output.resource(), chunk);
                 if (token.isEmpty()) break;
                 result.add(token);

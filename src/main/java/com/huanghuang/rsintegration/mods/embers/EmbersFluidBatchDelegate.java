@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -9,7 +10,6 @@ import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import net.minecraft.core.BlockPos;
@@ -76,7 +76,7 @@ abstract class EmbersFluidBatchDelegate extends AbstractBatchDelegate {
                 Component.translatable("rsi.embers_machine.error.recipe"));
         List<IngredientSpec> specs = handler.getIngredients(found);
         ItemStack result = handler.getResultItem(found, level.registryAccess());
-        FluidStack output = InkFluidSupport.fluid(result);
+        FluidStack output = FluidTokenItem.fluid(result);
         if (specs == null || specs.isEmpty() || output.isEmpty()) {
             return PreparationResult.fatal("余烬配方材料或流体产物无效",
                     Component.translatable("rsi.embers_machine.error.recipe"));
@@ -111,7 +111,7 @@ abstract class EmbersFluidBatchDelegate extends AbstractBatchDelegate {
 
     protected final boolean canStoreOutput(ServerPlayer player) {
         if (storageEndpoint() == null || !MachineWaterSupply.supportsFluidStorage(storageEndpoint())) return false;
-        return storageEndpoint().insert(player, InkFluidSupport.token(expected), true).status()
+        return storageEndpoint().insert(player, FluidTokenItem.token(expected), true).status()
                 == StorageOperationStatus.SUCCESS;
     }
 
@@ -222,7 +222,7 @@ abstract class EmbersFluidBatchDelegate extends AbstractBatchDelegate {
             return List.of();
         }
         FluidStack drained = EmbersOutputRecovery.drainFluid(outputTank(), expected);
-        return drained.isEmpty() ? List.of() : List.of(InkFluidSupport.token(drained));
+        return drained.isEmpty() ? List.of() : List.of(FluidTokenItem.token(drained));
     }
 
 

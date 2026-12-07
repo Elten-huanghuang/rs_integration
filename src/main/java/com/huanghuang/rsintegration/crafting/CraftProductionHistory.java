@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
@@ -19,7 +19,7 @@ final class CraftProductionHistory {
     }
 
     void record(ItemStack stack, long amount) {
-        if (amount > 0 && !stack.isEmpty() && !InkFluidSupport.isToken(stack)) {
+        if (amount > 0 && !stack.isEmpty() && !FluidTokenItem.isToken(stack)) {
             add(IntegrationResourceKey.item(stack), amount);
         }
     }

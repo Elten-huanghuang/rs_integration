@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.common;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,7 +40,7 @@ public final class MachineWaterSupply {
                            CraftStorageEndpoint endpoint, ServerPlayer player) {
         return fill(tank, amount, isFree(machine),
                 requested -> extractWater(access, endpoint, player, requested),
-                water -> refundToken(access, endpoint, player, InkFluidSupport.token(water)));
+                water -> refundToken(access, endpoint, player, FluidTokenItem.token(water)));
     }
 
     public static boolean canFill(String machine, IFluidHandler tank, int amount,
@@ -53,7 +53,7 @@ public final class MachineWaterSupply {
     public static boolean fillProperty(MaterialAccess access, String machine, int amount, CraftStorageEndpoint endpoint,
                                        ServerPlayer player, BooleanSupplier update) {
         return fillProperty(amount, isFree(machine), requested -> extractWater(access, endpoint, player, requested),
-                water -> refundToken(access, endpoint, player, InkFluidSupport.token(water)), update);
+                water -> refundToken(access, endpoint, player, FluidTokenItem.token(water)), update);
     }
 
     static boolean fillProperty(int amount, boolean free, IntFunction<FluidStack> extract,
@@ -102,13 +102,13 @@ public final class MachineWaterSupply {
     private static FluidStack extractWater(MaterialAccess access, CraftStorageEndpoint endpoint, ServerPlayer player, int amount, boolean simulate) {
         if (endpoint == null || player == null || amount <= 0
                 || !supportsFluidStorage(endpoint)) return FluidStack.EMPTY;
-        ItemStack template = InkFluidSupport.token(new FluidStack(Fluids.WATER, 1));
+        ItemStack template = FluidTokenItem.token(new FluidStack(Fluids.WATER, 1));
         var result = access.extractExact(player, endpoint, template, amount, simulate);
         if (simulate && result.status() != StorageOperationStatus.SUCCESS) return FluidStack.EMPTY;
         List<ItemStack> extractedStacks = result.extractedStacks();
         if (!simulate) result.recoveryStacks().forEach(stack -> refundToken(access, endpoint, player, stack));
         FluidStack requested = new FluidStack(Fluids.WATER, amount);
-        if (extractedStacks.stream().anyMatch(stack -> !InkFluidSupport.fluid(stack).isFluidEqual(requested))) {
+        if (extractedStacks.stream().anyMatch(stack -> !FluidTokenItem.fluid(stack).isFluidEqual(requested))) {
             if (!simulate) extractedStacks.forEach(stack -> refundToken(access, endpoint, player, stack));
             return FluidStack.EMPTY;
         }
@@ -118,7 +118,7 @@ public final class MachineWaterSupply {
 
     public static void refundWater(CraftStorageEndpoint endpoint, ServerPlayer player, FluidStack water) {
         if (water.isEmpty()) return;
-        refundToken(MaterialAccess.EXTERNAL, endpoint, player, InkFluidSupport.token(water));
+        refundToken(MaterialAccess.EXTERNAL, endpoint, player, FluidTokenItem.token(water));
     }
 
     private static void refundToken(MaterialAccess access, CraftStorageEndpoint endpoint, ServerPlayer player, ItemStack token) {

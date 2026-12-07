@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
@@ -15,7 +16,6 @@ import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
@@ -177,7 +177,7 @@ public final class CraftTerminalSteps {
                         && resource.kind()
                         == IntegrationResourceKey.ResourceKind.FLUID) {
                     material = MaterialKey.of(
-                            InkFluidSupport.tokenFor(resource, 1));
+                            FluidTokenItem.tokenFor(resource, 1));
                 }
                 int expected = output.expectedPerOperation();
                 int minimum = output.minimumPerOperation();

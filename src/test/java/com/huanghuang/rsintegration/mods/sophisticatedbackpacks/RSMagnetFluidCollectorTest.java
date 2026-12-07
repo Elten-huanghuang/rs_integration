@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
@@ -102,9 +103,9 @@ class RSMagnetFluidCollectorTest extends BootstrapTest {
         }
         ArgumentCaptor<ItemStack> inserted = ArgumentCaptor.forClass(ItemStack.class);
         verify(session, times(2)).insert(eq(player), inserted.capture(), eq(false));
-        assertEquals(1000, InkFluidSupport.fluid(inserted.getAllValues().get(0)).getAmount());
-        assertEquals(Fluids.WATER, InkFluidSupport.fluid(inserted.getAllValues().get(0)).getFluid());
-        assertEquals(Fluids.LAVA, InkFluidSupport.fluid(inserted.getAllValues().get(1)).getFluid());
+        assertEquals(1000, FluidTokenItem.fluid(inserted.getAllValues().get(0)).getAmount());
+        assertEquals(Fluids.WATER, FluidTokenItem.fluid(inserted.getAllValues().get(0)).getFluid());
+        assertEquals(Fluids.LAVA, FluidTokenItem.fluid(inserted.getAllValues().get(1)).getFluid());
     }
 
     @Test
@@ -220,7 +221,7 @@ class RSMagnetFluidCollectorTest extends BootstrapTest {
         var filter = filter();
         filter.setDepositFilterType(ContentsFilterType.BLOCK);
         filter.getFilterHandler().setStackInSlot(0,
-                InkFluidSupport.token(new FluidStack(Fluids.WATER, 250)).copyWithCount(1));
+                FluidTokenItem.token(new FluidStack(Fluids.WATER, 250)).copyWithCount(1));
         upgrade = ItemStack.of(upgrade.save(new CompoundTag()));
         var reloaded = filter();
         assertFalse(RSMagnetFluidFilter.matches(reloaded, new FluidStack(Fluids.WATER, 1000)));
@@ -239,7 +240,7 @@ class RSMagnetFluidCollectorTest extends BootstrapTest {
         filter.setDepositFilterType(ContentsFilterType.ALLOW);
         FluidStack listed = new FluidStack(Fluids.WATER, 1);
         listed.getOrCreateTag().putString("variant", "special");
-        filter.getFilterHandler().setStackInSlot(0, InkFluidSupport.token(listed));
+        filter.getFilterHandler().setStackInSlot(0, FluidTokenItem.token(listed));
         assertTrue(RSMagnetFluidFilter.matches(filter, new FluidStack(Fluids.WATER, 1000)));
         assertFalse(RSMagnetFluidFilter.matches(filter, new FluidStack(Fluids.LAVA, 1000)));
         filter.setMatchNbt(true);

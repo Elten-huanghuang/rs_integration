@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -34,7 +34,7 @@ public interface MonitorMaterialCell {
         if (row.produced() > 0) labels.add(amount("produced", row.produced()));
         if (row.uncertain()) labels.add(Component.translatable("rsi.monitor.material.uncertain"));
         if (labels.isEmpty()) labels.add(Component.translatable("rsi.monitor.material.settled"));
-        String unit = InkFluidSupport.isToken(icon) ? " mB" : "";
+        String unit = FluidTokenItem.isToken(icon) ? " mB" : "";
         var style = style(row);
         // 保留固定索引顺序以兼容 NativeMonitorContractTest 等既有契约（索引 2 为 available 精确量）
         var tooltip = new ArrayList<>(List.of(
@@ -48,7 +48,7 @@ public interface MonitorMaterialCell {
                 exact("produced", row.produced(), unit, ChatFormatting.GREEN)));
         if (row.uncertain()) tooltip.add(Component.translatable("rsi.monitor.material.uncertain_hint").withStyle(ChatFormatting.GOLD));
         if (!complete) tooltip.add(Component.translatable("rsi.monitor.material.partial").withStyle(ChatFormatting.GRAY));
-        return new TextCell(style, (g, x, y) -> InkFluidRenderer.render(g, icon, x, y), labels, tooltip);
+        return new TextCell(style, (g, x, y) -> FluidTokenRenderer.render(g, icon, x, y), labels, tooltip);
     }
 
     static MonitorCellStyle style(CraftMaterialView.Row row) {

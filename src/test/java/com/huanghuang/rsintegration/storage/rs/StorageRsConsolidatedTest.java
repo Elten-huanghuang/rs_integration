@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
@@ -177,7 +177,7 @@ class StorageRsConsolidatedTest {
                 when(network.getFluidStorageCache().getList().getStacks()).thenReturn(List.of(
                         new StackListEntry<>(water), new StackListEntry<>(lava)));
                 var driver = new NativeRefinedStorageDriver(network);
-                ItemStack requested = InkFluidSupport.token(new FluidStack(Fluids.WATER, 1));
+                ItemStack requested = FluidTokenItem.token(new FluidStack(Fluids.WATER, 1));
                 var ingredient = StrictNBTIngredient.of(requested);
                 for (Set<Item> types : List.of(Set.<Item>of(), Set.of(tokenItem))) {
                     var read = driver.snapshotItems(types.isEmpty() ? null : types);

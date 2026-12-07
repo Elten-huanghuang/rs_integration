@@ -1,19 +1,40 @@
-package com.huanghuang.rsintegration.mods.ironsspellbooks.client;
+package com.huanghuang.rsintegration.crafting.fluid.client;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
 
 /** 配方树与材料清单使用流体贴图和颜色。 */
-public final class InkFluidRenderer {
-    private InkFluidRenderer() {}
+@OnlyIn(Dist.CLIENT)
+public final class FluidTokenRenderer {
+    private FluidTokenRenderer() {}
+    @FunctionalInterface
+    private interface IconRenderer {
+        void render(GuiGraphics graphics, ItemStack stack, int x, int y);
+    }
+
+    private static IconRenderer fluidIcon = (graphics, stack, x, y) -> {};
+
+    public static void bindForgeIcons() {
+        fluidIcon = FluidTokenRenderer::renderForgeIcon;
+    }
+
     public static void render(GuiGraphics graphics, ItemStack stack, int x, int y) {
-        if (!InkFluidSupport.isToken(stack)) { graphics.renderItem(stack, x, y); return; }
-        var fluid = InkFluidSupport.fluid(stack);
+        if (FluidTokenItem.isToken(stack)) {
+            fluidIcon.render(graphics, stack, x, y);
+        } else {
+            graphics.renderItem(stack, x, y);
+        }
+    }
+
+    private static void renderForgeIcon(GuiGraphics graphics, ItemStack stack, int x, int y) {
+        var fluid = FluidTokenItem.fluid(stack);
         if (fluid.isEmpty()) return;
         var extension = IClientFluidTypeExtensions.of(fluid.getFluid());
         var texture = extension.getStillTexture(fluid);
@@ -26,16 +47,11 @@ public final class InkFluidRenderer {
         graphics.setColor(1, 1, 1, 1);
     }
     public static String quantity(ItemStack stack, int amount) {
-        return InkFluidSupport.isToken(stack) ? amount + " mB" : "×" + amount;
+        return FluidTokenItem.isToken(stack) ? amount + " mB" : "×" + amount;
     }
 
-    /** Keeps tree count labels bounded; exact values remain available in material details. */
     public static String compactQuantity(ItemStack stack, long amount) {
-        return InkFluidSupport.isToken(stack)
-                ? compactAmount(amount) + " mB" : "×" + compactAmount(amount);
-    }
-
-    static String compactAmount(long amount) {
-        return CompactQuantityFormat.format(amount);
+        return FluidTokenItem.isToken(stack)
+                ? CompactQuantityFormat.format(amount) + " mB" : "×" + CompactQuantityFormat.format(amount);
     }
 }

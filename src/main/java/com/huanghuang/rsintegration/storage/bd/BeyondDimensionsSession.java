@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.storage.bd;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import java.lang.reflect.Method;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.huanghuang.rsintegration.storage.*;
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
@@ -121,7 +121,7 @@ final class BeyondDimensionsSession implements StorageSession {
             if (amount <= 0 || fluid.isEmpty()) continue;
             // mB 总量只从 KeyAmount 的 long 字段读取，不能再乘只读堆叠的数量。
             fluid.setAmount(1);
-            ItemStack token = InkFluidSupport.token(tokenItem, fluid);
+            ItemStack token = FluidTokenItem.token(tokenItem, fluid);
             combined.add(new StoredItem(BeyondDimensionsItemKeys.fromStack(items.backendId(), token), amount));
         }
         return new StorageSnapshot(items.backendId(), combined);
@@ -284,8 +284,8 @@ final class BeyondDimensionsSession implements StorageSession {
                     .map(snapshot -> storedPayloadKey(snapshot, key))
                     .orElse(key);
             ItemStack template = ItemStack.of(storedKey.backendPayload());
-            nativeKey = InkFluidSupport.isToken(template)
-                    ? BeyondDimensionsReflection.fluidKey(InkFluidSupport.fluid(template))
+            nativeKey = FluidTokenItem.isToken(template)
+                    ? BeyondDimensionsReflection.fluidKey(FluidTokenItem.fluid(template))
                     : BeyondDimensionsReflection.itemKey(template);
             extract = nativeStorage.getClass().getMethod("extract", Class.forName("com.wintercogs.beyonddimensions.api.storage.key.IStackKey"), long.class, boolean.class, boolean.class);
         } catch (Exception | LinkageError e) {
@@ -345,8 +345,8 @@ final class BeyondDimensionsSession implements StorageSession {
         Method insert;
         try {
             storage = storage();
-            nativeKey = InkFluidSupport.isToken(stack)
-                    ? BeyondDimensionsReflection.fluidKey(InkFluidSupport.fluid(stack))
+            nativeKey = FluidTokenItem.isToken(stack)
+                    ? BeyondDimensionsReflection.fluidKey(FluidTokenItem.fluid(stack))
                     : BeyondDimensionsReflection.itemKey(stack);
             insert = storage.getClass().getMethod("insert", Class.forName("com.wintercogs.beyonddimensions.api.storage.key.IStackKey"), long.class, boolean.class);
         } catch (Exception | LinkageError e) {
@@ -580,8 +580,8 @@ final class BeyondDimensionsSession implements StorageSession {
     }
 
     private static ItemStack nativeStack(Object nativeKey, ItemStack template) throws Exception {
-        return InkFluidSupport.isToken(template)
-                ? InkFluidSupport.token(template.getItem(), BeyondDimensionsReflection.fluidStack(nativeKey))
+        return FluidTokenItem.isToken(template)
+                ? FluidTokenItem.token(template.getItem(), BeyondDimensionsReflection.fluidStack(nativeKey))
                 : BeyondDimensionsReflection.keyStack(nativeKey);
     }
 

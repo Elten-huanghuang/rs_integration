@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.*;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -332,7 +332,7 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
     @Test
     void partialFluidRefundKeepsOnlyTheUnstoredAmountInRecovery() {
         when(player.getUUID()).thenReturn(UUID.randomUUID());
-        ItemStack fluid = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack fluid = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 250));
         Ingredient fluidIngredient = Ingredient.of(fluid.copyWithCount(1));
         StorageSnapshot fluidSnapshot = new StorageSnapshot(backend, List.of(stored(fluid)));
@@ -344,7 +344,7 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
 
         ItemStack remainder = fluid.copyWithCount(100);
         doReturn(StorageOperationResult.inserted(StorageOperationMode.PERFORM, fluid, remainder))
-                .when(session).insert(eq(player), argThat(InkFluidSupport::isToken), eq(false));
+                .when(session).insert(eq(player), argThat(FluidTokenItem::isToken), eq(false));
         FluidRecoveryStore recovery = mock(FluidRecoveryStore.class);
         try (MockedStatic<FluidRecoveryStore> savedData = mockStatic(FluidRecoveryStore.class)) {
             savedData.when(() -> FluidRecoveryStore.get(player.server)).thenReturn(recovery);
@@ -354,14 +354,14 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
         ArgumentCaptor<CompoundTag> captured = ArgumentCaptor.forClass(CompoundTag.class);
         verify(recovery).retainRaw(eq(player.getUUID()), captured.capture(), isNull());
         assertEquals(100, captured.getValue().getInt("Amount"));
-        verify(session, times(1)).insert(eq(player), argThat(InkFluidSupport::isToken), eq(false));
+        verify(session, times(1)).insert(eq(player), argThat(FluidTokenItem::isToken), eq(false));
     }
 
     @Test
     void offlineFluidRefundUsesTheOriginalOwnerInsteadOfDroppingAToken() {
         UUID owner = UUID.randomUUID();
         when(player.getUUID()).thenReturn(owner);
-        ItemStack fluid = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack fluid = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 250));
         Ingredient fluidIngredient = Ingredient.of(fluid.copyWithCount(1));
         when(session.snapshotItems(player)).thenReturn(StorageSnapshotResult.success(
@@ -379,7 +379,7 @@ class ExtractionLedgerEndpointTest extends BootstrapTest {
         ArgumentCaptor<CompoundTag> captured = ArgumentCaptor.forClass(CompoundTag.class);
         verify(recovery).retainRaw(eq(owner), captured.capture(), isNull());
         assertEquals(250, captured.getValue().getInt("Amount"));
-        verify(session, never()).insert(eq(player), argThat(InkFluidSupport::isToken), eq(false));
+        verify(session, never()).insert(eq(player), argThat(FluidTokenItem::isToken), eq(false));
     }
 
     @Test

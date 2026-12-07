@@ -7,7 +7,7 @@ import com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandIte
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -46,7 +46,7 @@ public final class ModItems {
     public static RegistryObject<Item> RESONANT_MANA_POOL;
     public static RegistryObject<Item> RESONANT_SOURCE_TANK;
     public static final RegistryObject<Item> ALCHEMIST_INK_FLUID =
-            ITEMS.register("alchemist_ink_fluid", FluidTokenItem::new);
+            ITEMS.register("alchemist_ink_fluid", () -> new FluidTokenItem(tag -> FluidRefundItem.create(tag, null)));
     public static final RegistryObject<Item> FLUID_REFUND =
             ITEMS.register("fluid_refund", FluidRefundItem::new);
     // 原版进度图标使用物品模型，这个物品仅负责显示图标。

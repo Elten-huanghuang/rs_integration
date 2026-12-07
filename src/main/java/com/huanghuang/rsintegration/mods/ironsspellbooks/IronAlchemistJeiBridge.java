@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -69,8 +70,8 @@ public final class IronAlchemistJeiBridge {
             if (recipe == null || recipe.machine() != IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON
                     || recipe.inputs().size() != 1 || !recipe.inputIngredients().get(0).test(scroll)) continue;
             ItemStack output = recipe.getResultItem(RegistryAccess.EMPTY);
-            if (!InkFluidSupport.isToken(output)) continue;
-            FluidStack ink = InkFluidSupport.fluid(output);
+            if (!FluidTokenItem.isToken(output)) continue;
+            FluidStack ink = FluidTokenItem.fluid(output);
             if (results.stream().anyMatch(result -> result instanceof FluidStack fluid
                     && fluid.isFluidStackIdentical(ink))) return recipe;
         }

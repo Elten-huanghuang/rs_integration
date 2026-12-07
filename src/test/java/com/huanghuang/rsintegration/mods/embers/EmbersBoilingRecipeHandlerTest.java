@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.rekindled.embers.recipe.BoilingRecipe;
 import com.rekindled.embers.recipe.FluidHandlerContext;
@@ -33,7 +33,7 @@ class EmbersBoilingRecipeHandlerTest extends BootstrapTest {
         output.getTag().putString("grade", "test");
         BoilingRecipe recipe = new BoilingRecipe(new ResourceLocation("embers", "boiling/test"),
                 input(100), output);
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             assertTrue(handler.supportsIntermediateProjection(recipe));
             var specs = handler.getIngredients(recipe);
             assertEquals(100, specs.get(0).count());
@@ -77,11 +77,11 @@ class EmbersBoilingRecipeHandlerTest extends BootstrapTest {
         return FluidIngredient.of(Fluids.WATER, amount);
     }
 
-    static MockedStatic<InkFluidSupport> tokens() {
-        MockedStatic<InkFluidSupport> tokens = mockStatic(InkFluidSupport.class);
-        tokens.when(() -> InkFluidSupport.token(any(FluidStack.class)))
+    static MockedStatic<FluidTokenItem> tokens() {
+        MockedStatic<FluidTokenItem> tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
+        tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
                 .thenAnswer(call -> token(call.getArgument(0)));
-        tokens.when(() -> InkFluidSupport.fluid(any(ItemStack.class))).thenAnswer(call -> {
+        tokens.when(() -> FluidTokenItem.fluid(any(ItemStack.class))).thenAnswer(call -> {
             ItemStack token = call.getArgument(0);
             if (token.isEmpty() || token.getTag() == null) return FluidStack.EMPTY;
             FluidStack fluid = FluidStack.loadFluidStackFromNBT(token.getTag());

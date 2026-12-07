@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.PlanExtensionState;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.SourceAllocation;
@@ -14,7 +15,6 @@ import com.huanghuang.rsintegration.api.RSIPlanExtensions.Network;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.Provider;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.Source;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -124,7 +124,7 @@ final class PlanExtensionViewState {
     }
 
     private static IntegrationResourceKey key(ItemStack stack) {
-        IntegrationResourceKey fluid = InkFluidSupport.resource(stack);
+        IntegrationResourceKey fluid = FluidTokenItem.resource(stack);
         return fluid == null ? IntegrationResourceKey.item(stack) : fluid;
     }
 }

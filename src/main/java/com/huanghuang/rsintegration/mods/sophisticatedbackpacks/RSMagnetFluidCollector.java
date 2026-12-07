@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.mojang.logging.LogUtils;
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -102,7 +102,7 @@ public final class RSMagnetFluidCollector {
             ItemStack upgrade, Runnable save, Predicate<FluidStack> filter, BooleanSupplier canCollect) {
         FluidStack offered = source.drain(1000, IFluidHandler.FluidAction.SIMULATE);
         if (offered.isEmpty() || !filter.test(offered)) return false;
-        ItemStack token = InkFluidSupport.token(offered);
+        ItemStack token = FluidTokenItem.token(offered);
         if (!session.insert(player, token, true).complete()) return false;
         if (!canCollect.getAsBoolean()) return false;
         FluidStack collected = source.drain(offered, IFluidHandler.FluidAction.EXECUTE);
@@ -128,7 +128,7 @@ public final class RSMagnetFluidCollector {
         if (fluid.isEmpty()) return true;
         StorageOperationResult result;
         try {
-            result = session.insert(player, InkFluidSupport.token(fluid), false);
+            result = session.insert(player, FluidTokenItem.token(fluid), false);
         } catch (RuntimeException failure) {
             upgrade.getOrCreateTag().putBoolean(UNCERTAIN, true);
             save.run();
@@ -142,7 +142,7 @@ public final class RSMagnetFluidCollector {
             LOGGER.error("次元磁铁流体存入结果不确定，已暂停采集并保留液体记录");
             return false;
         }
-        FluidStack remainder = InkFluidSupport.fluid(result.remainder().orElseThrow());
+        FluidStack remainder = FluidTokenItem.fluid(result.remainder().orElseThrow());
         storePending(upgrade, remainder, save);
         return remainder.isEmpty();
     }

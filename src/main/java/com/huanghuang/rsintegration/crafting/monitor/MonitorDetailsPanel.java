@@ -11,7 +11,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -504,7 +504,7 @@ public final class MonitorDetailsPanel {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = rowY + 3;
                 MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
-                if (!entry.item().isEmpty()) InkFluidRenderer.render(graphics, entry.item(), sx + 2, sy + 2);
+                if (!entry.item().isEmpty()) FluidTokenRenderer.render(graphics, entry.item(), sx + 2, sy + 2);
                 else fluids.draw(graphics, sx + 2, sy + 2, entry.fluid());
             }
 
@@ -567,7 +567,7 @@ public final class MonitorDetailsPanel {
                 int sx = listX + contentWidth - slotSize - 4;
                 int sy = top + (rh - slotSize) / 2;
                 MonitorVisualStyle.iconSeat(graphics, sx, sy, slotSize);
-                InkFluidRenderer.render(graphics, detail.icon(), sx + 2, sy + 2);
+                FluidTokenRenderer.render(graphics, detail.icon(), sx + 2, sy + 2);
             } else if (clickable) {
                 graphics.drawString(font, "›", listX + contentWidth - 10, PlanUiDraw.textCenterY(font, top, rh),
                         Color.ACCENT.value(), false);

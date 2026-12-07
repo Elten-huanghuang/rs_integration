@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerTransfer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.refinedmods.refinedstorage.RS;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -63,7 +63,7 @@ public final class UnifiedGridFluidTransfer {
     /** 混合终端与原生流体终端共用结算，异常余量封装为退款物品。 */
     public static void apply(ServerPlayer player, INetwork network, Result result, boolean filling, boolean shift) {
         if (!result.recovery().isEmpty()) {
-            CraftFluidRecovery.retainToEndpoint(player, InkFluidSupport.token(result.recovery()),
+            CraftFluidRecovery.retainToEndpoint(player, FluidTokenItem.token(result.recovery()),
                     CraftStorageEndpoints.fromResolvedNetwork(network));
             RSIntegrationMod.LOGGER.warn("终端容器转移留下 {} mB 流体，已封装为退款物品", result.recovery().getAmount());
         }

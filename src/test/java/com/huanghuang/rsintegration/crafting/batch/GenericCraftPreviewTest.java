@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
@@ -16,7 +17,6 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
@@ -53,7 +53,7 @@ class GenericCraftPreviewTest extends BootstrapTest {
             int filledStock, int fluidStock) {
         int executions = 2 - filledStock;
         int production = executions - fluidStock / 1000;
-        ItemStack fluid = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack fluid = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 1000));
         List<IngredientSpec> fillInputs = List.of(new IngredientSpec(Ingredient.of(Items.BUCKET), 1),
                 new IngredientSpec(StrictNBTIngredient.of(fluid.copyWithCount(1)), 1000));

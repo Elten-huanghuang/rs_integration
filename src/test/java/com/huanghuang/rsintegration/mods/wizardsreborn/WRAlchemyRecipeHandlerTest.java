@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class WRAlchemyRecipeHandlerTest extends BootstrapTest {
     private WRAlchemyRecipeHandler handler() {
-        return new WRAlchemyRecipeHandler(fluid -> InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid));
+        return new WRAlchemyRecipeHandler(fluid -> FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid));
     }
 
     @Test
@@ -52,7 +52,7 @@ public class WRAlchemyRecipeHandlerTest extends BootstrapTest {
         TestRecipe recipe = new TestRecipe(ItemStack.EMPTY, fluid, List.of());
         ItemStack result = handler().getResultItem(recipe, RegistryAccess.EMPTY);
         assertEquals(2000, result.getCount());
-        assertTrue(fluid.isFluidStackIdentical(InkFluidSupport.fluid(result)));
+        assertTrue(fluid.isFluidStackIdentical(FluidTokenItem.fluid(result)));
         assertTrue(handler().getSecondaryOutputs(recipe, RegistryAccess.EMPTY).isEmpty());
         assertEquals(2000, fluid.getAmount());
     }
@@ -66,7 +66,7 @@ public class WRAlchemyRecipeHandlerTest extends BootstrapTest {
         assertEquals(2, result.getCount());
         List<ItemStack> secondary = handler().getSecondaryOutputs(recipe, RegistryAccess.EMPTY);
         assertEquals(1, secondary.size());
-        assertTrue(recipe.fluidOutput.isFluidStackIdentical(InkFluidSupport.fluid(secondary.get(0))));
+        assertTrue(recipe.fluidOutput.isFluidStackIdentical(FluidTokenItem.fluid(secondary.get(0))));
     }
 
     @Test
@@ -133,7 +133,7 @@ public class WRAlchemyRecipeHandlerTest extends BootstrapTest {
     }
 
     private static ItemStack token(FluidStack fluid) {
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
     }
 
     public record FluidInput(List<FluidStack> fluids) {

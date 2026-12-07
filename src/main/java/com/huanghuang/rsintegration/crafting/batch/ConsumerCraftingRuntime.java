@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -83,7 +84,6 @@ import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFoodValues;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -1165,7 +1165,7 @@ public final class ConsumerCraftingRuntime {
         ItemStack target = targetResource.kind()
                 == IntegrationResourceKey.ResourceKind.ITEM
                 ? itemStack(targetResource)
-                : InkFluidSupport.tokenFor(targetResource, 1);
+                : FluidTokenItem.tokenFor(targetResource, 1);
         // 与配方索引使用同一套细分规则：农夫乐事等处理器会声明模组级兜底类型，
         // 但具体配方仍应落到烹饪锅等可绑定机器，否则会被当成通用批处理而瞬间完成。
         ModType type = RecipeIndex.resolveIndexedModType(recipe, handler);
@@ -2132,7 +2132,7 @@ public final class ConsumerCraftingRuntime {
         for (ItemStack stack : stacks) {
             if (stack == null || stack.isEmpty()) continue;
             IntegrationResourceKey fluid =
-                    InkFluidSupport.resource(stack);
+                    FluidTokenItem.resource(stack);
             IntegrationResourceKey key = fluid == null
                     ? IntegrationResourceKey.item(stack)
                     : fluid;

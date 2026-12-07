@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTiming;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
@@ -60,7 +60,7 @@ public final class CraftProgressPacket {
             buf.writeVarInt(node.state().ordinal());
             buf.writeUtf(node.recipeId(), MAX_RECIPE_ID_LENGTH);
             buf.writeUtf(node.modTypeId(), MAX_MOD_TYPE_ID_LENGTH);
-            InkFluidSupport.writePacket(buf, node.displayOutput());
+            FluidTokenPacketCodec.write(buf, node.displayOutput());
             buf.writeVarInt(completedOperations);
             buf.writeVarInt(totalOperations);
             buf.writeVarInt(runningOperations);
@@ -91,7 +91,7 @@ public final class CraftProgressPacket {
                     CraftProgressSnapshot.NodeState.fromOrdinal(buf.readVarInt());
             String recipeId = buf.readUtf(MAX_RECIPE_ID_LENGTH);
             String modTypeId = buf.readUtf(MAX_MOD_TYPE_ID_LENGTH);
-            ItemStack displayOutput = InkFluidSupport.readPacket(buf);
+            ItemStack displayOutput = FluidTokenPacketCodec.read(buf);
             int completedOperations = readNonNegative(buf, "completedOperations");
             int totalOperations = readNonNegative(buf, "totalOperations");
             int runningOperations = readNonNegative(buf, "runningOperations");
@@ -114,7 +114,7 @@ public final class CraftProgressPacket {
     static void writeNodeMonitorData(FriendlyByteBuf buf, CraftProgressSnapshot.NodeProgress node) {
         buf.writeVarInt(node.waitingInputs().size());
         for (var input : node.waitingInputs()) {
-            InkFluidSupport.writePacket(buf, input.material());
+            FluidTokenPacketCodec.write(buf, input.material());
             buf.writeVarLong(input.quantity());
             buf.writeVarInt(input.producerNodeId());
         }
@@ -135,7 +135,7 @@ public final class CraftProgressPacket {
         var inputs = new ArrayList<CraftProgressSnapshot.WaitingInput>(count);
         try {
             for (int i = 0; i < count; i++) {
-                inputs.add(new CraftProgressSnapshot.WaitingInput(InkFluidSupport.readPacket(buf),
+                inputs.add(new CraftProgressSnapshot.WaitingInput(FluidTokenPacketCodec.read(buf),
                         buf.readVarLong(), buf.readVarInt()));
             }
             boolean truncated = buf.readBoolean();

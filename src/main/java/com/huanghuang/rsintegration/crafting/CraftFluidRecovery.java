@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import net.minecraft.nbt.CompoundTag;

@@ -7,7 +7,7 @@ import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorFluidAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
 import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorTaskAccessor;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 import com.refinedmods.refinedstorage.api.network.grid.IGridTab;
 import com.refinedmods.refinedstorage.api.render.IElementDrawers;
@@ -81,7 +81,7 @@ public final class RsMonitorViewAdapter {
             var lines = new ArrayList<Component>();
             materialAmounts(amount, nativeMaterial.fluid().isEmpty() ? "" : " mB", lines);
             return new MonitorMaterialCell.TextCell(style, (g, x, y) -> {
-                if (!nativeMaterial.item().isEmpty()) InkFluidRenderer.render(g, nativeMaterial.item(), x, y);
+                if (!nativeMaterial.item().isEmpty()) FluidTokenRenderer.render(g, nativeMaterial.item(), x, y);
                 else drawers.getFluidDrawer().draw(g, x, y, nativeMaterial.fluid());
             }, lines, element.getTooltip());
         }

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningHudLayout;
@@ -7,8 +8,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressOverlay
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningTasksScreen;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -94,7 +94,7 @@ public final class CraftProgressOverlay {
         if (execution != null) {
             ItemStack target = CraftProgressTracker.target(execution.craftId());
             String quantity = hudQuantity(execution, target);
-            if (!target.isEmpty()) InkFluidRenderer.render(graphics, target, x + CONTENT_PAD, cy);
+            if (!target.isEmpty()) FluidTokenRenderer.render(graphics, target, x + CONTENT_PAD, cy);
             String name = target.isEmpty() ? Component.translatable("rsi.progress.target_unknown").getString() : target.getHoverName().getString();
             graphics.drawString(font, fitText(font, name, layout.width() - CONTENT_PAD * 2 - 22 - font.width(quantity) - ROW_GAP),
                     x + CONTENT_PAD + 22, cy + 3, TEXT, false);
@@ -141,7 +141,7 @@ public final class CraftProgressOverlay {
     }
 
     static String hudQuantity(ItemStack target) {
-        return target.isEmpty() ? "" : InkFluidRenderer.compactQuantity(target, target.getCount());
+        return target.isEmpty() ? "" : FluidTokenRenderer.compactQuantity(target, target.getCount());
     }
 
     static String hudQuantity(CraftProgressSnapshot snapshot, ItemStack target) {
@@ -149,7 +149,7 @@ public final class CraftProgressOverlay {
         if (!progress.known()) return hudQuantity(target);
         return CompactQuantityFormat.format(progress.completed()) + "/"
                 + CompactQuantityFormat.format(progress.total())
-                + (InkFluidSupport.isToken(target) ? " mB" : "");
+                + (FluidTokenItem.isToken(target) ? " mB" : "");
     }
 
     static int hudProgressPercent(CraftProgressSnapshot snapshot) {

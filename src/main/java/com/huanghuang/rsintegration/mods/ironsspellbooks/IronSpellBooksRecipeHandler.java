@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
@@ -44,8 +45,8 @@ public final class IronSpellBooksRecipeHandler implements ModRecipeHandler {
         ItemStack result = recipe.getResultItem(access);
         if (recipe instanceof IronSpellBooksRecipe ironRecipe
                 && (ironRecipe.isScrollRecycling() || ironRecipe.isBrewing())
-                && InkFluidSupport.isToken(result)) {
-            return InkFluidSupport.resource(result);
+                && FluidTokenItem.isToken(result)) {
+            return FluidTokenItem.resource(result);
         }
         return ModRecipeHandler.super.getPrimaryOutputResource(
                 recipe, access);
@@ -57,7 +58,7 @@ public final class IronSpellBooksRecipeHandler implements ModRecipeHandler {
         ItemStack result = recipe.getResultItem(access);
         return result.isEmpty()
                 ? 0L
-                : InkFluidSupport.isToken(result)
+                : FluidTokenItem.isToken(result)
                 ? result.getCount()
                 : ModRecipeHandler.super.getPrimaryOutputUnits(
                         recipe, access);

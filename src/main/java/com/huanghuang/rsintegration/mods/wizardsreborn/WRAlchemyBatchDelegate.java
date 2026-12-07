@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -10,7 +11,6 @@ import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler.MachineInput;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -86,7 +86,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
             return PreparationResult.fatal("炼金配方缺少材料或产物");
         }
         long fluidCount = machineInputs.stream().filter(input ->
-                InkFluidSupport.isToken(input.material().ingredient().getItems()[0])).count();
+                FluidTokenItem.isToken(input.material().ingredient().getItems()[0])).count();
         if (machineInputs.size() - fluidCount > 6 || fluidCount > 3) return problem("capacity");
         if (machineInputs.size() == fluidCount) return problem("item_input_required");
         if (running() || progress() > 0) return PreparationResult.retry("炼金机正在加工",
@@ -152,12 +152,12 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         return tanks().stream().anyMatch(tank -> !tank.getFluidInTank(0).isEmpty());
     }
     private boolean canRecover(ServerPlayer player) {
-        return WRAlchemyRecovery.canRecover(inventories(), tanks(), storageEndpoint(), player, InkFluidSupport::token);
+        return WRAlchemyRecovery.canRecover(inventories(), tanks(), storageEndpoint(), player, FluidTokenItem::token);
     }
     private boolean recoverOldContents(ServerPlayer player) {
         if (!structureValid() || running() || progress() > 0) return false;
         try {
-            return WRAlchemyRecovery.recover(inventories(), tanks(), storageEndpoint(), player, InkFluidSupport::token);
+            return WRAlchemyRecovery.recover(inventories(), tanks(), storageEndpoint(), player, FluidTokenItem::token);
         } finally {
             // 部分入库也会改变机器内容，需要同步尚未被 RS 接收的剩余内容。
             WRContainerHelper.syncBlockEntity(machine);
@@ -195,7 +195,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
 
     private boolean canStoreFluid(ServerPlayer player) {
         return expectedFluid.isEmpty() || usesFluidStorage() && storageEndpoint().insert(player,
-                InkFluidSupport.token(expectedFluid), true).status() == StorageOperationStatus.SUCCESS;
+                FluidTokenItem.token(expectedFluid), true).status() == StorageOperationStatus.SUCCESS;
     }
 
     @Override
@@ -263,8 +263,8 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
             ItemStack stack = inputs.get(index);
             IngredientSpec spec = machineInputs.get(index).material();
             if (stack.getCount() != spec.count() || !spec.ingredient().test(stack)) return false;
-            if (InkFluidSupport.isToken(stack)) {
-                FluidStack fluid = InkFluidSupport.fluid(stack);
+            if (FluidTokenItem.isToken(stack)) {
+                FluidStack fluid = FluidTokenItem.fluid(stack);
                 if (!canFillEmptyTank(WRAlchemyAccess.tank(machine, fluidSlot++), fluid)) return false;
             } else if (!items.insertItem(itemSlot++, stack.copy(), true).isEmpty()) return false;
         }
@@ -274,8 +274,8 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         for (int index = 0; index < inputs.size(); index++) {
             ItemStack stack = inputs.get(index);
             boolean refundable = !machineInputs.get(index).freeWater();
-            if (InkFluidSupport.isToken(stack)) {
-                int filled = WRAlchemyAccess.tank(machine, fluidSlot).fill(InkFluidSupport.fluid(stack),
+            if (FluidTokenItem.isToken(stack)) {
+                int filled = WRAlchemyAccess.tank(machine, fluidSlot).fill(FluidTokenItem.fluid(stack),
                         IFluidHandler.FluidAction.EXECUTE);
                 if (filled > 0) placedFluids.add(new PlacedFluid(fluidSlot, stack.copyWithCount(filled), refundable));
                 if (refundable) remaining.set(materialIndex++, stack.copyWithCount(stack.getCount() - filled));
@@ -372,7 +372,7 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         if (!expectedItem.isEmpty()) outputs.add(WRAlchemyAccess.items(machine, true).extractItem(0, expectedItem.getCount(), false));
         if (!expectedFluid.isEmpty()) {
             FluidStack drained = outputTank().drain(expectedFluid.copy(), IFluidHandler.FluidAction.EXECUTE);
-            if (!drained.isEmpty()) outputs.add(InkFluidSupport.token(drained));
+            if (!drained.isEmpty()) outputs.add(FluidTokenItem.token(drained));
         }
         // 原模组可能留下容器，跟随真实产物回收，不作为额外合成材料返还。
         IItemHandler input = WRAlchemyAccess.items(machine, false);
@@ -407,9 +407,9 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
                 }
                 for (PlacedFluid placed : placedFluids) {
                     FluidStack drained = WRAlchemyAccess.tank(machine, placed.tank()).drain(
-                            InkFluidSupport.fluid(placed.token()), IFluidHandler.FluidAction.EXECUTE);
+                            FluidTokenItem.fluid(placed.token()), IFluidHandler.FluidAction.EXECUTE);
                     if (placed.refundable() && !drained.isEmpty()) {
-                        recovered.add(InkFluidSupport.token(placed.token().getItem(), drained));
+                        recovered.add(FluidTokenItem.token(placed.token().getItem(), drained));
                     }
                 }
                 if (started || !placedItems.isEmpty() || !placedFluids.isEmpty()) {

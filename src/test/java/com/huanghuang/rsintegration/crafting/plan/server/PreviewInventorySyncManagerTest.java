@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.server;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
@@ -17,7 +18,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
@@ -174,7 +174,7 @@ class PreviewInventorySyncManagerTest extends BootstrapTest {
 
     @Test
     void fluidPipesUpdateTheTrackedFluidWithoutInvalidatingItemSnapshots() {
-        ItemStack token = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
+        ItemStack token = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
         var fixture = new Fixture(true, token, 1000, 1200);
         try (var local = mockStatic(MaterialSources.class)) {
             local.when(() -> MaterialSources.countInventoryForTypes(fixture.player, Set.of(token.getItem()))).thenReturn(Map.of());

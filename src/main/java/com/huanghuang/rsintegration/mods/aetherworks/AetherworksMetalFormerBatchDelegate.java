@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.aetherworks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -10,7 +11,6 @@ import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.aetherworks.AetherworksMetalFormerRecipeHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -177,7 +177,7 @@ public final class AetherworksMetalFormerBatchDelegate extends AbstractBatchDele
                     || !spec.ingredient().test(material)) return false;
         }
         ItemStack item = materials.get(0);
-        FluidStack fluid = InkFluidSupport.fluid(materials.get(1));
+        FluidStack fluid = FluidTokenItem.fluid(materials.get(1));
         if (fluid.isEmpty() || !machine.inventory.insertItem(0, item.copy(), true).isEmpty()
                 || machine.getTank().fill(fluid.copy(), FluidAction.SIMULATE) != fluid.getAmount()) return false;
         // 沿用天华砧和工具站的自动温控；加工和余烬消耗仍由原生锻造炉负责。
@@ -279,7 +279,7 @@ public final class AetherworksMetalFormerBatchDelegate extends AbstractBatchDele
             }
             if (!placedFluid.isEmpty()) {
                 FluidStack drained = machine.getTank().drain(placedFluid.copy(), FluidAction.EXECUTE);
-                if (!drained.isEmpty()) recovered.add(InkFluidSupport.token(drained));
+                if (!drained.isEmpty()) recovered.add(FluidTokenItem.token(drained));
             }
             if (machine.cachedRecipe == recipe) {
                 machine.cachedRecipe = null;

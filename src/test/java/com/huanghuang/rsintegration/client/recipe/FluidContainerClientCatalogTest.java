@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.client.recipe;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerBucketTestFixtures;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -52,9 +52,9 @@ class FluidContainerClientCatalogTest extends BootstrapTest {
         ClientLevel level = clientLevel(new RecipeManager());
         var tokenItem = InkFluidTestFixtures.tokenItem();
         try (var capabilities = FluidContainerBucketTestFixtures.capabilities();
-             var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
-            tokens.when(() -> InkFluidSupport.token(any(FluidStack.class)))
-                    .thenAnswer(call -> InkFluidSupport.token(tokenItem, call.getArgument(0)));
+             var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
+                    .thenAnswer(call -> FluidTokenItem.token(tokenItem, call.getArgument(0)));
             assertNull(FluidContainerClientCatalog.requestRecipes(level));
             FluidContainerClientCatalog.tick(level, 0L);
             assertNull(FluidContainerCatalog.publishedRecipes(level));

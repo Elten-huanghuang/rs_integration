@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.rekindled.embers.blockentity.MiniBoilerBlockEntity;
 import com.rekindled.embers.recipe.FluidHandlerContext;
 import com.rekindled.embers.recipe.IBoilingRecipe;
@@ -78,7 +78,7 @@ public final class EmbersMiniBoilerBatchDelegate extends EmbersFluidBatchDelegat
 
     @Override public ExpectedProduction getExpectedProduction() {
         return expected.isEmpty() ? null
-                : new ExpectedProduction(InkFluidSupport.token(expected), expected.getAmount());
+                : new ExpectedProduction(FluidTokenItem.token(expected), expected.getAmount());
     }
 
     @Override public boolean validateExecutionContext(@Nullable ServerPlayer player) {
@@ -121,7 +121,7 @@ public final class EmbersMiniBoilerBatchDelegate extends EmbersFluidBatchDelegat
         return true;
     }
     @Override protected boolean placeInputs(List<ItemStack> materials) {
-        FluidStack fluid = InkFluidSupport.fluid(materials.get(0));
+        FluidStack fluid = FluidTokenItem.fluid(materials.get(0));
         if (fluid.isEmpty() || machine.getFluidTank().fill(fluid.copy(), IFluidHandler.FluidAction.SIMULATE)
                 != fluid.getAmount()) return false;
         int filled = machine.getFluidTank().fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
@@ -148,7 +148,7 @@ public final class EmbersMiniBoilerBatchDelegate extends EmbersFluidBatchDelegat
         placedFluid = FluidStack.EMPTY;
         if (machine.cachedRecipe == recipe) machine.cachedRecipe = null;
         machine.setChanged();
-        return recovered.isEmpty() ? List.of() : List.of(InkFluidSupport.token(recovered));
+        return recovered.isEmpty() ? List.of() : List.of(FluidTokenItem.token(recovered));
     }
     @Override public Component craftFailureMessage(CraftObservation observation) {
         if (observation.phase() == CraftPhase.FAILED && structureValid() && !inputsIdle()) {

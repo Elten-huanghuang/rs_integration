@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
@@ -131,7 +131,7 @@ class FluidRefundItemTest extends BootstrapTest {
         CraftStorageEndpoint endpoint = () -> session;
         when(session.insert(eq(player), any(ItemStack.class), eq(false))).thenAnswer(call -> {
             ItemStack token = call.getArgument(1);
-            assertTrue(InkFluidSupport.fluid(token).isFluidEqual(fluid));
+            assertTrue(FluidTokenItem.fluid(token).isFluidEqual(fluid));
             return StorageOperationResult.inserted(StorageOperationMode.PERFORM, token,
                     token.copyWithCount(400));
         });
@@ -250,7 +250,7 @@ class FluidRefundItemTest extends BootstrapTest {
         when(player.getUUID()).thenReturn(UUID.randomUUID());
         var session = mock(StorageSession.class);
         when(session.hasPermission(player, StoragePermission.INSERT)).thenReturn(true);
-        var token = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 90));
+        var token = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 90));
         when(session.insert(player, token, false)).thenReturn(
                 StorageOperationResult.indeterminateInsert(token, StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION));
         var ledger = new MaterialTransferAuditLedger();

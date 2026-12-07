@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
@@ -21,7 +22,6 @@ import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotBatchDelegate;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyDelegateMode;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.util.LogSampler;
@@ -468,8 +468,8 @@ public final class AsyncCraftChain {
         initialMaterialPlan.materials().forEach((key, required) -> {
             if (materialAccount.count(key) >= required) return;
             ItemStack stack = key.toStack(1);
-            if (InkFluidSupport.isToken(stack)) {
-                FluidStack fluid = InkFluidSupport.fluid(stack);
+            if (FluidTokenItem.isToken(stack)) {
+                FluidStack fluid = FluidTokenItem.fluid(stack);
                 if (!fluid.isEmpty()) fluidKeys.add(TaskFluidKey.of(fluid));
             } else {
                 itemKeys.add(key);
@@ -2300,7 +2300,7 @@ public final class AsyncCraftChain {
 
     /** 净外部流体已经在账户中；这里只移交上游实物，并消除 broker 的重复退款权。 */
     private void materializeTaskFluidGraphInputs(MaterialBroker.ReservationToken token) {
-        MaterialBroker.Checkout fluids = graphMaterials.transferCommitted(token, InkFluidSupport::isToken);
+        MaterialBroker.Checkout fluids = graphMaterials.transferCommitted(token, FluidTokenItem::isToken);
         for (ItemStack producer : fluids.producerStacks()) materialAccount.add(producer);
     }
 
@@ -2709,9 +2709,9 @@ public final class AsyncCraftChain {
             boolean accountFluids = materialAccount != null && group.usesTaskFluidInputs();
             releaseUnusedGraphMaterials(graphToken,
                     planned.remaining(Origin.INITIAL).stream()
-                            .filter(stack -> !accountFluids || !InkFluidSupport.isToken(stack)).toList(),
+                            .filter(stack -> !accountFluids || !FluidTokenItem.isToken(stack)).toList(),
                     planned.remaining(Origin.PRODUCER).stream()
-                            .filter(stack -> !accountFluids || !InkFluidSupport.isToken(stack)).toList());
+                            .filter(stack -> !accountFluids || !FluidTokenItem.isToken(stack)).toList());
             group.setCountedOperationMaterials(counted);
             prepared = true;
             return new GraphNodeMaterials(reusableTokens);
@@ -3563,7 +3563,7 @@ public final class AsyncCraftChain {
                     recordFinalDelivery(owed, false);
                 } else {
                     recordFinalDelivery(
-                            owed, !InkFluidSupport.isToken(owed));
+                            owed, !FluidTokenItem.isToken(owed));
                 }
             }
         }
@@ -3606,7 +3606,7 @@ public final class AsyncCraftChain {
             if (stillLeft.isEmpty()) return true;
             stack = stillLeft;
         }
-        if (InkFluidSupport.isToken(stack)) {
+        if (FluidTokenItem.isToken(stack)) {
             CraftFluidRecovery.retainToEndpoint(
                     server, playerId, resolvePlayer(), stack, storageEndpoint);
             return true;
@@ -3693,7 +3693,7 @@ public final class AsyncCraftChain {
                 && dispatchAllowed.getAsBoolean()) {
             ItemStack vi = virtualInventory.get(finalSettlementCursor++);
             if (!vi.isEmpty()) {
-                if (InkFluidSupport.isToken(vi)) {
+                if (FluidTokenItem.isToken(vi)) {
                     if (storageEndpoint == null || online == null) {
                         finalSettlementCursor--;
                         return false;

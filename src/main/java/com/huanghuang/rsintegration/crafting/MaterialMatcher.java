@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -10,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 
 import javax.annotation.Nullable;
@@ -34,8 +34,8 @@ public final class MaterialMatcher {
     public static boolean matchesExact(MaterialKey material, ItemStack stack) {
         Objects.requireNonNull(material, "material");
         if (stack == null || stack.isEmpty() || stack.getItem() != material.item()) return false;
-        if (InkFluidSupport.isToken(stack)
-                && InkFluidSupport.sameIdentity(material.toStack(1), stack)) return true;
+        if (FluidTokenItem.isToken(stack)
+                && FluidTokenItem.sameIdentity(material.toStack(1), stack)) return true;
         // 声明已规范化，运行时只需生成一次稳定身份，避免构造 MaterialKey 再解析同一份 SNBT。
         if (!isSlashBladeItem(material.item())) {
             String actual = CanonicalNbt.exactSnbt(stack.getTag());

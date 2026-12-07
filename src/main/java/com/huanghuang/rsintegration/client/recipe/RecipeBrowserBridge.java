@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.client.recipe;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.mods.emi.EmiClientBridge;
 import com.huanghuang.rsintegration.crafting.tree.RecipeBrowserSlowCallDiagnostics;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mixin.jei.BookmarkOverlayAccessor;
 import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
@@ -167,8 +167,8 @@ public final class RecipeBrowserBridge {
         if (runtime == null || !(runtime.getBookmarkOverlay() instanceof BookmarkOverlay overlay)) {
             return FavoriteResult.UNAVAILABLE;
         }
-        Optional<? extends ITypedIngredient<?>> typed = InkFluidSupport.isToken(stack)
-                ? runtime.getIngredientManager().createTypedIngredient(ForgeTypes.FLUID_STACK, InkFluidSupport.fluid(stack))
+        Optional<? extends ITypedIngredient<?>> typed = FluidTokenItem.isToken(stack)
+                ? runtime.getIngredientManager().createTypedIngredient(ForgeTypes.FLUID_STACK, FluidTokenItem.fluid(stack))
                 : runtime.getIngredientManager().createTypedIngredient(VanillaTypes.ITEM_STACK, stack.copyWithCount(1));
         if (typed.isEmpty()) return FavoriteResult.UNAVAILABLE;
         var bookmark = IngredientBookmark.create(typed.get(), runtime.getIngredientManager());

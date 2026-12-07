@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
@@ -42,7 +43,6 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
@@ -129,9 +129,9 @@ class TaskFluidExecutionTest extends BootstrapTest {
         CompoundTag tag = new CompoundTag();
         tag.putString("grade", "pure");
         tagged.setTag(tag);
-        account.add(InkFluidSupport.token(tagged).copyWithCount(Integer.MAX_VALUE));
-        account.add(InkFluidSupport.token(tagged).copyWithCount(500));
-        account.add(InkFluidSupport.token(water(900)));
+        account.add(FluidTokenItem.token(tagged).copyWithCount(Integer.MAX_VALUE));
+        account.add(FluidTokenItem.token(tagged).copyWithCount(500));
+        account.add(FluidTokenItem.token(water(900)));
         TaskFluidAccess access = capture();
         StorageFluidKey key = StorageFluidKey.fromStack(access.snapshot().backendId(), tagged);
         long total = (long) Integer.MAX_VALUE + 500;
@@ -146,7 +146,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void ordinaryInputUsesOnlyAccountAndRefundsRejectedAmountAcrossScopes() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         tank.setCapacity(400);
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         assertFalse((boolean) invoke(delegate, "insertFluidInputs", new Class<?>[]{ServerPlayer.class}, player));
@@ -159,7 +159,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void pureFluidRecipeStartsWithEmptySharedItemLayout() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = spy(delegate(1000));
         doReturn(true).when(delegate).validateExecutionContext(player);
         assertTrue(delegate.usesTaskFluidInputs());
@@ -171,7 +171,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void unknownMachineFillFreezesAccountAndNeverRetriesOrSynthesizesRefund() throws Exception {
-        account.add(InkFluidSupport.token(water(2000)));
+        account.add(FluidTokenItem.token(water(2000)));
         doAnswer(call -> { tank.setFluid(water(400)); throw new IllegalStateException("after side effect"); })
                 .when(tank).fill(any(), eq(FluidAction.EXECUTE));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
@@ -188,7 +188,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     @Test void missingOrUnauthorizedAccountCannotFallBackToNetwork() throws Exception {
         ExternalIntegrationBatchDelegate missing = delegate(1000);
         assertFalse((boolean) invoke(missing, "insertFluidInputs", new Class<?>[]{ServerPlayer.class}, player));
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ServerPlayer other = mock(ServerPlayer.class);
         when(other.getUUID()).thenReturn(UUID.randomUUID());
         assertFalse((boolean) invoke(delegate(1000), "reserveCustomFluids",
@@ -198,7 +198,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void customSplitConsumedAndRecoveredRefundsOnlyExactPartOnce() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         List<ReservedMaterial> reserved = new ArrayList<>();
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
@@ -213,7 +213,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void unknownFragmentsOfSameEntryAreDistinctAndCleanupDoesNotRepeatThem() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
                 new Class<?>[]{ServerPlayer.class, List.class}, player, new ArrayList<ReservedMaterial>()));
@@ -253,7 +253,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void startExceptionHandsReservationToAuditOnlyOnceAcrossCleanup() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
                 new Class<?>[]{ServerPlayer.class, List.class}, player, new ArrayList<ReservedMaterial>()));
@@ -278,7 +278,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void customCancelledBeforeStartReturnsToOriginalAccountOnlyOnce() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
                 new Class<?>[]{ServerPlayer.class, List.class}, player, new ArrayList<ReservedMaterial>()));
@@ -289,7 +289,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void unknownCustomTransferDoesNotRefundOriginalReservation() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
                 new Class<?>[]{ServerPlayer.class, List.class}, player, new ArrayList<ReservedMaterial>()));
@@ -310,7 +310,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
                 new Class<?>[]{ServerPlayer.class, CollectedOutput.class}, player, output));
         set(delegate, "customCollectionComplete", true);
         List<?> results = (List<?>) invoke(delegate, "collectCustomResults", new Class<?>[]{ServerPlayer.class}, player);
-        assertEquals(700, InkFluidSupport.fluid((ItemStack) results.get(0)).getAmount());
+        assertEquals(700, FluidTokenItem.fluid((ItemStack) results.get(0)).getAmount());
         assertTrue(ProductionEvidence.from(delegate).takeDelivered().isEmpty());
         assertTrue(((List<?>) invoke(delegate, "collectCustomResults", new Class<?>[]{ServerPlayer.class}, player)).isEmpty());
         assertEquals(0, held());
@@ -319,14 +319,14 @@ class TaskFluidExecutionTest extends BootstrapTest {
 
     @Test void graphHandoffTransfersOnlyProducerFluidAndCannotRefundItTwice() throws Exception {
         MaterialBroker broker = new MaterialBroker();
-        MaterialKey fluid = MaterialKey.of(InkFluidSupport.token(water(1)));
+        MaterialKey fluid = MaterialKey.of(FluidTokenItem.token(water(1)));
         MaterialKey item = MaterialKey.of(new ItemStack(Items.IRON_INGOT));
         MaterialSource producer = new MaterialSource.ProducerOutput(new OutputPortId(new NodeId(0), 0));
         MaterialSource initial = new MaterialSource.InitialPool(fluid);
         broker.publish(producer, fluid, 700);
         broker.publish(initial, fluid, 300);
         broker.publish(producer, item, 2);
-        account.add(InkFluidSupport.token(water(300)));
+        account.add(FluidTokenItem.token(water(300)));
         var token = broker.reserve(new NodeId(1), List.of(new MaterialBroker.Request(producer, fluid, 700),
                 new MaterialBroker.Request(initial, fluid, 300), new MaterialBroker.Request(producer, item, 2)));
         AsyncCraftChain chain = mock(AsyncCraftChain.class, CALLS_REAL_METHODS);
@@ -374,7 +374,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
         tank.setFluid(water(700));
         List<ItemStack> results = delegate.outputSource().collectFinal(player).stacks();
         assertEquals(1, results.size());
-        assertEquals(700, InkFluidSupport.fluid(results.get(0)).getAmount());
+        assertEquals(700, FluidTokenItem.fluid(results.get(0)).getAmount());
         assertEquals(0, tank.getFluidAmount());
         assertTrue(ProductionEvidence.from(delegate).takeDelivered().isEmpty());
         assertTrue(delegate.outputSource().collectFinal(player).stacks().isEmpty());
@@ -394,12 +394,12 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void sameNetworkTasksCannotUseOrRefundEachOthersFluids() {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         TaskFluidAccess first = capture();
         var key = first.snapshot().fluids().get(0).key();
         RuntimeMaterialAccount secondAccount = new RuntimeMaterialAccount(UUID.randomUUID(), player.getUUID(),
                 mock(MinecraftServer.class), endpoint);
-        secondAccount.add(InkFluidSupport.token(water(500)));
+        secondAccount.add(FluidTokenItem.token(water(500)));
         TaskFluidAccess second = secondAccount.access.fluids(player, endpoint);
         assertEquals(0, second.extract(key, 1000, false).transferredAmount());
         var extracted = first.extract(key, 1000, false);
@@ -434,7 +434,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
     }
 
     @Test void customCancellationUsesVerifiedPartialRecoveryReceipt() throws Exception {
-        account.add(InkFluidSupport.token(water(1000)));
+        account.add(FluidTokenItem.token(water(1000)));
         ExternalIntegrationBatchDelegate delegate = delegate(1000);
         List<ReservedMaterial> reserved = new ArrayList<>();
         assertTrue((boolean) invoke(delegate, "reserveCustomFluids",
@@ -468,7 +468,7 @@ class TaskFluidExecutionTest extends BootstrapTest {
             FluidStack template = actual.copy();
             if (mode == ResourceMatchMode.PARTIAL_IDENTITY) template.getTag().remove("batch");
             if (mode == ResourceMatchMode.ANY_IDENTITY) template.setTag(null);
-            account.add(InkFluidSupport.token(actual));
+            account.add(FluidTokenItem.token(actual));
             ExternalIntegrationBatchDelegate delegate = delegate(1000);
             RecipeView view = mock(RecipeView.class);
             when(view.fluids()).thenReturn(List.of(new FluidRequirement(WATER_INPUT,

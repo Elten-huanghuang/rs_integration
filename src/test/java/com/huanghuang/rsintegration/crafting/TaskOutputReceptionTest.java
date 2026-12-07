@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception.Demand;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
@@ -151,9 +151,9 @@ class TaskOutputReceptionTest extends BootstrapTest {
             batch.activate();
             batch.collect(key, 400);
             // 单测没有模组物品注册，只替换凭据工厂，真实 NBT 转换沿用现有实现。
-            try (var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
-                ItemStack expected = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
-                tokens.when(() -> InkFluidSupport.tokenFor(key, 400)).thenReturn(expected);
+            try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+                ItemStack expected = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
+                tokens.when(() -> FluidTokenItem.tokenFor(key, 400)).thenReturn(expected);
                 ItemStack token = session.drainStacks().get(0);
                 assertEquals(key, TaskOutputReception.resource(token));
                 assertEquals(400, token.getCount());
@@ -166,7 +166,7 @@ class TaskOutputReceptionTest extends BootstrapTest {
     @Test
     void failedFluidConversionKeepsEveryHeldResourceForRecovery() {
         try (var session = TaskOutputReception.open();
-             var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
+             var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
             FluidStack fluid = new FluidStack(Fluids.WATER, 400);
             var water = IntegrationResourceKey.fluid(fluid);
             var batch = session.prepare(List.of(new Demand("item", iron, 1, 1),
@@ -174,7 +174,7 @@ class TaskOutputReceptionTest extends BootstrapTest {
             batch.activate();
             batch.collect(iron, 1);
             batch.collect(water, 400);
-            tokens.when(() -> InkFluidSupport.tokenFor(water, 400)).thenReturn(ItemStack.EMPTY);
+            tokens.when(() -> FluidTokenItem.tokenFor(water, 400)).thenReturn(ItemStack.EMPTY);
             assertThrows(IllegalStateException.class, session::drainStacks);
             session.close();
             assertEquals(List.of(new TaskOutputReception.Received(iron, 1),

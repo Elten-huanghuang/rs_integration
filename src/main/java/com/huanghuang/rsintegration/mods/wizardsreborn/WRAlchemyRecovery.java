@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import net.minecraft.server.level.ServerPlayer;
@@ -65,7 +65,7 @@ public final class WRAlchemyRecovery {
             if (stored.remainder().isEmpty()) throw new IllegalStateException("旧流体入库结果不确定");
             ItemStack remainder = stored.remainder().orElseThrow();
             if (!remainder.isEmpty()) {
-                FluidStack fluid = InkFluidSupport.fluid(remainder);
+                FluidStack fluid = FluidTokenItem.fluid(remainder);
                 if (tank.fill(fluid, IFluidHandler.FluidAction.EXECUTE) != fluid.getAmount()) {
                     throw new IllegalStateException("无法归还炼金液体到原罐");
                 }

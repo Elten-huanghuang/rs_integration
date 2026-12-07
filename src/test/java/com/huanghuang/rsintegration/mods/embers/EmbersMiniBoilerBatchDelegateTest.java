@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation.CraftPhase;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -44,7 +44,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void batchUsesTankCapacitiesAndCanExceedTheGenericDispatchLimit() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertTrue(fixture.delegate.expandsFlatBatchOperationLimit());
             assertEquals(200, fixture.delegate.flatBatchOperationLimit(32));
@@ -64,7 +64,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void bulkInputWaitsForTheWholeBatchAndCollectsGasOnce() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(200, fixture.delegate.prepareFlatBatch(1000));
@@ -87,7 +87,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void oneToOneRecipeCanFillTheEntireInputTank() {
         Fixture fixture = new Fixture(1, 1);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(1000, fixture.delegate.prepareFlatBatch(10000));
@@ -102,7 +102,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void smallerReservationsAndNonUnitRecipesScaleExactlyOnce() {
         Fixture fixture = new Fixture(100, 500);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(2, fixture.delegate.prepareFlatBatch(100));
@@ -120,7 +120,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void parallelWorkersUseExistingBatchSizingAndAggregatedMaterials() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(200, fixture.delegate.preferredParallelBatchSize(1200, 3));
@@ -139,7 +139,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void reducedTankCapacityRejectsBulkStartAndRefundsEveryUnplacedMillibucket() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(200, fixture.delegate.prepareFlatBatch(1000));
             fixture.output.setCapacity(500);
@@ -153,7 +153,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void partialBatchCancellationRefundsOnlyTheStillUnconsumedInput() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(200, fixture.delegate.prepareFlatBatch(1000));
@@ -170,7 +170,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void progressingBatchDoesNotHitTheSingleRecipeStallTimer() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertEquals(200, fixture.delegate.prepareFlatBatch(1000));
@@ -192,7 +192,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void fillsColdBoilerAndCollectsOnlyPhysicallyProducedGas() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertTrue(fixture.start());
@@ -208,7 +208,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
             assertEquals(CraftPhase.DONE, fixture.delegate.observeMachineCraft(fixture.level, fixture.machine).phase());
             List<ItemStack> collected = fixture.delegate.outputSource().collectFinal(fixture.player).stacks();
             assertEquals(1, collected.size());
-            assertEquals(5, InkFluidSupport.fluid(collected.get(0)).getAmount());
+            assertEquals(5, FluidTokenItem.fluid(collected.get(0)).getAmount());
             assertTrue(fixture.output.isEmpty());
             assertTrue(fixture.delegate.outputSource().collectFinal(fixture.player).stacks().isEmpty());
         }
@@ -217,7 +217,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void occupiedTanksAndMissingRsFluidStoragePreventReservation() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             fixture.input.setFluid(new FluidStack(Fluids.WATER, 3));
             assertEquals(PreparationState.RETRY, fixture.prepare().state());
             assertEquals(3, fixture.input.getFluidAmount());
@@ -235,7 +235,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
 
     @Test
     void rejectsRecipeAmountsThatExceedEitherTank() {
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             Fixture tooMuchInput = new Fixture(1001, 5);
             assertEquals(PreparationState.FATAL, tooMuchInput.prepare().state());
             Fixture tooMuchOutput = new Fixture(1, 1001);
@@ -246,7 +246,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void cancellationRecoversOnlyOwnUnconsumedFluid() {
         Fixture fixture = new Fixture(100, 500);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertTrue(fixture.start());
@@ -261,7 +261,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void changedMachineBeforePlacementPreservesAllCommittedMaterialsForRefund() {
         Fixture fixture = new Fixture(100, 500);
-        try (MockedStatic<InkFluidSupport> tokens = tokens()) {
+        try (MockedStatic<FluidTokenItem> tokens = tokens()) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             fixture.input.setFluid(new FluidStack(Fluids.LAVA, 7));
             assertFalse(fixture.start());
@@ -275,7 +275,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void missingHeatTimesOutWithAnActionableMessageAndRefundsInput() {
         Fixture fixture = new Fixture(100, 500);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertTrue(fixture.start());
@@ -293,7 +293,7 @@ class EmbersMiniBoilerBatchDelegateTest extends BootstrapTest {
     @Test
     void externallyRemovedGasIsNotRecreatedOrRefundedAsInput() {
         Fixture fixture = new Fixture(1, 5);
-        try (MockedStatic<InkFluidSupport> tokens = tokens();
+        try (MockedStatic<FluidTokenItem> tokens = tokens();
              MockedStatic<ForcedChunkTicketManager> tickets = mockStatic(ForcedChunkTicketManager.class)) {
             assertEquals(PreparationState.READY, fixture.prepare().state());
             assertTrue(fixture.start());

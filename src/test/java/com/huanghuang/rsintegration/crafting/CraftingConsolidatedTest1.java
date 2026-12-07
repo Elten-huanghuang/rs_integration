@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.recipe.CraftTweakerRecipeInputs;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
@@ -25,7 +26,6 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reas
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -386,7 +386,7 @@ class CraftingConsolidatedTest1 {
         }
 
         private static ItemStack token(int amount) {
-            return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+            return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                     new FluidStack(Fluids.WATER, amount));
         }
     }

@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.common;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -39,7 +39,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MachineWaterSupplyEndpointTest extends BootstrapTest {
-    private MockedStatic<InkFluidSupport> tokens;
+    private MockedStatic<FluidTokenItem> tokens;
     private CraftStorageEndpoint endpoint;
     private ServerPlayer player;
 
@@ -49,10 +49,10 @@ class MachineWaterSupplyEndpointTest extends BootstrapTest {
         RSIntegrationConfig.SERVER_SPEC.correct(config);
         config.set("autoCrafting.freeWaterMachines", List.of());
         RSIntegrationConfig.SERVER_SPEC.setConfig(config);
-        tokens = mockStatic(InkFluidSupport.class);
-        tokens.when(() -> InkFluidSupport.token(any(FluidStack.class)))
+        tokens = mockStatic(FluidTokenItem.class);
+        tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
                 .thenAnswer(invocation -> token(invocation.getArgument(0)));
-        tokens.when(() -> InkFluidSupport.fluid(any(ItemStack.class)))
+        tokens.when(() -> FluidTokenItem.fluid(any(ItemStack.class)))
                 .thenAnswer(invocation -> fluid(invocation.getArgument(0)));
         endpoint = mock(CraftStorageEndpoint.class, RETURNS_DEEP_STUBS);
         when(endpoint.session().reference()).thenReturn(new StorageReference(new StorageBackendId("refinedstorage"), "test"));

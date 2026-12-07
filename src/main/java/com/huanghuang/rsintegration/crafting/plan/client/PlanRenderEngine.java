@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
@@ -7,8 +8,7 @@ import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraftforge.fml.ModList;
@@ -99,7 +99,7 @@ public final class PlanRenderEngine {
 
         ItemStack output = step.output();
         if (output != null && !output.isEmpty()) {
-            InkFluidRenderer.render(gfx, output, cardX + 30, y + 6);
+            FluidTokenRenderer.render(gfx, output, cardX + 30, y + 6);
         }
 
         String displayName = formatRecipeName(step.recipeId(), output);
@@ -210,8 +210,8 @@ public final class PlanRenderEngine {
                         MaterialCellStyle.preview(have, needed, missing).color());
                 ItemStack stack = entry.getKey().stack(1);
                 int iconX = cx + cellW - 22;
-                InkFluidRenderer.render(gfx, stack, iconX, cy + 7);
-                if (!InkFluidSupport.isToken(stack)) gfx.renderItemDecorations(font, stack, iconX, cy + 7, "");
+                FluidTokenRenderer.render(gfx, stack, iconX, cy + 7);
+                if (!FluidTokenItem.isToken(stack)) gfx.renderItemDecorations(font, stack, iconX, cy + 7, "");
                 var labels = new ArrayList<Component>();
                 labels.add(Component.translatable("rsi.plan.material.available", formatCompact(have)));
                 if (crafting > 0) labels.add(Component.translatable("rsi.plan.material.crafting", formatCompact(crafting)));

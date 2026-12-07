@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.bd;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StoragePermission;
@@ -67,8 +67,8 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         storage.insert(new FluidStackKey(water("second", 1)), 750, false);
         for (Set<Item> filter : new Set[] {null, Set.of(tokenItem)}) {
             var snapshot = session.snapshotItems(player, filter).snapshot().orElseThrow();
-            assertEquals(amount, snapshot.countExact(session.itemKey(InkFluidSupport.token(water))));
-            assertEquals(750, snapshot.countExact(session.itemKey(InkFluidSupport.token(water("second", 1)))));
+            assertEquals(amount, snapshot.countExact(session.itemKey(FluidTokenItem.token(water))));
+            assertEquals(750, snapshot.countExact(session.itemKey(FluidTokenItem.token(water("second", 1)))));
         }
         assertEquals(0, session.snapshotItems(player, Set.of(Items.BUCKET)).snapshot().orElseThrow().items().size());
         assertEquals(0, session.countDerivedContainer(player, new ItemStack(Items.WATER_BUCKET)),
@@ -81,7 +81,7 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         FluidStack other = water("other", 1);
         storage.insert(new FluidStackKey(water), 2000, false);
         storage.insert(new FluidStackKey(other), 3000, false);
-        ItemStack token = InkFluidSupport.token(water);
+        ItemStack token = FluidTokenItem.token(water);
         var ingredient = StrictNBTIngredient.of(token);
         var probe = session.extractMatching(player, ingredient, 750, true);
         assertTrue(probe.complete());
@@ -90,7 +90,7 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         assertTrue(extraction.complete());
         ItemStack extracted = extraction.extractedStacks().get(0);
         assertEquals(750, extracted.getCount());
-        assertTrue(InkFluidSupport.fluid(extracted).isFluidEqual(water));
+        assertTrue(FluidTokenItem.fluid(extracted).isFluidEqual(water));
         assertEquals(1250, count(water));
         assertEquals(3000, count(other));
         assertTrue(session.insert(player, extracted, true).complete());
@@ -106,22 +106,22 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         doReturn(StoragePermissionResult.allowed()).when(session).checkPermission(eq(player), any());
         FluidStack water = new FluidStack(Fluids.WATER, 1);
         storage.insert(new FluidStackKey(water), 600, false);
-        var extracted = session.extractExact(player, session.itemKey(InkFluidSupport.token(water)), 1000, false);
+        var extracted = session.extractExact(player, session.itemKey(FluidTokenItem.token(water)), 1000, false);
         assertEquals(600, extracted.transferredAmount().orElseThrow());
         assertEquals(0, count(water));
-        var inserted = session.insert(player, InkFluidSupport.token(new FluidStack(Fluids.WATER, 1500)), false);
+        var inserted = session.insert(player, FluidTokenItem.token(new FluidStack(Fluids.WATER, 1500)), false);
         assertEquals(1000, inserted.transferredAmount().orElseThrow());
         ItemStack remainder = inserted.remainder().orElseThrow();
         assertEquals(500, remainder.getCount());
-        assertTrue(InkFluidSupport.fluid(remainder).isFluidEqual(water));
+        assertTrue(FluidTokenItem.fluid(remainder).isFluidEqual(water));
     }
 
     @Test void deniedAccessAndOversizedRequestsDoNotMutateStorage() {
         FluidStack water = new FluidStack(Fluids.WATER, 1);
         storage.insert(new FluidStackKey(water), 2000, false);
         doReturn(StoragePermissionResult.denied()).when(session).checkPermission(player, StoragePermission.EXTRACT);
-        assertFalse(session.extractExact(player, session.itemKey(InkFluidSupport.token(water)), 1000, false).complete());
-        assertFalse(session.extractExact(player, session.itemKey(InkFluidSupport.token(water)),
+        assertFalse(session.extractExact(player, session.itemKey(FluidTokenItem.token(water)), 1000, false).complete());
+        assertFalse(session.extractExact(player, session.itemKey(FluidTokenItem.token(water)),
                 (long) Integer.MAX_VALUE + 1, false).complete());
         assertEquals(2000, count(water));
     }

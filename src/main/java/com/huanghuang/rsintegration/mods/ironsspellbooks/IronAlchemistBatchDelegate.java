@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -144,7 +145,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
             }
         }
         if (!outputStoragePreflightPassed) return false;
-        return canEmptyTank(tank, storageEndpoint(), player, InkFluidSupport::token);
+        return canEmptyTank(tank, storageEndpoint(), player, FluidTokenItem::token);
     }
 
     @Override
@@ -190,7 +191,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         if (!validateExecutionContext(player)) return false;
         if (producesFluid()) {
             IFluidHandler tank = level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
-            if (!emptyTank(tank, storageEndpoint(), player, InkFluidSupport::token)) return false;
+            if (!emptyTank(tank, storageEndpoint(), player, FluidTokenItem::token)) return false;
         }
         ExtractionLedger privateLedger = materialAccess().newLedger();
         ledger = privateLedger;
@@ -239,13 +240,13 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         }
         BlockEntity tile = level.getBlockEntity(pos);
         IFluidHandler tank = tile.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElseThrow();
-        if (!emptyTank(tank, storageEndpoint(), player, InkFluidSupport::token)) return false;
+        if (!emptyTank(tank, storageEndpoint(), player, FluidTokenItem::token)) return false;
         int missingWater = missingWater(tank);
         if (missingWater > 0 && MachineWaterSupply.fill(materialAccess(), IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE,
                 tank, missingWater, storageEndpoint(), player) != missingWater) return false;
         if (missingWater(tank) != 0 || !canFitRecycledInk(tank,
-                InkFluidSupport.fluid(recipe.getResultItem(level.registryAccess())))) return false;
-        FluidStack output = InkFluidSupport.fluid(recipe.getResultItem(level.registryAccess()));
+                FluidTokenItem.fluid(recipe.getResultItem(level.registryAccess())))) return false;
+        FluidStack output = FluidTokenItem.fluid(recipe.getResultItem(level.registryAccess()));
         FluidStack probe = output.copy();
         probe.setAmount(Integer.MAX_VALUE);
         int before = tank.drain(probe.copy(), IFluidHandler.FluidAction.SIMULATE).getAmount();
@@ -300,7 +301,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
             ItemStack remainder = inserted.remainder().orElseThrow(
                     () -> new IllegalStateException("炼金锅旧流体入库数量不确定"));
             if (!remainder.isEmpty()) {
-                FluidStack returned = InkFluidSupport.fluid(remainder);
+                FluidStack returned = FluidTokenItem.fluid(remainder);
                 if (tank.fill(returned, IFluidHandler.FluidAction.EXECUTE) != returned.getAmount())
                     throw new IllegalStateException("无法归还炼金锅旧流体");
             }
@@ -314,9 +315,9 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         for (int slot = 0; slot < tank.getTanks(); slot++) {
             if (!tank.getFluidInTank(slot).isEmpty()) return false;
         }
-        FluidStack input = InkFluidSupport.fluid(recipe.inputs().get(0));
-        long produced = InkFluidSupport.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).getAmount();
-        for (ItemStack extra : recipe.secondaryOutputs()) produced += InkFluidSupport.fluid(extra).getAmount();
+        FluidStack input = FluidTokenItem.fluid(recipe.inputs().get(0));
+        long produced = FluidTokenItem.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).getAmount();
+        for (ItemStack extra : recipe.secondaryOutputs()) produced += FluidTokenItem.fluid(extra).getAmount();
         return input.getAmount() <= tank.getTankCapacity(0) && produced <= tank.getTankCapacity(0)
                 && tank.fill(input.copy(), IFluidHandler.FluidAction.SIMULATE) == input.getAmount();
     }
@@ -324,13 +325,13 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
     private boolean startBrew(ServerPlayer player, List<ItemStack> materials) {
         BlockEntity tile = level.getBlockEntity(pos);
         IFluidHandler tank = tile.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
-        if (!emptyTank(tank, storageEndpoint(), player, InkFluidSupport::token) || !canPrepareBrew(tank, recipe)) return false;
-        FluidStack input = InkFluidSupport.fluid(materials.get(0));
+        if (!emptyTank(tank, storageEndpoint(), player, FluidTokenItem::token) || !canPrepareBrew(tank, recipe)) return false;
+        FluidStack input = FluidTokenItem.fluid(materials.get(0));
         BrewInputPreparation prepared = fillBrewInput(tank, input);
         if (!prepared.ready()) {
             List<ItemStack> recovered = new ArrayList<>();
             if (!prepared.refundable().isEmpty()) {
-                recovered.add(InkFluidSupport.token(materials.get(0).getItem(), prepared.refundable()));
+                recovered.add(FluidTokenItem.token(materials.get(0).getItem(), prepared.refundable()));
             }
             recovered.add(materials.get(1).copy());
             heldInputs = List.copyOf(recovered);
@@ -403,8 +404,8 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
     static boolean matchesBrewOutputs(IFluidHandler tank, Container container, List<ItemStack> outputs) {
         List<FluidStack> fluids = new ArrayList<>();
         for (ItemStack output : outputs) {
-            if (InkFluidSupport.isToken(output)) {
-                FluidStack fluid = InkFluidSupport.fluid(output);
+            if (FluidTokenItem.isToken(output)) {
+                FluidStack fluid = FluidTokenItem.fluid(output);
                 FluidStack same = fluids.stream().filter(fluid::isFluidEqual).findFirst().orElse(null);
                 if (same == null) fluids.add(fluid); else same.grow(fluid.getAmount());
             } else {
@@ -430,7 +431,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         if (!recycleFailure.isEmpty()) return failObservation(recycleFailure);
         if (producesFluid() && !result.isEmpty()) {
             IFluidHandler tank = be.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
-            FluidStack expected = InkFluidSupport.fluid(result);
+            FluidStack expected = FluidTokenItem.fluid(result);
             if (tank == null || tank.drain(expected, IFluidHandler.FluidAction.SIMULATE).getAmount() != expected.getAmount()) {
                 return failObservation("炼金锅中的流体已被外部提取或改变");
             }
@@ -500,7 +501,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         List<ItemStack> collected = collectBrewOutputs(tank, (Container) tile, storageEndpoint(), player, outputs);
         if (collected.isEmpty()) return List.of();
         collected.stream()
-                .filter(InkFluidSupport::isToken)
+                .filter(FluidTokenItem::isToken)
                 .forEach(this::recordObservedFluid);
         result = ItemStack.EMPTY;
         secondaryResults = List.of();
@@ -515,11 +516,11 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
         List<ItemStack> collected = new ArrayList<>();
         // 流体整组取出成功后再拿副产物，失败则归还已取出的流体。
         for (ItemStack output : outputs) {
-            if (InkFluidSupport.isToken(output)) {
+            if (FluidTokenItem.isToken(output)) {
                 ItemStack fluid = collectFluid(tank, endpoint, player, output);
                 if (fluid.isEmpty()) {
                     for (ItemStack previous : collected) {
-                        FluidStack returned = InkFluidSupport.fluid(previous);
+                        FluidStack returned = FluidTokenItem.fluid(previous);
                         if (tank.fill(returned, IFluidHandler.FluidAction.EXECUTE) != returned.getAmount()) {
                             throw new IllegalStateException("无法归还炼金锅未收齐的产物");
                         }
@@ -530,7 +531,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
             }
         }
         for (ItemStack output : outputs) {
-            if (!InkFluidSupport.isToken(output)) {
+            if (!FluidTokenItem.isToken(output)) {
                 int missing = output.getCount();
                 for (int slot = 0; slot < container.getContainerSize() && missing > 0; slot++) {
                     if (ItemStack.isSameItemSameTags(container.getItem(slot), output)) {
@@ -550,7 +551,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
 
     static ItemStack collectFluid(IFluidHandler tank, CraftStorageEndpoint endpoint, ServerPlayer player, ItemStack output) {
         if (tank == null || !canStoreOutput(endpoint, player, output)) return ItemStack.EMPTY;
-        FluidStack requested = InkFluidSupport.fluid(output);
+        FluidStack requested = FluidTokenItem.fluid(output);
         FluidStack simulated = tank.drain(requested.copy(), IFluidHandler.FluidAction.SIMULATE);
         if (requested.isEmpty() || !requested.isFluidEqual(simulated) || simulated.getAmount() != requested.getAmount()) return ItemStack.EMPTY;
         FluidStack drained = tank.drain(requested, IFluidHandler.FluidAction.EXECUTE);
@@ -558,7 +559,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
             if (!drained.isEmpty()) tank.fill(drained, IFluidHandler.FluidAction.EXECUTE);
             return ItemStack.EMPTY;
         }
-        return InkFluidSupport.token(output.getItem(), drained);
+        return FluidTokenItem.token(output.getItem(), drained);
     }
 
     @Override
@@ -600,7 +601,7 @@ public final class IronAlchemistBatchDelegate extends AbstractBatchDelegate impl
     }
     private void recordObservedFluid(ItemStack stack) {
         IntegrationResourceKey resource =
-                InkFluidSupport.resource(stack);
+                FluidTokenItem.resource(stack);
         if (resource == null) return;
         observedProduction.add(new CollectedOutput(
                 resource,

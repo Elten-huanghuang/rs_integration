@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
@@ -7,7 +8,6 @@ import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistBatchDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
@@ -165,8 +165,8 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             assertFalse(result.incompatibleOutputs().contains(inkId));
 
             var tokenItem = InkFluidTestFixtures.tokenItem();
-            StackKey ink = StackKey.of(InkFluidSupport.token(tokenItem, inkFluid), true);
-            StackKey wrongInk = StackKey.of(InkFluidSupport.token(tokenItem,
+            StackKey ink = StackKey.of(FluidTokenItem.token(tokenItem, inkFluid), true);
+            StackKey wrongInk = StackKey.of(FluidTokenItem.token(tokenItem,
                     InkFluidTestFixtures.ink("epic_ink", 500)), true);
             StackKey glass = StackKey.of(new ItemStack(Items.GLASS_BOTTLE), true);
             Map<StackKey, Long> stock = Map.of(ink, 500L, glass, 2L);
@@ -192,7 +192,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 assertEquals(2, step.executions());
                 assertInstanceOf(IronAlchemistBatchDelegate.class, ModType.byId(step.modTypeId()).createDelegate());
                 assertEquals(500L, step.inputs().get(0).quantity());
-                assertTrue(InkFluidSupport.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
+                assertTrue(FluidTokenItem.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
                 assertEquals(2L, step.inputs().get(1).quantity());
                 assertTrue(step.inputs().get(1).displayHint().is(Items.GLASS_BOTTLE));
             }
@@ -269,10 +269,10 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
     void fluidSourceYieldsAndOnlyPublishesWithCurrentGeneration() throws Exception {
         withServer((level, manager) -> {
             var tokenItem = InkFluidTestFixtures.tokenItem();
-            try (var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS);
+            try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
                  var capabilities = mockStatic(FluidUtil.class, CALLS_REAL_METHODS)) {
-                tokens.when(() -> InkFluidSupport.token(any(FluidStack.class))).thenAnswer(call ->
-                        InkFluidSupport.token(tokenItem, call.getArgument(0)));
+                tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
+                        FluidTokenItem.token(tokenItem, call.getArgument(0)));
                 capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenReturn(LazyOptional.empty());
                 RecipeIndex.BuildSession session = newSession(level);
                 session.phase = RecipeIndex.BuildPhase.SOURCES;

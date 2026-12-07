@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -47,7 +48,7 @@ class IronAlchemistBrewingTest extends BootstrapTest {
     @BeforeAll static void registerPotionFluid() { InkFluidTestFixtures.ink("potion", 250); }
 
     private static ItemStack token(FluidStack fluid) {
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
     }
 
     @Test void partialCatalogIsNotPublishedAndInvalidationRestartsWithNewRecipes() {
@@ -58,8 +59,8 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         Recipe<?> current = mock(Recipe.class);
         when(level.getRecipeManager()).thenReturn(manager);
         doReturn(List.of(stale, stale)).when(manager).getRecipes();
-        try (var tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
-            tokens.when(() -> InkFluidSupport.token(any(FluidStack.class)))
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
                     .thenAnswer(call -> token(call.getArgument(0)));
             var build = new IronAlchemistRecipeCatalog.IncrementalCatalog(level);
             var checks = new AtomicInteger();
@@ -90,8 +91,8 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         FluidStack awkward = AlchemistPotionSupport.fluid(PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.AWKWARD));
         IronSpellBooksRecipe brew = recipes.values().stream().filter(recipe -> recipe.isBrewing()
                 && recipe.inputIngredients().get(1).test(new ItemStack(Items.NETHER_WART))
-                && InkFluidSupport.fluid(recipe.inputs().get(0)).getFluid() == Fluids.WATER
-                && InkFluidSupport.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).isFluidEqual(awkward))
+                && FluidTokenItem.fluid(recipe.inputs().get(0)).getFluid() == Fluids.WATER
+                && FluidTokenItem.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).isFluidEqual(awkward))
                 .findFirst().orElseThrow();
         assertFalse(brew.isBottling());
         assertTrue(brew.isPotionBrewing());
@@ -103,7 +104,7 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         assertTrue(new IronSpellBooksRecipeHandler().hasDeterministicPrimaryOutput(brew));
         assertTrue(recipes.values().stream().anyMatch(recipe -> recipe.isBrewing()
                 && recipe.inputIngredients().get(1).test(new ItemStack(Items.GUNPOWDER))
-                && AlchemistPotionSupport.bottle(InkFluidSupport.fluid(recipe.getResultItem(RegistryAccess.EMPTY))).is(Items.SPLASH_POTION)));
+                && AlchemistPotionSupport.bottle(FluidTokenItem.fluid(recipe.getResultItem(RegistryAccess.EMPTY))).is(Items.SPLASH_POTION)));
         var disabled = new LinkedHashMap<ResourceLocation, IronSpellBooksRecipe>();
         IronAlchemistRecipeCatalog.indexPotionRecipes(disabled, IronAlchemistBrewingTest::token, false);
         assertFalse(disabled.values().stream().anyMatch(IronSpellBooksRecipe::isBrewing));
@@ -119,8 +120,8 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         FluidStack awkward = AlchemistPotionSupport.fluid(awkwardBottle);
         IronSpellBooksRecipe brew = recipes.values().stream().filter(recipe -> recipe.isBrewing()
                 && recipe.inputIngredients().get(1).test(new ItemStack(Items.NETHER_WART))
-                && InkFluidSupport.fluid(recipe.inputs().get(0)).getFluid() == Fluids.WATER
-                && InkFluidSupport.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).isFluidEqual(awkward))
+                && FluidTokenItem.fluid(recipe.inputs().get(0)).getFluid() == Fluids.WATER
+                && FluidTokenItem.fluid(recipe.getResultItem(RegistryAccess.EMPTY)).isFluidEqual(awkward))
                 .findFirst().orElseThrow();
         IronSpellBooksRecipe bottle = recipes.values().stream().filter(recipe -> recipe.isBottling()
                 && ItemStack.isSameItemSameTags(recipe.getResultItem(RegistryAccess.EMPTY), awkwardBottle))
@@ -186,7 +187,7 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         ServerPlayer player = mock(ServerPlayer.class);
         assertTrue(IronAlchemistBatchDelegate.emptyTank(tank, endpoint, player, IronAlchemistBrewingTest::token));
         assertTrue(tank.isEmpty());
-        verify(endpoint).insert(eq(player), argThat(stack -> InkFluidSupport.fluid(stack).isFluidStackIdentical(water)), eq(false));
+        verify(endpoint).insert(eq(player), argThat(stack -> FluidTokenItem.fluid(stack).isFluidStackIdentical(water)), eq(false));
         IronSpellBooksRecipe recipe = IronSpellBooksRecipe.brewRecipe(new ResourceLocation("test", "brew"),
                 token(new FluidStack(Fluids.WATER, 250)), Ingredient.of(Items.NETHER_WART),
                 List.of(token(AlchemistPotionSupport.fluid(PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.AWKWARD)))));
@@ -234,9 +235,9 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         assertEquals(1000, recipe.inputs().get(0).getCount());
         assertEquals(1000, recipe.getResultItem(RegistryAccess.EMPTY).getCount());
         assertTrue(ItemStack.isSameItemSameTags(inputBottle,
-                AlchemistPotionSupport.bottle(InkFluidSupport.fluid(recipe.inputs().get(0)))));
+                AlchemistPotionSupport.bottle(FluidTokenItem.fluid(recipe.inputs().get(0)))));
         assertTrue(ItemStack.isSameItemSameTags(outputBottle,
-                AlchemistPotionSupport.bottle(InkFluidSupport.fluid(recipe.getResultItem(RegistryAccess.EMPTY)))));
+                AlchemistPotionSupport.bottle(FluidTokenItem.fluid(recipe.getResultItem(RegistryAccess.EMPTY)))));
         assertNull(IronAlchemistRecipeCatalog.find(reagent, input, List.of(input), ItemStack.EMPTY,
                 new ItemStack(Items.GLOWSTONE_DUST), List.of(recipe)));
     }
@@ -284,8 +285,8 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         assertTrue(IronAlchemistBatchDelegate.emptyTank(tank, endpoint, player, IronAlchemistBrewingTest::token));
 
         for (int slot = 0; slot < tank.getTanks(); slot++) assertTrue(tank.getFluidInTank(slot).isEmpty());
-        verify(endpoint).insert(eq(player), argThat(stack -> InkFluidSupport.fluid(stack).isFluidStackIdentical(water)), eq(false));
-        verify(endpoint).insert(eq(player), argThat(stack -> InkFluidSupport.fluid(stack).isFluidStackIdentical(potion)), eq(false));
+        verify(endpoint).insert(eq(player), argThat(stack -> FluidTokenItem.fluid(stack).isFluidStackIdentical(water)), eq(false));
+        verify(endpoint).insert(eq(player), argThat(stack -> FluidTokenItem.fluid(stack).isFluidStackIdentical(potion)), eq(false));
     }
 
     @Test void sharedRsCapacityReturnsSecondFluidRemainderWithoutLosingResources() {
@@ -357,7 +358,7 @@ class IronAlchemistBrewingTest extends BootstrapTest {
         AtomicInteger potionChecks = new AtomicInteger();
         when(endpoint.insert(any(ServerPlayer.class), any(ItemStack.class), eq(true))).thenAnswer(call -> {
             ItemStack stack = call.getArgument(1);
-            boolean reject = InkFluidSupport.fluid(stack).isFluidEqual(potion) && potionChecks.incrementAndGet() > 1;
+            boolean reject = FluidTokenItem.fluid(stack).isFluidEqual(potion) && potionChecks.incrementAndGet() > 1;
             return StorageOperationResult.inserted(StorageOperationMode.SIMULATE, stack,
                     reject ? stack.copy() : ItemStack.EMPTY);
         });

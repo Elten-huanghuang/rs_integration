@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCodec;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -41,7 +41,7 @@ public record RsMonitorMaterialsPacket(int containerId, UUID session, UUID craft
         buf.writeVarInt(changed.size());
         for (var row : changed) MonitorMaterialCodec.writeRow(buf, row);
         buf.writeVarInt(removed.size());
-        for (var key : removed) InkFluidSupport.writePacket(buf, key.toStack(1));
+        for (var key : removed) FluidTokenPacketCodec.write(buf, key.toStack(1));
     }
 
     public static RsMonitorMaterialsPacket decode(FriendlyByteBuf buf) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.server;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
@@ -20,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanCache.PublishedPlan;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
@@ -438,7 +438,7 @@ public final class PreviewInventorySyncManager {
             dirty.addAll(model.keys());
             if (resolved != null) {
                 for (IngredientKey key : model.keys()) {
-                    FluidStack fluid = InkFluidSupport.fluid(key.stack(1));
+                    FluidStack fluid = FluidTokenItem.fluid(key.stack(1));
                     if (!fluid.isEmpty()) fluidKeys.put(StorageFluidKey.fromStack(boundReference.backendId(), fluid), key);
                 }
                 long generation = bindingGeneration;

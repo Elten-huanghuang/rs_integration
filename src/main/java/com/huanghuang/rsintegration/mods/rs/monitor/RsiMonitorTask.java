@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorExecution;
@@ -43,7 +43,7 @@ public final class RsiMonitorTask extends CraftingMonitorScreen.Task {
 
     @Override public void drawIcon(GuiGraphics graphics, int x, int y,
                                    IElementDrawer<ItemStack> items, IElementDrawer<FluidStack> fluids) {
-        InkFluidRenderer.render(graphics, target, x, y);
+        FluidTokenRenderer.render(graphics, target, x, y);
     }
 
     @Override public void drawTooltip(Font font, GuiGraphics graphics, int x, int y) {

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
 
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
 import net.minecraft.resources.ResourceLocation;
@@ -30,7 +31,7 @@ public final class InkFluidTestFixtures {
             Method unfreeze = BuiltInRegistries.ITEM.getClass().getMethod("unfreeze");
             unfreeze.setAccessible(true);
             unfreeze.invoke(BuiltInRegistries.ITEM);
-            FluidTokenItem token = new FluidTokenItem();
+            FluidTokenItem token = new FluidTokenItem(tag -> FluidRefundItem.create(tag, null));
             registry.register(ID, token);
             return token;
         } catch (ReflectiveOperationException failure) {
@@ -63,7 +64,7 @@ public final class InkFluidTestFixtures {
     }
 
     public static IronSpellBooksRecipe bottleRecipe(ResourceLocation id, FluidStack fluid, ItemStack result) {
-        return IronSpellBooksRecipe.bottleRecipe(id, InkFluidSupport.token(tokenItem(), fluid), result);
+        return IronSpellBooksRecipe.bottleRecipe(id, FluidTokenItem.token(tokenItem(), fluid), result);
     }
 
     public static synchronized FluidStack ink(String name, int amount) {

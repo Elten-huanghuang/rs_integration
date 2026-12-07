@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -12,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.DemandRole;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.rekindled.embers.api.tile.IBin;
@@ -243,7 +243,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         }
         boolean needsFluid = !recipe.getDisplayInputFluid().getFluids().isEmpty();
         if (needsFluid) {
-            FluidStack fluid = InkFluidSupport.fluid(materials.get(index));
+            FluidStack fluid = FluidTokenItem.fluid(materials.get(index));
             if (fluid.isEmpty() || base.getTank().fill(fluid.copy(), IFluidHandler.FluidAction.SIMULATE)
                     != fluid.getAmount()) return false;
         }
@@ -273,7 +273,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
             index++;
         }
         if (needsFluid) {
-            FluidStack fluid = InkFluidSupport.fluid(materials.get(index));
+            FluidStack fluid = FluidTokenItem.fluid(materials.get(index));
             int filled = base.getTank().fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
             if (filled > 0) {
                 placedFluid = fluid.copy();
@@ -350,7 +350,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         }
         if (!placedFluid.isEmpty()) {
             FluidStack drained = base.getTank().drain(placedFluid.copy(), IFluidHandler.FluidAction.EXECUTE);
-            if (!drained.isEmpty()) recovered.add(InkFluidSupport.token(drained));
+            if (!drained.isEmpty()) recovered.add(FluidTokenItem.token(drained));
         }
         return recovered;
     }

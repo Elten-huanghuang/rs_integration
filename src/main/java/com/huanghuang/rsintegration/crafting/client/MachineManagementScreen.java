@@ -24,7 +24,7 @@ import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.MachineTabHandler;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -585,7 +585,7 @@ public final class MachineManagementScreen extends Screen implements CraftingPan
         // 物品槽
         PlanUiDraw.slot(g, x + 8, y + 7, 24, 24);
         ItemStack icon = MachineTabRenderer.resolveIcon(info);
-        if (!icon.isEmpty()) InkFluidRenderer.render(g, icon, x + 12, y + 11);
+        if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, x + 12, y + 11);
 
         // 右上角解绑/收藏按钮（保留与测试热区兼容的 16×16 命中区）
         int actionX = x + tileWidth - 19;

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.graph;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
@@ -179,7 +179,7 @@ class TerminalGraphComposerTest extends BootstrapTest {
                 IntegrationResourceKey.fluid(
                         new FluidStack(Fluids.WATER, 1));
         MaterialKey token = MaterialKey.of(
-                InkFluidSupport.token(
+                FluidTokenItem.token(
                         InkFluidTestFixtures.tokenItem(),
                         new FluidStack(Fluids.WATER, 1)
                 )

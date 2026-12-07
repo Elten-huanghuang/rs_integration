@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
@@ -10,10 +11,9 @@ import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -39,8 +39,6 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.material.Fluids;
-import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
@@ -334,7 +332,7 @@ public final class RecipePreviewRenderer {
             PlanUiDraw.slot(gfx, cx - 2, cy - 2, 20, 20);
             ItemStack[] items = inputs.get(i).getItems();
             if (items.length > 0) {
-                InkFluidRenderer.render(gfx, items[0], cx, cy);
+                FluidTokenRenderer.render(gfx, items[0], cx, cy);
             }
         }
 
@@ -349,8 +347,8 @@ public final class RecipePreviewRenderer {
         int outY = gridTop + (rows * cell) / 2 - cell / 2;
         if (!output.isEmpty()) {
             PlanUiDraw.slot(gfx, outX + 2, outY + 2, 20, 20, Color.ACCENT.value());
-            InkFluidRenderer.render(gfx, output, outX + 4, outY + 4);
-            String cnt = InkFluidRenderer.quantity(output, output.getCount());
+            FluidTokenRenderer.render(gfx, output, outX + 4, outY + 4);
+            String cnt = FluidTokenRenderer.quantity(output, output.getCount());
             gfx.drawString(font, cnt, outX + cell + 2, outY + (cell - font.lineHeight) / 2,
                     Color.TEXT.value(), false);
         }
@@ -805,7 +803,7 @@ public final class RecipePreviewRenderer {
                         .orElse(ItemStack.EMPTY);
                 if (!item.isEmpty()) return item;
                 return drawable.getIngredientUnderMouse(localX, localY, ForgeTypes.FLUID_STACK)
-                        .map(InkFluidSupport::token).orElse(ItemStack.EMPTY);
+                        .map(FluidTokenItem::token).orElse(ItemStack.EMPTY);
             } finally {
                 RecipeBrowserSlowCallDiagnostics.finish("JEI", "candidate_card_draw",
                         id, drawable.getClass().getName(), started);
@@ -859,7 +857,7 @@ public final class RecipePreviewRenderer {
     private static void renderPreviewSlot(GuiGraphics graphics, Font font, ItemStack stack, int x, int y) {
         graphics.fill(x, y, x + 18, y + 18, 0xFF4C8060);
         graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF14251B);
-        InkFluidRenderer.render(graphics, stack, x + 1, y + 1);
+        FluidTokenRenderer.render(graphics, stack, x + 1, y + 1);
         if (stack.getCount() > 1) {
             String count = Integer.toString(stack.getCount());
             graphics.drawString(font, count, x + 18 - font.width(count), y + 10, 0xFFFFFFFF, true);
@@ -879,9 +877,7 @@ public final class RecipePreviewRenderer {
 
     private static List<ItemStack> previewInputs(Recipe<?> recipe) {
         if (recipe instanceof IronSpellBooksRecipe iron) {
-            List<ItemStack> inputs = new ArrayList<>(iron.inputs());
-            if (iron.isScrollRecycling()) inputs.add(InkFluidSupport.token(new FluidStack(Fluids.WATER, InkFluidSupport.BOTTLE_AMOUNT)));
-            return inputs;
+            return iron.previewInputs();
         }
         List<ItemStack> inputs = new ArrayList<>();
         for (Ingredient ingredient : recipe.getIngredients()) {

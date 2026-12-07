@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
@@ -9,7 +10,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
@@ -171,11 +171,11 @@ class ExperienceBottleTest extends BootstrapTest {
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         when(manager.getRecipes()).thenReturn(List.of());
         try (MockedStatic<FluidUtil> capabilities = mockStatic(FluidUtil.class);
-             MockedStatic<InkFluidSupport> tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
+             MockedStatic<FluidTokenItem> tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
             capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class)))
                     .thenReturn(LazyOptional.empty());
-            tokens.when(() -> InkFluidSupport.token(any(FluidStack.class)))
-                    .thenAnswer(call -> InkFluidSupport.token(tokenItem, call.getArgument(0)));
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
+                    .thenAnswer(call -> FluidTokenItem.token(tokenItem, call.getArgument(0)));
             FluidContainerCatalog.invalidate();
             List<FluidContainerRecipe> recipes = FluidContainerCatalog.allRecipes(level).stream()
                     .filter(recipe -> recipe.filledContainer().is(Items.EXPERIENCE_BOTTLE)).toList();
@@ -194,7 +194,7 @@ class ExperienceBottleTest extends BootstrapTest {
             assertNotNull(node);
             var graph = new ImmutableRecipeGraph(Map.of(node.output(), List.of(node)));
             var bottle = ImmutableRecipeGraphProjector.material(new ItemStack(Items.GLASS_BOTTLE), true);
-            var fluid = ImmutableRecipeGraphProjector.material(InkFluidSupport.token(experience(1)), true);
+            var fluid = ImmutableRecipeGraphProjector.material(FluidTokenItem.token(experience(1)), true);
             var demand = new ImmutableRecipeGraph.IngredientRef(List.of(node.output()), 3,
                     ImmutableRecipeGraph.NbtMatchMode.EXACT);
             var plan = PureRecipePlanner.resolve(graph, Map.of(bottle, 3, fluid, 420), List.of(demand), 20);

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
@@ -169,8 +170,8 @@ final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     @Override
     public long exactStoredAmount(ItemStack stack, long nativeAmount) {
         // 共振下单通过流体凭据查询可提取量，实际取料仍走网络和任务账本。
-        if (InkFluidSupport.isToken(stack)) {
-            return availableFluidAmount(InkFluidSupport.fluid(stack), nativeAmount);
+        if (FluidTokenItem.isToken(stack)) {
+            return availableFluidAmount(FluidTokenItem.fluid(stack), nativeAmount);
         }
         if (nativeAmount == Integer.MAX_VALUE && InfiniteDisk.supplies(network, stack)) return Long.MAX_VALUE;
         return UnifiedDiskAmountResolver.itemAmount(network, stack, nativeAmount);
@@ -317,20 +318,20 @@ final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     @Override
     public ItemStack extract(ItemStack template, int amount, boolean simulate) {
         requireAvailable();
-        if (InkFluidSupport.isToken(template)) return InkFluidSupport.extract(network, template, amount, simulate);
+        if (FluidTokenItem.isToken(template)) return InkFluidSupport.extract(network, template, amount, simulate);
         return network.extractItem(template, amount, simulate ? Action.SIMULATE : Action.PERFORM);
     }
 
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
         requireAvailable();
-        if (InkFluidSupport.isToken(stack)) return InkFluidSupport.insert(network, stack, simulate);
+        if (FluidTokenItem.isToken(stack)) return InkFluidSupport.insert(network, stack, simulate);
         return network.insertItem(stack, stack.getCount(), simulate ? Action.SIMULATE : Action.PERFORM);
     }
 
     @Override
     public ItemStack insertInternal(ItemStack stack, boolean simulate) {
-        if (InkFluidSupport.isToken(stack)) return InkFluidSupport.insert(network, stack, simulate);
+        if (FluidTokenItem.isToken(stack)) return InkFluidSupport.insert(network, stack, simulate);
         return network.insertItem(stack, stack.getCount(), simulate ? Action.SIMULATE : Action.PERFORM);
     }
 
@@ -371,9 +372,9 @@ final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     @Override
     public void recordInsertion(ServerPlayer player, ItemStack accepted) {
         requireAvailable();
-        if (InkFluidSupport.isToken(accepted)) {
+        if (FluidTokenItem.isToken(accepted)) {
             var tracker = network.getFluidStorageTracker();
-            if (tracker != null) tracker.changed(player, InkFluidSupport.fluid(accepted));
+            if (tracker != null) tracker.changed(player, FluidTokenItem.fluid(accepted));
             return;
         }
         var tracker = network.getItemStorageTracker();

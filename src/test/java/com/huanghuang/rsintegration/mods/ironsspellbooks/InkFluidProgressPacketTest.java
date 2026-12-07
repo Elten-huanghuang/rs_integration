@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
@@ -65,7 +66,7 @@ class InkFluidProgressPacketTest extends BootstrapTest {
     private static ItemStack ink() {
         FluidStack fluid = InkFluidTestFixtures.ink("legendary_ink", 2300);
         fluid.getOrCreateTag().putString("variant", "display-test");
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
     }
 
     private static NodeProgress node(int id, ItemStack output) {

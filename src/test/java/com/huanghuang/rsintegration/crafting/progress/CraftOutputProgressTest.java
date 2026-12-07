@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.progress;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
@@ -7,7 +8,6 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
@@ -54,8 +54,8 @@ class CraftOutputProgressTest extends BootstrapTest {
 
     @Test
     void fluidProgressUsesMillibucketsAndDoesNotIncludeAnotherFluid() {
-        ItemStack water = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
-        ItemStack lava = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.LAVA, 1));
+        ItemStack water = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
+        ItemStack lava = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.LAVA, 1));
 
         assertEquals(new CraftOutputProgress(250L, 1000L), CraftOutputProgress.fromGraph(graph(water, 1000L),
                 water, Map.of(targetPort, 250L)));

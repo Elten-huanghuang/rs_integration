@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import java.util.stream.IntStream;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -101,7 +101,7 @@ class FluidContainerExecutionTest extends BootstrapTest {
                 List.of(new ItemStack(Items.WATER_BUCKET, 2)), ExtractionLedger.external()));
         var results = delegate.outputSource().collectFinal(player).stacks();
         assertEquals(2, results.size());
-        assertEquals(2000, InkFluidSupport.fluid(results.get(0)).getAmount());
+        assertEquals(2000, FluidTokenItem.fluid(results.get(0)).getAmount());
         assertTrue(results.get(1).is(Items.BUCKET));
         assertEquals(2, results.get(1).getCount());
         assertTrue(delegate.outputSource().collectFinal(player).stacks().isEmpty());
@@ -131,7 +131,7 @@ class FluidContainerExecutionTest extends BootstrapTest {
                 drainDelegate, player, filled, ExtractionLedger.external()));
         var drained = drainDelegate.outputSource().collectFinal(player).stacks();
         assertEquals(2, drained.size());
-        assertEquals(2000, InkFluidSupport.fluid(drained.get(0)).getAmount());
+        assertEquals(2000, FluidTokenItem.fluid(drained.get(0)).getAmount());
         assertTrue(drained.get(1).is(buckets.empty()));
         assertEquals(2, drained.get(1).getCount());
         assertTrue(drainDelegate.outputSource().collectFinal(player).stacks().isEmpty());
@@ -160,8 +160,8 @@ class FluidContainerExecutionTest extends BootstrapTest {
                 drainDelegate, player, filled, ExtractionLedger.external()));
         var drained = drainDelegate.outputSource().collectFinal(player).stacks();
         assertEquals(2, drained.size());
-        assertEquals(2000, InkFluidSupport.fluid(drained.get(0)).getAmount());
-        assertEquals(((BucketItem) buckets.filled()).getFluid(), InkFluidSupport.fluid(drained.get(0)).getFluid());
+        assertEquals(2000, FluidTokenItem.fluid(drained.get(0)).getAmount());
+        assertEquals(((BucketItem) buckets.filled()).getFluid(), FluidTokenItem.fluid(drained.get(0)).getFluid());
         assertTrue(drained.get(1).is(Items.BUCKET));
         assertEquals(2, drained.get(1).getCount());
         assertTrue(drainDelegate.outputSource().collectFinal(player).stacks().isEmpty());
@@ -188,7 +188,7 @@ class FluidContainerExecutionTest extends BootstrapTest {
                         player, ExtractionLedger.external())));
         var results = delegate.outputSource().collectFinal(player).stacks();
         assertEquals(2, results.size());
-        assertEquals(1000, InkFluidSupport.fluid(results.get(0)).getAmount());
+        assertEquals(1000, FluidTokenItem.fluid(results.get(0)).getAmount());
         assertTrue(results.get(1).is(Items.BUCKET));
         assertEquals(1, results.get(1).getCount());
         assertTrue(delegate.outputSource().collectFinal(player).stacks().isEmpty());
@@ -300,7 +300,7 @@ class FluidContainerExecutionTest extends BootstrapTest {
         ledger.refundCommittedToEndpoint(null, player);
         assertEquals(2, refunded.size());
         assertTrue(refunded.get(0).is(Items.BUCKET));
-        assertEquals(600, InkFluidSupport.fluid(refunded.get(1)).getAmount());
+        assertEquals(600, FluidTokenItem.fluid(refunded.get(1)).getAmount());
     }
 
     private static ServerPlayer player() {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
@@ -12,7 +13,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -107,7 +107,7 @@ public final class CraftPlanDecisionRules {
             PlanResponse.Availability availability = entry.getValue();
             ItemStack display = entry.getKey().stack(1);
             if (availability.missingCount() == 0 || !display.hasTag()
-                    || InkFluidSupport.isToken(display)) {
+                    || FluidTokenItem.isToken(display)) {
                 continue;
             }
             if (itemCount(itemAvailable, entry.getKey().item())
@@ -234,7 +234,7 @@ public final class CraftPlanDecisionRules {
                     .collect(Collectors.toSet());
             long sameItemStock = projected.entrySet().stream()
                     .filter(entry -> itemIds.contains(entry.getKey().itemId())
-                            && !InkFluidSupport.isToken(new ItemStack(
+                            && !FluidTokenItem.isToken(new ItemStack(
                                     BuiltInRegistries.ITEM.get(entry.getKey().itemId()))))
                     .mapToLong(Map.Entry::getValue)
                     .sum();

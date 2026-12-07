@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
 import com.huanghuang.rsintegration.storage.StorageItemSubscription;
 import com.huanghuang.rsintegration.storage.StorageSession;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.server.MinecraftServer;
@@ -123,7 +123,7 @@ class AsyncCraftChainMaterialAdmissionTest extends BootstrapTest {
     void fluidNotificationsMatchExactIdentity() throws Exception {
         FluidStack required = new FluidStack(Fluids.WATER, 1);
         required.getOrCreateTag().putString("grade", "pure");
-        ItemStack token = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), required);
+        ItemStack token = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), required);
         set("initialMaterialPlan", new InitialMaterialPlan(Map.of(MaterialKey.of(token), 1000L), List.of()));
         assertFalse(acquire());
         tick.set(1);

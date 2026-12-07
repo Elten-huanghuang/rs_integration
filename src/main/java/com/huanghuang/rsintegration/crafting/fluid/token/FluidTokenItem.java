@@ -1,6 +1,7 @@
-package com.huanghuang.rsintegration.crafting.recovery;
+package com.huanghuang.rsintegration.crafting.fluid.token;
 
 import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -11,14 +12,22 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Function;
 
 /** 递归账本中的流体凭据；数量按 mB 计算，写回 RS 时还原为流体。 */
 public final class FluidTokenItem extends Item {
-    public FluidTokenItem() { super(new Properties()); }
+    private final Function<CompoundTag, ItemStack> legacyRefund;
+
+    public FluidTokenItem(Function<CompoundTag, ItemStack> legacyRefund) {
+        super(new Properties());
+        this.legacyRefund = legacyRefund;
+    }
 
     public static boolean isToken(ItemStack stack) { return stack.getItem() instanceof FluidTokenItem; }
 
@@ -40,6 +49,49 @@ public final class FluidTokenItem extends Item {
         identity.setAmount(1);
         result.setTag(identity.writeToNBT(new CompoundTag()));
         return result;
+    }
+
+    /** 将公共流体身份映射为内部账本使用的显示/传输凭证。 */
+    public static ItemStack tokenFor(
+            IntegrationResourceKey resource,
+            int amount
+    ) {
+        if (resource == null
+                || resource.kind()
+                != IntegrationResourceKey.ResourceKind.FLUID
+                || amount <= 0
+                || !ModItems.ALCHEMIST_INK_FLUID.isPresent()) {
+            return ItemStack.EMPTY;
+        }
+        var fluid = ForgeRegistries.FLUIDS.getValue(resource.id());
+        if (fluid == null || fluid == Fluids.EMPTY) {
+            return ItemStack.EMPTY;
+        }
+        FluidStack stack = new FluidStack(fluid, amount);
+        CompoundTag identity = resource.identity();
+        if (!identity.isEmpty()) stack.setTag(identity);
+        return token(stack);
+    }
+
+    /** 凭证只在内部存储边界出现，公共资源身份必须恢复成流体。 */
+    @Nullable
+    public static IntegrationResourceKey resource(ItemStack stack) {
+        FluidStack fluid = fluid(stack);
+        return fluid.isEmpty()
+                ? null
+                : IntegrationResourceKey.fluid(fluid);
+    }
+
+    /**
+     * 比较流体凭据所代表的流体身份。数量由 ItemStack 数量承载，外层 NBT 的
+     * Amount 仅用于序列化，不能参与图产物身份比较。
+     */
+    public static boolean sameIdentity(ItemStack first, ItemStack second) {
+        if (!isToken(first) || !isToken(second) || first.getItem() != second.getItem()) return false;
+        FluidStack firstFluid = fluid(first);
+        FluidStack secondFluid = fluid(second);
+        return !firstFluid.isEmpty() && !secondFluid.isEmpty()
+                && firstFluid.isFluidEqual(secondFluid);
     }
 
     @Override
@@ -65,7 +117,7 @@ public final class FluidTokenItem extends Item {
         CompoundTag fluid = held.getTag().copy();
         fluid.putInt("Amount", held.getCount());
         try {
-            ItemStack voucher = FluidRefundItem.create(fluid, null);
+            ItemStack voucher = legacyRefund.apply(fluid);
             serverPlayer.setItemInHand(hand, voucher);
             serverPlayer.displayClientMessage(
                     Component.translatable("rsi.fluid_recovery.legacy_transferred"), true);

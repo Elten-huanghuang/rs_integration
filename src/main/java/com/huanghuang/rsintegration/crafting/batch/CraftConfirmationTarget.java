@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -26,8 +26,8 @@ final class CraftConfirmationTarget {
         try {
             // 与 PlanResponsePacket 使用相同的同步投影，包括模组 getShareTag/readShareTag。
             // 完整物品比较还会检查未传给客户端的 ForgeCaps，不能用于确认网络包。
-            InkFluidSupport.writePacket(buffer, planned);
-            ItemStack displayed = InkFluidSupport.readPacket(buffer);
+            FluidTokenPacketCodec.write(buffer, planned);
+            ItemStack displayed = FluidTokenPacketCodec.read(buffer);
             return Objects.equals(nonEmptyTag(displayed), nonEmptyTag(confirmed));
         } finally {
             buffer.release();

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
@@ -19,7 +20,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotTestFixtures;
@@ -203,7 +203,7 @@ class ConsumerCraftingRuntimeTest extends BootstrapTest {
 
     @Test
     void observedInkTokensAreProjectedAsFluidOutputs() {
-        ItemStack ink = InkFluidSupport.token(
+        ItemStack ink = FluidTokenItem.token(
                 InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 250)
         );

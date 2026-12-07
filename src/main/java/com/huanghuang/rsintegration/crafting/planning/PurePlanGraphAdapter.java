@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
@@ -27,7 +28,6 @@ import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -134,7 +134,7 @@ public final class PurePlanGraphAdapter {
 
     private static ItemStack stack(MaterialRef material) {
         if (material.isFluid()) {
-            ItemStack token = InkFluidSupport.tokenFor(new IntegrationResourceKey(
+            ItemStack token = FluidTokenItem.tokenFor(new IntegrationResourceKey(
                     IntegrationResourceKey.ResourceKind.FLUID,
                     material.resourceId(), parseTag(material.nbt())), 1);
             if (token.isEmpty()) throw new IllegalArgumentException("Unavailable fluid token");
@@ -265,7 +265,7 @@ public final class PurePlanGraphAdapter {
                 ItemStack display = stack(ref);
                 MaterialKey material = MaterialKey.of(display);
                 long count = Math.multiplyExact(amount, executions);
-                IntegrationResourceKey resource = InkFluidSupport.resource(display);
+                IntegrationResourceKey resource = FluidTokenItem.resource(display);
                 if (resource == null) resource = IntegrationResourceKey.item(display);
                 OutputPortId output = new OutputPortId(node, outputs.size());
                 outputs.add(new OutputDeclaration(output, material, count,

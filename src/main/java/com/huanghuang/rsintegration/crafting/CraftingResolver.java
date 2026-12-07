@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
@@ -37,7 +38,6 @@ import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -2146,8 +2146,8 @@ public final class CraftingResolver {
         if (base == null) return "???";
         // 流体需求在 RSI 里是同一个凭据物品，真正的流体身份只写在 NBT 里；
         // 日志不带流体名时，多种流体的候选列表混在一起根本分不清哪条对应哪种流体。
-        if (InkFluidSupport.isToken(first)) {
-            FluidStack fluid = InkFluidSupport.fluid(first);
+        if (FluidTokenItem.isToken(first)) {
+            FluidStack fluid = FluidTokenItem.fluid(first);
             ResourceLocation fluidId = fluid.isEmpty()
                     ? null : ForgeRegistries.FLUIDS.getKey(fluid.getFluid());
             if (fluidId != null) base = base + "[" + fluidId + "]";

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
@@ -57,7 +57,7 @@ public final class CraftStartedPacket {
         buf.writeUUID(craftId);
         buf.writeVarInt(totalNodes);
         buf.writeBoolean(graphMode);
-        InkFluidSupport.writePacket(buf, target);
+        FluidTokenPacketCodec.write(buf, target);
         buf.writeVarLong(previewRequestId);
         StorageReferenceCodec.write(buf, network);
         // 产出数量是可选包尾，不能在其后追加其他字段。
@@ -68,7 +68,7 @@ public final class CraftStartedPacket {
         UUID id = buf.readUUID();
         int nodes = buf.readVarInt();
         boolean graph = buf.readBoolean();
-        ItemStack target = InkFluidSupport.readPacket(buf);
+        ItemStack target = FluidTokenPacketCodec.read(buf);
         long preview = buf.readVarLong();
         var network = StorageReferenceCodec.read(buf);
         return new CraftStartedPacket(id, nodes, graph, target, CraftProgressPacket.readOutputProgress(buf), preview, network);

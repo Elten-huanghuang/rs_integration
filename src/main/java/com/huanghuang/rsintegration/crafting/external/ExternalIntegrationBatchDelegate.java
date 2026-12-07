@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.external;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
@@ -72,7 +73,6 @@ import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageFluidSnapshot;
@@ -1088,7 +1088,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
 
     private void returnCollectedTaskFluids() {
         if (taskFluids == null || taskFluidOutputs.isEmpty()) return;
-        List<FluidStack> recovered = taskFluidOutputs.stream().map(InkFluidSupport::fluid).toList();
+        List<FluidStack> recovered = taskFluidOutputs.stream().map(FluidTokenItem::fluid).toList();
         taskFluidOutputs.clear();
         taskFluids.refund(recovered);
     }
@@ -1706,7 +1706,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             long remaining = output.amount();
             while (remaining > 0L) {
                 int chunk = (int) Math.min(Integer.MAX_VALUE, remaining);
-                ItemStack token = InkFluidSupport.tokenFor(output.resource(), chunk);
+                ItemStack token = FluidTokenItem.tokenFor(output.resource(), chunk);
                 if (token.isEmpty()) return "custom fluid output cannot be represented";
                 taskFluidOutputs.add(token);
                 remaining -= chunk;
@@ -2081,7 +2081,7 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
                         failReportedResource("machine did not release the declared fluid output");
                         return;
                     }
-                    taskFluidOutputs.add(InkFluidSupport.token(extracted));
+                    taskFluidOutputs.add(FluidTokenItem.token(extracted));
                     remaining -= extracted.getAmount();
                     continue;
                 }

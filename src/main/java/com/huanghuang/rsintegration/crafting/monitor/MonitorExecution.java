@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -41,7 +41,7 @@ public record MonitorExecution(ItemStack target, CraftProgressSnapshot snapshot,
         float fraction = output.known() ? (float) ((double) output.completed() / output.total())
                 : snapshot.totalNodes() > 0 ? (float) snapshot.completedNodes() / snapshot.totalNodes() : -1f;
         return new MonitorTaskView(snapshot.craftId(), title(), progress, diagnostics.kind(), fraction,
-                (g, x, y) -> { if (!target.isEmpty()) InkFluidRenderer.render(g, target, x, y); },
+                (g, x, y) -> { if (!target.isEmpty()) FluidTokenRenderer.render(g, target, x, y); },
                 (font, g, x, y) -> g.renderComponentTooltip(font, tooltip(), x, y), null);
     }
 

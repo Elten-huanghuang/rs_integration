@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.util;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -107,7 +107,7 @@ public final class PlayerUtils {
             @Nullable CraftStorageEndpoint endpoint
     ) {
         if (stack.isEmpty()) return true;
-        if (InkFluidSupport.isToken(stack)) {
+        if (FluidTokenItem.isToken(stack)) {
             CraftFluidRecovery.retainToEndpoint(player, stack, endpoint);
             return false;
         }

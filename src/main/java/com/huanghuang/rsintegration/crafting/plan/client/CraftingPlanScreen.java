@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
@@ -69,8 +70,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -1365,7 +1365,7 @@ public final class CraftingPlanScreen extends Screen {
         PlanUiDraw.slot(g, slotX, slotY, slotSize, slotSize,
                 detailsPanel.selectedNode() == treeModel.root ? Color.ACCENT.value() : 0);
         int iconPad = (slotSize - 16) / 2;
-        InkFluidRenderer.render(g, plan.targetResult(), slotX + iconPad, slotY + iconPad);
+        FluidTokenRenderer.render(g, plan.targetResult(), slotX + iconPad, slotY + iconPad);
         chrome.registerHit(targetSlotRect, () -> {
             popovers.close();
             detailsPanel.open(treeModel.root);
@@ -2806,7 +2806,7 @@ public final class CraftingPlanScreen extends Screen {
                                 ? TooltipFlag.Default.ADVANCED
                                 : TooltipFlag.Default.NORMAL));
 
-        String unit = InkFluidSupport.isToken(hoveredItemForTooltip) ? " mB" : "";
+        String unit = FluidTokenItem.isToken(hoveredItemForTooltip) ? " mB" : "";
         PlanResponse.Availability availability = plan.availability(hoveredItemForTooltip);
         if (hoveredTooltipIsRoot) {
             lines.add(Component.translatable("rsi.plan.tooltip.target_summary",

@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.emi;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.util.UIRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraftforge.fluids.FluidStack;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiRecipe;
@@ -79,8 +79,8 @@ public final class EmiClientBridge {
     }
 
     static EmiStack browserIngredient(ItemStack stack) {
-        if (!InkFluidSupport.isToken(stack)) return EmiStack.of(stack.copyWithCount(1));
-        FluidStack fluid = InkFluidSupport.fluid(stack);
+        if (!FluidTokenItem.isToken(stack)) return EmiStack.of(stack.copyWithCount(1));
+        FluidStack fluid = FluidTokenItem.fluid(stack);
         return fluid.isEmpty() ? EmiStack.EMPTY : EmiStack.of(fluid.getFluid(), fluid.getTag(), fluid.getAmount());
     }
 

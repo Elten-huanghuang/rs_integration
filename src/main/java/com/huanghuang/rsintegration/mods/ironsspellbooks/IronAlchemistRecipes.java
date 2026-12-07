@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.item.InkItem;
@@ -28,7 +29,7 @@ final class IronAlchemistRecipes {
             if (fluid.isEmpty()) return;
             ResourceLocation inkId = ForgeRegistries.ITEMS.getKey(ink);
             ResourceLocation id = new ResourceLocation("rs_integration", "irons_spellbooks/bottle/" + inkId.getPath());
-            recipes.put(id, IronSpellBooksRecipe.bottleRecipe(id, InkFluidSupport.token(fluid), new ItemStack(ink)));
+            recipes.put(id, IronSpellBooksRecipe.bottleRecipe(id, FluidTokenItem.token(fluid), new ItemStack(ink)));
         });
     }
 
@@ -51,7 +52,7 @@ final class IronAlchemistRecipes {
                             ResourceLocation id = new ResourceLocation("rs_integration", "irons_spellbooks/recycle/"
                                     + spellId.getNamespace() + "/" + spellId.getPath() + "/" + scrollLevel);
                             recipes.put(id, new IronSpellBooksRecipe(id, IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON,
-                                    List.of(scroll), InkFluidSupport.token(fluid), spell.getSpellId()));
+                                    List.of(scroll), FluidTokenItem.token(fluid), spell.getSpellId()));
                             return null;
                         });
                     });

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.feature.experience.ExperienceBottleSupport;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +22,7 @@ public final class AlchemistBottleSupport {
         if (server == null) return ItemStack.EMPTY;
         for (IronSpellBooksRecipe recipe : IronAlchemistRecipeCatalog.allRecipes(server.overworld())) {
             if (!recipe.isBottling()) continue;
-            FluidStack required = InkFluidSupport.fluid(recipe.inputs().get(0));
+            FluidStack required = FluidTokenItem.fluid(recipe.inputs().get(0));
             if (required.getAmount() == InkFluidSupport.BOTTLE_AMOUNT && required.isFluidEqual(fluid))
                 return recipe.getResultItem(RegistryAccess.EMPTY);
         }

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -82,7 +83,7 @@ public final class IronAlchemistRecipeCatalog {
                     buildGeneration = generation;
                     steps = new CatalogBuildSteps();
                     recipes = new LinkedHashMap<>();
-                    scheduleDiscovery(steps, recipes, manager.getRecipes(), InkFluidSupport::token);
+                    scheduleDiscovery(steps, recipes, manager.getRecipes(), FluidTokenItem::token);
                 }
                 if (!steps.advance(() -> buildGeneration != generation || budgetExpired.getAsBoolean())
                         || buildGeneration != generation) return false;
@@ -213,15 +214,15 @@ public final class IronAlchemistRecipeCatalog {
             List<ItemStack> materials = recipe.inputs();
             // 原生 JEI 用一瓶展示普通药水酿造，RS 实际按整锅执行。
             boolean singleBottlePreview = recipe.isPotionBrewing() && fluid.getAmount() == InkFluidSupport.BOTTLE_AMOUNT;
-            if (!matchesBrewFluid(InkFluidSupport.fluid(materials.get(0)), fluid, singleBottlePreview)) continue;
+            if (!matchesBrewFluid(FluidTokenItem.fluid(materials.get(0)), fluid, singleBottlePreview)) continue;
             if (displayed != null && !displayed.isEmpty()) {
                 if (!input.test(displayed) || !recipe.inputIngredients().get(1).test(displayed)) continue;
             } else if (List.of(input.getItems()).stream().noneMatch(recipe.inputIngredients().get(1)::test)) continue;
             List<ItemStack> expected = new ArrayList<>();
             expected.add(recipe.getResultItem(RegistryAccess.EMPTY));
             expected.addAll(recipe.secondaryOutputs());
-            List<FluidStack> fluids = expected.stream().filter(InkFluidSupport::isToken).map(InkFluidSupport::fluid).toList();
-            List<ItemStack> items = expected.stream().filter(stack -> !InkFluidSupport.isToken(stack)).toList();
+            List<FluidStack> fluids = expected.stream().filter(FluidTokenItem::isToken).map(FluidTokenItem::fluid).toList();
+            List<ItemStack> items = expected.stream().filter(stack -> !FluidTokenItem.isToken(stack)).toList();
             if (fluids.size() != outputs.size() || items.size() != (extra.isEmpty() ? 0 : 1)) continue;
             boolean same = true;
             for (int i = 0; i < fluids.size(); i++) {

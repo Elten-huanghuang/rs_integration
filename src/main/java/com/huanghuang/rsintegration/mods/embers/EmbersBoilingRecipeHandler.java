@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.rekindled.embers.recipe.BoilingRecipe;
@@ -23,7 +23,7 @@ public final class EmbersBoilingRecipeHandler implements ModRecipeHandler {
                 || blockKey.endsWith(".mini_boiler"));
     }
     @Override public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
-        return InkFluidSupport.token(((IBoilingRecipe) recipe).getDisplayOutput());
+        return FluidTokenItem.token(((IBoilingRecipe) recipe).getDisplayOutput());
     }
     @Override public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         IngredientSpec input = EmbersFluidIngredients.spec(((IBoilingRecipe) recipe).getDisplayInput());

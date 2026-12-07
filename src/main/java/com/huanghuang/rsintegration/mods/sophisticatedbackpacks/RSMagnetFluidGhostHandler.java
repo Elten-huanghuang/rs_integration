@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.inventory.Slot;
@@ -21,7 +21,7 @@ public final class RSMagnetFluidGhostHandler {
         List<IGhostIngredientHandler.Target<I>> targets = new ArrayList<>();
         var open = screen.getMenu().getOpenContainer().orElse(null);
         if (fluid.isEmpty() || !(open instanceof RSMagnetUpgradeContainer)) return targets;
-        ItemStack ghost = InkFluidSupport.token(fluid).copyWithCount(1);
+        ItemStack ghost = FluidTokenItem.token(fluid).copyWithCount(1);
         for (Slot slot : open.getSlots()) {
             if (!(slot instanceof IFilterSlot) || !slot.isActive() || !slot.mayPlace(ghost)) continue;
             targets.add(new IGhostIngredientHandler.Target<>() {

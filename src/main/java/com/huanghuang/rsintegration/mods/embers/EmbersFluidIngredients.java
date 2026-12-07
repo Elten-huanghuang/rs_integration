@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.embers;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.rekindled.embers.recipe.FluidIngredient;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -26,7 +26,7 @@ public final class EmbersFluidIngredients {
                 || fluid.getAmount() != amount)) return null;
         List<Ingredient> choices = new ArrayList<>();
         for (FluidStack fluid : fluids) {
-            ItemStack token = InkFluidSupport.token(fluid);
+            ItemStack token = FluidTokenItem.token(fluid);
             if (!token.isEmpty()) choices.add(StrictNBTIngredient.of(token.copyWithCount(1)));
         }
         if (choices.isEmpty()) return null;

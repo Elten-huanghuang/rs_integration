@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTiming;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
@@ -68,7 +68,7 @@ public final class CraftProgressDeltaPacket {
             buf.writeVarInt(node.state().ordinal());
             buf.writeUtf(node.recipeId(), 256);
             buf.writeUtf(node.modTypeId(), 128);
-            InkFluidSupport.writePacket(buf, node.displayOutput());
+            FluidTokenPacketCodec.write(buf, node.displayOutput());
             buf.writeVarInt(node.completedOperations());
             buf.writeVarInt(node.totalOperations());
             buf.writeVarInt(node.runningOperations());
@@ -100,7 +100,7 @@ public final class CraftProgressDeltaPacket {
             var state = CraftProgressSnapshot.NodeState.fromOrdinal(buf.readVarInt());
             String recipe = buf.readUtf(256);
             String mod = buf.readUtf(128);
-            var output = InkFluidSupport.readPacket(buf);
+            var output = FluidTokenPacketCodec.read(buf);
             int completedOps = nonNegative(buf, "completedOperations");
             int totalOps = nonNegative(buf, "totalOperations");
             int runningOps = nonNegative(buf, "runningOperations");

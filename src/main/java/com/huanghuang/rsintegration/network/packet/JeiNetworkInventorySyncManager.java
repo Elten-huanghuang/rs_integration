@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.network.packet;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import net.minecraftforge.fluids.FluidStack;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
@@ -164,7 +164,7 @@ public final class JeiNetworkInventorySyncManager {
 
                 @Override
                 public void onFluidChanged(FluidStack stack, long amount) {
-                    if (ModItems.ALCHEMIST_INK_FLUID.isPresent()) onChanged(InkFluidSupport.token(stack), amount);
+                    if (ModItems.ALCHEMIST_INK_FLUID.isPresent()) onChanged(FluidTokenItem.token(stack), amount);
                 }
 
                 @Override

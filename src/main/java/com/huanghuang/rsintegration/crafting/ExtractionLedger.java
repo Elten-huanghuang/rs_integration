@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
@@ -27,7 +28,6 @@ import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -1275,7 +1275,7 @@ public final class ExtractionLedger implements AutoCloseable {
             refundLeftoverToPlayerOrStorage(s, player, destination);
             return;
         }
-        if (InkFluidSupport.isToken(s)) {
+        if (FluidTokenItem.isToken(s)) {
             ItemStack leftover = destination == null ? s : refundRemainder(
                     CraftStorageEndpoint.insertInternal(destination, player, s, false), rec.entryId, s);
             if (!leftover.isEmpty()) {
@@ -2369,7 +2369,7 @@ public final class ExtractionLedger implements AutoCloseable {
             refundLeftoverToPlayerOrStorage(refund, player, destination);
             return;
         }
-        if (InkFluidSupport.isToken(refund)) {
+        if (FluidTokenItem.isToken(refund)) {
             ItemStack leftover = refund;
             if (destination != null) {
                 StorageOperationResult result = player != null
@@ -2422,7 +2422,7 @@ public final class ExtractionLedger implements AutoCloseable {
     private void refundLeftoverToPlayerOrStorage(ItemStack stack, @Nullable ServerPlayer player,
                                                  @Nullable CraftStorageEndpoint endpoint) {
         if (stack.isEmpty()) return;
-        if (InkFluidSupport.isToken(stack)) {
+        if (FluidTokenItem.isToken(stack)) {
             MinecraftServer server = player != null ? player.server : refundServer;
             UUID owner = player != null ? player.getUUID() : refundOwner;
             if (server == null || owner == null) {

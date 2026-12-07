@@ -2,8 +2,7 @@ package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
@@ -243,7 +242,7 @@ class MaterialMatcherTest extends BootstrapTest {
     @Test
     void fluidTokenIdentityIgnoresSerializedAmountMetadata() {
         FluidTokenItem tokenItem = InkFluidTestFixtures.tokenItem();
-        ItemStack declared = InkFluidSupport.token(tokenItem,
+        ItemStack declared = FluidTokenItem.token(tokenItem,
                 new FluidStack(Fluids.WATER, 1000));
         ItemStack actual = declared.copy();
         actual.getOrCreateTag().putInt("Amount", 1000);
@@ -251,7 +250,7 @@ class MaterialMatcherTest extends BootstrapTest {
         assertTrue(MaterialMatcher.matchesExact(MaterialKey.of(declared), actual));
         assertTrue(MaterialMatcher.sameRuntimeFragment(declared, actual));
 
-        ItemStack otherFluid = InkFluidSupport.token(tokenItem,
+        ItemStack otherFluid = FluidTokenItem.token(tokenItem,
                 new FluidStack(Fluids.LAVA, 1000));
         assertFalse(MaterialMatcher.matchesExact(MaterialKey.of(declared), otherFluid));
     }

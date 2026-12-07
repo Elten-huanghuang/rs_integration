@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
@@ -20,7 +21,6 @@ import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.Diagnostics;
@@ -202,7 +202,7 @@ class CraftingConsolidatedTest3 {
     class InitialMaterialPlanTest extends BootstrapTest {
         @Test
         void fluidAdmissionCountsNetExternalAmountNotUpstreamProduction() {
-            MaterialKey water = MaterialKey.of(InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+            MaterialKey water = MaterialKey.of(FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                     new FluidStack(Fluids.WATER, 1)));
             CraftPlanGraph graph = mock(CraftPlanGraph.class);
             when(graph.nodes()).thenReturn(List.of());

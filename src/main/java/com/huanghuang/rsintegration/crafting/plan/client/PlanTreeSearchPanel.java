@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.plan.client;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -115,8 +115,8 @@ final class PlanTreeSearchPanel {
                         index == selected || hover ? Color.ACTIVE_BORDER.value() : Color.BORDER.value(),
                         index == selected ? Color.ACCENT.value() : 0);
                 PlanUiDraw.slot(g, hit.x() + 5, hit.y() + (hit.height() - 20) / 2, 20, 20);
-                InkFluidRenderer.render(g, entry.node().displayStack, hit.x() + 7, hit.y() + (hit.height() - 16) / 2);
-                String amount = InkFluidRenderer.compactQuantity(entry.node().displayStack, entry.node().displayAmount());
+                FluidTokenRenderer.render(g, entry.node().displayStack, hit.x() + 7, hit.y() + (hit.height() - 16) / 2);
+                String amount = FluidTokenRenderer.compactQuantity(entry.node().displayStack, entry.node().displayAmount());
                 int amountWidth = Math.min(width / 3, font.width(amount));
                 int textX = hit.x() + 30;
                 chrome.label(g, entry.name(), textX, hit.y() + 5, hit.right() - textX - amountWidth - 10, Color.TEXT);

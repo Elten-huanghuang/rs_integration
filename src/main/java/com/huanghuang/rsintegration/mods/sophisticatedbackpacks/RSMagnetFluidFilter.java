@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
@@ -14,13 +14,13 @@ final class RSMagnetFluidFilter {
 
     static boolean matches(ContentsFilterLogic filter, FluidStack fluid) {
         if (filter.getFilterType() == ContentsFilterType.STORAGE) {
-            return filter.matchesFilter(InkFluidSupport.token(fluid).copyWithCount(1));
+            return filter.matchesFilter(FluidTokenItem.token(fluid).copyWithCount(1));
         }
         var slots = filter.getFilterHandler();
         boolean found = false;
         for (int slot = 0; slot < slots.getSlots(); slot++) {
             ItemStack entry = slots.getStackInSlot(slot);
-            FluidStack listed = InkFluidSupport.isToken(entry) ? InkFluidSupport.fluid(entry)
+            FluidStack listed = FluidTokenItem.isToken(entry) ? FluidTokenItem.fluid(entry)
                     : FluidUtil.getFluidContained(entry).orElse(FluidStack.EMPTY);
             // 凭据共用物品 ID，必须按流体身份比较，且忽略拖入时的液体数量。
             if (!listed.isEmpty() && listed.getFluid() == fluid.getFluid()

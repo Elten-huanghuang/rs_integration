@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.CraftLogContext;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.*;
 
 class FluidContainerFlatExecutorTest extends BootstrapTest {
     private MockedStatic<FluidUtil> fluidUtil;
-    private MockedStatic<InkFluidSupport> tokens;
+    private MockedStatic<FluidTokenItem> tokens;
     private MockedStatic<HistoryStagesCompat> stages;
     private ServerLevel level;
     private List<FluidContainerRecipe> recipes;
@@ -61,9 +61,9 @@ class FluidContainerFlatExecutorTest extends BootstrapTest {
             return stack.is(Items.BUCKET) || stack.is(Items.WATER_BUCKET) || stack.is(Items.LAVA_BUCKET)
                     ? LazyOptional.of(() -> new FluidBucketWrapper(stack)) : LazyOptional.empty();
         });
-        tokens = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS);
-        tokens.when(() -> InkFluidSupport.token(any(FluidStack.class))).thenAnswer(call ->
-                InkFluidSupport.token(tokenItem, call.getArgument(0)));
+        tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
+        tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
+                FluidTokenItem.token(tokenItem, call.getArgument(0)));
         level = mock(ServerLevel.class);
         RecipeManager manager = mock(RecipeManager.class);
         when(level.getRecipeManager()).thenReturn(manager);
@@ -81,8 +81,8 @@ class FluidContainerFlatExecutorTest extends BootstrapTest {
     @Test void fillsFromSplitLiquidInventoryWithSyntheticRecipeLookup() {
         FluidContainerRecipe recipe = waterRecipe(true);
         List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.BUCKET, 2),
-                InkFluidSupport.token(new FluidStack(Fluids.WATER, 600)),
-                InkFluidSupport.token(new FluidStack(Fluids.WATER, 1400))));
+                FluidTokenItem.token(new FluidStack(Fluids.WATER, 600)),
+                FluidTokenItem.token(new FluidStack(Fluids.WATER, 1400))));
         assertTrue(execute(recipe, 2, inventory));
         assertEquals(1, inventory.size());
         assertTrue(inventory.get(0).is(Items.WATER_BUCKET));
@@ -92,14 +92,14 @@ class FluidContainerFlatExecutorTest extends BootstrapTest {
     @Test void drainingReturnsOnlyOneBucketPerInputWithoutCraftingRemainderDuplication() {
         List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.WATER_BUCKET, 2)));
         assertTrue(execute(waterRecipe(false), 2, inventory));
-        assertEquals(2000, inventory.stream().mapToInt(stack -> InkFluidSupport.fluid(stack).getAmount()).sum());
+        assertEquals(2000, inventory.stream().mapToInt(stack -> FluidTokenItem.fluid(stack).getAmount()).sum());
         assertEquals(2, inventory.stream().filter(stack -> stack.is(Items.BUCKET)).mapToInt(ItemStack::getCount).sum());
         assertEquals(2, inventory.size());
     }
 
     @Test void cannotFillWithInsufficientLiquid() {
         List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.BUCKET),
-                InkFluidSupport.token(new FluidStack(Fluids.WATER, 999))));
+                FluidTokenItem.token(new FluidStack(Fluids.WATER, 999))));
         assertFalse(execute(waterRecipe(true), 1, inventory));
         assertTrue(inventory.stream().noneMatch(stack -> stack.is(Items.WATER_BUCKET)));
     }

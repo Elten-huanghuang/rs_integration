@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
 import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
@@ -13,8 +14,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rec
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -1002,7 +1002,7 @@ public final class PlanDetailsPanel {
                     int sy = curY + 4 + (i / cols) * slotStep;
                     PlanUiDraw.slot(g, sx, sy, 22, 22);
                     ItemStack stack = entry.getKey().stack(1);
-                    InkFluidRenderer.render(g, stack, sx + 3, sy + 3);
+                    FluidTokenRenderer.render(g, stack, sx + 3, sy + 3);
                     String qty = "×" + PlanRenderEngine.formatCompact(entry.getValue());
                     g.pose().pushPose();
                     g.pose().translate(0, 0, 200);
@@ -1204,7 +1204,7 @@ public final class PlanDetailsPanel {
             PlanUiDraw.slot(g, innerX + 5, curY + 5, 22, 22);
             ItemStack showStack = node.lockedMaterial != null && !node.lockedMaterial.isEmpty()
                     ? node.lockedMaterial : node.displayStack;
-            InkFluidRenderer.render(g, showStack, innerX + 8, curY + 8);
+            FluidTokenRenderer.render(g, showStack, innerX + 8, curY + 8);
             chrome.label(g, showStack.getHoverName().getString(), innerX + 31, curY + 7, innerW - 35, Color.TEXT);
 
             String statLine;
@@ -1284,7 +1284,7 @@ public final class PlanDetailsPanel {
                                         : (entry.hasAlt() ? Color.WARNING_BORDER.value() : Color.BORDER.value()),
                                 entry.hasAlt() ? Color.WARNING.value() : Color.ACCENT.value());
                         PlanUiDraw.slot(g, innerX + 5, curY + 4, 20, 20);
-                        InkFluidRenderer.render(g, entry.stepNode().displayStack, innerX + 7, curY + 6);
+                        FluidTokenRenderer.render(g, entry.stepNode().displayStack, innerX + 7, curY + 6);
                         String cta = Component.translatable(entry.hasAlt()
                                 ? "rsi.plan.workspace.go_switch_route" : "rsi.plan.workspace.inspect_step").getString();
                         int ctaW = font.width(cta) + 6;
@@ -1460,9 +1460,9 @@ public final class PlanDetailsPanel {
                     : role == DemandRole.DURABILITY ? Color.WARNING_BORDER.value() : 0;
             PlanUiDraw.slot(g, sx, sy, slot, slot, rim);
             if (!stack.isEmpty()) {
-                InkFluidRenderer.render(g, stack, sx + 2, sy + 2);
-                if (stack.getCount() > 1 || InkFluidSupport.isToken(stack)) {
-                    String qty = InkFluidRenderer.compactQuantity(stack, stack.getCount());
+                FluidTokenRenderer.render(g, stack, sx + 2, sy + 2);
+                if (stack.getCount() > 1 || FluidTokenItem.isToken(stack)) {
+                    String qty = FluidTokenRenderer.compactQuantity(stack, stack.getCount());
                     g.pose().pushPose();
                     g.pose().translate(0, 0, 200);
                     g.drawString(font, qty, sx + slot - 1 - font.width(qty), sy + slot - 9, 0xFFFFFFFF, true);
@@ -1478,7 +1478,7 @@ public final class PlanDetailsPanel {
                         case DURABILITY -> "rsi.plan.workspace.role_durability";
                         default -> "rsi.plan.workspace.role_consumed";
                     };
-                    tip.add(Component.translatable(roleKey, InkFluidRenderer.compactQuantity(stack, stack.getCount()))
+                    tip.add(Component.translatable(roleKey, FluidTokenRenderer.compactQuantity(stack, stack.getCount()))
                             .withStyle(role == DemandRole.CONSUMED ? ChatFormatting.GRAY : ChatFormatting.AQUA));
                     hoverTips.add(new HoverTip(hit, tip, null));
                 }
@@ -1503,7 +1503,7 @@ public final class PlanDetailsPanel {
         PlanUiDraw.slot(g, outX, outY, outSlotSize, outSlotSize, Color.ACCENT.value());
         ItemStack output = step.output().isEmpty() ? stepNode.displayStack : step.output();
         if (!output.isEmpty()) {
-            InkFluidRenderer.render(g, output, outX + 4, outY + 4);
+            FluidTokenRenderer.render(g, output, outX + 4, outY + 4);
             if (output.getCount() > 1) {
                 String outQty = PlanRenderEngine.formatCompact(output.getCount());
                 g.pose().pushPose();
@@ -1516,7 +1516,7 @@ public final class PlanDetailsPanel {
                         Math.min(outY + outSlotSize, clipBottom) - Math.max(outY, clipTop));
                 List<Component> outTip = new ArrayList<>(Screen.getTooltipFromItem(Minecraft.getInstance(), output));
                 outTip.add(Component.translatable("rsi.plan.workspace.role_output",
-                        InkFluidRenderer.compactQuantity(output, Math.max(1, output.getCount())))
+                        FluidTokenRenderer.compactQuantity(output, Math.max(1, output.getCount())))
                         .withStyle(ChatFormatting.AQUA));
                 hoverTips.add(new HoverTip(hit, outTip, null));
             }
@@ -1640,7 +1640,7 @@ public final class PlanDetailsPanel {
                         int tx = innerX + 5;
                         if (!row.stack().isEmpty()) {
                             PlanUiDraw.slot(g, innerX + 4, ry + 4, 20, 20);
-                            InkFluidRenderer.render(g, row.stack(), innerX + 6, ry + 6);
+                            FluidTokenRenderer.render(g, row.stack(), innerX + 6, ry + 6);
                             tx = innerX + 28;
                         }
                         chrome.label(g, row.title(), tx, ry + 4, innerW - 8 - (tx - innerX), row.color());
@@ -1890,7 +1890,7 @@ public final class PlanDetailsPanel {
 
     private static String plainQty(ItemStack stack, long amount) {
         String num = PlanRenderEngine.formatCompact(amount);
-        return InkFluidSupport.isToken(stack) ? num + " mB" : num;
+        return FluidTokenItem.isToken(stack) ? num + " mB" : num;
     }
 
     private static Component text(String key, Object... args) {

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.rekindled.embers.api.upgrades.UpgradeUtil;
 import com.rekindled.embers.blockentity.MixerCentrifugeBottomBlockEntity;
 import com.rekindled.embers.blockentity.MixerCentrifugeTopBlockEntity;
@@ -53,13 +53,13 @@ public final class EmbersMixerBatchDelegate extends EmbersFluidBatchDelegate {
         IFluidHandler[] tanks = bottom.getTanks();
         if (materials.size() > tanks.length) return false;
         for (int i = 0; i < materials.size(); i++) {
-            FluidStack fluid = InkFluidSupport.fluid(materials.get(i));
+            FluidStack fluid = FluidTokenItem.fluid(materials.get(i));
             if (fluid.isEmpty() || tanks[i].fill(fluid.copy(), IFluidHandler.FluidAction.SIMULATE)
                     != fluid.getAmount()) return false;
         }
         placedFluids.clear();
         for (int i = 0; i < materials.size(); i++) {
-            FluidStack fluid = InkFluidSupport.fluid(materials.get(i));
+            FluidStack fluid = FluidTokenItem.fluid(materials.get(i));
             int filled = tanks[i].fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
             if (filled > 0) {
                 FluidStack placed = fluid.copy();
@@ -80,7 +80,7 @@ public final class EmbersMixerBatchDelegate extends EmbersFluidBatchDelegate {
         IFluidHandler[] tanks = bottom.getTanks();
         for (int i = 0; i < placedFluids.size(); i++) {
             FluidStack drained = tanks[i].drain(placedFluids.get(i), IFluidHandler.FluidAction.EXECUTE);
-            if (!drained.isEmpty()) recovered.add(InkFluidSupport.token(drained));
+            if (!drained.isEmpty()) recovered.add(FluidTokenItem.token(drained));
         }
         return recovered;
     }

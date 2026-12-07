@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.IngredientSpec;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler.MachineInput;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -65,13 +65,13 @@ public class WRAlchemyBatchDelegateTest extends BootstrapTest {
         harness.boiler.tank.setFluid(new FluidStack(Fluids.WATER, 1000));
         harness.machine.itemHandler.setStackInSlot(3, new ItemStack(Items.GLASS_BOTTLE));
 
-        try (MockedStatic<InkFluidSupport> support = mockStatic(InkFluidSupport.class, CALLS_REAL_METHODS)) {
-            support.when(() -> InkFluidSupport.token(any(FluidStack.class))).thenAnswer(call -> token(call.getArgument(0)));
+        try (MockedStatic<FluidTokenItem> support = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            support.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call -> token(call.getArgument(0)));
             List<ItemStack> collected = harness.delegate.outputSource().collectFinal(mock(ServerPlayer.class)).stacks();
             assertEquals(3, collected.size());
             assertEquals(2, collected.get(0).getCount());
             assertTrue(collected.get(0).is(Items.DIAMOND));
-            assertTrue(new FluidStack(Fluids.WATER, 1000).isFluidStackIdentical(InkFluidSupport.fluid(collected.get(1))));
+            assertTrue(new FluidStack(Fluids.WATER, 1000).isFluidStackIdentical(FluidTokenItem.fluid(collected.get(1))));
             assertTrue(collected.get(2).is(Items.GLASS_BOTTLE));
             assertTrue(harness.machine.itemOutputHandler.getStackInSlot(0).isEmpty());
             assertTrue(harness.boiler.tank.isEmpty());
@@ -130,7 +130,7 @@ public class WRAlchemyBatchDelegateTest extends BootstrapTest {
         List<ItemStack> recovered = harness.delegate.failureRecoveredInputs();
         assertEquals(2, recovered.size());
         assertEquals(2, recovered.get(0).getCount());
-        assertTrue(water.isFluidStackIdentical(InkFluidSupport.fluid(recovered.get(1))));
+        assertTrue(water.isFluidStackIdentical(FluidTokenItem.fluid(recovered.get(1))));
         assertTrue(harness.machine.itemHandler.getStackInSlot(0).isEmpty());
         assertTrue(harness.machine.getTank(0).isEmpty());
         assertTrue(harness.machine.itemHandler.getStackInSlot(1).is(Items.GOLD_INGOT));
@@ -153,7 +153,7 @@ public class WRAlchemyBatchDelegateTest extends BootstrapTest {
         assertTrue(harness.machine.getTank(1).isEmpty());
         assertFalse(harness.machine.startCraft);
         assertEquals(1, harness.delegate.failureRecoveredInputs().size());
-        assertEquals(Fluids.LAVA, InkFluidSupport.fluid(harness.delegate.failureRecoveredInputs().get(0)).getFluid());
+        assertEquals(Fluids.LAVA, FluidTokenItem.fluid(harness.delegate.failureRecoveredInputs().get(0)).getFluid());
     }
 
     @ParameterizedTest
@@ -195,10 +195,10 @@ public class WRAlchemyBatchDelegateTest extends BootstrapTest {
         List<ItemStack> recovered = harness.delegate.failureRecoveredInputs();
         assertEquals(1, recovered.stream().filter(stack -> stack.is(Items.IRON_INGOT))
                 .mapToInt(ItemStack::getCount).sum());
-        assertEquals(500, recovered.stream().filter(InkFluidSupport::isToken)
+        assertEquals(500, recovered.stream().filter(FluidTokenItem::isToken)
                 .mapToInt(ItemStack::getCount).sum());
-        assertTrue(recovered.stream().filter(InkFluidSupport::isToken)
-                .allMatch(stack -> InkFluidSupport.fluid(stack).getFluid() == Fluids.LAVA));
+        assertTrue(recovered.stream().filter(FluidTokenItem::isToken)
+                .allMatch(stack -> FluidTokenItem.fluid(stack).getFluid() == Fluids.LAVA));
         assertTrue(harness.machine.itemHandler.getStackInSlot(0).isEmpty());
         assertTrue(harness.machine.getTank(0).isEmpty());
         assertTrue(harness.machine.getTank(1).isEmpty());
@@ -241,7 +241,7 @@ public class WRAlchemyBatchDelegateTest extends BootstrapTest {
     }
 
     private static ItemStack token(FluidStack fluid) {
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
     }
 
     private record Harness(WRAlchemyBatchDelegate delegate, TestMachine machine, TestBoiler boiler) {}

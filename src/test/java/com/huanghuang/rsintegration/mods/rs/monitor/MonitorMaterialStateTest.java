@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsResponse;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
@@ -68,7 +68,7 @@ class MonitorMaterialStateTest extends BootstrapTest {
     @Test void materialPacketKeepsNbtFluidIdentityLongQuantitiesAndUncertainty() {
         var tagged = new ItemStack(Items.DIAMOND);
         tagged.getOrCreateTag().putString("variant", "charged");
-        var fluid = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
+        var fluid = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), new FluidStack(Fluids.WATER, 1));
         var rows = List.of(row(tagged, Long.MAX_VALUE), row(fluid, 9_000_000_000L));
         var packet = new RsMonitorMaterialsPacket(4, UUID.randomUUID(), UUID.randomUUID(), 7, 6, true, rows, List.of(), false);
         var buffer = new FriendlyByteBuf(Unpooled.buffer());

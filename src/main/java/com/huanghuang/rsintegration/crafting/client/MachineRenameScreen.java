@@ -9,7 +9,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.machine.client.MachineDisplayNameResolver;
 import com.huanghuang.rsintegration.machine.client.MachineTabRenderer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.network.binding.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
@@ -134,7 +134,7 @@ final class MachineRenameScreen extends Screen {
         // 机器身份摘要卡
         PlanUiDraw.slot(g, panelX + 12, panelY + 42, 24, 24);
         ItemStack icon = MachineTabRenderer.resolveIcon(machine);
-        if (!icon.isEmpty()) InkFluidRenderer.render(g, icon, panelX + 16, panelY + 46);
+        if (!icon.isEmpty()) FluidTokenRenderer.render(g, icon, panelX + 16, panelY + 46);
         String original = MachineDisplayNameResolver.defaultDisplayName(machine).getString();
         String location = SharedText.DETAIL_PAIR.text(MachineManagementScreen.dimensionLabel(machine.dim()),
                 machine.pos().toShortString()).getString();

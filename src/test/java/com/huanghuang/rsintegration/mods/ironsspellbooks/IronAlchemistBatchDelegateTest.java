@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
-import com.huanghuang.rsintegration.crafting.recovery.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -82,7 +82,7 @@ class IronAlchemistBatchDelegateTest extends BootstrapTest {
     private void assertBlockedCollection(int remainder) {
         FluidTank tank = new FluidTank(1000);
         tank.fill(new FluidStack(Fluids.WATER, 750), IFluidHandler.FluidAction.EXECUTE);
-        ItemStack output = InkFluidSupport.token(TOKEN, new FluidStack(Fluids.WATER, 250));
+        ItemStack output = FluidTokenItem.token(TOKEN, new FluidStack(Fluids.WATER, 250));
         assertTrue(IronAlchemistBatchDelegate.collectFluid(tank, endpoint(output, remainder),
                 mock(ServerPlayer.class), output).isEmpty());
         assertEquals(750, tank.getFluidAmount());
@@ -92,17 +92,17 @@ class IronAlchemistBatchDelegateTest extends BootstrapTest {
     void collectsOnlyThisOperations250MbAndCanReturnItAsNativeFluid() {
         FluidTank tank = new FluidTank(1000);
         tank.fill(new FluidStack(Fluids.WATER, 750), IFluidHandler.FluidAction.EXECUTE);
-        ItemStack output = InkFluidSupport.token(TOKEN, new FluidStack(Fluids.WATER, 250));
+        ItemStack output = FluidTokenItem.token(TOKEN, new FluidStack(Fluids.WATER, 250));
         ItemStack collected = IronAlchemistBatchDelegate.collectFluid(tank, endpoint(output, 0),
                 mock(ServerPlayer.class), output);
         assertEquals(250, collected.getCount());
         assertEquals(500, tank.getFluidAmount());
-        assertEquals(250, InkFluidSupport.fluid(collected).getAmount());
+        assertEquals(250, FluidTokenItem.fluid(collected).getAmount());
     }
 
     @Test
     void missingMachineOrInsufficientInkDoesNotPublishOutput() {
-        ItemStack output = InkFluidSupport.token(TOKEN, new FluidStack(Fluids.WATER, 250));
+        ItemStack output = FluidTokenItem.token(TOKEN, new FluidStack(Fluids.WATER, 250));
         CraftStorageEndpoint endpoint = endpoint(output, 0);
         ServerPlayer player = mock(ServerPlayer.class);
         assertTrue(IronAlchemistBatchDelegate.collectFluid(null, endpoint, player, output).isEmpty());
@@ -114,7 +114,7 @@ class IronAlchemistBatchDelegateTest extends BootstrapTest {
 
     @Test
     void partialPhysicalDrainIsRestoredInsteadOfPublishingAPartialProduct() {
-        ItemStack output = InkFluidSupport.token(TOKEN, new FluidStack(Fluids.WATER, 250));
+        ItemStack output = FluidTokenItem.token(TOKEN, new FluidStack(Fluids.WATER, 250));
         FluidTank tank = spy(new FluidTank(1000));
         tank.fill(new FluidStack(Fluids.WATER, 750), IFluidHandler.FluidAction.EXECUTE);
         doAnswer(invocation -> tank.drain(100, IFluidHandler.FluidAction.EXECUTE))

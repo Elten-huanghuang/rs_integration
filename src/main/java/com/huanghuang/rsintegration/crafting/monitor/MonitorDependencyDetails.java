@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -106,7 +106,7 @@ public final class MonitorDependencyDetails {
     public static Component waitingLabel(CraftProgressSnapshot.WaitingInput input) {
         var material = input.material();
         return Component.translatable("rsi.monitor.wait.material", material.getHoverName(),
-                waitingAmount(InkFluidSupport.isToken(material), input.quantity()));
+                waitingAmount(FluidTokenItem.isToken(material), input.quantity()));
     }
 
     static String waitingAmount(boolean fluid, long quantity) {

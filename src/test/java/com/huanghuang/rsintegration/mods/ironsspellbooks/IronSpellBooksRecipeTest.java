@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import net.minecraft.core.RegistryAccess;
@@ -74,7 +75,7 @@ class IronSpellBooksRecipeTest extends BootstrapTest {
 
     @Test
     void scrollRecyclingRequiresTargetedInkProduction() {
-        ItemStack ink = InkFluidSupport.token(
+        ItemStack ink = FluidTokenItem.token(
                 InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 250)
         );
@@ -110,7 +111,7 @@ class IronSpellBooksRecipeTest extends BootstrapTest {
     @Test
     void alchemistReportsCollectedInkAsFluidProduction()
             throws ReflectiveOperationException {
-        ItemStack ink = InkFluidSupport.token(
+        ItemStack ink = FluidTokenItem.token(
                 InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 250)
         );

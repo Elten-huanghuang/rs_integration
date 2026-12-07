@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.ModType;
@@ -8,7 +9,6 @@ import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerMo
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Candidate;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.util.UIRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -498,7 +498,7 @@ public final class RecipeCandidatePanel {
 
     private void renderHoveredTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
         if (!hoveredCardItem.isEmpty() && contains(mouseX, mouseY)) {
-            if (InkFluidSupport.isToken(hoveredCardItem)) {
+            if (FluidTokenItem.isToken(hoveredCardItem)) {
                 graphics.renderComponentTooltip(font, List.of(hoveredCardItem.getHoverName(),
                         Component.literal(hoveredCardItem.getCount() + " mB").withStyle(ChatFormatting.AQUA)),
                         mouseX, mouseY);

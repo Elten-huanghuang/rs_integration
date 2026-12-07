@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
 import io.netty.handler.codec.DecoderException;
@@ -68,10 +68,10 @@ final class GenericCraftPacketCodec {
         buf.writeVarInt(data.repeatCount());
         buf.writeBoolean(data.inferMode());
         buf.writeBoolean(data.baseItem() != null);
-        if (data.baseItem() != null) InkFluidSupport.writePacket(buf, data.baseItem());
+        if (data.baseItem() != null) FluidTokenPacketCodec.write(buf, data.baseItem());
         buf.writeBoolean(data.targetOutput() != null);
         if (data.targetOutput() != null) {
-            InkFluidSupport.writePacket(buf, data.targetOutput());
+            FluidTokenPacketCodec.write(buf, data.targetOutput());
         }
         buf.writeBoolean(data.requestId() != 0L);
         if (data.requestId() != 0L) buf.writeVarLong(data.requestId());
@@ -128,8 +128,8 @@ final class GenericCraftPacketCodec {
             throw new IllegalArgumentException("invalid repeat count");
         }
         boolean inferMode = buf.readBoolean();
-        ItemStack baseItem = buf.readBoolean() ? InkFluidSupport.readPacket(buf) : null;
-        ItemStack targetOutput = buf.readBoolean() ? InkFluidSupport.readPacket(buf) : null;
+        ItemStack baseItem = buf.readBoolean() ? FluidTokenPacketCodec.read(buf) : null;
+        ItemStack targetOutput = buf.readBoolean() ? FluidTokenPacketCodec.read(buf) : null;
         long requestId = 0L;
         if (buf.isReadable() && buf.readBoolean()) {
             requestId = buf.readVarLong();

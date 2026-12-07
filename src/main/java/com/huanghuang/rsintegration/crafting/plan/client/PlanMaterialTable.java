@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions.MaterialNote;
@@ -9,8 +10,7 @@ import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rec
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
 import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -535,7 +535,7 @@ public final class PlanMaterialTable {
         int slotX = cx + 6;
         int slotY = cy + (cellH - slotSize) / 2;
         PlanUiDraw.slot(g, slotX, slotY, slotSize, slotSize);
-        InkFluidRenderer.render(g, cell.stack(), slotX + 3, slotY + 3);
+        FluidTokenRenderer.render(g, cell.stack(), slotX + 3, slotY + 3);
 
         // 槽位右下角数量角标（对齐 mc_ui.html）
         String slotBadge = cell.kind() == Kind.MISSING
@@ -770,7 +770,7 @@ public final class PlanMaterialTable {
 
     private static String plainQty(ItemStack stack, long amount) {
         String num = PlanRenderEngine.formatCompact(amount);
-        return InkFluidSupport.isToken(stack) ? num + " mB" : num;
+        return FluidTokenItem.isToken(stack) ? num + " mB" : num;
     }
 
     private static String text(String key) {

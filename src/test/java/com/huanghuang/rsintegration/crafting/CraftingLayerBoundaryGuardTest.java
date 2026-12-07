@@ -99,29 +99,27 @@ class CraftingLayerBoundaryGuardTest {
     private static final String LEGACY_MOD_LINKS = """
             > AsyncCraftChain.java
             crockpot.CrockPotBatchDelegate embers.EreAlchemyDelegateMode embers.EreAlchemyInferDelegate
-            ironfurnaces.IronFurnaceMachinePriority ironsspellbooks.InkFluidSupport
+            ironfurnaces.IronFurnaceMachinePriority
             ironsspellbooks.IronSpellBooksRecipeCatalog pmmo.PmmoSalvageCatalog
             vanilla.brewing.VanillaBrewingCatalog
             > CandidateEngine.java
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyDynamicRitualRecipe
             historystages.HistoryStagesCompat ironsspellbooks.IronSpellBooksRecipeCatalog
             slashblade.SlashBladeRecipeHandler vanilla.SmithingRecipeHandler vanilla.VanillaMachineRecipeHandler
-            > CraftProductionHistory.java
-            ironsspellbooks.InkFluidSupport
             > CraftingResolver.java
-            farmersdelight.MinersDelightCopperPotSupport ironsspellbooks.InkFluidSupport
+            farmersdelight.MinersDelightCopperPotSupport
             slashblade.SlashBladeRecipeHandler
             > ExtractionLedger.java
-            goety.GoetySoulTotemCrafting ironsspellbooks.InkFluidSupport
+            goety.GoetySoulTotemCrafting
             > FlatCraftExecutor.java
             historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler vanilla.SmithingRecipeHandler
             > HybridBranchPlanning.java
             vanilla.VanillaMachineRecipeHandler
             > IngredientMatcher.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.IronSpellBooksRecipeCatalog
+            ironsspellbooks.IronSpellBooksRecipeCatalog
             slashblade.SlashBladeRecipeHandler
             > MaterialMatcher.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.IronSpellBooksRecipeCatalog
+            ironsspellbooks.IronSpellBooksRecipeCatalog
             > RecipeIndex.java
             apotheosis.ApotheosisGemCuttingCatalog distantworlds.LithumAltarRecipeDefinition
             distantworlds.LithumAltarRecipeResolver distantworlds.LithumAltarRecipeWrapper
@@ -131,8 +129,6 @@ class CraftingLayerBoundaryGuardTest {
             pmmo.PmmoRSModule pmmo.PmmoSalvageCatalog vanilla.brewing.VanillaBrewingCatalog
             > ResolutionContext.java
             goety.GoetySoulTotemCrafting
-            > RuntimeMaterialAccount.java
-            ironsspellbooks.InkFluidSupport
             > SpellScrollSelection.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > StepExecutor.java
@@ -140,17 +136,13 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
             goety.GoetyDynamicRitualRecipe slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
             vanilla.SmithingRecipeHandler
-            > TaskOutputReception.java
-            ironsspellbooks.InkFluidSupport
             > batch/BatchCraftNetworkHandler.java
             rs.monitor.RsMonitorCancelPacket rs.monitor.RsMonitorMaterialsPacket rs.monitor.RsMonitorScopePacket
             rs.monitor.RsNetworkMonitorSelectPacket rs.monitor.RsOpenCraftingMonitorPacket
             rs.monitor.RsReturnToCraftingTerminalPacket
             > batch/ConsumerCraftingRuntime.java
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotFoodValues crockpot.CrockPotRecipeHandler
-            farmersdelight.FarmersDelightRecipeHandler ironsspellbooks.InkFluidSupport
-            > batch/CraftConfirmationTarget.java
-            ironsspellbooks.InkFluidSupport
+            farmersdelight.FarmersDelightRecipeHandler
             > batch/CraftDisplayMaterials.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > batch/CraftExecutionRequestService.java
@@ -163,8 +155,6 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.MinersDelightCopperPotSupport
             > batch/CraftMarketPlanService.java
             farmingforblockheads.MarketBatchDelegate farmingforblockheads.MarketRecipeWrapper
-            > batch/CraftPlanDecisionRules.java
-            ironsspellbooks.InkFluidSupport
             > batch/CraftPlanPrerequisiteInspector.java
             goety.GoetyBatchDelegate goety.GoetySoulTotemCrafting goety.magic.SoulPlanPreview
             goety.magic.SoulPlanWarnings summoningrituals.SummoningRitualAltarBatchDelegate
@@ -181,10 +171,6 @@ class CraftingLayerBoundaryGuardTest {
             wizardsreborn.WRRecipeHandler
             > batch/CraftPreviewSteps.java
             slashblade.SlashBladePlanning
-            > batch/CraftProgressDeltaPacket.java
-            ironsspellbooks.InkFluidSupport
-            > batch/CraftProgressPacket.java
-            ironsspellbooks.InkFluidSupport
             > batch/CraftRecipeResolver.java
             apotheosis.ApotheosisGemCuttingCatalog biomancy.BiomancyDigestingRecipeResolver
             crabbersdelight.CrabTrapRecipeResolver crockpot.BirdcageEggCatalog
@@ -192,15 +178,9 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.CosmopolitanTisaneRecipeResolver farmingforblockheads.MarketBatchDelegate
             forbidden.FaRitualHelper ironsspellbooks.IronSpellBooksRecipeCatalog pmmo.PmmoSalvageCatalog
             vanilla.brewing.VanillaBrewingCatalog
-            > batch/CraftStartedPacket.java
-            ironsspellbooks.InkFluidSupport
-            > batch/CraftTerminalSteps.java
-            ironsspellbooks.InkFluidSupport
             > batch/GenericBatchDelegate.java
             goety.GoetySoulTotemCrafting historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler
             vanilla.SmithingRecipeHandler
-            > batch/GenericCraftPacketCodec.java
-            ironsspellbooks.InkFluidSupport
             > batch/HandlerVirtualExchangeBatchDelegate.java
             historystages.HistoryStagesCompat
             > batch/RecipeAvailabilityChecker.java
@@ -208,34 +188,14 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyDynamicRitualRecipe
             goety.GoetyMaterialAvailability goety.GoetyRecipeHandler historystages.HistoryStagesCompat
             vanilla.SmithingRecipeHandler wizardsreborn.WRRecipeHandler
-            > client/MachineManagementScreen.java
-            ironsspellbooks.client.InkFluidRenderer
-            > client/MachineRenameScreen.java
-            ironsspellbooks.client.InkFluidRenderer
-            > external/ExternalIntegrationBatchDelegate.java
-            ironsspellbooks.InkFluidSupport
             > fluid/FluidContainerCatalog.java
-            ironsspellbooks.InkBottleFluidHandler ironsspellbooks.InkFluidSupport
+            ironsspellbooks.InkBottleFluidHandler
             > fluid/FluidContainerTransfer.java
             ironsspellbooks.AlchemistBottleSupport ironsspellbooks.InkBottleFluidHandler
-            > graph/NodeOutputAccumulator.java
-            ironsspellbooks.InkFluidSupport
             > loadbalancer/LoadBalancer.java
             ironfurnaces.IronFurnaceMachinePriority
-            > monitor/MonitorDependencyDetails.java
-            ironsspellbooks.InkFluidSupport
-            > monitor/MonitorDetailsPanel.java
-            ironsspellbooks.client.InkFluidRenderer
-            > monitor/MonitorExecution.java
-            ironsspellbooks.client.InkFluidRenderer
-            > monitor/MonitorMaterialCell.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
-            > monitor/MonitorMaterialCodec.java
-            ironsspellbooks.InkFluidSupport
             > plan/ParallelPlanEstimator.java
             embers.EreAlchemyDelegateMode embers.KnownCodeSavedData
-            > plan/PlanResponsePacket.java
-            ironsspellbooks.InkFluidSupport
             > plan/PlanWarnings.java
             aether.AetherFurnaceBatchDelegate aetherworks.AetherworksBatchDelegate
             aetherworks.AetherworksMetalFormerBatchDelegate aetherworks.AetherworksToolStationBatchDelegate
@@ -251,35 +211,13 @@ class CraftingLayerBoundaryGuardTest {
             youkaishomecoming.steamer.SteamerBatchDelegate
             > plan/client/CraftingPlanScreen.java
             apotheosis.ApothSpawnerPlanTarget apotheosis.network.ApothSpawnerExecutePacket
-            embers.EreAlchemyDelegateMode ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanDetailsPanel.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanExtensionViewState.java
-            ironsspellbooks.InkFluidSupport
-            > plan/client/PlanMaterialTable.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanPopovers.java
-            ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanRenderEngine.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanTreeSearchPanel.java
-            ironsspellbooks.client.InkFluidRenderer
-            > plan/client/PlanningTasksScreen.java
-            ironsspellbooks.client.InkFluidRenderer
-            > plan/client/RecipeCandidatePanel.java
-            ironsspellbooks.InkFluidSupport
-            > plan/server/PreviewInventorySyncManager.java
-            ironsspellbooks.InkFluidSupport
+            embers.EreAlchemyDelegateMode
             > planning/ImmutableRecipeGraphProjector.java
             slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
             > planning/PlanningLookupCache.java
             slashblade.SlashBladePlanning
             > planning/PlanningStateValidator.java
             lychee.LycheeVirtualCatalysts
-            > planning/PurePlanGraphAdapter.java
-            ironsspellbooks.InkFluidSupport
-            > progress/CraftProgressOverlay.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
             > progress/MonitorOpenPacket.java
             rs.monitor.RsMonitorNavigationServer
             > recipe/CraftingIngredientRoles.java
@@ -288,15 +226,11 @@ class CraftingLayerBoundaryGuardTest {
             embers.EreAlchemyRecipeHandler malum.LodestoneRecipeInputs
             > recipe/ReflectiveRecipeIngredients.java
             malum.LodestoneRecipeInputs wizardsreborn.WRIngredientPolicy
-            > support/ProductionTargetDisplay.java
-            ironsspellbooks.InkFluidSupport
             > tree/PlanTreeModel.java
             embers.EmbersMachineHints
-            > tree/PlanTreeRenderer.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.client.InkFluidRenderer
             > tree/RecipePreviewRenderer.java
-            ironsspellbooks.InkFluidSupport ironsspellbooks.IronSpellBooksRecipe
-            ironsspellbooks.IronSpellBooksRecipeCatalog ironsspellbooks.client.InkFluidRenderer jei.RSJeiPlugin
+            ironsspellbooks.IronSpellBooksRecipe
+            ironsspellbooks.IronSpellBooksRecipeCatalog jei.RSJeiPlugin
             pmmo.PmmoRSModule pmmo.PmmoSalvageCatalog pmmo.client.PmmoSalvageAccess
             vanilla.brewing.VanillaBrewingCatalog
             """;
@@ -475,6 +409,7 @@ class CraftingLayerBoundaryGuardTest {
 
     private static boolean isCommonClass(String name) {
         if (name.startsWith(CRAFTING_BINARY + "model/")
+                || name.startsWith(CRAFTING_BINARY + "fluid/token/")
                 || name.startsWith(CRAFTING_BINARY + "planning/")
                 || name.startsWith(CRAFTING_BINARY + "plan/server/")) return true;
 

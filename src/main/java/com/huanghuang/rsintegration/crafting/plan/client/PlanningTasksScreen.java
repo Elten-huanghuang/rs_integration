@@ -20,7 +20,7 @@ import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -688,7 +688,7 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         int slotY = y + 9;
         PlanUiDraw.slot(g, slotX, slotY, 26, 26);
         if (!row.icon().isEmpty()) {
-            InkFluidRenderer.render(g, row.icon(), slotX + 5, slotY + 5);
+            FluidTokenRenderer.render(g, row.icon(), slotX + 5, slotY + 5);
         } else {
             CraftingUiStyle.planIcon(g, slotX + 6, slotY + 5, stripe);
         }

@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanRenderEngine;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.client.InkFluidRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -310,7 +310,7 @@ public final class PlanTreeRenderer {
 
         ItemStack stack = resolveDisplayStack(node, iconX, iconY, gfx);
         if (!stack.isEmpty()) {
-            InkFluidRenderer.render(gfx, stack, iconX, iconY);
+            FluidTokenRenderer.render(gfx, stack, iconX, iconY);
         }
         if (node.lockedMaterial != null) {
             drawMaterialLock(gfx, iconX + PlanTreeLayout.ITEM_ICON_SIZE - 5, iconY - 1);
@@ -320,7 +320,7 @@ public final class PlanTreeRenderer {
         if (node.limited) gfx.fill(x + w - 5, y + 3, x + w - 2, y + 6, Color.WARNING.value());
         if (node.viewTruncated) gfx.fill(x + w - 5, y + h - 6, x + w - 2, y + h - 3, Color.WARNING.value());
 
-        String count = InkFluidRenderer.compactQuantity(stack, node.displayAmount());
+        String count = FluidTokenRenderer.compactQuantity(stack, node.displayAmount());
         int cy = box.bottom() + 2;
         int veilLeft = x;
         int veilRight = x + w;
@@ -455,7 +455,7 @@ public final class PlanTreeRenderer {
         int iconY = sy + 9;
         ItemStack stack = resolveDisplayStack(node, iconX, iconY, gfx);
         if (!stack.isEmpty()) {
-            InkFluidRenderer.render(gfx, stack, iconX, iconY);
+            FluidTokenRenderer.render(gfx, stack, iconX, iconY);
         }
         if (node.lockedMaterial != null) {
             drawMaterialLock(gfx, iconX + PlanTreeLayout.ITEM_ICON_SIZE - 5, iconY - 1);
@@ -463,7 +463,7 @@ public final class PlanTreeRenderer {
         if (node.referenceOnly) drawReferenceBadge(gfx, sx + 2, sy + 2);
         String badge = directMissing
                 ? "-" + plainQty(stack, node.missingCount > 0 ? node.missingCount : node.displayAmount())
-                : InkFluidRenderer.compactQuantity(stack, node.displayAmount());
+                : FluidTokenRenderer.compactQuantity(stack, node.displayAmount());
         int bw = font.width(badge) + 4;
         int bx = sx + size - bw - 1;
         int by = sy + size - 10;
@@ -569,7 +569,7 @@ public final class PlanTreeRenderer {
 
     private static String plainQty(ItemStack stack, long amount) {
         String num = PlanRenderEngine.formatCompact(amount);
-        return InkFluidSupport.isToken(stack) ? num + " mB" : num;
+        return FluidTokenItem.isToken(stack) ? num + " mB" : num;
     }
 
     private ItemStack resolveDisplayStack(PlanTreeNode node, int iconX, int iconY, GuiGraphics gfx) {

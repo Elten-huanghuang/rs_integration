@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -33,7 +34,6 @@ import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.nbt.CompoundTag;
@@ -358,7 +358,7 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
 
     @Test
     void mixedItemAndFluidPartialAcquisitionRollsBackBothAndDoesNotHoldHalfAdmission() {
-        MaterialKey water = MaterialKey.of(InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        MaterialKey water = MaterialKey.of(FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 1)));
         stock.put(IRON, 2L);
         stock.put(water, 1000L);
@@ -641,7 +641,7 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
 
     @Test
     void closingAnAccountRefundsHeldFluidEvenAfterAccountIsClosedForDelivery() {
-        MaterialKey water = MaterialKey.of(InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        MaterialKey water = MaterialKey.of(FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 1)));
         stock.put(water, 1000L);
         RuntimeMaterialAccount account = account();

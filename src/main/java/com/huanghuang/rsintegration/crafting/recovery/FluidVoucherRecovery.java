@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;

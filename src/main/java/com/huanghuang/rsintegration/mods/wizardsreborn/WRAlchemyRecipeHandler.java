@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
 import com.huanghuang.rsintegration.ModType;
@@ -27,7 +28,7 @@ public final class WRAlchemyRecipeHandler implements ModRecipeHandler {
             "mod.maxbogomol.wizards_reborn.common.recipe.AlchemyMachineRecipe";
     private final Function<FluidStack, ItemStack> fluidToken;
 
-    public WRAlchemyRecipeHandler() { this(InkFluidSupport::token); }
+    public WRAlchemyRecipeHandler() { this(FluidTokenItem::token); }
 
     public WRAlchemyRecipeHandler(Function<FluidStack, ItemStack> fluidToken) {
         this.fluidToken = fluidToken;

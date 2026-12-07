@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -56,7 +56,7 @@ class WRAlchemyRecoveryTest extends BootstrapTest {
         assertEquals(3, stored.get(1).getCount());
         assertEquals(2, stored.get(2).getCount());
         for (int index = 0; index < 4; index++) {
-            FluidStack fluid = InkFluidSupport.fluid(stored.get(index + 3));
+            FluidStack fluid = FluidTokenItem.fluid(stored.get(index + 3));
             assertEquals(500 + index, fluid.getAmount());
             assertEquals(index, fluid.getTag().getInt("tank"));
             assertTrue(tanks.get(index).getFluidInTank(0).isEmpty());
@@ -73,7 +73,7 @@ class WRAlchemyRecoveryTest extends BootstrapTest {
         tank.setFluid(new FluidStack(Fluids.WATER, 1000));
         when(endpoint.insert(eq(player), any(ItemStack.class), eq(true))).thenAnswer(call -> {
             ItemStack stack = call.getArgument(1);
-            return result(stack, InkFluidSupport.isToken(stack) ? stack : ItemStack.EMPTY, true);
+            return result(stack, FluidTokenItem.isToken(stack) ? stack : ItemStack.EMPTY, true);
         });
 
         assertFalse(WRAlchemyRecovery.recover(List.of(input), List.of(tank), endpoint, player, this::token));
@@ -124,6 +124,6 @@ class WRAlchemyRecoveryTest extends BootstrapTest {
     }
 
     private ItemStack token(FluidStack fluid) {
-        return InkFluidSupport.token(InkFluidTestFixtures.tokenItem(), fluid);
+        return FluidTokenItem.token(InkFluidTestFixtures.tokenItem(), fluid);
     }
 }

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks.client;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
@@ -45,8 +46,8 @@ public final class AlchemistCauldronRecipeCategory implements IRecipeCategory<Ir
         for (int i = 0; i < inputs.size(); i++) {
             ItemStack input = inputs.get(i);
             var slot = builder.addInputSlot(8 + i * 28, 8).setStandardSlotBackground();
-            if (InkFluidSupport.isToken(input)) {
-                slot.addIngredient(ForgeTypes.FLUID_STACK, InkFluidSupport.fluid(input)).setFluidRenderer(input.getCount(), false, 16, 16);
+            if (FluidTokenItem.isToken(input)) {
+                slot.addIngredient(ForgeTypes.FLUID_STACK, FluidTokenItem.fluid(input)).setFluidRenderer(input.getCount(), false, 16, 16);
                 builder.addInvisibleIngredients(RecipeIngredientRole.INPUT).addItemStack(input.copyWithCount(1));
             } else slot.addIngredients(recipe.inputIngredients().get(i));
         }
@@ -62,8 +63,8 @@ public final class AlchemistCauldronRecipeCategory implements IRecipeCategory<Ir
             ItemStack output = outputs.get(i);
             var slot = builder.addOutputSlot(i == 0 ? 118 : 90 + ((i - 1) % 2) * 28,
                     i == 0 ? 8 : 30 + ((i - 1) / 2) * 22).setOutputSlotBackground();
-            if (InkFluidSupport.isToken(output)) {
-                slot.addIngredient(ForgeTypes.FLUID_STACK, InkFluidSupport.fluid(output))
+            if (FluidTokenItem.isToken(output)) {
+                slot.addIngredient(ForgeTypes.FLUID_STACK, FluidTokenItem.fluid(output))
                         .setFluidRenderer(output.getCount(), false, 16, 16);
             } else slot.addItemStack(output);
         }

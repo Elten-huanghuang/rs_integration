@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.progress.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressOverlay;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftPacketClientHandlers;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestMissingBookmarkClient;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
@@ -50,6 +51,7 @@ public final class ClientEventBootstrap {
 
     public static void registerClientSetup() {
         CraftPacketClientHandlers.bind();
+        FluidTokenRenderer.bindForgeIcons();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftClientPacketBridge.bind(RsMonitorMaterialsPacket.class, RsMonitorClient::accept);
             CraftClientPacketBridge.bind(RsMonitorScopePacket.class, RsMonitorClient::accept);

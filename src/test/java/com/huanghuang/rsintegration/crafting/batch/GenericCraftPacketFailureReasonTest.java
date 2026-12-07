@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
@@ -10,7 +11,6 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
@@ -38,9 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GenericCraftPacketFailureReasonTest extends BootstrapTest {
     @Test
     void differentFluidStockIsNotReportedAsAnItemNbtMismatch() {
-        ItemStack water = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack water = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.WATER, 2000));
-        ItemStack lava = InkFluidSupport.token(InkFluidTestFixtures.tokenItem(),
+        ItemStack lava = FluidTokenItem.token(InkFluidTestFixtures.tokenItem(),
                 new FluidStack(Fluids.LAVA, 5000));
         assertFalse(CraftPlanDecisionRules.hasNbtMismatch(Map.of(IngredientKey.of(water),
                 new PlanResponse.Availability(2000, 0)), Map.of(water.getItem(), 5000)));

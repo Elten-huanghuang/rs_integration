@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
 
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import net.minecraft.resources.ResourceLocation;
@@ -237,7 +237,7 @@ public final class IngredientMatcher {
     public static boolean matchesRuntimeIdentity(ItemStack expected, ItemStack actual) {
         if (expected == null || actual == null || expected.isEmpty() || actual.isEmpty()
                 || expected.getItem() != actual.getItem()) return false;
-        if (InkFluidSupport.sameIdentity(expected, actual)) return true;
+        if (FluidTokenItem.sameIdentity(expected, actual)) return true;
         if (expected.getMaxDamage() > 0 && isUnbreakable(expected.getTag())) {
             return matchesProducedOutput(expected, actual);
         }
