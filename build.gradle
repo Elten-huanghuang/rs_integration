@@ -525,7 +525,6 @@ tasks.register('deepPlanningBenchmark', JavaExec) {
     mainClass = 'com.huanghuang.rsintegration.crafting.DeepPlanningBenchmark'
     minHeapSize = '512m'
     maxHeapSize = '2g'
-    args providers.gradleProperty('deepPlanningDepth').getOrElse('default')
 }
 
 tasks.register('packPlanningReplay', JavaExec) {
@@ -535,18 +534,9 @@ tasks.register('packPlanningReplay', JavaExec) {
     mainClass = 'com.huanghuang.rsintegration.crafting.planning.PackPlanningReplay'
     maxHeapSize = '2g'
     args providers.gradleProperty('packPlanningPath').getOrElse(''), file('src/benchmark/scripts/pack-recipes.cjs')
-    args providers.gradleProperty('packPlanningTyped').getOrElse('false')
-    systemProperty 'rsi.replay.maxSteps', providers.gradleProperty('packPlanningMaxSteps').getOrElse('4096')
-    systemProperty 'rsi.replay.activeMs', providers.gradleProperty('packPlanningActiveMs').getOrElse('4000')
-    systemProperty 'rsi.replay.sliceMs', providers.gradleProperty('packPlanningSliceMs').getOrElse('5')
-    systemProperty 'rsi.replay.restock', providers.gradleProperty('packPlanningRestock').getOrElse('false')
-    systemProperty 'rsi.replay.hybrid', providers.gradleProperty('packPlanningHybrid').getOrElse('false')
     systemProperty 'rsi.planning.wholeOrderStockRanking', providers.gradleProperty('packPlanningWholeOrderRanking').getOrElse('false')
     systemProperty 'rsi.planning.disableDirectStockFirst', providers.gradleProperty('packPlanningDisableDirectStockFirst').getOrElse('false')
     systemProperty 'rsi.replay.scenario', providers.gradleProperty('packPlanningScenario').getOrElse('all')
-    systemProperty 'rsi.replay.compatCompare', providers.gradleProperty('packPlanningCompatCompare').getOrElse('false')
-    systemProperty 'rsi.replay.rounds', providers.gradleProperty('packPlanningRounds').getOrElse('3')
-    systemProperty 'rsi.replay.skipPure', providers.gradleProperty('packPlanningSkipPure').getOrElse('false')
 }
 
 tasks.register('diskLimitCheck', JavaExec) {

@@ -56,7 +56,6 @@ import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -1548,12 +1547,10 @@ public final class CraftPlanningApplicationService {
             cacheInputGraph = CraftIngredientPlanMath.directTerminalInputGraph(
                     recursiveRecipeSpecs, directRecursiveAllocation);
             selectedDirectTerminalResolver = true;
-        } else if (CraftPlanDecisionRules.canUsePrecomputedPlan(precomputedPlan)
-                && selectedPureResolver) {
-            resolutionSteps = PurePlanAdapter.toResolutionSteps(precomputedPlan,
-                    planningSnapshot.recipeGraph());
+        } else {
             usedPurePlan = true;
-        } else if (selectedPureResolver) {
+        }
+        if (usedPurePlan && !precomputedPlan.feasible()) {
             if (timedOutMissingRoute) {
                 if (precomputedPlan.missing().isEmpty()) {
                     missing.add(CraftingText.missingMaterialKey(
@@ -1568,9 +1565,8 @@ public final class CraftPlanningApplicationService {
                     recordMissingMaterial(missing, unresolved);
                 }
             }
-            resolutionSteps = PurePlanAdapter.toResolutionSteps(precomputedPlan,
+            resolutionSteps = MissingPlanPreviewSteps.project(precomputedPlan,
                     planningSnapshot.recipeGraph());
-            usedPurePlan = true;
         }
         if (usedPurePlan && precomputedPlan.feasible()) {
             if (completedPure != null && (!ItemStack.matches(completedPure.output(), planTargetOutput)

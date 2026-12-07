@@ -1,10 +1,12 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,9 +20,9 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Bridges pure planner output to the existing generic plan representation. */
-public final class PurePlanAdapter {
-    private PurePlanAdapter() {}
+/** 将缺料规划的诊断轨迹投影为预览卡片，不作为可执行步骤。 */
+final class MissingPlanPreviewSteps {
+    private MissingPlanPreviewSteps() {}
 
     @Nullable
     private static ItemStack demandedStack(ImmutableRecipeGraph.MaterialRef material) {
@@ -65,7 +67,7 @@ public final class PurePlanAdapter {
         return fluidProductionTarget(node.output(), executions);
     }
 
-    public static List<ResolutionStep> toResolutionSteps(PureRecipePlanner.Result result,
+    static List<ResolutionStep> project(PureRecipePlanner.Result result,
                                                           ImmutableRecipeGraph graph) {
         List<ResolutionStep> projected = new ArrayList<>();
         for (PureRecipePlanner.PlannedStep step : result.steps()) {

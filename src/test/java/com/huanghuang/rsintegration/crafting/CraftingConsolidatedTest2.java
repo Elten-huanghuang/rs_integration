@@ -372,7 +372,7 @@ class CraftingConsolidatedTest2 {
     }
 
     @Nested
-    class CraftingResolverHiddenOutputTest extends BootstrapTest {
+    class HiddenRecipeOutputTest extends BootstrapTest {
 
         /** 模拟市场交易：真正的产物无 NBT，支付物（护手一类）带 {Damage:0} 之类的 NBT。 */
         @Test
@@ -494,7 +494,7 @@ class CraftingConsolidatedTest2 {
     }
 
     @Nested
-    class CraftingResolverSelectionTest extends BootstrapTest {
+    class RecipePreferenceKeysTest extends BootstrapTest {
         @Test
         void taggedVariantsHaveDistinctStablePreferenceKeys() {
             ItemStack first = new ItemStack(Items.DIAMOND);
@@ -518,38 +518,6 @@ class CraftingConsolidatedTest2 {
                     PlanningPreferences.preferenceKey(new ItemStack(Items.DIAMOND)));
         }
 
-        @Test
-        void forcedExecutionDoesNotDestroyTheSelectableCandidateList() {
-            ResourceLocation ars = new ResourceLocation("ars_nouveau", "efficiency_1");
-            ResourceLocation goety = new ResourceLocation("goety", "enchant/efficiency");
-            List<ResourceLocation> selectable = List.of(ars, goety);
-
-            List<ResourceLocation> execution = CraftingResolver.forcedExecutionCandidates(
-                    selectable, id -> id, goety);
-            List<ResourceLocation> validationOrder = CraftingResolver.prioritizeForcedCandidate(
-                    selectable, id -> id, goety);
-
-            assertEquals(List.of(goety), execution);
-            assertEquals(List.of(goety, ars), validationOrder);
-            assertEquals(List.of(ars, goety), selectable);
-        }
-
-        @Test
-        void machineRootsResolveConcreteInputsBeforeTagsAndPreserveOriginalSlotOrder() {
-            List<IngredientSpec> specs = List.of(
-                    new IngredientSpec(
-                            Ingredient.of(Items.OAK_LOG, Items.BIRCH_LOG), 1,
-                            DemandRole.CONSUMED),
-                    new IngredientSpec(
-                            Ingredient.of(Items.DIAMOND), 1,
-                            DemandRole.CONSUMED),
-                    new IngredientSpec(
-                            Ingredient.of(Items.BUCKET), 1,
-                            DemandRole.CATALYST));
-
-            assertEquals(List.of(1, 0, 2),
-                    CraftingResolver.machineRootResolutionOrder(specs));
-        }
     }
 
     @Nested

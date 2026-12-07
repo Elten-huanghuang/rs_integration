@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
@@ -301,6 +302,24 @@ class CraftingBatchConsolidatedTest2 {
 
     @Nested
     class MaterialPlanTest extends BootstrapTest {
+        @Test
+        void terminalCuttingPrefixKeepsAnUnbreakableToolForThreeHundredOperations() {
+            ItemStack pickaxe = new ItemStack(Items.IRON_PICKAXE);
+            pickaxe.getOrCreateTag().putBoolean("Unbreakable", true);
+            var stock = Map.of(StackKey.of(pickaxe, true), 1L);
+            var tool = new ScaledIngredientSpec(Ingredient.of(Items.IRON_PICKAXE), 1L,
+                    InputConsumption.durability(1L));
+
+            var prefix = CraftTerminalSteps.prefixInputs(List.of(tool), 300, stock);
+            var allocation = DirectMaterialAllocator.allocateScaled(prefix, stock);
+            var graph = CraftIngredientPlanMath.directTerminalInputGraph(prefix, allocation);
+            var demand = graph.rootDemands().get(0);
+
+            assertEquals(DemandRole.DURABILITY, demand.role());
+            assertEquals(1L, demand.quantity());
+            assertEquals(0L, demand.unresolvedQuantity());
+            assertTrue(ItemStack.isSameItemSameTags(pickaxe, demand.allocations().get(0).material().toStack(1)));
+        }
 
         @Test
         void separatesGraphAndSupplementalEntriesWithoutLosingSlots() {

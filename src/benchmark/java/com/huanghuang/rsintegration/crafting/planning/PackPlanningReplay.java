@@ -6,9 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
-import com.huanghuang.rsintegration.crafting.PackTypedPlanningReplay;
-import com.huanghuang.rsintegration.crafting.batch.PackReplayConfirmation.RouteEvidence;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -32,7 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
@@ -62,9 +58,8 @@ public final class PackPlanningReplay {
     public static void main(String[] args) throws Exception {
         if (args[0].isBlank()) throw new IllegalArgumentException("需要 -PpackPlanningPath");
         String scenario = System.getProperty("rsi.replay.scenario", "all");
-        if (!Set.of("all", "saved_disks", "fixed_restock").contains(scenario)
-                || !scenario.equals("all") && !Boolean.getBoolean("rsi.replay.hybrid")) {
-            throw new IllegalArgumentException("独立场景需要 packPlanningHybrid=true 和 saved_disks 或 fixed_restock");
+        if (!Set.of("all", "saved_disks", "fixed_restock").contains(scenario)) {
+            throw new IllegalArgumentException("场景须为 all、saved_disks 或 fixed_restock");
         }
         Path root = Path.of(args[0]);
         PackPlanningReplay replay = new PackPlanningReplay();
@@ -81,7 +76,7 @@ public final class PackPlanningReplay {
         if (node.waitFor() != 0) throw new IOException("KubeJS 配方提取失败");
         replay.applyScripts(scripts);
         replay.applyCraftTweaker(root.resolve("scripts/wujin.zs"));
-        replay.solve(root, scripts, args.length > 2 && Boolean.parseBoolean(args[2]), scenario);
+        replay.solve(root, scripts, scenario);
     }
 
     private static Set<String> readEnigmaticOptions(Path root) throws IOException {
@@ -208,7 +203,7 @@ public final class PackPlanningReplay {
         raw.put(CATALYST_RECIPE, recipe);
     }
 
-    private void solve(Path root, JsonObject scripts, boolean typed, String scenario) throws IOException {
+    private void solve(Path root, JsonObject scripts, String scenario) throws IOException {
         boolean all = scenario.equals("all");
         Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
         Map<String, Set<String>> unprojectedOutputs = new HashMap<>();
@@ -299,7 +294,7 @@ public final class PackPlanningReplay {
         var abilityGraph = ImmutableRecipeGraphProjector.restrictToDependencies(
                 new ImmutableRecipeGraph(abilityRecipes), targetId);
         if (scenario.equals("saved_disks")) {
-            runSavedDisks(graph, abilityGraph, target, stock, forced, forcedGraph, incomplete, coverage);
+            solveCase("saved_disks", graph, target, stock, forced, unprojectedOutputs);
             return;
         }
         if (all) inspectMissingMaterialRoutes(graph, abilityGraph, target, stock, forced);
@@ -345,10 +340,7 @@ public final class PackPlanningReplay {
             solveCase("synthetic_farm_and_spirits", abilityGraph, target, farmStock, forced, unprojectedOutputs);
             verifySupplyChanges(abilityGraph, target, farmStock, forced, unprojectedOutputs);
         }
-        if (Boolean.getBoolean("rsi.replay.hybrid")) {
-            if (all) {
-                runSavedDisks(graph, abilityGraph, target, stock, forced, forcedGraph, incomplete, coverage);
-            }
+        if (scenario.equals("fixed_restock")) {
             var fixed = new HashMap<>(farmStock);
             Map.ofEntries(
                     Map.entry("apotheosis:mythic_material", 24), Map.entry("avaritia:eternal_singularity", 8),
@@ -366,22 +358,14 @@ public final class PackPlanningReplay {
                     Map.entry("youkaishomecoming:redbean_bag", 1), Map.entry("youkaishomecoming:tea_leaf_bag", 1)
             ).forEach((id, quantity) -> fixed.merge(material(id), quantity.longValue(), Math::addExact));
             logVoidSupply("fixed_restock", forcedGraph, fixed);
-            PackTypedPlanningReplay.run("fixed_restock", abilityGraph, abilityGraph, target, fixed, forced,
-                    enabled -> routeEvidence(forcedGraph, target, fixed, forced, incomplete, coverage, enabled));
+            solveCase("fixed_restock", abilityGraph, target, fixed, forced, unprojectedOutputs);
             return;
         }
-        if (typed) {
-            // 固定物品替身和库存，只切换虚空交易权限假设。
-            PackTypedPlanningReplay.run("saved_disks", graph, abilityGraph, target, stock, forced);
-            PackTypedPlanningReplay.run("saved_disks_void_favor_enabled", abilityGraph, target, stock, forced);
-            // 掉落表允许直接采集，按磁盘库存回放的缺口作有限供料对照。
-            Map<MaterialRef, Long> restocked = new HashMap<>(stock);
-            restocked.merge(material("alexscaves:pewen_branch"), 18L, Long::sum);
-            PackTypedPlanningReplay.run("saved_disks_pewen_restock", abilityGraph, target, restocked, forced);
-            PackTypedPlanningReplay.run("synthetic_gathered_with_spirits", abilityGraph, target, spiritStock, forced);
-            PackTypedPlanningReplay.run("synthetic_expanded_gathered", abilityGraph, target, expandedGathered, forced);
-            PackTypedPlanningReplay.run("synthetic_farm_and_spirits", abilityGraph, target, farmStock, forced);
-        }
+        // 同一份磁盘库存对照虚空交易权限，并补入有限的掉落物重放。
+        solveCase("saved_disks_void_favor_enabled", abilityGraph, target, stock, forced, unprojectedOutputs);
+        Map<MaterialRef, Long> restocked = new HashMap<>(stock);
+        restocked.merge(material("alexscaves:pewen_branch"), 18L, Long::sum);
+        solveCase("saved_disks_pewen_restock", abilityGraph, target, restocked, forced, unprojectedOutputs);
         solveBranches("isolated_frontier", graph, target, frontier, forced);
         solveBranches("isolated_gathered_with_void_favor", abilityGraph, target, abilityStock, forced);
         solveBranches("isolated_gathered_with_spirits", abilityGraph, target, spiritStock, forced);
@@ -398,15 +382,6 @@ public final class PackPlanningReplay {
             solveBranch("isolated_reported_dependency", abilityGraph, target, spiritStock, forced,
                     new IngredientRef(List.of(material(id)), 1L, NbtMatchMode.ANY));
         }
-    }
-
-    private static void runSavedDisks(ImmutableRecipeGraph graph, ImmutableRecipeGraph abilityGraph, RecipeNode target,
-                                      Map<MaterialRef, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
-                                      ImmutableRecipeGraph forcedGraph, Set<ResourceLocation> incomplete,
-                                      PurePlanningCoverage.Probe coverage) {
-        logVoidSupply("saved_disks", forcedGraph, stock);
-        PackTypedPlanningReplay.run("saved_disks", graph, abilityGraph, target, stock, forced,
-                enabled -> routeEvidence(forcedGraph, target, stock, forced, incomplete, coverage, enabled));
     }
 
     private static void inspectMissingMaterialRoutes(ImmutableRecipeGraph graph, ImmutableRecipeGraph abilityGraph,
@@ -499,28 +474,6 @@ public final class PackPlanningReplay {
             System.out.printf("void_supply label=%s material=%s mode=ANY stock=%s sources=%s coproducts=%s%n",
                     label, id, inventory, sources, graph.coProductsByItem().getOrDefault(wanted.resourceId(), Set.of()));
         }
-    }
-
-    private static RouteEvidence routeEvidence(ImmutableRecipeGraph projected, RecipeNode target,
-                                                Map<MaterialRef, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
-                                                Set<ResourceLocation> incomplete, PurePlanningCoverage.Probe coverage,
-                                                boolean proofEnabled) {
-        if (Boolean.getBoolean("rsi.replay.skipPure")) {
-            long start = System.nanoTime();
-            var inspection = PureDemandTreeInspector.inspect(projected, stock, target.recipeId(), 1);
-            return new RouteEvidence(projected, inspection, null, coverage, System.nanoTime() - start, 0L, 0L);
-        }
-        var snapshot = new PlanningSnapshot(new UUID(0, 1), 1L, 1L, target.recipeId(), Map.of(), forced,
-                projected, "offline", "offline", false);
-        var routing = new AsyncPurePlanningService.RouteInputs(stock, CraftingPlanningConfig.DEFAULT_DEMAND_TREE_NODES,
-                Set.of(), Set.of(), incomplete);
-        var measure = PlanningLookupCache.run(() -> AsyncPurePlanningService.inspectAndSearch(snapshot, routing,
-                1, 4096, CraftingPlanningConfig.DEFAULT_SEARCH_STATES, CraftingPlanningConfig.DEFAULT_MEMOIZED_FAILURES,
-                new PlanningSession(1L, CraftingPlanningConfig.DEFAULT_PURE_TIMEOUT_MS), projected, true,
-                routing.available(), proofEnabled));
-        var result = measure.result();
-        return new RouteEvidence(projected, result.inspection(), result.plan(), result.coverage(),
-                measure.inspectionNanos(), measure.proofNanos(), measure.searchNanos());
     }
 
     private static void solveCase(String label, ImmutableRecipeGraph graph, RecipeNode target,

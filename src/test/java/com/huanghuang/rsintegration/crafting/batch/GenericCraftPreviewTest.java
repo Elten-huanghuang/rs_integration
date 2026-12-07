@@ -11,7 +11,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
@@ -83,7 +82,7 @@ class GenericCraftPreviewTest extends BootstrapTest {
                 List.of(ImmutableRecipeGraphProjector.projectIngredient(
                         new IngredientSpec(Ingredient.of(Items.WATER_BUCKET), 2))), 20);
         assertTrue(planned.feasible(), planned.toString());
-        List<ResolutionStep> projected = PurePlanAdapter.toResolutionSteps(planned, graph);
+        List<ResolutionStep> projected = MissingPlanPreviewSteps.project(planned, graph);
         Map<ResourceLocation, Recipe<?>> recipes = Map.of(producerId, producer, fill.getId(), fill);
         var preview = CraftPreviewSteps.merge(projected, recipes::get, RegistryAccess.EMPTY);
         assertEquals(production > 0 ? List.of((long) production, (long) executions) : List.of((long) executions),

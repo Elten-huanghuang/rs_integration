@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge;
 import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
@@ -303,13 +304,13 @@ public final class FlatCraftExecutor {
                     : ModRecipeHandlers.tryGetResultItem(recipe, registryAccess);
             if (!result.isEmpty()) {
                 ItemStack produced = result.copyWithCount(
-                        StepExecutor.mulCount(result.getCount(), executions));
+                        SaturatingLongMath.clampToInt((long) result.getCount() * executions));
                 addToInventory(workingInventory, produced);
                 if (!(recipe instanceof FluidContainerRecipe)) context.host().onCrafted(produced);
                 ExternalItemProgressBridge.enqueueCrafted(online, produced);
             }
             for (ItemStack secondary : ModRecipeHandlers.tryGetSecondaryOutputs(recipe, registryAccess)) {
-                ItemStack produced = secondary.copyWithCount(StepExecutor.mulCount(secondary.getCount(), executions));
+                ItemStack produced = secondary.copyWithCount(SaturatingLongMath.clampToInt((long) secondary.getCount() * executions));
                 addToInventory(workingInventory, produced);
                 if (!(recipe instanceof FluidContainerRecipe)) context.host().onCrafted(produced);
             }
@@ -433,7 +434,7 @@ public final class FlatCraftExecutor {
         for (ItemStack remainder : remainders) {
             int remainderExecutions = IngredientMatcher.remainderExecutions(remainder, specs, 1);
             addToInventory(workingInventory, remainder.copyWithCount(
-                    StepExecutor.mulCount(remainder.getCount(), remainderExecutions)));
+                    SaturatingLongMath.clampToInt((long) remainder.getCount() * remainderExecutions)));
         }
         return true;
     }

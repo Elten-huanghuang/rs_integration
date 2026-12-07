@@ -1,32 +1,21 @@
 package com.huanghuang.rsintegration.mods.goety;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.MaterialBroker;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -37,7 +26,6 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
@@ -46,20 +34,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.LinkedHashMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 
 class GoetyRecipeHandlerTest extends BootstrapTest {
 
@@ -238,63 +219,7 @@ class GoetyRecipeHandlerTest extends BootstrapTest {
         assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, missing.feasibility());
         assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
 
-        var old = replayLegacy(ritual, target, terminalInputs, stock);
-        assertTrue(old.missing().isEmpty(), old.missing().toString());
-        assertEquals(execution.nodes().size(), old.graph().nodes().size());
-        assertEquals(initialSupply(execution), initialSupply(old.graph()));
-        var oldMissing = replayLegacy(ritual, target, terminalInputs, shortage);
-        assertFalse(oldMissing.missing().isEmpty());
     }
-
-    private static Map<MaterialKey, Long> initialSupply(CraftPlanGraph graph) {
-        Map<MaterialKey, Long> result = new LinkedHashMap<>();
-        var roots = graph.rootDemands().stream().flatMap(root -> root.allocations().stream())
-                .map(a -> new MaterialBroker.Request(a.source(), a.material(), a.quantity()));
-        var nodes = graph.allocations().stream()
-                .map(a -> new MaterialBroker.Request(a.source(), a.material(), a.quantity()));
-        Stream.concat(nodes, roots)
-                .filter(allocation -> allocation.source() instanceof MaterialSource.InitialPool)
-                .forEach(allocation -> result.merge(allocation.material(), allocation.quantity(), Long::sum));
-        return result;
-    }
-
-    private static LegacyReplay replayLegacy(StubRecipe ritual, ItemStack target,
-            List<ScaledIngredientSpec> inputs, Map<StackKey, Long> stock) {
-        if (!RSIntegrationConfig.SERVER_SPEC.isLoaded()) {
-            var config = CommentedConfig.inMemory();
-            RSIntegrationConfig.SERVER_SPEC.correct(config);
-            RSIntegrationConfig.SERVER_SPEC.setConfig(config);
-        }
-        var level = mock(ServerLevel.class);
-        var player = mock(ServerPlayer.class);
-        var type = mock(ModType.class);
-        var manager = mock(RecipeManager.class);
-        var handler = GoetyRecipeHandler.ritual();
-        when(type.id()).thenReturn("goety");
-        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-        when(level.getRecipeManager()).thenReturn(manager);
-        when(manager.byKey(ritual.getId())).thenAnswer(call -> Optional.of(ritual));
-        when(player.serverLevel()).thenReturn(level);
-        var missing = new ArrayList<String>();
-        try (var recipes = mockStatic(GoetyRecipeHandler.class, CALLS_REAL_METHODS);
-             var index = mockStatic(RecipeIndex.class);
-             var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS);
-             var machines = mockStatic(AltarBindingRegistry.class)) {
-            recipes.when(() -> GoetyRecipeHandler.isRitualRecipe(ritual)).thenReturn(true);
-            handlers.when(() -> ModRecipeHandlers.claimFor(ritual))
-                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-            assertTrue(GoetyDynamicRitualRecipe.isSupported(ritual));
-            machines.when(() -> AltarBindingRegistry.hasBindingForRecipe(player, ritual, type)).thenReturn(true);
-            index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(Items.ENCHANTED_BOOK,
-                    List.of(new RecipeIndex.Entry(ritual, type, new ResourceLocation("goety", "ritual")))));
-            var graph = CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
-                    inputs, stock, level, player, null, missing, Map.of(), false, 10_000,
-                    new ActiveRootRecipe(ritual.getId(), target), Map.of());
-            return new LegacyReplay(List.copyOf(missing), graph);
-        }
-    }
-
-    private record LegacyReplay(List<String> missing, CraftPlanGraph graph) {}
 
     @Test
     void claimsOnlyTheExpectedBookAndLeavesTheWrongLevelInTheAltar() {

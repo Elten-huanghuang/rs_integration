@@ -8,7 +8,6 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.MaterialVariantPreferences;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
-import com.huanghuang.rsintegration.crafting.RecoveryRoutePolicy;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCost;

@@ -57,6 +57,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -151,7 +152,14 @@ class GraphCatalystReturnTest extends BootstrapTest {
         Inventory physical = new Inventory(fixture.player);
         int inventorySlot = 0;
         InputPortId catalystPort = null;
-        for (IngredientSpec spec : StepExecutor.coalesceSpecsForGraph(specs)) {
+        // 构造按材料合并的逻辑端口；它们的下标不等于工作台物理槽位。
+        Map<Item, IngredientSpec> logicalPorts = new LinkedHashMap<>();
+        for (IngredientSpec spec : specs) {
+            if (spec.isEmpty()) continue;
+            logicalPorts.merge(spec.ingredient().getItems()[0].getItem(), spec,
+                    (a, b) -> new IngredientSpec(a.ingredient(), a.count() + b.count(), a.consumption()));
+        }
+        for (IngredientSpec spec : logicalPorts.values()) {
             InputPortId port = new InputPortId(NODE, inputs.size());
             ItemStack supplied = spec.role() == DemandRole.CATALYST
                     ? charged(86) : spec.ingredient().getItems()[0].copy();

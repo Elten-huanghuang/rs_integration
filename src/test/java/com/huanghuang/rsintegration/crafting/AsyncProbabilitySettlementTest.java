@@ -1,16 +1,12 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.CraftExecutionPolicy;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain.RetryPreparation;
@@ -45,16 +41,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import java.util.function.Consumer;
 import java.util.LinkedHashMap;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.NonNullList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -62,12 +52,6 @@ import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.ShapelessRecipe;
-import vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe;
-import vectorwing.farmersdelight.common.crafting.ingredient.ChanceResult;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -78,13 +62,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -105,101 +86,6 @@ class AsyncProbabilitySettlementTest extends BootstrapTest {
         try (MockedStatic<FMLJavaModLoadingContext> loading = mockStatic(FMLJavaModLoadingContext.class)) {
             loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
             Class.forName("com.huanghuang.rsintegration.RSIntegrationMod");
-        }
-    }
-
-    @Test
-    void realCuttingRecipeExpandsAsAProbabilisticIntermediateInTheTypedResolver() {
-        CuttingBoardRecipe cutting = new CuttingBoardRecipe(
-                new ResourceLocation("test", "cutting_intermediate"), "",
-                Ingredient.of(Items.PAPER), Ingredient.of(Items.IRON_SWORD),
-                NonNullList.of(ChanceResult.EMPTY,
-                        new ChanceResult(new ItemStack(Items.EGG), 0.35F)), "");
-        ShapelessRecipe terminal = new ShapelessRecipe(
-                new ResourceLocation("test", "egg_terminal"), "", CraftingBookCategory.MISC,
-                new ItemStack(Items.GOLD_NUGGET),
-                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.EGG)));
-        ServerLevel level = mock(ServerLevel.class);
-        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-        CuttingBoardRecipeHandler handler = new CuttingBoardRecipeHandler();
-        List<String> missing = new ArrayList<>();
-        try (MockedStatic<ModRecipeHandlers> handlers =
-                     mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS);
-             MockedStatic<RecipeIndex> index = mockStatic(RecipeIndex.class)) {
-            handlers.when(() -> ModRecipeHandlers.claimFor(cutting))
-                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-            index.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
-            index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(
-                    Items.EGG, List.of(new RecipeIndex.Entry(cutting, ModType.GENERIC,
-                            new ResourceLocation("farmersdelight", "cutting"))),
-                    Items.GOLD_NUGGET, List.of(new RecipeIndex.Entry(terminal, ModType.GENERIC,
-                            new ResourceLocation("minecraft", "crafting")))));
-
-            CraftPlanGraph graph = CraftingResolver.resolveMachineGraphForSpecsWithTypes(
-                    List.of(new IngredientSpec(Ingredient.of(Items.GOLD_NUGGET), 1)),
-                    Map.of(new StackKey(Items.PAPER, null), 1L,
-                            new StackKey(Items.IRON_SWORD, null), 1L),
-                    level, null, null, missing, null, false, 10_000);
-
-            assertTrue(missing.isEmpty(), missing.toString());
-            assertEquals(2, graph.nodes().size());
-            CraftNode intermediate = graph.nodes().stream()
-                    .filter(node -> node.recipeId().equals(cutting.getId())).findFirst().orElseThrow();
-            assertEquals(0L, intermediate.outputs().get(0).guaranteedMinimum());
-            assertTrue(intermediate.outputs().get(0).targetProducing());
-            AsyncCraftChain adaptive = new AsyncCraftChain(UUID.randomUUID(),
-                    mock(MinecraftServer.class), null, graph);
-            assertTrue(adaptive.isGraphExecution());
-            try {
-                InitialMaterialPlan admission = (InitialMaterialPlan) field(adaptive, "initialMaterialPlan");
-                assertEquals(InitialMaterialPlan.from(graph).materials(), admission.materials());
-                assertFalse(admission.materials().isEmpty(), "概率节点仍须按图预取初始原料");
-            } catch (Exception failure) {
-                throw new AssertionError(failure);
-            }
-        }
-    }
-
-    @Test
-    void typedIntermediateKeepsItsTargetSeparateFromGuaranteedOutput() {
-        Recipe<?> recipe = mock(Recipe.class);
-        ResourceLocation recipeId = new ResourceLocation("test", "random_intermediate");
-        when(recipe.getId()).thenReturn(recipeId);
-        ServerLevel level = mock(ServerLevel.class);
-        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-        ModRecipeHandler handler = mock(ModRecipeHandler.class);
-        when(handler.getResultItem(recipe, RegistryAccess.EMPTY))
-                .thenReturn(new ItemStack(Items.EGG));
-        doCallRealMethod().when(handler).requiredIngredientCount(
-                eq(recipe), any(IngredientSpec.class), anyInt(), anyInt());
-        when(handler.requiresTargetedProduction(eq(recipe), any(ItemStack.class)))
-                .thenReturn(true);
-        when(handler.getDeclaredOutputs(recipe, RegistryAccess.EMPTY))
-                .thenReturn(List.of(RecipeOutputSpec.item(
-                        MaterialKey.of(new ItemStack(Items.EGG)), 0, 0, 1, PRIMARY,
-                        OutputProbability.probabilistic(0.35, 16, "egg"), false, null)));
-        try (MockedStatic<ModRecipeHandlers> handlers = mockStatic(ModRecipeHandlers.class);
-             MockedStatic<RecipeIndex> index = mockStatic(RecipeIndex.class);
-             MockedStatic<RecipeIngredients> packets = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
-            handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
-                    .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-            packets.when(() -> RecipeIngredients.extractIngredientSpecs(recipe))
-                    .thenReturn(List.of(new IngredientSpec(Ingredient.of(Items.PAPER), 1)));
-            index.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
-            ResolutionContext context = new ResolutionContext(level, Map.of(),
-                    List.of(new ItemStack(Items.PAPER, 2)), null);
-            RecipeIndex.Entry entry = new RecipeIndex.Entry(recipe, ModType.GENERIC,
-                    new ResourceLocation("test", "random"));
-
-            assertTrue(StepExecutor.craftBatched(entry, context, 0, List.of(), List.of(),
-                    new CraftingResolver.EdgeTracker(), 2, new ItemStack(Items.EGG)));
-
-            OutputDeclaration output = context.graphNodes.get(0).outputs().get(0);
-            assertEquals(0L, output.guaranteedMinimum());
-            assertEquals(2L, output.quantity());
-            assertTrue(output.targetProducing());
-            assertEquals(2L, ExecutionEquivalence.projectStep(context.graphNodes.get(0))
-                    .productionTarget().quantity());
         }
     }
 

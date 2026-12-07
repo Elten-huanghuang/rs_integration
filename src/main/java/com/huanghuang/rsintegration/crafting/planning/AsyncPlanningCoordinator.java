@@ -77,12 +77,6 @@ public final class AsyncPlanningCoordinator implements AutoCloseable {
                 (ignored, result) -> commit.accept(result), rollback);
     }
 
-    void submitBranch(PlanningSnapshot snapshot, FrozenRecipeBranch branch, Executor serverExecutor,
-                      Predicate<PlanningSnapshot> revalidator, Consumer<FrozenRecipeBranch.Candidate> completed) {
-        submitInternal(null, branch.fitsShortSlice(), snapshot, ignored -> branch.solve(), serverExecutor,
-                revalidator, (ignored, candidate) -> completed.accept(candidate), failure -> completed.accept(null));
-    }
-
     /**
      * Submits a computation that may be shared by identical immutable requests. The latest
      * callbacks replace the previous callbacks, so a duplicate preview receives exactly one

@@ -1,6 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
+import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;
 
 import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
@@ -40,6 +46,10 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.Producti
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
+import vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe;
+import vectorwing.farmersdelight.common.crafting.ingredient.ChanceResult;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -49,6 +59,8 @@ import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -930,4 +942,105 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         return ImmutableRecipeGraphProjector.material(stack, true);
     }
     private static ResourceLocation id(String path) { return new ResourceLocation("test", path); }
+
+    @Nested
+    class DeepGraphContracts {
+        @Test
+        void preservesSharedProducerAndMachineRoutesAcrossThePreviewPacket() {
+            var fixture = new DeepPlanningFixture(256, 4, true, true);
+            var plan = fixture.pure(true);
+            assertTrue(plan.feasible(), plan.toString());
+            var graph = fixture.executionGraph(plan);
+            CraftPlanValidator.validate(graph);
+            assertEquals(260, graph.nodes().size());
+            assertEquals(4, graph.rootDemands().size());
+            assertTrue(graph.unresolvedDemands().isEmpty());
+            assertEquals(4, graph.allocations().stream()
+                    .filter(a -> a.source() instanceof MaterialSource.InitialPool)
+                    .mapToLong(MaterialAllocation::quantity).sum());
+            assertTrue(graph.nodes().stream().anyMatch(n -> n.modTypeId().equals("test_machine")));
+            var response = new PlanResponse(true, "deep", new ItemStack(Items.STICK),
+                    List.of(), Map.of(), List.of(), null, null, null, 0, 0, 0, List.of(), 1,
+                    null, null, null, 0, false, false, false, null, Set.of(), Map.of(), null,
+                    PlanGraphProjection.from(graph));
+            var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 1L)).plan();
+            assertEquals(graph.nodes().size(), decoded.graph().nodes().size());
+            assertEquals(graph.allocations().size(), decoded.graph().edges().size());
+            assertFalse(PlanTreeModel.from(decoded).truncated());
+        }
+
+        @Test
+        void deepShortageStaysSeparateFromSearchBudgetAndCannotBeExecuted() {
+            var fixture = new DeepPlanningFixture(512, 1, false);
+            var missing = fixture.pure(false);
+            assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, missing.feasibility());
+            assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
+            assertEquals(ResourceLocation.parse("minecraft:stick"), missing.missing().get(0).alternatives().get(0).itemId());
+            assertThrows(IllegalArgumentException.class, () -> fixture.executionGraph(missing));
+            var stepLimited = fixture.pure(true, 256, Long.MAX_VALUE);
+            assertEquals(PureRecipePlanner.Status.STEP_LIMIT, stepLimited.status());
+            assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, stepLimited.feasibility());
+            var timedOut = fixture.pure(true, 4096, System.nanoTime() - 1);
+            assertEquals(PureRecipePlanner.Status.TIME_LIMIT, timedOut.status());
+            assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, timedOut.feasibility());
+        }
+    }
+
+    @Nested
+    class CuttingDurabilityContracts {
+        @ParameterizedTest
+        @CsvSource({"0,8,1", "249,8,2"})
+        void reservesActualToolCapacityForTheSelectedCuttingProducer(int damage,
+                int shards, long expectedTools) {
+            ItemStack tool = new ItemStack(Items.IRON_PICKAXE);
+            tool.setDamageValue(damage);
+            var recipe = cuttingRecipe(1.0F);
+            var handler = new CuttingBoardRecipeHandler();
+            var output = handler.getResultItem(recipe, RegistryAccess.EMPTY);
+            var inputs = handler.getIngredients(recipe);
+            assertEquals(DemandRole.DURABILITY, inputs.get(1).role());
+            var binding = new FrozenInputTransition.Wear(inputs.get(1).consumption().unitsPerOperation(),
+                    Map.of(ResourceLocation.parse("minecraft:iron_pickaxe"), tool.getMaxDamage()), false);
+            var frozenInputs = List.of(ImmutableRecipeGraphProjector.projectIngredient(inputs.get(0)),
+                    ImmutableRecipeGraphProjector.projectMaterialPredicate(inputs.get(1).ingredient())
+                            .withTransition(binding, DemandRole.DURABILITY));
+            var cutter = new RecipeNode(recipe.getId(), material(output), output.getCount(), frozenInputs,
+                    "farmersdelight_cutting_board", ResourceLocation.parse("farmersdelight:cutting"));
+            var stock = Map.of(StackKey.of(tool, true), expectedTools,
+                    new StackKey(Items.AMETHYST_BLOCK, null), 300L);
+            var competing = recipe("other_shard", output, 8, demand(Items.AMETHYST_BLOCK, 1));
+            var graph = graph(competing, cutter);
+            var demand = new IngredientSpec(Ingredient.of(Items.AMETHYST_SHARD), shards);
+            var plan = PureRecipePlanner.resolveConfigured(graph,
+                    ImmutableRecipeGraphProjector.projectAvailability(stock),
+                    List.of(ImmutableRecipeGraphProjector.projectIngredient(demand)),
+                    32, 20_000, 8_192, Long.MAX_VALUE,
+                    Map.of(cutter.output().itemId(), cutter.recipeId()), PlanningPreferences.empty());
+            assertTrue(plan.feasible(), plan.toString());
+            var execution = PurePlanGraphAdapter.toOutputGraph(plan.withOutputTarget(), stock);
+            var nodes = execution.nodes();
+            assertEquals((shards + 3) / 4, nodes.stream().mapToLong(CraftNode::executions).sum());
+            assertTrue(nodes.stream().allMatch(node -> node.recipeId().equals(recipe.getId())));
+            assertEquals(expectedTools, execution.allocations().stream()
+                    .filter(a -> a.material().item() == Items.IRON_PICKAXE)
+                    .filter(a -> a.source() instanceof MaterialSource.InitialPool)
+                    .mapToLong(MaterialAllocation::quantity).sum());
+        }
+
+        @Test
+        void probabilisticCuttingOutputIsNotGuaranteedStockForTheNextNode() {
+            var recipe = cuttingRecipe(0.35F);
+            var handler = new CuttingBoardRecipeHandler();
+            var output = handler.getDeclaredOutputs(recipe, RegistryAccess.EMPTY).get(0);
+            assertEquals(0L, output.guaranteedMinimum());
+            assertEquals(4L, output.maximumAmount());
+            assertFalse(handler.hasDeterministicPrimaryOutput(recipe));
+        }
+
+        private CuttingBoardRecipe cuttingRecipe(float chance) {
+            return new CuttingBoardRecipe(ResourceLocation.parse("farmersdelight:cutting/amethyst_block"), "",
+                    Ingredient.of(Items.AMETHYST_BLOCK), Ingredient.of(Items.IRON_PICKAXE),
+                    NonNullList.of(ChanceResult.EMPTY, new ChanceResult(new ItemStack(Items.AMETHYST_SHARD, 4), chance)), "");
+        }
+    }
 }

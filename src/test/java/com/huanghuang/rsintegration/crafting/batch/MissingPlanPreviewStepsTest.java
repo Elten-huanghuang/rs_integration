@@ -1,8 +1,11 @@
-package com.huanghuang.rsintegration.crafting.planning;
+package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
@@ -16,7 +19,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.BootstrapTest {
+class MissingPlanPreviewStepsTest extends BootstrapTest {
     @Test
     void keepsThePlannedUnbreakableStateForThePhysicalSmithingDelegate() {
         MaterialRef output = new MaterialRef(new ResourceLocation("minecraft:stone_sword"), "");
@@ -26,7 +29,7 @@ class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.Bootstra
         var result = new PureRecipePlanner.Result(true,
                 List.of(new PureRecipePlanner.PlannedStep(recipe.recipeId(), 1, demanded)), List.of(), Map.of());
 
-        var steps = PurePlanAdapter.toResolutionSteps(result,
+        var steps = MissingPlanPreviewSteps.project(result,
                 new ImmutableRecipeGraph(Map.of(output, List.of(recipe))));
 
         org.junit.jupiter.api.Assertions.assertNotNull(steps.get(0).syntheticOutput());
@@ -47,7 +50,7 @@ class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.Bootstra
         PureRecipePlanner.Result plan = new PureRecipePlanner.Result(true,
                 List.of(new PureRecipePlanner.PlannedStep(recipeId, 3)), List.of(), Map.of());
 
-        var steps = PurePlanAdapter.toResolutionSteps(plan, graph);
+        var steps = MissingPlanPreviewSteps.project(plan, graph);
 
         assertEquals(1, steps.size());
         assertEquals(ModType.FARMINGFORBLOCKHEADS_MARKET, steps.get(0).modType());
@@ -66,7 +69,7 @@ class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.Bootstra
                 List.of(new PureRecipePlanner.PlannedStep(recipeId, 6)),
                 List.of(), Map.of());
 
-        var steps = PurePlanAdapter.toResolutionSteps(plan, graph);
+        var steps = MissingPlanPreviewSteps.project(plan, graph);
 
         assertEquals(1, steps.size());
         assertEquals(6, steps.get(0).executions());
@@ -82,7 +85,7 @@ class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.Bootstra
                 true, List.of(new PureRecipePlanner.PlannedStep(recipeId, batches)),
                 List.of(), Map.of());
 
-        var steps = PurePlanAdapter.toResolutionSteps(plan,
+        var steps = MissingPlanPreviewSteps.project(plan,
                 new ImmutableRecipeGraph(Map.of(output, List.of(recipe))));
 
         assertEquals(2, steps.size());
@@ -106,7 +109,7 @@ class PurePlanAdapterTest extends com.huanghuang.rsintegration.testutil.Bootstra
                         Map.of()
                 );
 
-        var steps = PurePlanAdapter.toResolutionSteps(
+        var steps = MissingPlanPreviewSteps.project(
                 plan,
                 new ImmutableRecipeGraph(
                         Map.of(water, List.of(recipe)))
