@@ -67,7 +67,7 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
                     1L, InputConsumption.consumed(), true)), List.of(output("primary", Items.DIAMOND, 1L), secondary));
             Recipe<?> recipe = mock(Recipe.class);
             when(recipe.getId()).thenReturn(view.recipeId());
-            var nodes = ExternalRecipeProjection.pureRecipeNodes(recipe, view, "integration_api");
+            var nodes = ExternalRecipeProjection.pureRecipeNodes(recipe, view, "integration_api", true);
             assertEquals(1, nodes.size());
             var graph = new ImmutableRecipeGraph(Map.of(diamond, nodes));
             for (var roots : List.of(List.of(new IngredientRef(List.of(stick), 1), new IngredientRef(List.of(diamond), 1)),
@@ -105,7 +105,7 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
         RecipeView view = view(List.of(), List.of(primary, duplicate, secondary, untargeted, random, dynamic));
         Recipe<?> recipe = mock(Recipe.class);
         when(recipe.getId()).thenReturn(view.recipeId());
-        var nodes = ExternalRecipeProjection.pureRecipeNodes(recipe, view, "integration_api");
+        var nodes = ExternalRecipeProjection.pureRecipeNodes(recipe, view, "integration_api", true);
         var diamond = new ImmutableRecipeGraph.MaterialRef(BuiltInRegistries.ITEM.getKey(Items.DIAMOND), "");
         var emerald = new ImmutableRecipeGraph.MaterialRef(BuiltInRegistries.ITEM.getKey(Items.EMERALD), "");
         var stick = new ImmutableRecipeGraph.MaterialRef(BuiltInRegistries.ITEM.getKey(Items.STICK), "");
@@ -356,7 +356,7 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
 
         List<ImmutableRecipeGraph.RecipeNode> nodes =
                 ExternalRecipeProjection.pureRecipeNodes(
-                        recipe, view, "integration_api");
+                        recipe, view, "integration_api", true);
 
         assertEquals(1, nodes.size());
         ImmutableRecipeGraph.RecipeNode node = nodes.get(0);
@@ -407,7 +407,7 @@ class ExternalRecipeProjectionTest extends BootstrapTest {
 
         List<ImmutableRecipeGraph.RecipeNode> nodes =
                 ExternalRecipeProjection.pureRecipeNodes(
-                        recipe, view, "integration_api");
+                        recipe, view, "integration_api", true);
 
         assertEquals(1, nodes.size());
         assertTrue(nodes.get(0).output().runtimeNbt());

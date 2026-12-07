@@ -19,8 +19,10 @@ import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.api.recipe.RecipeProjectionThread;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.RegistryAccess;
@@ -183,6 +185,51 @@ class ExternalRecipeHandlerTest extends BootstrapTest {
             assertTrue(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
                     graph, Map.of(supply.output(), 2), demand, 20)).feasible());
             assertEquals(1, inspections.get());
+        }
+    }
+
+    @Test
+    void serverMainCannotPromiseUnobservedOutputIdentityOrProbability() {
+        var base = view();
+        ItemStack displayed = new ItemStack(Items.STICK);
+        displayed.getOrCreateTag().putString("variant", "display");
+        ItemStack requested = new ItemStack(Items.STICK);
+        requested.getOrCreateTag().putString("variant", "requested");
+        var strict = new ImmutableRecipeGraph.IngredientRef(
+                List.of(ImmutableRecipeGraphProjector.material(requested, true)), 1,
+                ImmutableRecipeGraph.NbtMatchMode.EXACT, DemandRole.CONSUMED);
+        var server = mock(MinecraftServer.class);
+        when(server.isSameThread()).thenReturn(true);
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            for (boolean dynamic : List.of(false, true)) {
+                var output = new OutputDeclaration(id("unstable"), "output", IntegrationResourceKey.item(displayed),
+                        OutputAmount.exactly(1L), OutputKind.PRIMARY, dynamic ? OutputProbability.guaranteed()
+                                : OutputProbability.probabilistic(0.5D, 2, "bonus"), dynamic, true, null);
+                var view = new RecipeView(base.recipeId(), base.processId(), base.materials(), base.fluids(),
+                        List.of(output), new RecipeFlags(true, true, dynamic, dynamic, false, true, true));
+                var inspections = new AtomicInteger();
+                var handler = new ExternalRecipeHandler(new RecipeIntegration<Recipe<?>>() {
+                    @Override public ResourceLocation id() { return ExternalRecipeHandlerTest.id("unstable_output"); }
+                    @Override public boolean supports(Recipe<?> recipe) { return true; }
+                    @Override public RecipeInspectionResult inspect(RecipeContext context, Recipe<?> recipe) {
+                        assertFalse(PlanningThreadContext.isBackgroundPlanningThread());
+                        inspections.incrementAndGet();
+                        return new RecipeInspectionResult(view, List.of());
+                    }
+                }, ModType.EXTERNAL_INTEGRATION, 1, recipe -> true);
+                Recipe<?> recipe = mock(Recipe.class);
+                when(recipe.getId()).thenReturn(view.recipeId());
+                assertSame(view, handler.recipeView(recipe, RegistryAccess.EMPTY));
+                var projected = handler.projectImmutableRecipes(recipe);
+                var graph = new ImmutableRecipeGraph(projected.isEmpty() ? Map.of()
+                        : Map.of(projected.get(0).output(), projected));
+                var stock = Map.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.DIAMOND), true), 2);
+                assertFalse(PlanningThreadContext.runInBackground(() -> PureRecipePlanner.resolve(
+                        graph, stock, List.of(strict), 20)).feasible());
+                assertEquals(1, inspections.get());
+                assertFalse(handler.requiresFrozenPlanningRoot(recipe));
+            }
         }
     }
 

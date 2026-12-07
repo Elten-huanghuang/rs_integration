@@ -366,7 +366,9 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
                 ? ExternalRecipeProjection.pureRecipeNodes(
                         recipe,
                         projection.view(),
-                        modType.id()
+                        modType.id(),
+                        // 主线程冻结的声明无法证明实际 NBT，不能拿下游所需的 NBT 补写产物。
+                        !serverMain
                 )
                 : List.of();
     }

@@ -198,7 +198,8 @@ final class ExternalRecipeProjection {
     static List<RecipeNode> pureRecipeNodes(
             Recipe<?> recipe,
             RecipeView view,
-            String modTypeId
+            String modTypeId,
+            boolean allowLegacyDynamicTarget
     ) {
         if (!view.flags().recursivePlanning()) return List.of();
         List<IngredientRef> inputs = pureInputs(view);
@@ -244,7 +245,7 @@ final class ExternalRecipeProjection {
                             : ForgeRegistries.RECIPE_TYPES.getKey(recipe.getType()),
                     MagicResourceCostCatalog.costsFor(recipe),
                     hasFluidOutputs,
-                    output.dynamicIdentity(),
+                    allowLegacyDynamicTarget && output.dynamicIdentity(),
                     outputs
             ));
         }

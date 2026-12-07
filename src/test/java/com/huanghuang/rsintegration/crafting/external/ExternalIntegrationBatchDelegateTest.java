@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.external;
 
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -64,6 +65,11 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputAccounting;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
@@ -83,6 +89,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluids;
@@ -123,15 +132,22 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 class ExternalIntegrationBatchDelegateTest extends BootstrapTest {
-    @Test
-    void standardMachinePublishesPartialCollectionsAndWaitsForMachineCompletion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void standardMachinePublishesPartialCollectionsAndWaitsForMachineCompletion(boolean selectBonus) throws Exception {
         ResourceLocation recipeId = resource("received_recipe");
         ResourceLocation processId = resource("received_process");
         RecipeView base = recipeView(recipeId, processId);
         OutputDeclaration output = new OutputDeclaration(resource("output"), "output",
                 IntegrationResourceKey.item(new ItemStack(Items.STICK)), OutputAmount.exactly(8),
                 OutputKind.PRIMARY, OutputProbability.guaranteed(), false, false, null);
-        RecipeView view = new RecipeView(recipeId, processId, base.materials(), List.of(), List.of(output), base.flags());
+        var bonusStack = new ItemStack(Items.APPLE);
+        bonusStack.getOrCreateTag().putString("source", "independent_port");
+        var bonus = new OutputDeclaration(resource("bonus"), "output", IntegrationResourceKey.item(bonusStack),
+                OutputAmount.exactly(8), OutputKind.SECONDARY, OutputProbability.guaranteed(), false, true, null);
+        RecipeView view = new RecipeView(recipeId, processId, base.materials(), List.of(),
+                selectBonus ? List.of(output, bonus) : List.of(output),
+                new RecipeFlags(true, selectBonus, true, false, false, true, true));
         DefaultRSIIntegrationApi api = new DefaultRSIIntegrationApi();
         ItemStackHandler inventory = new ItemStackHandler(3);
         StubMachineIntegration machine = new StubMachineIntegration(processId).withInternalItemHandler(inventory);
@@ -151,6 +167,17 @@ class ExternalIntegrationBatchDelegateTest extends BootstrapTest {
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
         when(level.dimension()).thenReturn(Level.OVERWORLD);
         when(player.level()).thenReturn(level);
+        var carried = new Inventory(player);
+        var diamonds = new ItemStack(Items.DIAMOND, 2);
+        diamonds.getOrCreateTag().putString("source", "carried_input");
+        carried.setItem(0, diamonds);
+        when(player.getInventory()).thenReturn(carried);
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
+        var menu = mock(InventoryMenu.class);
+        var menuField = Player.class.getField("inventoryMenu");
+        menuField.setAccessible(true);
+        menuField.set(player, menu);
+        player.containerMenu = menu;
         setServer(player, server);
         Recipe<?> recipe = mock(Recipe.class);
         when(recipe.getId()).thenReturn(recipeId);
@@ -159,20 +186,57 @@ class ExternalIntegrationBatchDelegateTest extends BootstrapTest {
         when(level.getRecipeManager()).thenReturn(recipes);
         ExternalIntegrationBatchDelegate delegate = new ExternalIntegrationBatchDelegate(api);
         assertEquals(IBatchDelegate.PreparationState.READY, delegate.prepare(player, recipeId, null, BlockPos.ZERO).state());
-        try (var session = TaskOutputReception.open()) {
+        var selected = selectBonus ? bonus : output;
+        var projected = ExternalRecipeProjection.pureRecipeNodes(recipe, view, ModType.EXTERNAL_INTEGRATION.id(), false);
+        var targetRef = ExternalRecipeProjection.pureMaterial(selected.resource(), false);
+        var node = projected.stream().filter(candidate -> candidate.output().equals(targetRef)).findFirst().orElseThrow();
+        var stock = Map.of(StackKey.of(diamonds, true), 2L);
+        var planned = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(targetRef, List.of(node))),
+                ImmutableRecipeGraphProjector.projectAvailability(stock),
+                List.of(new ImmutableRecipeGraph.IngredientRef(List.of(targetRef), 8)), 20);
+        assertTrue(planned.feasible(), planned.toString());
+        var graph = PurePlanGraphAdapter.toOutputGraph(planned, stock);
+        var allocation = graph.allocations().get(0);
+        assertEquals(2L, allocation.quantity());
+        var expectedInput = allocation.material().toStack((int) allocation.quantity());
+        assertEquals(diamonds.getTag(), expectedInput.getTag());
+        assertEquals(selected.resource(), IntegrationResourceKey.item(
+                graph.rootDemands().get(0).allocations().get(0).material().toStack(1)));
+        try (var session = TaskOutputReception.open(); var ledger = ExtractionLedger.external()) {
             delegate.bindProduction(session.writer());
-            assertTrue(startWithDiamond(delegate, player));
+            var reserved = ledger.reserveExactToEndpoint(expectedInput, expectedInput.getCount(), null, player,
+                    Level.OVERWORLD, BlockPos.ZERO);
+            assertTrue(ItemStack.isSameItemSameTags(expectedInput, reserved));
+            assertTrue(ledger.commitToEndpoint(null, player));
+            assertTrue(carried.getItem(0).isEmpty());
+            assertTrue(delegate.machineOperation().start(OperationStartContext.chainReserved(player, ledger,
+                    delegate.materialPlan(), List.of(new OperationStartContext.ReservedMaterial(
+                            view.materials().get(0).entryId().toString(), reserved)), null)));
+            assertTrue(ItemStack.isSameItemSameTags(expectedInput, inventory.getStackInSlot(0)));
+            ledger.settleAllCommitted();
+            var batch = session.current();
+            var template = selectBonus ? bonusStack : new ItemStack(Items.STICK);
             state.set(new MachineState(true, true, true, 1, 10, recipeId, processId, 2, null));
-            inventory.setStackInSlot(1, new ItemStack(Items.STICK, 5));
+            if (selectBonus) {
+                inventory.setStackInSlot(1, new ItemStack(Items.STICK, 8));
+                delegate.outputSource().transferAvailable(level);
+                assertEquals(8, session.drainStacks().get(0).getCount());
+                assertFalse(batch.complete());
+            }
+            inventory.setStackInSlot(1, template.copyWithCount(5));
             assertEquals(MachineOperation.CraftPhase.WORKING, delegate.machineOperation().observe(level).phase());
             assertEquals(5, inventory.getStackInSlot(1).getCount());
             assertTrue(session.drainStacks().isEmpty());
             delegate.outputSource().transferAvailable(level);
-            assertEquals(5, session.drainStacks().stream().mapToInt(ItemStack::getCount).sum());
-            inventory.setStackInSlot(1, new ItemStack(Items.STICK, 3));
+            var first = session.drainStacks();
+            assertEquals(5, first.stream().mapToInt(ItemStack::getCount).sum());
+            assertTrue(ItemStack.isSameItemSameTags(template, first.get(0)));
+            assertFalse(batch.complete());
+            inventory.setStackInSlot(1, template.copyWithCount(3));
             delegate.outputSource().transferAvailable(level);
             assertEquals(MachineOperation.CraftPhase.WORKING, delegate.machineOperation().observe(level).phase());
             assertEquals(3, session.drainStacks().stream().mapToInt(ItemStack::getCount).sum());
+            assertTrue(batch.complete());
             assertTrue(inventory.getStackInSlot(1).isEmpty());
             inventory.setStackInSlot(0, ItemStack.EMPTY);
             state.set(new MachineState(true, true, false, 0, 0, null, null, 3, null));
