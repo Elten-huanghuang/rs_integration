@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.util.TextBuilder;
@@ -186,6 +187,15 @@ public final class CraftExecutionService {
             Map<String, ItemStack> materialLocks,
             @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides
     ) {
+        return launchPreparation(player, graph, recipeId, storageEndpoint, dimension, position,
+                machineSelectionMode, products, stillMissing, materialLocks, forcedOverrides, null);
+    }
+
+    static AsyncCraftChain launchPreparation(ServerPlayer player, CraftPlanGraph graph, ResourceLocation recipeId,
+            CraftStorageEndpoint storageEndpoint, @Nullable ResourceLocation dimension, @Nullable BlockPos position,
+            MachineSelectionMode machineSelectionMode, Component products, Component stillMissing,
+            Map<String, ItemStack> materialLocks, @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
+            @Nullable RegisteredMaterialSources.StockSnapshot quote) {
         Objects.requireNonNull(products, "products");
         Objects.requireNonNull(stillMissing, "stillMissing");
         Map<String, String> forcedRecipes = new HashMap<>();
@@ -199,6 +209,7 @@ public final class CraftExecutionService {
                 OutputDestination.RS_NETWORK, machineSelectionMode, dimension, position,
                 forcedRecipes, materialLocks, 0L,
                 chain -> {
+                    if (quote != null) chain.useInitialSourceQuote(quote);
                     chain.onDone(() -> {
                         ServerPlayer online = server == null
                                 ? null : server.getPlayerList().getPlayer(player.getUUID());

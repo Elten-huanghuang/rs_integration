@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public final class SmithingRecipeHandler implements ModRecipeHandler {
 
@@ -205,6 +206,35 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
         exact.set(1, new IngredientSpec(StrictNBTIngredient.of(base.copyWithCount(1)),
                 original.count(), original.consumption()));
         return List.copyOf(exact);
+    }
+
+    /** 先验证锁，再按显式底材和成品标签收窄同一槽位。 */
+    @Nullable
+    public static List<IngredientSpec> requireExecutionBase(SmithingTransformRecipe recipe,
+            List<IngredientSpec> specs, @Nullable ItemStack base, @Nullable ItemStack output) {
+        if (specs.size() < 2) return null;
+        var slot = specs.get(1).ingredient();
+        boolean taggedOutput = output != null && !output.isEmpty() && output.hasTag() && !isDefaultDamageOnly(output);
+        if (base != null && !base.isEmpty()) {
+            if (!recipe.isBaseIngredient(base) || !IngredientMatcher.test(slot, base) || taggedOutput
+                    && !Objects.equals(base.getTag(), output.getTag())) return null;
+            return requireExactBase(recipe, specs, base);
+        }
+        if (!taggedOutput) return specs;
+        var variants = new ArrayList<Ingredient>();
+        for (var candidate : slot.getItems()) {
+            var exact = candidate.copyWithCount(1);
+            exact.setTag(output.getTag().copy());
+            if (recipe.isBaseIngredient(exact) && IngredientMatcher.test(slot, exact)) {
+                variants.add(StrictNBTIngredient.of(exact));
+            }
+        }
+        if (variants.isEmpty()) return null;
+        var narrowed = new ArrayList<>(specs);
+        var original = specs.get(1);
+        narrowed.set(1, new IngredientSpec(variants.size() == 1 ? variants.get(0)
+                : CompoundIngredient.of(variants.toArray(Ingredient[]::new)), original.count(), original.consumption()));
+        return List.copyOf(narrowed);
     }
 
     public static List<ScaledIngredientSpec> requireExactScaledBase(

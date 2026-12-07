@@ -61,12 +61,7 @@ public final class PureRecipePlanner {
                 RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_PURE_SEARCH_MAX_MEMOIZED_FAILURES));
     }
 
-    /**
-     * 使用调用方提供的完整偏好和有界预算执行搜索。
-     *
-     * <p>Consumer 检查会话需要固定 search state、截止时间以及请求级 forced/excluded
-     * 语义，不能依赖每玩家“最新请求”槽位。</p>
-     */
+    /** 使用调用方固定的搜索预算、截止时间、强制与排除配方。 */
     public static Result resolveConfigured(
             ImmutableRecipeGraph graph,
             Map<MaterialRef, ? extends Number> available,
@@ -156,7 +151,6 @@ public final class PureRecipePlanner {
                 deadlineNanos, nanoTime, activeRootOutputs, forcedRecipes, preferences, true);
     }
 
-    /** 路由试探失败后将进入类型解析，不必再生成会被丢弃的缺料展示树。 */
     static Result resolve(ImmutableRecipeGraph graph,
                           Map<MaterialRef, ? extends Number> available,
                           List<IngredientRef> roots, int maxSteps, int maxSearchStates,
@@ -189,7 +183,7 @@ public final class PureRecipePlanner {
                 wholeOrderStockRanking, directStockFirst, StockSnapshot.EMPTY);
     }
 
-    static Result resolveWithSourceStock(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
+    public static Result resolveWithSourceStock(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
             List<IngredientRef> roots, int maxSteps, int maxSearchStates, int maxMemoizedFailures, long deadlineNanos,
             Set<MaterialRef> activeRootOutputs, Map<ResourceLocation, ResourceLocation> forcedRecipes,
             PlanningPreferences preferences, boolean buildPartialPreview, StockSnapshot sources) {
@@ -3062,8 +3056,7 @@ public final class PureRecipePlanner {
         }
 
         private static void recordBoundary(IngredientRef ingredient, long remaining, List<PreviewDemand> demands) {
-            if (!ingredient.alternatives().isEmpty()) demands.add(new PreviewDemand(
-                    ingredient.alternatives().get(0), remaining, ingredient.role(), -1));
+            demands.add(new PreviewDemand(ingredient.alternatives().get(0), remaining, ingredient.role(), -1, true));
         }
 
         private long consumeAvailable(IngredientRef ingredient, List<PreviewDemand> demands) {
@@ -3334,7 +3327,11 @@ public final class PureRecipePlanner {
     }
 
     /** 只描述诊断展开，不证明执行分配；负序号表示未记录生产者。 */
-    public record PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer) {}
+    public record PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer, boolean shortage) {
+        public PreviewDemand(MaterialRef material, long quantity, DemandRole role, int producer) {
+            this(material, quantity, role, producer, false);
+        }
+    }
 
     public record PreviewTrace(List<List<PreviewDemand>> inputs, @Nullable List<PreviewDemand> roots) {
         public PreviewTrace {

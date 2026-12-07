@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
@@ -34,6 +35,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
@@ -50,6 +52,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -60,6 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -106,33 +110,41 @@ class TypedSelfAmplificationTest extends BootstrapTest {
     }
 
     @Test
-    void businessAndDebugEntriesKeepTheLegacyRecipeAndShortageSemantics() {
+    void businessAndDebugEntriesReadFrozenCandidatesAndShortageChain() {
         var recipe = craftingRecipe("entry_compass", Items.COMPASS, 1, Items.IRON_INGOT);
         var indexEntries = Map.of(Items.COMPASS, List.of(craftingEntry(recipe)));
         var level = mock(ServerLevel.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        var manager = mock(RecipeManager.class);
+        when(level.getRecipeManager()).thenReturn(manager);
+        var recipeId = recipe.getId();
+        doReturn(Optional.of(recipe)).when(manager).byKey(recipeId);
         var player = mock(ServerPlayer.class);
         when(player.serverLevel()).thenReturn(level);
         var target = Ingredient.of(Items.COMPASS);
         var specs = List.of(new IngredientSpec(target, 1));
         var stock = Map.of(new StackKey(Items.IRON_INGOT, null), 1L);
-        try (var index = mockStatic(RecipeIndex.class)) {
+        var node = ImmutableRecipeGraphProjector.projectCraftingRecipe(recipe,
+                new ItemStack(Items.COMPASS), List.of(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 1)));
+        try (var index = mockStatic(RecipeIndex.class);
+             var projector = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
             index.when(() -> RecipeIndex.get(level)).thenReturn(indexEntries);
+            projector.when(() -> ImmutableRecipeGraphProjector.capture(level))
+                    .thenReturn(new ImmutableRecipeGraph(Map.of(node.output(), List.of(node))));
             var missing = new ArrayList<String>();
             var graph = CraftPlanningApplicationService.planMaterials(
                     specs, stock, level, player, null, missing, 10_000);
             assertTrue(missing.isEmpty());
-            assertEquals(List.of(recipe.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+            assertEquals(List.of(recipe.getId()), graph.nodes().stream().map(CraftNode::recipeId).toList());
 
             CraftPlanningApplicationService.planMaterials(
                     specs, Map.of(), level, player, null, missing, 10_000);
             assertFalse(missing.isEmpty());
 
-            var legacy = CraftingResolver.traceCandidates(target, level, player, stock);
-            assertFalse(legacy.isEmpty());
-            assertEquals(legacy.stream().map(entry -> new CraftPlanningApplicationService.CandidateTrace(
-                            entry.recipeId(), entry.modType(), entry.score(), entry.skipped(), entry.reason())).toList(),
-                    CraftPlanningApplicationService.traceCandidates(target, level, player, stock));
+            var trace = CraftPlanningApplicationService.traceCandidates(target, level, player);
+            assertEquals(1, trace.size());
+            assertEquals(recipe.getId(), trace.get(0).recipeId());
+            assertFalse(trace.get(0).skipped(), trace.get(0).reason());
             var debugMissing = new ArrayList<String>();
             var steps = CraftPlanningApplicationService.traceMaterialSteps(target, stock, player, null, debugMissing);
             assertTrue(debugMissing.isEmpty());
@@ -236,7 +248,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
             assertTrue(missing.isEmpty(), missing.toString());
             assertTrue(graph.unresolvedDemands().isEmpty());
             assertTrue(graph.rootDemands().stream().allMatch(root -> root.unresolvedQuantity() == 0));
-            assertEquals(List.of(smelt.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+            assertEquals(List.of(smelt.getId()), graph.nodes().stream().map(CraftNode::recipeId).toList());
             assertEquals(Map.of(MaterialKey.of(gold.toStack()), Map.of(source, 1L)),
                     InitialMaterialPlan.from(graph).sourceShares());
             sources.verify(() -> RegisteredMaterialSources.capture(player, null, selection, Set.of(),
@@ -309,7 +321,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
 
             CraftPlanValidator.validate(graph);
             assertEquals(List.of(unpack.getId(), smelt.getId(), pack.getId()),
-                    graph.nodes().stream().map(node -> node.recipeId()).toList());
+                    graph.nodes().stream().map(CraftNode::recipeId).toList());
             assertTrue(missing.isEmpty(), missing.toString());
             assertTrue(graph.unresolvedDemands().isEmpty());
             assertEquals(0L, graph.rootDemands().stream().mapToLong(root -> root.unresolvedQuantity()).sum());
@@ -323,7 +335,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
                 Map.of(Items.GOLD_INGOT, List.of(craftingEntry(makeGold))),
                 Map.of(new StackKey(Items.IRON_INGOT, null), 1L, new StackKey(Items.RAW_GOLD, null), 4L), null);
         assertEquals(0L, graph.rootDemands().get(0).unresolvedQuantity());
-        assertEquals(List.of(makeGold.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+        assertEquals(List.of(makeGold.getId()), graph.nodes().stream().map(CraftNode::recipeId).toList());
         assertTrue(graph.unresolvedDemands().isEmpty());
     }
 
@@ -412,7 +424,7 @@ class TypedSelfAmplificationTest extends BootstrapTest {
         var graph = restockGraph(new IngredientSpec(Ingredient.of(Items.IRON_INGOT), 9),
                 Map.of(Items.IRON_INGOT, List.of(craftingEntry(unpack))), Map.of(),
                 Map.of(new ResourceLocation("minecraft", "iron_ingot"), unpack.getId()));
-        assertEquals(List.of(unpack.getId()), graph.nodes().stream().map(node -> node.recipeId()).toList());
+        assertEquals(List.of(unpack.getId()), graph.nodes().stream().map(CraftNode::recipeId).toList());
         assertEquals(1L, graph.unresolvedDemands().get(0).quantity());
         assertTrue(graph.unresolvedDemands().get(0).ingredient().test(new ItemStack(Items.IRON_BLOCK)));
     }

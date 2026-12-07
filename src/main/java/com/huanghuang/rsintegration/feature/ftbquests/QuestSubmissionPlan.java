@@ -21,6 +21,7 @@ public record QuestSubmissionPlan(
     }
 
     public boolean feasible() {
-        return missing.isEmpty() && graph.unresolvedDemands().isEmpty();
+        return missing.isEmpty() && graph.unresolvedDemands().isEmpty()
+                && graph.rootDemands().stream().noneMatch(root -> root.unresolvedQuantity() > 0);
     }
 }

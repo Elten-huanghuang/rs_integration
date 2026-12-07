@@ -1,7 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
-import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
@@ -12,15 +10,10 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -38,7 +31,6 @@ import com.huanghuang.rsintegration.mods.crockpot.CrockPotCategoryPlanning;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotInventory;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.goety.GoetyBatchDelegate;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
@@ -54,7 +46,6 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.storage.StorageReference;
-import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -64,7 +55,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.Item;
@@ -74,7 +64,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,74 +71,10 @@ import javax.annotation.Nullable;
 
 /** 解析执行请求，校验确认计划并向统一提交服务交接。 */
 final class CraftExecutionRequestService {
-    private static final LogSampler FAILURE_LOG_SAMPLER = new LogSampler(2_000);
     @Nullable
     private static volatile Map<String, Set<Item>> itemTypesByDescriptionIdCache;
 
     private CraftExecutionRequestService() {}
-
-    private static Map<StackKey, Long> listAvailable(ServerPlayer player,
-                                                          @Nullable CraftStorageEndpoint endpoint) {
-        return MaterialSources.listAllAvailableFresh(player, endpoint);
-    }
-
-    private static DirectReservationCheck probeDirectTerminalReservation(
-            ServerPlayer player, ResourceLocation recipeId,
-            List<ScaledIngredientSpec> specs,
-            Map<StackKey, Long> available, @Nullable CraftStorageEndpoint endpoint) {
-        if (specs.stream().noneMatch(spec -> spec != null && !spec.isEmpty())) {
-            return new DirectReservationCheck(false, "no-fixed-inputs", "unknown");
-        }
-        DirectMaterialAllocator.Result allocation =
-                DirectMaterialAllocator.allocateScaled(specs, available);
-        if (!allocation.feasible()) {
-            int index = allocation.missingIngredientIndex();
-            ScaledIngredientSpec missing =
-                    index >= 0 && index < specs.size() ? specs.get(index) : null;
-            String material = missing == null ? "unknown"
-                    : CraftingText.describeIngredient(missing.ingredient()).getString();
-            String nbtMode = missing == null ? "unknown"
-                    : ImmutableRecipeGraphProjector.nbtMatchMode(missing.ingredient()).name();
-            RSIntegrationMod.LOGGER.debug(
-                    "[RSI-DirectReserve] unavailable recipe={} ingredientIndex={} material={} missing={} nbtMode={}",
-                    recipeId, index, material, allocation.missingCount(), nbtMode);
-            return new DirectReservationCheck(false, material, nbtMode);
-        }
-
-        try (ExtractionLedger probe = ExtractionLedger.external()) {
-            if (endpoint != null) probe.setStorageEndpoint(endpoint);
-            for (DirectMaterialAllocator.Allocation fragment : allocation.allocations()) {
-                ItemStack template = fragment.material().toStack();
-                long remaining = fragment.count();
-                while (remaining > 0L) {
-                    int chunk = SaturatingLongMath.clampToInt(remaining);
-                    ItemStack reserved = endpoint != null
-                            ? probe.reserveExactAcrossNetworkAndInventory(
-                                    template, chunk, endpoint, player)
-                            : probe.reserveExactAcrossNetworkAndInventory(
-                                    template, chunk, (CraftStorageEndpoint) null, player);
-                    if (reserved.isEmpty() || reserved.getCount() != chunk) {
-                        probe.rollback(player);
-                        String material = String.valueOf(BuiltInRegistries.ITEM.getKey(template.getItem()))
-                                + (template.hasTag() ? template.getTag() : "");
-                        RSIntegrationMod.LOGGER.debug(
-                                "[RSI-DirectReserve] live reservation rejected recipe={} material={} count={} directAllocation=true",
-                                recipeId, material, remaining);
-                        return new DirectReservationCheck(false, material, "EXACT_ALLOCATION");
-                    }
-                    remaining -= chunk;
-                }
-            }
-            probe.rollback(player);
-        }
-        RSIntegrationMod.LOGGER.debug(
-                "[RSI-DirectReserve] ready recipe={} specs={} fragments={} plannerBypassed=true",
-                recipeId, specs.size(), allocation.allocations().size());
-        return new DirectReservationCheck(true, "", "");
-    }
-
-    private record DirectReservationCheck(boolean available, String missingMaterial,
-                                          String nbtMode) {}
 
     private static List<ScaledIngredientSpec> selectedTerminalInputs(ServerPlayer player,
             Recipe<?> recipe, @Nullable ModType type, List<IngredientSpec> specs, ItemStack output, int count,
@@ -159,7 +84,8 @@ final class CraftExecutionRequestService {
         if (type != null && ModIds.ID_SUMMONING_RITUALS.equals(type.id())) {
             inputs = SummoningRitualAltarBatchDelegate.planningScaledMaterials(player, recipe, dim, pos, inputs);
         }
-        return ModRecipeHandlers.claimFor(recipe).winner().getScaledTerminalIngredients(recipe, inputs);
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler == null ? inputs : handler.getScaledTerminalIngredients(recipe, inputs);
     }
 
     private static int typedResolverBudgetMs() {
@@ -293,116 +219,6 @@ final class CraftExecutionRequestService {
                 forced, overrides == null ? Map.of() : overrides, locks, preferences);
     }
 
-    private static void tryPrepareIntermediateMaterials(
-            ServerPlayer player, ResourceLocation recipeId, Recipe<?> recipe,
-            @Nullable ModType modType, List<ScaledIngredientSpec> specs,
-            ItemStack recipeOutput,
-            @Nullable Map<ResourceLocation, ResourceLocation> forcedOverrides,
-            CraftStorageEndpoint storageEndpoint,
-            MachineSelectionMode machineSelectionMode,
-            @Nullable ResourceLocation dim, @Nullable BlockPos pos,
-            Map<String, ItemStack> materialLocks) {
-        Map<StackKey, Long> available = listAvailable(player, storageEndpoint);
-        List<String> missing = new ArrayList<>();
-        CraftPlanGraph graph;
-        try {
-            graph = CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
-                    ? CraftingResolver.resolveMachineGraphForScaledSpecsWithTypes(
-                            specs, available, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, true, typedResolverBudgetMs(),
-                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks)
-                    : CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                            specs, available, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, true, typedResolverBudgetMs(),
-                            new ActiveRootRecipe(recipeId, recipeOutput), materialLocks);
-        } catch (CraftingPlanningTimeoutException timeout) {
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.preparation.failed", recipeId.toString()));
-            return;
-        }
-
-        Component unresolvedIntermediate = CraftPreparationPlans.summarizeUnresolvedInputs(graph);
-        Component stillMissing = CraftPreparationPlans.summarizePreparationMissing(graph);
-        if (stillMissing == null && !missing.isEmpty()) {
-            stillMissing = CraftingText.formatMissingSummary(missing);
-        }
-        CraftPlanGraph executableGraph = CraftPreparationPlans.pruneBlocked(graph);
-        if (!CraftPreparationPlans.isExecutable(executableGraph)) {
-            if (!graph.unresolvedDemands().isEmpty()) {
-                if (unresolvedIntermediate == null && !missing.isEmpty()) {
-                    unresolvedIntermediate = CraftingText.formatMissingSummary(missing);
-                }
-                if (unresolvedIntermediate == null) {
-                    unresolvedIntermediate = Component.translatable("rsi.plan.unknown_item");
-                }
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.generic.preparation.blocked", unresolvedIntermediate));
-                return;
-            }
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.preparation.none", recipeId.toString(),
-                    stillMissing == null ? Component.literal("-") : stillMissing));
-            return;
-        }
-
-        if (executableGraph.nodes().size() != graph.nodes().size()) {
-            RSIntegrationMod.LOGGER.info(
-                    "[RSI-Preparation] partial graph recipe={} keptNodes={} skippedNodes={} unresolvedInputs={}",
-                    recipeId, executableGraph.nodes().size(),
-                    graph.nodes().size() - executableGraph.nodes().size(),
-                    graph.unresolvedDemands().size());
-        }
-        Component products = CraftPreparationPlans.summarizePreparedOutputs(executableGraph);
-        if (products == null) products = Component.translatable("rsi.plan.unknown_item");
-        if (stillMissing == null) stillMissing = Component.literal("-");
-        CraftExecutionService.launchPreparation(player, executableGraph, recipeId, storageEndpoint,
-                dim, pos, machineSelectionMode, products, stillMissing, materialLocks, forcedOverrides);
-    }
-
-    private static void launchGraphAsyncChain(ServerPlayer player, CraftPlanGraph graph,
-                                               @Nullable CraftStorageEndpoint storageEndpoint,
-                                               ResourceLocation recipeId,
-                                               Map<String, String> forcedRecipes,
-                                               @Nullable ResourceLocation dim,
-                                               @Nullable BlockPos pos,
-                                               @Nullable ItemStack targetOutput,
-                                               OutputDestination outputDestination,
-                                               MachineSelectionMode machineSelectionMode, Map<String, ItemStack> materialLocks) {
-        CraftExecutionService.launchGraph(
-                player, storageEndpoint, graph, recipeId, null, targetOutput,
-                outputDestination, machineSelectionMode, dim, pos, forcedRecipes,
-                materialLocks, 0L, chain -> {});
-    }
-
-    static void tryResolveTypedGraphOnly(
-                                   ServerPlayer player, ResourceLocation recipeId,
-                                   Map<String, String> forcedRecipes,
-                                   @Nullable ResourceLocation dim,
-                                   @Nullable BlockPos pos,
-                                   int repeatCount, boolean inferMode,
-                                   @Nullable ItemStack baseItem,
-                                   @Nullable ItemStack targetOutput,
-                                   OutputDestination outputDestination,
-                                   MachineSelectionMode machineSelectionMode,
-                                   @Nullable StorageReference storageReference,
-                                   Map<String, ItemStack> materialLocks) {
-        tryResolveTypedGraphOnly(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
-                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks,
-                PlanningPreferences.empty(), null);
-    }
-
-    static void tryResolveTypedGraphOnly(
-            ServerPlayer player, ResourceLocation recipeId, Map<String, String> forcedRecipes,
-            @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount, boolean inferMode,
-            @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput, OutputDestination outputDestination,
-            MachineSelectionMode machineSelectionMode, @Nullable StorageReference storageReference,
-            Map<String, ItemStack> materialLocks, PlanningPreferences preferences,
-            @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
-        tryResolve(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
-                baseItem, targetOutput, outputDestination, machineSelectionMode,
-                storageReference, materialLocks, true, false, preferences, 0L, null, capturedStock);
-    }
-
     static void tryResolve(ServerPlayer player, ResourceLocation recipeId,
                                    Map<String, String> forcedRecipes,
                                    @Nullable ResourceLocation dim,
@@ -414,47 +230,23 @@ final class CraftExecutionRequestService {
                                    MachineSelectionMode machineSelectionMode,
                                    @Nullable StorageReference storageReference,
                                    Map<String, ItemStack> materialLocks,
-                                   boolean typedGraphOnly,
-                                   boolean partialPreparation,
-                                   PlanningPreferences preferences, long confirmedPreviewRequestId,
-                                   @Nullable Runnable refreshQuote) {
-        tryResolve(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
-                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference,
-                materialLocks, typedGraphOnly, partialPreparation, preferences, confirmedPreviewRequestId, refreshQuote, null);
-    }
-
-    private static void tryResolve(
-            ServerPlayer player, ResourceLocation recipeId, Map<String, String> forcedRecipes,
-            @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount, boolean inferMode,
-            @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput, OutputDestination outputDestination,
-            MachineSelectionMode machineSelectionMode, @Nullable StorageReference storageReference,
-            Map<String, ItemStack> materialLocks, boolean typedGraphOnly, boolean partialPreparation,
-            PlanningPreferences preferences, long confirmedPreviewRequestId, @Nullable Runnable refreshQuote,
-            @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
-        PlanningPreferences selected = preferences == null ? PlanningPreferences.empty() : preferences;
-        try (MaterialSourceSelection.Scope ignored = selected.materialSources().enter()) {
-            tryResolveWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
-                    baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference,
-                    materialLocks, typedGraphOnly, partialPreparation, selected, confirmedPreviewRequestId, refreshQuote, capturedStock);
+                                   boolean partialPreparation, PlanningPreferences preferences,
+                                   long confirmedPreviewRequestId, @Nullable Runnable refreshQuote) {
+        var selected = preferences == null ? PlanningPreferences.empty() : preferences;
+        try (var ignored = selected.materialSources().enter()) {
+            tryResolveWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode, baseItem,
+                    targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks,
+                    partialPreparation, selected, confirmedPreviewRequestId, refreshQuote);
         }
     }
 
     private static void tryResolveWithSources(ServerPlayer player, ResourceLocation recipeId,
-                                   Map<String, String> forcedRecipes,
-                                   @Nullable ResourceLocation dim, @Nullable BlockPos pos,
-                                   int repeatCount, boolean inferMode,
-                                   @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput,
-                                   OutputDestination outputDestination,
-                                   MachineSelectionMode machineSelectionMode,
-                                   @Nullable StorageReference storageReference,
-                                   Map<String, ItemStack> materialLocks, boolean typedGraphOnly,
-                                   boolean partialPreparation, PlanningPreferences preferences,
-                                   long confirmedPreviewRequestId, @Nullable Runnable refreshQuote,
-                                   @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
-        PlanningPreferences safePreferences = preferences == null
-                ? PlanningPreferences.empty() : preferences;
-        boolean sourceSelectionOnly = safePreferences.recipeChoices().isEmpty()
-                && safePreferences.ingredientChoices().isEmpty() && safePreferences.excludedRecipes().isEmpty();
+            Map<String, String> forcedRecipes, @Nullable ResourceLocation dim, @Nullable BlockPos pos,
+            int repeatCount, boolean inferMode, @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput,
+            OutputDestination outputDestination, MachineSelectionMode machineSelectionMode,
+            @Nullable StorageReference storageReference, Map<String, ItemStack> materialLocks,
+            boolean partialPreparation, PlanningPreferences safePreferences, long confirmedPreviewRequestId,
+            @Nullable Runnable refreshQuote) {
         CraftForcedRecipeOverrides.Resolution forcedResolution =
                 CraftForcedRecipeOverrides.resolve(player, forcedRecipes);
         if (!forcedResolution.valid()) {
@@ -536,14 +328,12 @@ final class CraftExecutionRequestService {
         }
 
         if (recipe instanceof SmithingTransformRecipe smithingRecipe) {
-            specs = SmithingRecipeHandler.requireExactBase(smithingRecipe, specs, baseItem);
-        }
-
-        Map<String, IngredientNeed> grouped = new LinkedHashMap<>();
-        for (IngredientSpec spec : specs) {
-            if (spec.isEmpty()) continue;
-            String key = spec.ingredient().toJson().toString();
-            grouped.computeIfAbsent(key, k -> new IngredientNeed(spec.ingredient(), 0)).count += spec.count();
+            var declared = MaterialLocks.narrowSpecs(recipeId, specs, materialLocks);
+            specs = SmithingRecipeHandler.requireExecutionBase(smithingRecipe, declared, baseItem, targetOutput);
+            if (specs == null) {
+                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+                return;
+            }
         }
 
         if (!partialPreparation && repeatCount > 1
@@ -700,9 +490,9 @@ final class CraftExecutionRequestService {
                         "rsi.generic.preparation.none", recipeId.toString(), "-"));
                 return;
             }
-            tryPrepareIntermediateMaterials(player, recipeId, recipe, modType,
-                    preparationSpecs, preparationOutput, forcedOverrides,
-                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks);
+            CraftPreparationPlans.prepare(player, recipe, preparationSpecs, forcedOverrides,
+                    storageEndpoint, machineSelectionMode, dim, pos, materialLocks, safePreferences,
+                    typedResolverBudgetMs());
             return;
         }
 
@@ -761,366 +551,65 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        if (CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, modType)
-                && effectiveDim != null && effectivePos != null
-                && modType != ModType.byId("smithing")) {
-            if (modType != null) {
-                List<IngredientSpec> executionSpecs = specs;
-                if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
-                    executionSpecs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
-                    if (executionSpecs == null) return;
-                }
-                ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
-                        recipe, player.serverLevel().registryAccess());
-                recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(modType, recipeOutput);
-                List<ScaledIngredientSpec> graphSpecs =
-                        CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                        recipe, executionSpecs, recipeOutput, repeatCount);
-                ModRecipeHandler graphHandler = ModRecipeHandlers.claimFor(recipe).winner();
-                if (graphHandler != null) {
-                    graphSpecs = graphHandler.getRecursiveScaledIngredients(recipe, graphSpecs);
-                }
-                if (ModIds.ID_SUMMONING_RITUALS.equals(modType.id())) {
-                    graphSpecs = SummoningRitualAltarBatchDelegate.planningScaledMaterials(
-                            player, recipe, effectiveDim, effectivePos, graphSpecs);
-                }
-                boolean slotTarget = CraftExecutionPolicy.hasBoundMachineSlots(recipe);
-                if (slotTarget && !typedGraphOnly && CraftPureExecutionPlanner.queueSlotTarget(
-                        player, recipe, repeatCount, inferMode, graphSpecs, dim, pos,
-                        storageEndpoint, executionStorageReference, targetOutput, outputDestination,
-                        machineSelectionMode, forcedRecipes, forcedOverrides == null ? Map.of() : forcedOverrides,
-                        materialLocks, safePreferences)) return;
-                Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
-                logExecutionAvailability(recipeId, avail);
-                var activeRoot = new ActiveRootRecipe(recipeId, recipeOutput,
-                        FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
-                boolean physicalPureQueued = false;
-                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())) {
-                    physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
-                            player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
-                            inferMode, baseItem, targetOutput, outputDestination,
-                            machineSelectionMode, storageEndpoint, executionStorageReference,
-                            graphSpecs, recipeOutput, materialLocks, safePreferences);
-                    if (physicalPureQueued) return;
-                }
-                List<String> missing = new ArrayList<>();
-                CraftPlanGraph inputGraph;
-                try {
-                    inputGraph = null;
-                    if (capturedStock == null) {
-                        capturedStock = RevalidationStock.captureRevalidationStock(
-                                player, storageEndpoint, safePreferences, recipeId);
-                    }
-                    for (int attempt = 0; attempt < 2; attempt++) {
-                        missing.clear();
-                        inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                                graphSpecs, avail, player.serverLevel(), player, storageEndpoint, missing,
-                                forcedOverrides, false, CraftExecutionPolicy.usesPhysicalMachineInputSlots(recipe),
-                                typedResolverBudgetMs(), activeRoot, materialLocks, safePreferences, capturedStock);
-                        if (missing.isEmpty()) break;
-                        Map<StackKey, Long> refreshed = refreshMissingAvailability(
-                                player, storageEndpoint, missing, avail);
-                        if (refreshed == null) break;
-                        avail = refreshed;
-                    }
-                } catch (CraftingPlanningTimeoutException timeout) {
-                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
-                            && CraftPureExecutionPlanner.queuePhysical(player, recipe, recipeId,
-                            forcedRecipes, dim, pos, repeatCount, inferMode, baseItem,
-                            targetOutput, outputDestination, machineSelectionMode, storageEndpoint,
-                            executionStorageReference, graphSpecs, recipeOutput,
-                            materialLocks, safePreferences)) {
-                        return;
-                    }
-                    throw timeout;
-                }
-                if (!missing.isEmpty()) {
-                    logAvailabilityAudit(recipeId, storageEndpoint, missing, avail);
-                    CraftChatNotifier.sendError(player, Component.translatable(
-                            "rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missing)));
-                    return;
-                }
-                ResolutionStep terminalStep = new ResolutionStep(recipeId, modType, recipeId,
-                        List.of(), List.of(), inferMode, repeatCount);
-                recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(recipe, recipeOutput, targetOutput);
-                try {
-                    CraftPlanGraph completeGraph = CraftTerminalSteps.composeEquivalentTerminalGraph(
-                            inputGraph, terminalStep, recipeOutput, player.serverLevel());
-                    launchGraphAsyncChain(player, completeGraph, storageEndpoint,
-                            recipeId, forcedRecipes, dim, pos,
-                            targetOutput, outputDestination,
-                            machineSelectionMode, materialLocks);
-                } catch (IllegalArgumentException | ArithmeticException exception) {
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-Craft] terminal graph composition failed recipe={} reason={}",
-                            recipeId, exception.getMessage());
-                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                }
-                return;
-            }
-        }
-
-        // 普通合成也必须先形成完整终端图，不能直接走单步骤执行链。
-        if (recipe instanceof CraftingRecipe craftingRecipe
-                && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)) {
-            // 普通工作台配方在后台规划，成功后按同一份材料轨迹执行。
-            if (!typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
-                    && CraftPureExecutionPlanner.queue(
-                            player, craftingRecipe, recipeId, forcedRecipes,
-                    dim, pos, repeatCount, inferMode, baseItem, targetOutput,
-                    outputDestination, machineSelectionMode, storageEndpoint,
-                    executionStorageReference, materialLocks, safePreferences)) {
-                return;
-            }
-        }
-
-        // 工作台共用预览的解析路径，避免执行选出另一条配方链。
-        if (recipe instanceof CraftingRecipe cr2
-                && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
-                && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
-            Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
-            logExecutionAvailability(recipeId, avail);
-            List<String> missingCheck = new ArrayList<>();
-            ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
-                    cr2, player.serverLevel().registryAccess());
-            List<ScaledIngredientSpec> scaledSpecs =
-                    CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                    recipe, CraftIngredientPlanMath.extractPlanIngredientSpecs(cr2), recipeOutput, repeatCount);
-            CraftPlanGraph inputGraph;
-            try {
-                if (capturedStock == null) {
-                    capturedStock = RevalidationStock.captureRevalidationStock(
-                            player, storageEndpoint, safePreferences, recipeId);
-                }
-                inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                        scaledSpecs, avail, player.serverLevel(),
-                        player, storageEndpoint, missingCheck, forcedOverrides, false, false,
-                        typedResolverBudgetMs(),
-                        new ActiveRootRecipe(recipeId, recipeOutput),
-                        materialLocks, safePreferences, capturedStock);
-            } catch (CraftingPlanningTimeoutException timeout) {
-                if (!typedGraphOnly && materialLocks.isEmpty()
-                        && sourceSelectionOnly && CraftPureExecutionPlanner.queue(
-                        player, cr2, recipeId, forcedRecipes, dim, pos,
-                        repeatCount, inferMode, baseItem, targetOutput, outputDestination,
-                        machineSelectionMode, storageEndpoint,
-                        executionStorageReference, materialLocks, safePreferences)) {
-                    return;
-                }
-                throw timeout;
-            }
-            List<ResolutionStep> planSteps = ExecutionEquivalence.projectFlatSteps(inputGraph);
-            if (CraftTerminalSteps.canComposeEquivalentTerminalGraph(
-                    inputGraph, planSteps, missingCheck)) {
-                boolean physicalSteps = planSteps.stream().anyMatch(
-                        step -> step.modType() != ModType.GENERIC);
-                ResolutionStep terminalStep = CraftTerminalSteps.genericTerminalStep(recipeId, repeatCount);
-                if (physicalSteps && storageEndpoint == null) {
-                    CraftChatNotifier.sendError(player, Component.translatable(
-                            "rsi.generic.error.network_unavailable"));
-                    return;
-                }
-                recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(
-                        recipe, recipeOutput, targetOutput);
-                try {
-                    CraftPlanGraph completeGraph = CraftTerminalSteps.composeEquivalentTerminalGraph(
-                            inputGraph, terminalStep, recipeOutput,
-                            player.serverLevel());
-                    launchGraphAsyncChain(player, completeGraph, storageEndpoint,
-                            recipeId, forcedRecipes, dim, pos,
-                            targetOutput, outputDestination,
-                            machineSelectionMode, materialLocks);
-                    return;
-                } catch (IllegalArgumentException | ArithmeticException exception) {
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-Craft] crafting terminal graph composition failed recipe={} reason={}",
-                            recipeId, exception.getMessage());
-                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                    return;
-                }
-            }
-            // 无中间步骤且无缺料，表示现货已经足够。
-            if (!missingCheck.isEmpty()) {
-                if (FAILURE_LOG_SAMPLER.allow("resolve:" + recipeId)) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Generic] Unified resolver failed for {}: planSteps={} missing={}",
-                            recipeId, planSteps != null ? planSteps.size() : "null", missingCheck);
-                }
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missingCheck)));
-                return;
-            }
-
-            RSIntegrationMod.debug("[RSI-Generic] Unified resolver: nothing to resolve for {}", recipeId);
-        }
-
         if (CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
                 && (effectiveDim == null || effectivePos == null)) {
             CraftMachineBindingSupport.logBindingRejection("execute-context", player, recipe, modType,
                     effectiveDim, effectivePos);
-            CraftChatNotifier.sendError(player,
-                    "rsi.generic.error.no_bound_machine", SharedText.machineTypeName(modType.id()));
+            CraftChatNotifier.sendError(player, "rsi.generic.error.no_bound_machine", SharedText.machineTypeName(modType.id()));
             return;
         }
 
-        if (storageEndpoint == null && storageReference == null) {
-            storageEndpoint = CraftPlanStorageService.resolveEndpoint(
-                    player, player.serverLevel().dimension().location(),
-                    player.blockPosition(), modType);
-        }
+        if (recipe instanceof CraftingRecipe crafting && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
+                && CraftPureExecutionPlanner.queue(player, crafting, recipeId, forcedRecipes, dim, pos,
+                        repeatCount, inferMode, baseItem, targetOutput, outputDestination, machineSelectionMode,
+                        storageEndpoint, executionStorageReference, materialLocks, safePreferences)) return;
 
-        if (modType == ModType.byId("smithing")) {
-            if (!typedGraphOnly && baseItem != null && recipe instanceof SmithingTransformRecipe smithing
-                    && RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
-                try {
-                    var frozen = SmithingRecipeHandler.freezeTransformInputs(smithing, baseItem, targetOutput,
-                            materialLocks, player.serverLevel().registryAccess());
-                    if (frozen != null) {
-                        queueDynamicTarget(player, recipe, modType, frozen, repeatCount, inferMode, false, effectiveDim,
-                                effectivePos, storageEndpoint, executionStorageReference, outputDestination,
-                                machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
-                        return;
-                    }
-                } catch (IllegalArgumentException invalid) {
-                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                    return;
-                }
-            }
-            ItemStack smithingOutput = ModRecipeHandlers.tryGetResultItem(
-                    recipe, player.serverLevel().registryAccess());
-            List<ScaledIngredientSpec> smithingSpecs =
-                    CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                    recipe, specs, smithingOutput, repeatCount);
-            if (!smithingSpecs.isEmpty()) {
-                Map<StackKey, Long> avail = listAvailable(player, storageEndpoint);
-                DirectReservationCheck directSmithing = probeDirectTerminalReservation(
-                        player, recipeId, smithingSpecs, avail, storageEndpoint);
-                if ((!materialLocks.isEmpty() || !directSmithing.available() && storageEndpoint != null)
-                        && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
-                        && CraftPureExecutionPlanner.queuePhysical(
-                        player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
-                        inferMode, baseItem, targetOutput, outputDestination,
-                        machineSelectionMode, storageEndpoint,
-                        executionStorageReference, smithingSpecs, smithingOutput,
-                        materialLocks, safePreferences)) {
-                    return;
-                }
-                List<String> missing = new ArrayList<>();
-                CraftPlanGraph smithingInputGraph;
-                try {
-                    if (capturedStock == null) {
-                        capturedStock = RevalidationStock.captureRevalidationStock(
-                                player, storageEndpoint, safePreferences, recipeId);
-                    }
-                    smithingInputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                            smithingSpecs, avail, player.serverLevel(), player, storageEndpoint, missing,
-                            forcedOverrides, false, false, typedResolverBudgetMs(), null,
-                            materialLocks, safePreferences, capturedStock);
-                } catch (CraftingPlanningTimeoutException timeout) {
-                    if (storageEndpoint != null && !typedGraphOnly && (sourceSelectionOnly || !materialLocks.isEmpty())
-                            && CraftPureExecutionPlanner.queuePhysical(
-                            player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
-                            inferMode, baseItem, targetOutput, outputDestination,
-                            machineSelectionMode, storageEndpoint,
-                            executionStorageReference, smithingSpecs, smithingOutput,
-                            materialLocks, safePreferences)) {
-                        return;
-                    }
-                    throw timeout;
-                }
-                List<ResolutionStep> interSteps =
-                        ExecutionEquivalence.projectFlatSteps(smithingInputGraph);
-                if (CraftTerminalSteps.canComposeEquivalentTerminalGraph(
-                        smithingInputGraph, interSteps, missing)) {
-                    // 递归里出现实体机器步骤时必须有网络端点，普通合成步骤可以直接用背包。
-                    boolean physicalSteps = interSteps.stream().anyMatch(
-                            step -> step.modType() != ModType.GENERIC);
-                    if (physicalSteps && storageEndpoint == null) {
-                        CraftChatNotifier.sendError(player, Component.translatable(
-                                "rsi.generic.error.network_unavailable"));
-                        return;
-                    }
-                    ResolutionStep terminalStep = CraftTerminalSteps.smithingTerminalStep(recipeId, repeatCount);
-                    ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
-                            recipe, player.serverLevel().registryAccess());
-                    recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(
-                            recipe, recipeOutput, targetOutput);
-                    try {
-                        CraftPlanGraph completeGraph = CraftTerminalSteps.composeEquivalentTerminalGraph(
-                                smithingInputGraph, terminalStep, recipeOutput,
-                                player.serverLevel());
-                        launchGraphAsyncChain(player, completeGraph, storageEndpoint,
-                                recipeId, forcedRecipes, dim, pos,
-                                targetOutput, outputDestination,
-                                machineSelectionMode, materialLocks);
-                        return;
-                    } catch (IllegalArgumentException | ArithmeticException exception) {
-                        RSIntegrationMod.LOGGER.warn(
-                                "[RSI-Craft] smithing terminal graph composition failed recipe={} reason={}",
-                                recipeId, exception.getMessage());
-                        CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                        return;
-                    }
-                }
-                if (!missing.isEmpty()) {
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-Craft] smithing planning failed recipe={} missing={}",
-                            recipeId, missing);
-                    CraftChatNotifier.sendError(player, Component.translatable(
-                            "rsi.generic.error.missing_materials",
-                            CraftingText.formatMissingSummary(missing)));
-                    return;
-                }
-            }
-        }
-
-        RSIntegrationMod.LOGGER.warn(
-                "[RSI-Craft] no complete graph could be resolved recipe={} modType={} repeatCount={}",
-                recipeId, modType == null ? "unknown" : modType.id(), repeatCount);
-        CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-    }
-
-    private static void logExecutionAvailability(ResourceLocation recipeId,
-                                                  Map<StackKey, Long> available) {
-        if (!RSIntegrationMod.LOGGER.isDebugEnabled()) return;
-        int tea = 0;
-        int oak = 0;
-        for (var entry : available.entrySet()) {
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(entry.getKey().item());
-            if (id == null) continue;
-            if (id.toString().equals("immortalers_delight:leisamboo_tea")) tea += entry.getValue();
-            if (id.toString().equals("minecraft:oak_planks")) oak += entry.getValue();
-        }
-        RSIntegrationMod.LOGGER.debug("[RSI-ExecAvail] recipe={} keys={} tea={} oak_planks={}",
-                recipeId, available.size(), tea, oak);
-    }
-
-    private static void logAvailabilityAudit(
-            ResourceLocation recipeId,
-            @Nullable CraftStorageEndpoint endpoint,
-            List<String> missing,
-            Map<StackKey, Long> available) {
-        Set<String> missingIds = new HashSet<>(missing);
-        List<String> matching = new ArrayList<>();
-        for (Map.Entry<StackKey, Long> entry : available.entrySet()) {
-            String descriptionId = entry.getKey().item().getDescriptionId();
-            if (!missingIds.contains(descriptionId)) continue;
-            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(entry.getKey().item());
-            matching.add(itemId + " x" + entry.getValue()
-                    + (entry.getKey().tag() == null ? "" : " tag=" + entry.getKey().tag()));
-        }
-        String reference = "none";
-        if (endpoint != null) {
+        if (recipe instanceof SmithingTransformRecipe smithing && baseItem != null && !baseItem.isEmpty()) {
             try {
-                reference = endpoint.session().reference().toString();
-            } catch (RuntimeException exception) {
-                reference = "unavailable:" + exception.getClass().getSimpleName();
+                var frozen = SmithingRecipeHandler.freezeTransformInputs(smithing, baseItem, targetOutput,
+                        materialLocks, player.serverLevel().registryAccess());
+                if (frozen != null) {
+                    queueDynamicTarget(player, recipe, modType, frozen, repeatCount, inferMode, false, effectiveDim,
+                            effectivePos, storageEndpoint, executionStorageReference, outputDestination,
+                            machineSelectionMode, forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+                    return;
+                }
+            } catch (IllegalArgumentException invalid) {
+                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+                return;
             }
         }
-        RSIntegrationMod.LOGGER.warn(
-                "[RSI-ExecAvailAudit] recipe={} endpoint={} missing={} matchingKeys={}",
-                recipeId, reference, missing,
-                matching.isEmpty() ? "<none>" : matching);
+
+        if (modType == null) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
         }
+        if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
+            specs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
+            if (specs == null) return;
+        }
+        var output = CraftMachineBindingSupport.routeRecipeOutput(modType,
+                ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess()));
+        var inputs = selectedTerminalInputs(player, recipe, modType, specs, output, repeatCount,
+                effectiveDim, effectivePos, materialLocks);
+        if (CraftExecutionPolicy.hasBoundMachineSlots(recipe)) {
+            if (CraftPureExecutionPlanner.queueSlotTarget(player, recipe, repeatCount, inferMode, inputs,
+                    dim, pos, storageEndpoint, executionStorageReference, targetOutput, outputDestination,
+                    machineSelectionMode, forcedRecipes, forcedOverrides == null ? Map.of() : forcedOverrides,
+                    materialLocks, safePreferences)) return;
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            return;
+        }
+        if (!(recipe instanceof SmithingTransformRecipe)
+                && CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, modType)
+                && CraftPureExecutionPlanner.queuePhysical(player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
+                        inferMode, baseItem, targetOutput, outputDestination, machineSelectionMode, storageEndpoint,
+                        executionStorageReference, inputs, output, materialLocks, safePreferences)) return;
+        CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, null, repeatCount, inferMode,
+                inputs, CraftTerminalSteps.selectTerminalGraphOutput(recipe, output, targetOutput), false,
+                dim, pos, storageEndpoint, executionStorageReference, outputDestination, machineSelectionMode,
+                forcedRecipes, forcedOverrides, materialLocks, safePreferences);
+    }
 
     @Nullable
     static Map<StackKey, Long> refreshMissingAvailability(
@@ -1172,14 +661,4 @@ final class CraftExecutionRequestService {
             return itemTypesByDescriptionIdCache;
         }
     }
-
-    private static final class IngredientNeed {
-        final Ingredient ingredient;
-        int count;
-        IngredientNeed(Ingredient ingredient, int count) {
-            this.ingredient = ingredient;
-            this.count = count;
-        }
-    }
-
 }

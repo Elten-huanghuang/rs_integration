@@ -43,6 +43,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -146,6 +148,43 @@ class SmithingRecipeHandlerTest extends BootstrapTest {
         assertTrue(exact.get(1).ingredient().test(actual));
         assertFalse(exact.get(1).ingredient().test(wrongVariant));
         assertEquals("selected", previewOutput.getTag().getString("rsi_test_variant"));
+    }
+
+    @Test
+    void implicitBaseRespectsTheOutputTagAndMaterialLockBeforeStockOnlySearch() {
+        var template = new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+        var addition = new ItemStack(Items.NETHERITE_INGOT);
+        var allowedBase = Ingredient.of(Items.DIAMOND_CHESTPLATE, Items.GOLDEN_CHESTPLATE);
+        var recipe = new SmithingTransformRecipe(ResourceLocation.parse("test:implicit_base"),
+                Ingredient.of(template), allowedBase, Ingredient.of(addition), new ItemStack(Items.NETHERITE_CHESTPLATE));
+        var chosen = taggedChestplate("chosen");
+        var other = taggedChestplate("other");
+        var requested = SmithingRecipeHandler.assembleWithBase(recipe, chosen, RegistryAccess.EMPTY);
+        var declared = new SmithingRecipeHandler().getIngredients(recipe);
+        var key = MaterialLocks.key(recipe.getId(), allowedBase);
+        var locked = MaterialLocks.narrowSpecs(recipe.getId(), declared, Map.of(key, chosen));
+        assertNull(SmithingRecipeHandler.requireExecutionBase(recipe, locked, other, requested));
+        var goldLock = MaterialLocks.narrowSpecs(recipe.getId(), declared,
+                Map.of(key, new ItemStack(Items.GOLDEN_CHESTPLATE)));
+        var specs = SmithingRecipeHandler.requireExecutionBase(recipe, locked, null, requested);
+        assertNotNull(specs);
+        var goldSpecs = SmithingRecipeHandler.requireExecutionBase(recipe, goldLock, null, requested);
+        assertNotNull(goldSpecs);
+        assertFalse(goldSpecs.get(1).ingredient().test(chosen));
+        var goldWithRequestedTag = new ItemStack(Items.GOLDEN_CHESTPLATE);
+        goldWithRequestedTag.setTag(chosen.getTag().copy());
+        assertTrue(goldSpecs.get(1).ingredient().test(goldWithRequestedTag));
+        var roots = specs.stream().map(ImmutableRecipeGraphProjector::projectIngredient).toList();
+        var stock = new HashMap<>(Map.of(StackKey.of(template, true), 1L, StackKey.of(addition, true), 1L,
+                StackKey.of(other, true), 1L));
+        var empty = new ImmutableRecipeGraph(Map.of());
+        assertFalse(PureRecipePlanner.resolve(empty, ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20).feasible());
+        stock.put(StackKey.of(chosen, true), 1L);
+        var result = PureRecipePlanner.resolve(empty, ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20);
+        assertTrue(result.feasible());
+        var graph = PurePlanGraphAdapter.toOutputGraph(result, stock);
+        assertTrue(ItemStack.isSameItemSameTags(chosen,
+                graph.rootDemands().get(1).allocations().get(0).material().toStack(1)));
     }
 
     @Test

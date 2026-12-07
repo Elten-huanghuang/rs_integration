@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator;
 import com.huanghuang.rsintegration.crafting.planning.PlanningStateValidator.ExecutionState;
 import com.huanghuang.rsintegration.mods.goety.GoetyBatchDelegate;
@@ -188,9 +189,9 @@ class ConfirmedPreviewExecutionTest extends BootstrapTest {
                     fixture.player, type, fixture.recipe)).thenReturn(List.of(altar));
             restock.when(() -> StorageRestockSupport.resolve(fixture.player)).thenReturn(Optional.empty());
 
-            CraftExecutionRequestService.tryResolveTypedGraphOnly(fixture.player, fixture.recipe, Map.of(),
+            CraftExecutionRequestService.tryResolve(fixture.player, fixture.recipe, Map.of(),
                     null, null, 1, false, null, target, OutputDestination.RS_NETWORK,
-                    MachineSelectionMode.AUTO, null, Map.of());
+                    MachineSelectionMode.AUTO, null, Map.of(), false, PlanningPreferences.empty(), 0L, null);
 
             bindings.verify(() -> AltarBindingRegistry.getBoundMachinesForRecipe(
                     fixture.player, type, fixture.recipe));

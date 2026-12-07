@@ -8,6 +8,9 @@ import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector.RecipeGraphUnavailableException;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteReason;
+import javax.annotation.Nullable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -64,6 +67,20 @@ final class CraftFailureMessages {
                 result.status() == PureRecipePlanner.Status.TIME_LIMIT
                         ? IntegrationDiagnosticCode.PLANNING_TIMEOUT
                         : IntegrationDiagnosticCode.COMPLEXITY_LIMIT);
+    }
+
+    static IntegrationDiagnosticCode frozenRouteDiagnostic(RouteReason reason, PureDemandTreeInspector.Result inspection,
+            @Nullable PureRecipePlanner.Result result) {
+        if (result != null && result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
+            if (result.status() == PureRecipePlanner.Status.TIME_LIMIT) return IntegrationDiagnosticCode.PLANNING_TIMEOUT;
+            return IntegrationDiagnosticCode.COMPLEXITY_LIMIT;
+        }
+        if (reason == RouteReason.BINDING_BLOCKED_DEPENDENCY) return IntegrationDiagnosticCode.NO_BOUND_MACHINE;
+        if (reason == RouteReason.COVERAGE_UNCERTAIN
+                || inspection.status() == PureDemandTreeInspector.Status.NODE_LIMIT) {
+            return IntegrationDiagnosticCode.COMPLEXITY_LIMIT;
+        }
+        return IntegrationDiagnosticCode.UNSUPPORTED_RECIPE;
     }
 
     private static MutableComponent pureAlternatives(

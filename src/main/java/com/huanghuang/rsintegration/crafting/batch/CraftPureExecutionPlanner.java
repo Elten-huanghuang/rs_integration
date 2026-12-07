@@ -398,7 +398,10 @@ final class CraftPureExecutionPlanner {
         ItemStack output = target.output();
         RecipeNode root = new RecipeNode(recipe.getId(), ImmutableRecipeGraphProjector.material(output, true),
                 output.getCount(), inputs, modType, recipe.getId()).withBoundExecutionOutput();
-        var variants = RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get() ? target.candidates() : List.<RecipeNode>of();
+        boolean automatic = RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
+        if (!automatic) graph = new ImmutableRecipeGraph(Map.of());
+        var variants = automatic && RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get()
+                ? target.candidates() : List.<RecipeNode>of();
         var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, variants, budget);
         var capture = CraftPlanningApplicationService.bindingCapture(player, scoped, false, recipe.getId());
         capture.advance(() -> {
@@ -427,13 +430,13 @@ final class CraftPureExecutionPlanner {
         var root = graph.recipesById().get(recipe.getId());
         if (root == null) return frozen;
         // 保留请求根的输入，但不让终端标记进入生产者索引。
-        var candidates = new HashMap<>(graph.recipesByOutput());
-        var bucket = candidates.getOrDefault(root.output(), List.of()).stream()
-                .filter(node -> !node.equals(root)).toList();
-        if (bucket.isEmpty()) candidates.remove(root.output()); else candidates.put(root.output(), bucket);
-        boolean stockOnly = ports != null && !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
-        var prefix = new ImmutableRecipeGraph(stockOnly ? Map.of() : candidates, graph.recipesById(),
-                stockOnly ? Map.of() : graph.coProductsByItem(), true, List.of());
+        var candidates = new HashMap<MaterialRef, List<RecipeNode>>();
+        graph.recipesByOutput().forEach((material, bucket) -> {
+            var keep = bucket.stream().filter(node -> !node.recipeId().equals(recipe.getId())).toList();
+            if (!keep.isEmpty()) candidates.put(material, keep);
+        });
+        boolean stockOnly = !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
+        var prefix = new ImmutableRecipeGraph(stockOnly ? Map.of() : candidates, graph.recipesById(), true);
         return new CraftPlanningApplicationService.BindingAwareGraph(
                 prefix, frozen.blockedOutputIds(), frozen.requiresTypedPlanning());
     }
@@ -480,7 +483,7 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
-        if (!binding.graph().recipesById().containsKey(id)) {
+        if (binding.requiresTypedPlanning() || !binding.graph().recipesById().containsKey(id)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
@@ -489,7 +492,7 @@ final class CraftPureExecutionPlanner {
         BlockPos lookup = position == null ? player.blockPosition() : position;
         var available = physical.counts();
         var selected = overrides == null ? Map.<ResourceLocation, ResourceLocation>of() : overrides;
-        var quote = preparation ? StockSnapshot.EMPTY
+        var quote = preparation || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, id);
         var snapshot = PlanningSnapshotFactory.capture(player.getUUID(), 0L, id, available,
                 selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
@@ -511,7 +514,9 @@ final class CraftPureExecutionPlanner {
                                 CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
                                 return;
                             }
-                            var terminal = CraftTerminalSteps.selectedTerminalStep(id, type, inferMode, count, mode, output);
+                            var terminal = type == ModType.GENERIC && recipe instanceof CraftingRecipe && mode == null
+                                    ? CraftTerminalSteps.genericTerminalStep(id, count)
+                                    : CraftTerminalSteps.selectedTerminalStep(id, type, inferMode, count, mode, output);
                             graph = machine == null
                                     ? CraftTerminalSteps.composeEquivalentTerminalGraph(graph, terminal, output, player.serverLevel())
                                     : CraftTerminalSteps.composeFrozenMachine(machine, graph, terminal, output, player.serverLevel(), recipe);
@@ -568,7 +573,7 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
-        if (!binding.graph().recipesById().containsKey(recipeId)) {
+        if (binding.requiresTypedPlanning() || !binding.graph().recipesById().containsKey(recipeId)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
         }
@@ -586,7 +591,7 @@ final class CraftPureExecutionPlanner {
                 available, overrides, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
                 binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup);
-        var quote = preparation ? StockSnapshot.EMPTY
+        var quote = preparation || !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get() ? StockSnapshot.EMPTY
                 : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, recipeId);
         var offered = captured.withExtensionStock(quote);
         var snapshot = offered.withExtensionStock(quote,
@@ -772,18 +777,12 @@ final class CraftPureExecutionPlanner {
                             !materialLocks.isEmpty(), completed.forcedRecipesProjected(), completed.inspection(),
                             completed.plan(), completed.coverage(),
                             completed.routing().catalystRecipes().contains(recipeId));
-                    if (decision.action() == PlannerAction.RUN_TYPED) {
-                        RSIntegrationMod.LOGGER.info(
-                                "[RSI-exec] typed {} route recipe={} reason={} coverage={}",
-                                planKind, recipeId, decision.reason(), completed.coverage().status());
-                        CraftExecutionRequestService.tryResolveTypedGraphOnly(
-                                player, recipeId, forcedRecipes, dimension, position,
-                                repeatCount, inferMode, baseItem, targetOutput,
-                                outputDestination, machineSelectionMode,
-                                selectedReference, materialLocks, preferences, capturedStock);
+                    PureRecipePlanner.Result result = completed.plan();
+                    if (decision.action() == PlannerAction.RUN_TYPED && (result == null || !result.feasible())) {
+                        CraftChatNotifier.sendError(player, CraftFailureMessages.frozenRouteDiagnostic(
+                                decision.reason(), completed.inspection(), result).translationKey());
                         return;
                     }
-                    PureRecipePlanner.Result result = completed.plan();
                     if (!result.feasible()) {
                         RSIntegrationMod.LOGGER.warn(
                                 "[RSI-exec] {} planner rejected recipe={} status={} feasibility={} missing={} states={} backtracks={} memoHits={} directReservationAttempted=true",

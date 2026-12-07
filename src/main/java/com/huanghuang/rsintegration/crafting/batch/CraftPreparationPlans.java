@@ -1,9 +1,28 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
+import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
+import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
+import com.huanghuang.rsintegration.crafting.MaterialSources;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.crafting.Recipe;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAllocation;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
@@ -24,11 +43,66 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.stream.Collectors;
 
 /** 材料准备图的裁剪、可执行判断和摘要。 */
 final class CraftPreparationPlans {
     private CraftPreparationPlans() {}
+
+    static void prepare(ServerPlayer player, Recipe<?> recipe, List<ScaledIngredientSpec> specs,
+                        @Nullable Map<ResourceLocation, ResourceLocation> forced, CraftStorageEndpoint endpoint,
+                        MachineSelectionMode machineMode, @Nullable ResourceLocation dimension,
+                        @Nullable BlockPos position, Map<String, ItemStack> locks,
+                        PlanningPreferences preferences, int timeout) {
+        var id = recipe.getId();
+        var stock = MaterialSources.readAllAvailable(player, endpoint, true);
+        if (!stock.snapshotSuccessful()) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.material_stock_unavailable");
+            return;
+        }
+        var quote = RevalidationStock.captureRevalidationStock(player, endpoint, preferences, id);
+        try {
+            var narrowed = MaterialLocks.narrowScaledSpecs(id, specs, locks).stream()
+                    .filter(input -> !input.isEmpty()).toList();
+            var handler = ModRecipeHandlers.claimFor(recipe).winner();
+            var bindings = handler == null ? Map.<Integer, MachineSlotBinding>of() : handler.machineSlotBindings(recipe);
+            List<IngredientRef> ports = bindings.isEmpty() ? null : new ArrayList<>();
+            if (ports != null) {
+                for (var spec : narrowed) {
+                    var projected = ImmutableRecipeGraphProjector.projectIngredient(spec);
+                    if (projected == null) throw new FrozenMaterialPlanning.UnsupportedInput();
+                    ports.add(projected.withSlotBinding(bindings.get(ports.size())));
+                }
+            }
+            var plan = FrozenMaterialPlanning.plan(narrowed, stock.counts(), player.serverLevel(), player,
+                    timeout, forced, locks, preferences, quote, id, ports);
+            var graph = pruneBlocked(plan.graph());
+            var stillMissing = summarizePreparationMissing(plan.graph());
+            if (plan.diagnostic() != null && !plan.diagnostic().missing().isEmpty()) {
+                stillMissing = CraftFailureMessages.pureMissingSummary(plan.diagnostic().missing());
+            }
+            if (stillMissing == null) stillMissing = Component.literal("-");
+            if (!isExecutable(graph)) {
+                CraftChatNotifier.sendError(player, "rsi.generic.preparation.none", id, stillMissing);
+                return;
+            }
+            var products = summarizePreparedOutputs(graph);
+            CraftExecutionService.launchPreparation(player, graph, id, endpoint, dimension, position, machineMode,
+                    products == null ? Component.translatable("rsi.plan.unknown_item") : products,
+                    stillMissing, locks, forced, quote);
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+        } catch (CraftingPlanningLimitException | DynamicTargetRecipeProvider.FreezeLimit limit) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+        } catch (CraftingPlanningTimeoutException timeoutFailure) {
+            CraftChatNotifier.sendError(player, "rsi.generic.preparation.failed", id);
+        } catch (CancellationException stale) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+        } catch (IllegalArgumentException unsupported) {
+            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+        }
+    }
 
     static boolean isExecutable(CraftPlanGraph graph) {
         return graph != null && !graph.nodes().isEmpty()
@@ -38,7 +112,6 @@ final class CraftPreparationPlans {
     @Nullable
     static CraftPlanGraph pruneBlocked(CraftPlanGraph graph) {
         if (graph == null || graph.nodes().isEmpty()) return null;
-        if (graph.unresolvedDemands().isEmpty()) return graph;
 
         Set<NodeId> blocked = graph.unresolvedDemands().stream()
                 .map(unresolved -> unresolved.consumer().nodeId())

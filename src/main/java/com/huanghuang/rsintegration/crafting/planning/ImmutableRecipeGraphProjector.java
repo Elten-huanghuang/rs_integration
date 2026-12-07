@@ -621,7 +621,7 @@ public final class ImmutableRecipeGraphProjector {
         return PlanningLookupCache.matchesNbt(expectedSnbt, actualSnbt, false);
     }
 
-    static boolean matchesIngredient(MaterialRef actual, IngredientRef ingredient) {
+    public static boolean matchesIngredient(MaterialRef actual, IngredientRef ingredient) {
         if (ingredient.transition() != null && !ingredient.transition().accepts(actual)) return false;
         Boolean cached = PlanningLookupCache.lookupIngredientMatch(actual, ingredient);
         if (cached != null) return cached;
