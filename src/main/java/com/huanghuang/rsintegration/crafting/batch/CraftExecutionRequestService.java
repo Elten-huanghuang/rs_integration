@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
@@ -485,9 +486,19 @@ final class CraftExecutionRequestService {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_stage_missing"));
             return;
         }
+        if (recipe instanceof CraftingRecipe crafting && KubeJsCraftingSemantics.isKubeJsRecipe(crafting)) {
+            if (!ImmutableRecipeGraphProjector.isReady(player.serverLevel())) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+                return;
+            }
+            if (CraftTerminalSteps.hasUnfrozenTransform(crafting,
+                    ImmutableRecipeGraphProjector.capture(player.serverLevel()).recipesById().get(recipeId))) {
+                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+                return;
+            }
+        }
         ModType modType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
 
-        // 禁忌与奥秘的修饰配方没有固定底材，转到锻造台让玩家选择。
         if (OpenBoundMachineGuiPacket.isFaApplyModifier(recipe)) {
             OpenBoundMachineGuiPacket.openSmithingForFaModifier(player, recipeId, baseItem);
             return;
@@ -755,7 +766,6 @@ final class CraftExecutionRequestService {
             return;
         }
 
-        // 锻造台有独立入口。实体机器和虚拟配方都要保留对应的终端委托，关闭补料也一样。
         if (CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, modType)
                 && effectiveDim != null && effectivePos != null
                 && modType != ModType.byId("smithing")) {
@@ -832,15 +842,6 @@ final class CraftExecutionRequestService {
                 }
                 if (!missing.isEmpty()) {
                     logAvailabilityAudit(recipeId, storageEndpoint, missing, avail);
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-Craft] physical planning failed recipe={} modType={} missing={} "
-                                    + "cache={} cachedPure={} pureQueued={} endpoint={} forced={} dim={} pos={}",
-                            recipeId, modType.id(), missing,
-                            cachedPreview.entry() != null,
-                            cachedPreview.entry() != null && cachedPreview.entry().purePlan() != null,
-                            physicalPureQueued, storageEndpoint != null,
-                            forcedRecipes.size(),
-                            effectiveDim, effectivePos);
                     CraftChatNotifier.sendError(player, Component.translatable(
                             "rsi.generic.error.missing_materials", CraftingText.formatMissingSummary(missing)));
                     return;
@@ -879,74 +880,6 @@ final class CraftExecutionRequestService {
             }
         }
 
-        // 纯工作台递归可只用背包；机器候选仍由解析器按网络可用性过滤。
-        if (RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get()
-                && recipe instanceof CraftingRecipe cr
-                && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
-                && forcedRecipes.isEmpty() && materialLocks.isEmpty()
-                && safePreferences.isEmpty()) {
-            ItemStack recipeOutput = ModRecipeHandlers.tryGetResultItem(
-                    cr, player.serverLevel().registryAccess());
-            List<ScaledIngredientSpec> graphSpecs =
-                    CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                    recipe, CraftIngredientPlanMath.extractPlanIngredientSpecs(cr), recipeOutput, repeatCount);
-            Map<StackKey, Long> available = listAvailable(player, storageEndpoint);
-            List<String> graphMissing = new ArrayList<>();
-            CraftPlanGraph inputGraph;
-            try {
-                if (capturedStock == null) {
-                    capturedStock = RevalidationStock.captureRevalidationStock(
-                            player, storageEndpoint, safePreferences, recipeId);
-                }
-                inputGraph = CraftingResolver.resolveGraphForScaledSpecsWithTypes(
-                        graphSpecs, available, player.serverLevel(), player, storageEndpoint,
-                        graphMissing, null, false, false, typedResolverBudgetMs(),
-                        new ActiveRootRecipe(recipeId, recipeOutput),
-                        materialLocks, safePreferences, capturedStock);
-            } catch (CraftingPlanningTimeoutException timeout) {
-                if (!typedGraphOnly && sourceSelectionOnly
-                        && CraftPureExecutionPlanner.queue(
-                                player, cr, recipeId, forcedRecipes, dim, pos,
-                        repeatCount, inferMode, baseItem, targetOutput, outputDestination,
-                        machineSelectionMode, storageEndpoint,
-                        executionStorageReference, materialLocks, safePreferences)) {
-                    return;
-                }
-                throw timeout;
-            }
-            List<ResolutionStep> allSteps = ExecutionEquivalence.projectFlatSteps(inputGraph);
-            if (CraftTerminalSteps.canComposeEquivalentTerminalGraph(
-                    inputGraph, allSteps, graphMissing)) {
-                boolean physicalSteps = allSteps.stream().anyMatch(
-                        step -> step.modType() != ModType.GENERIC);
-                if (physicalSteps && storageEndpoint == null) {
-                    CraftChatNotifier.sendError(player, Component.translatable(
-                            "rsi.generic.error.network_unavailable"));
-                    return;
-                }
-                ResolutionStep terminalStep = CraftTerminalSteps.genericTerminalStep(
-                        recipeId, repeatCount);
-                recipeOutput = CraftTerminalSteps.selectTerminalGraphOutput(
-                        recipe, recipeOutput, targetOutput);
-                try {
-                    CraftPlanGraph completeGraph = CraftTerminalSteps.composeEquivalentTerminalGraph(
-                            inputGraph, terminalStep, recipeOutput,
-                            player.serverLevel());
-                    launchGraphAsyncChain(player, completeGraph, storageEndpoint,
-                            recipeId, forcedRecipes, dim, pos,
-                            targetOutput, outputDestination,
-                            machineSelectionMode, materialLocks);
-                    return;
-                } catch (IllegalArgumentException | ArithmeticException exception) {
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-Craft] pre-resolved terminal graph composition failed recipe={} reason={}",
-                            recipeId, exception.getMessage());
-                    CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                    return;
-                }
-            }
-        }
-
         // 工作台共用预览的解析路径，避免执行选出另一条配方链。
         if (recipe instanceof CraftingRecipe cr2
                 && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)
@@ -958,7 +891,7 @@ final class CraftExecutionRequestService {
                     cr2, player.serverLevel().registryAccess());
             List<ScaledIngredientSpec> scaledSpecs =
                     CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
-                    recipe, RecipeIngredients.extractIngredientSpecs(cr2), recipeOutput, repeatCount);
+                    recipe, CraftIngredientPlanMath.extractPlanIngredientSpecs(cr2), recipeOutput, repeatCount);
             CraftPlanGraph inputGraph;
             try {
                 if (capturedStock == null) {
@@ -1096,7 +1029,6 @@ final class CraftExecutionRequestService {
                 }
                 List<ResolutionStep> interSteps =
                         ExecutionEquivalence.projectFlatSteps(smithingInputGraph);
-                // 材料全齐时输入图只有根需求、没有中间节点，零步骤图同样可以追加锻造终端节点。
                 if (CraftTerminalSteps.canComposeEquivalentTerminalGraph(
                         smithingInputGraph, interSteps, missing)) {
                     // 递归里出现实体机器步骤时必须有网络端点，普通合成步骤可以直接用背包。

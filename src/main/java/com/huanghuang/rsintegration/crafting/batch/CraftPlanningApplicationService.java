@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
-import com.huanghuang.rsintegration.crafting.support.StockStacks;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -187,9 +186,7 @@ public final class CraftPlanningApplicationService {
     /** 手动仪式在调用栈内等齐材料；兼容原有工作台补齐，不把机器任务混进本次执行。 */
     public static List<ResolutionStep> planImmediateMaterials(List<ItemStack> needed,
             Map<StackKey, Long> available, Level level, List<String> missing) {
-        var craftingType = ResourceLocation.fromNamespaceAndPath("minecraft", "crafting");
-        return CraftingResolver.resolveStepsForStacks(needed, StockStacks.stacksFromKeyedCounts(available),
-                level, missing).stream().map(id -> new ResolutionStep(id, ModType.GENERIC, craftingType)).toList();
+        return ImmediateWorkbenchPlanning.planStacks(level, needed, available, missing);
     }
 
     public record CandidateTrace(ResourceLocation recipeId, ModType modType, int score,
@@ -1708,13 +1705,10 @@ public final class CraftPlanningApplicationService {
                         projectedOverrides, demandTree, precomputedPlan,
                         routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage(),
                         targetUsesReusableCatalyst);
-        if (RSIntegrationMod.isDebugLoggingEnabled()) {
-            var coverage = routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage();
-            RSIntegrationMod.LOGGER.debug(
-                    "[RSI-plan] planner route recipe={} action={} reason={} demand={} nodes={} unresolved={} coverage={} uncovered={} overrides={} mainThreadOnly={} catalystRoute={} targetCatalyst={}",
-                    recipeId, routeDecision.action(), routeDecision.reason(), demandTree.status(), demandTree.visitedNodes(),
-                    demandTree.unresolved(), coverage.status(), coverage.uncovered(), !effectiveOverrides.isEmpty(),
-                    planningSnapshot.mainThreadOnly(), demandTree.catalystRouteAvailable(), targetUsesReusableCatalyst);
+        if (recipe instanceof CraftingRecipe crafting && CraftTerminalSteps.hasUnfrozenTransform(crafting, indexedTarget)) {
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(
+                    IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, recipe.getId().toString()));
+            return;
         }
         // 有界轨迹只控制预览展示，不授权执行，也不启动另一轮求解。
         boolean timedOutMissingRoute = !pureTerminal && dynamicTarget == null && !pureSlotTarget && !extensionPlanning

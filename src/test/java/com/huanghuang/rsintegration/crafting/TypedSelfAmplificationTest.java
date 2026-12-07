@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
@@ -15,6 +16,8 @@ import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyRSModule;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -52,6 +55,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -75,6 +79,30 @@ class TypedSelfAmplificationTest extends BootstrapTest {
             RSIntegrationMod.modBus().getClass();
         }
         EreAlchemyRSModule.INSTANCE.registerModType();
+    }
+
+    @Test
+    void immediateBusinessPreparationUsesOnlyTheFrozenWorkbenchPrefix() {
+        var recipe = craftingRecipe("immediate_entry", Items.IRON_INGOT, 1, Items.IRON_NUGGET);
+        var level = mock(ServerLevel.class);
+        var output = new ItemStack(Items.IRON_INGOT);
+        var node = ImmutableRecipeGraphProjector.projectCraftingRecipe(recipe, output,
+                List.of(new IngredientSpec(Ingredient.of(Items.IRON_NUGGET), 1)));
+        assertNotNull(node);
+        var graph = new ImmutableRecipeGraph(Map.of(node.output(), List.of(node)));
+        try (var projector = mockStatic(ImmutableRecipeGraphProjector.class, CALLS_REAL_METHODS)) {
+            projector.when(() -> ImmutableRecipeGraphProjector.capture(level)).thenReturn(graph);
+            var missing = new ArrayList<String>();
+            var stock = Map.of(new StackKey(Items.IRON_NUGGET, null), 2L);
+            var steps = CraftPlanningApplicationService.planImmediateMaterials(
+                    List.of(output.copyWithCount(2)), stock, level, missing);
+            assertTrue(missing.isEmpty());
+            assertTrue(steps.stream().allMatch(step -> step.modType() == ModType.GENERIC));
+            assertEquals(2, steps.stream().mapToInt(ResolutionStep::executions).sum());
+            assertTrue(CraftPlanningApplicationService.planImmediateMaterials(
+                    List.of(output.copyWithCount(3)), stock, level, missing).isEmpty());
+            assertFalse(missing.isEmpty());
+        }
     }
 
     @Test

@@ -3,26 +3,19 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.FlatCraftExecutor;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.util.TextBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -33,13 +26,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /** 提交完整执行图，并在当前 tick 内尽可能立即推进。 */
 public final class CraftExecutionService {
@@ -63,30 +56,17 @@ public final class CraftExecutionService {
         PREPARING_IMMEDIATE_MATERIALS.set(true);
         try {
             // 独立手动入口只允许同步工作台步骤；绝不启动执行链或调用其他机器。
-            var revision = CraftPlanningRevision.current();
-            var published = ImmutableRecipeGraphProjector.capture(player.serverLevel());
-            var generic = published.recipesByOutput().entrySet().stream()
-                    .map(entry -> Map.entry(entry.getKey(), entry.getValue().stream()
-                            .filter(node -> ModType.GENERIC.id().equals(node.modTypeId())).toList()))
-                    .filter(entry -> !entry.getValue().isEmpty())
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
             var root = ImmutableRecipeGraphProjector.projectMaterialPredicate(ingredient);
             if (root == null) return false;
             var stock = MaterialSources.readAllAvailable(player, endpoint, true);
             if (!stock.snapshotSuccessful()) return false;
-            var budget = CraftingPlanningConfig.load();
-            var planned = PureRecipePlanner.resolveConfigured(new ImmutableRecipeGraph(generic),
-                    ImmutableRecipeGraphProjector.projectAvailability(stock.counts()),
-                    List.of(root.withCount(count)), RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_MAX_STEPS),
-                    budget.maxSearchStates(),
-                    budget.maxMemoizedFailures(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget.pureTimeoutMs()),
-                    Map.of(), PlanningPreferences.empty());
-            if (!planned.feasible() || planned.steps().isEmpty() || !CraftPlanningRevision.isCurrent(revision)) return false;
-            var graph = PurePlanGraphAdapter.toOutputGraph(planned, stock.counts());
-            var steps = ExecutionEquivalence.projectFlatSteps(graph);
+            var steps = ImmediateWorkbenchPlanning.plan(player.serverLevel(), List.of(root.withCount(count)),
+                    stock.counts(), new ArrayList<>());
+            if (steps.isEmpty()) return false;
             CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", steps.size());
             return completeImmediateMaterials(player, steps, endpoint);
-        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException | IllegalArgumentException unavailable) {
+        } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException | IllegalArgumentException
+                 | CraftingPlanningTimeoutException | CancellationException unavailable) {
             return false;
         } finally {
             PREPARING_IMMEDIATE_MATERIALS.remove();

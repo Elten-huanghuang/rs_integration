@@ -66,13 +66,7 @@ public final class KubeJsCraftingSemantics {
         Class<?> type = recipe.getClass();
         Method actions = ACTION_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findActionMethod);
         Method stage = STAGE_METHODS.computeIfAbsent(type, KubeJsCraftingSemantics::findStageMethod);
-        Method result = RESULT_METHODS.computeIfAbsent(type, key -> {
-            try {
-                return key.getMethod("kjs$getModifyResult");
-            } catch (ReflectiveOperationException ignored) {
-                return ABSENT;
-            }
-        });
+        Method result = resultHook(type);
         // 反射失配时不能把未知脚本行为当成普通工作台配方。
         if (actions == ABSENT || stage == ABSENT || result == ABSENT) return false;
         try {
@@ -82,6 +76,30 @@ public final class KubeJsCraftingSemantics {
                     && result.invoke(recipe) == null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return false;
+        }
+    }
+
+    private static Method resultHook(Class<?> type) {
+        return RESULT_METHODS.computeIfAbsent(type, key -> {
+            try {
+                return key.getMethod("kjs$getModifyResult");
+            } catch (ReflectiveOperationException ignored) {
+                return ABSENT;
+            }
+        });
+    }
+
+    public static boolean hasUnfrozenResult(CraftingRecipe recipe) {
+        return isKubeJsRecipe(recipe) && hasResultHook(recipe);
+    }
+
+    static boolean hasResultHook(CraftingRecipe recipe) {
+        Method hook = resultHook(recipe.getClass());
+        if (hook == ABSENT) return true;
+        try {
+            return hook.invoke(recipe) != null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return true;
         }
     }
 

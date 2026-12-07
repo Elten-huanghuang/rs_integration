@@ -2159,6 +2159,20 @@ class GenericCraftPacketTest extends BootstrapTest {
             assertNotNull(missing);
             missing.run();
             assertNull(launched.get());
+            // 无材料锁和存储网络时，普通工作台走纯图，优先消耗现有的白桦木板。
+            inventory.setItem(0, new ItemStack(Items.OAK_LOG));
+            execution.when(() -> CraftExecutionService.launchGraph(eq(player), isNull(), any(CraftPlanGraph.class),
+                    eq(recipeId), isNull(), eq(output), eq(OutputDestination.PLAYER_INVENTORY), eq(MachineSelectionMode.AUTO),
+                    isNull(), isNull(), eq(Map.of()), eq(Map.of()), eq(0L), any())).thenAnswer(call -> {
+                launched.set(call.getArgument(2));
+                return null;
+            });
+            assertTrue(CraftPureExecutionPlanner.queue(player, recipe, recipeId, Map.of(), null, null, 1,
+                    false, null, output, OutputDestination.PLAYER_INVENTORY, MachineSelectionMode.AUTO, null, null,
+                    Map.of(), PlanningPreferences.empty()));
+            runPlanningUntil(player, callbacks, () -> launched.get() != null);
+            assertEquals(List.of(Items.BIRCH_PLANKS), launched.get().allocations().stream()
+                    .map(a -> a.material().item()).toList());
             legacyRoute.verifyNoInteractions();
         } finally {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);

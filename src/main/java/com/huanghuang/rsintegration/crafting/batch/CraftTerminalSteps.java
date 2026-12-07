@@ -12,6 +12,9 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.BatchedTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
@@ -32,6 +35,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
@@ -58,6 +62,22 @@ public final class CraftTerminalSteps {
     static boolean requiresFrozenRoot(Recipe<?> recipe) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return handler != null && handler.requiresFrozenPlanningRoot(recipe);
+    }
+
+    static boolean hasUnfrozenTransform(CraftingRecipe recipe, @Nullable RecipeNode frozen) {
+        if (!KubeJsCraftingSemantics.isKubeJsRecipe(recipe)) return false;
+        if (KubeJsCraftingSemantics.hasUnfrozenResult(recipe)) return true;
+        var specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe).stream()
+                .filter(spec -> !spec.isEmpty()).toList();
+        for (int i = 0; i < specs.size(); i++) {
+            var role = specs.get(i).role();
+            if ((role == DemandRole.TRANSFORMED || role == DemandRole.DURABILITY
+                    || role == DemandRole.CONTAINER_RETURNING)
+                    && (frozen == null || i >= frozen.inputs().size() || frozen.inputs().get(i).transition() == null)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static ItemStack selectFrozenItemTarget(Recipe<?> recipe, ItemStack primary, @Nullable ItemStack selected) {

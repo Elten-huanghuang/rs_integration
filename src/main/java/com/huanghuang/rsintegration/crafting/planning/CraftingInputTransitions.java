@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -46,6 +47,7 @@ final class CraftingInputTransitions {
                 return input == null ? null : input.withTransition(
                         new FrozenInputTransition.Replace(remainder), DemandRole.TRANSFORMED);
             }
+            if (KubeJsCraftingSemantics.isKubeJsRecipe(recipe)) return null;
         }
         return ImmutableRecipeGraphProjector.projectIngredient(spec);
     }

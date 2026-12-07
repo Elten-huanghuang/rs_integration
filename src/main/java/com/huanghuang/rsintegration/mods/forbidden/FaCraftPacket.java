@@ -5,6 +5,9 @@ import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.util.SharedText;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -49,6 +52,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 
 public final class FaCraftPacket {
@@ -109,7 +113,19 @@ public final class FaCraftPacket {
         if (RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
             Map<StackKey, Long> available = MaterialSources.listAllAvailable(player, endpoint);
             List<String> missing = new ArrayList<>();
-            var steps = CraftPlanningApplicationService.planImmediateMaterials(needed, available, level, missing);
+            List<ResolutionStep> steps;
+            try {
+                steps = CraftPlanningApplicationService.planImmediateMaterials(needed, available, level, missing);
+            } catch (CraftingPlanningTimeoutException timeout) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+                return;
+            } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
+                return;
+            } catch (CancellationException stale) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                return;
+            }
             if (!missing.isEmpty()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.missing_materials",
                         CraftingText.formatMissingSummary(missing)));
@@ -118,7 +134,7 @@ public final class FaCraftPacket {
             if (!steps.isEmpty() && endpoint != null) {
                 int mainSlot = FaRitualHelper.getMainSlot();
                 ItemStack previousMain = FaRitualHelper.getForgeSlot(altar.forge(), mainSlot).copy();
-                player.displayClientMessage(Component.translatable("rsi.generic.info.auto_crafting", steps.size()), true);
+                CraftChatNotifier.sendInfo(player, "rsi.generic.info.auto_crafting", steps.size());
                 if (!CraftExecutionService.completeImmediateMaterials(player, steps, endpoint)) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.auto_craft_failed"));
                     return;

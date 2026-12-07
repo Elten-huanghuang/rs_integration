@@ -108,12 +108,6 @@ final class CraftPureExecutionPlanner {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return true;
         }
-        RecipeNode target = recipeGraph.recipesById().get(recipeId);
-        if (materialLocks.isEmpty() && storageEndpoint == null
-                && !RegisteredMaterialSources.hasEnabled(preferences.materialSources())
-                && (target == null || !target.hasInputTransitions()
-                        && recipeGraph.recipesById().values().stream().flatMap(node -> node.inputs().stream())
-                                .noneMatch(input -> input.role() == DemandRole.CATALYST))) return false;
         if (CraftPlanDecisionRules.initialRoute(bindingGraph.requiresTypedPlanning(),
                 true, recipeGraph.recipesById().containsKey(recipeId)).action() != PlannerAction.RUN_PURE) return false;
 
@@ -804,7 +798,12 @@ final class CraftPureExecutionPlanner {
                     }
                 },
                 failure -> {
-                    if (failure instanceof StalePlanningResultException && retryOnStale) {
+                    if (failure instanceof StalePlanningResultException
+                            && (!retryOnStale || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision()))) {
+                        CraftChatNotifier.sendError(player, "rsi.plan.failure.planning_cancelled");
+                        return;
+                    }
+                    if (failure instanceof StalePlanningResultException) {
                         MaterialSources.invalidateFor(player, storageEndpoint);
                         RSIntegrationMod.LOGGER.info(
                                 "[RSI-exec] inventory changed during async {} planning; "

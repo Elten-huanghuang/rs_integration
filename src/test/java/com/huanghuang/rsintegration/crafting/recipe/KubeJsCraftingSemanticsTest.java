@@ -36,6 +36,16 @@ class KubeJsCraftingSemanticsTest extends BootstrapTest {
         assertFalse(CraftingGridOperations.isFixedCraftingGrid(new HookedGrid(List.of(), "", null)));
     }
 
+    @Test
+    void resultCallbackCannotBeTreatedAsFrozenOutput() {
+        assertFalse(KubeJsCraftingSemantics.hasResultHook(new HookedGrid(List.of(), "", null)));
+        assertTrue(KubeJsCraftingSemantics.hasResultHook(new HookedGrid(List.of(), "", (Runnable) () -> {
+            throw new AssertionError("判断能否冻结时不运行脚本");
+        })));
+        assertTrue(KubeJsCraftingSemantics.hasResultHook(recipe("missing_bridge_result", Ingredient.of(Items.STICK))));
+        assertFalse(KubeJsCraftingSemantics.hasUnfrozenResult(recipe("ordinary_result", Ingredient.of(Items.STICK))));
+    }
+
     public static final class HookedGrid extends ShapelessRecipe {
         private final List<?> actions;
         private final String stage;

@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -197,7 +198,7 @@ public final class ImmutableRecipeGraphProjector {
                                             ResourceLocation recipeTypeId,
                                             boolean includeOutputNbt,
                                             List<MagicResourceCost> magicCosts, @Nullable CraftingRecipe crafting) {
-        if (output.isEmpty()) return null;
+        if (output.isEmpty() || crafting != null && KubeJsCraftingSemantics.hasUnfrozenResult(crafting)) return null;
         List<IngredientRef> inputs = new ArrayList<>();
         for (int slot = 0; slot < specs.size(); slot++) {
             IngredientSpec spec = specs.get(slot);
