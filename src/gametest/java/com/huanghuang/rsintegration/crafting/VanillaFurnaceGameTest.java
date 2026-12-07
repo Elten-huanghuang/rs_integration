@@ -1,14 +1,42 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
+import com.huanghuang.rsintegration.api.RSIPlanExtensions;
+import com.huanghuang.rsintegration.api.consumer.ConsumerCraftabilityStatus;
+import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnosticCode;
+import com.huanghuang.rsintegration.api.consumer.ConsumerExternalRequestId;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionOptions;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionPage;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionPageState;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionRequest;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionRequestId;
+import com.huanghuang.rsintegration.api.consumer.ConsumerInspectionTicketId;
+import com.huanghuang.rsintegration.api.consumer.ConsumerMachineSelector;
+import com.huanghuang.rsintegration.api.consumer.ConsumerOrderRequest;
+import com.huanghuang.rsintegration.api.consumer.ConsumerOrderState;
+import com.huanghuang.rsintegration.api.consumer.ConsumerOutputDestination;
+import com.huanghuang.rsintegration.api.consumer.ConsumerPlanningPreferences;
+import com.huanghuang.rsintegration.api.consumer.ConsumerRecipeKey;
+import com.huanghuang.rsintegration.api.consumer.ConsumerRequestAmount;
+import com.huanghuang.rsintegration.api.consumer.ConsumerServiceState;
+import com.huanghuang.rsintegration.api.consumer.ConsumerStorageSelector;
+import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
+import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
+import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.mods.vanilla.CookingMachineBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.FurnaceOutputHook;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -17,8 +45,14 @@ import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import java.math.BigInteger;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 @GameTestHolder(RSIntegrationMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -89,4 +123,240 @@ public final class VanillaFurnaceGameTest {
         furnace.setItem(0, new ItemStack(Items.RAW_IRON));
         furnace.setItem(1, new ItemStack(Items.COAL));
     }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 780)
+    public static void publicConsumerChecksSubmitsAndExpiresPlans(GameTestHelper test) {
+        var api = RSICraftConsumerApi.get().orElseThrow();
+        if (api.state() != ConsumerServiceState.READY) {
+            test.runAfterDelay(1, () -> publicConsumerChecksSubmitsAndExpiresPlans(test));
+            return;
+        }
+        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSIConsumer"));
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        connection.setProtocol(ConnectionProtocol.PLAY);
+        var players = test.getLevel().getServer().getPlayerList();
+        players.placeNewPlayer(connection, player);
+        var position = test.absolutePos(new BlockPos(1, 1, 1));
+        player.moveTo(position.getX(), position.getY(), position.getZ(), 0, 0);
+        var consumer = ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "consumer_gametest");
+        var stick = ResourceLocation.fromNamespaceAndPath("minecraft", "stick");
+        var recipe = test.getLevel().getRecipeManager().byKey(stick).orElseThrow();
+        var ingredient = recipe.getIngredients().stream().filter(input -> !input.isEmpty()).findFirst().orElseThrow();
+        var locked = new ConsumerPlanningPreferences(Map.of(), Map.of(MaterialLocks.key(stick, ingredient),
+                IntegrationResourceKey.item(new ItemStack(Items.OAK_PLANKS))), Set.of());
+        var one = new ConsumerRequestAmount.Executions(1);
+        var lockedRecipe = new ConsumerRecipeKey(stick, null, one, locked);
+        var unrestricted = new ConsumerRecipeKey(stick, null, one, ConsumerPlanningPreferences.empty());
+        var overLimit = new ConsumerRecipeKey(stick, null,
+                new ConsumerRequestAmount.Executions(api.capabilities().maxRepeatCount() + 1), locked);
+        player.getInventory().setItem(0, new ItemStack(Items.BIRCH_PLANKS, 2));
+        player.getInventory().setItem(1, new ItemStack(Items.OAK_LOG));
+        var request = new ConsumerInspectionRequest(consumer, new ConsumerInspectionRequestId(UUID.randomUUID()),
+                List.of(lockedRecipe, unrestricted, overLimit), new ConsumerMachineSelector.AutomaticBound(),
+                new ConsumerStorageSelector.PlayerInventoryOnly(), ConsumerOutputDestination.PLAYER_INVENTORY,
+                new ConsumerInspectionOptions(3, true));
+        var opened = api.openInspection(player, request);
+        test.assertTrue(opened.successful(), "应打开检查会话：" + opened.diagnostics());
+        var replayed = api.openInspection(player, request);
+        test.assertTrue(replayed.idempotentReplay() && replayed.value().equals(opened.value()), "重复打开应返回原检查票据");
+        var ticket = opened.value().ticketId();
+        awaitConsumerPage(test, api, player, ticket, page -> {
+            var plan = page.results().get(0);
+            var expiring = page.results().get(1);
+            var limited = page.results().get(2);
+            test.assertTrue(plan.status() == ConsumerCraftabilityStatus.READY, "材料锁应允许从原木补造：" + plan);
+            test.assertTrue(expiring.status() == ConsumerCraftabilityStatus.READY, "应保留第二份计划：" + expiring);
+            test.assertTrue(limited.status() == ConsumerCraftabilityStatus.PLAN_LIMIT_REACHED
+                    && limited.diagnostics().get(0).code() == IntegrationDiagnosticCode.UNKNOWN
+                    && "typed execution count exceeds the server limit".equals(
+                            limited.diagnostics().get(0).attributes().get("detail")),
+                    "超执行数量应报告批量限制：" + limited);
+            var order = new ConsumerOrderRequest(consumer, new ConsumerExternalRequestId(UUID.randomUUID()), plan.planId());
+            var submitted = api.submit(player, order);
+            test.assertTrue(submitted.successful(), "应提交执行图：" + submitted.diagnostics());
+            var duplicate = api.submit(player, order);
+            test.assertTrue(duplicate.idempotentReplay() && duplicate.value().orderId().equals(submitted.value().orderId()),
+                    "重复提交必须返还原订单");
+            var closed = api.closeInspection(player, ticket);
+            test.assertTrue(closed.successful(), "应允许关闭检查会话");
+            test.assertTrue(!api.nextInspectionPage(player, ticket).successful(), "关闭后不能再次取页");
+            test.runAfterDelay(20, () -> {
+                var status = api.status(player, consumer, submitted.value().orderId());
+                test.assertTrue(status.successful() && status.value().state() == ConsumerOrderState.SUCCEEDED,
+                        "订单应完成：" + status);
+                test.assertTrue(player.getInventory().countItem(Items.STICK) == 4
+                                && player.getInventory().countItem(Items.BIRCH_PLANKS) == 2
+                                && player.getInventory().countItem(Items.OAK_LOG) == 0,
+                        "只应从指定橡木原木补料一次，并保留白桦木板");
+                // 清掉上一单的多产木板，确保取消场景有依赖节点，不会同步交付。
+                var inventory = player.getInventory();
+                for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                    if (inventory.getItem(slot).is(Items.OAK_PLANKS)) inventory.setItem(slot, ItemStack.EMPTY);
+                }
+                inventory.setItem(3, new ItemStack(Items.OAK_LOG));
+                assertConsumerCancel(test, api, player, request, lockedRecipe);
+                assertConsumerMachineSlot(test, api, player, consumer);
+                var missing = api.openInspection(player, new ConsumerInspectionRequest(consumer,
+                        new ConsumerInspectionRequestId(UUID.randomUUID()),
+                        List.of(new ConsumerRecipeKey(stick, null, new ConsumerRequestAmount.Executions(32), locked)),
+                        request.machineSelector(), request.storageSelector(), request.outputDestination(),
+                        new ConsumerInspectionOptions(1, true)));
+                test.assertTrue(missing.successful(), "应接受缺料检查");
+                awaitConsumerPage(test, api, player, missing.value().ticketId(), shortagePage -> {
+                    var shortage = shortagePage.results().get(0);
+                    test.assertTrue(shortage.status() == ConsumerCraftabilityStatus.MISSING_MATERIALS
+                                    && !shortage.shortages().isEmpty(), "应保留缺料状态和材料明细：" + shortage);
+                });
+            });
+            test.runAfterDelay(api.capabilities().planTtlTicks() + 5, () -> {
+                var expired = api.submit(player, new ConsumerOrderRequest(consumer,
+                        new ConsumerExternalRequestId(UUID.randomUUID()), expiring.planId()));
+                test.assertTrue(!expired.successful()
+                                && expired.diagnostics().get(0).code() == ConsumerDiagnosticCode.PLAN_EXPIRED,
+                        "过期计划必须拒绝：" + expired);
+                players.remove(player);
+                channel.finishAndReleaseAll();
+                test.succeed();
+            });
+        });
+    }
+
+    private static void assertConsumerCancel(GameTestHelper test, RSICraftConsumerApi api, FakePlayer player,
+            ConsumerInspectionRequest original, ConsumerRecipeKey recipe) {
+        var request = new ConsumerInspectionRequest(original.consumerId(), new ConsumerInspectionRequestId(UUID.randomUUID()),
+                List.of(recipe), original.machineSelector(), original.storageSelector(), original.outputDestination(),
+                new ConsumerInspectionOptions(1, true));
+        var opened = api.openInspection(player, request);
+        test.assertTrue(opened.successful(), "应打开取消场景的检查");
+        awaitConsumerPage(test, api, player, opened.value().ticketId(), page -> {
+            var plan = page.results().get(0);
+            test.assertTrue(plan.status() == ConsumerCraftabilityStatus.READY, "待取消计划应可提交：" + plan);
+            var submitted = api.submit(player, new ConsumerOrderRequest(original.consumerId(),
+                    new ConsumerExternalRequestId(UUID.randomUUID()), plan.planId()));
+            test.assertTrue(submitted.successful(), "应接受待取消订单：" + submitted);
+            var id = submitted.value().orderId();
+            var requestId = new ConsumerExternalRequestId(UUID.randomUUID());
+            var cancelled = api.cancel(player, original.consumerId(), id, requestId);
+            test.assertTrue(cancelled.successful() && cancelled.value().state() == ConsumerOrderState.CANCELLED,
+                    "订单应能在调度前取消：" + cancelled);
+            var replay = api.cancel(player, original.consumerId(), id, requestId);
+            test.assertTrue(replay.idempotentReplay() && replay.value().equals(cancelled.value()),
+                    "重复取消必须返回原结果：" + replay);
+            test.runAfterDelay(10, () -> {
+                var status = api.status(player, original.consumerId(), id);
+                int logs = player.getInventory().countItem(Items.OAK_LOG);
+                int planks = player.getInventory().countItem(Items.OAK_PLANKS);
+                test.assertTrue(status.successful() && status.value().state() == ConsumerOrderState.CANCELLED
+                        && player.getInventory().countItem(Items.STICK) == 4
+                        && player.getInventory().countItem(Items.BIRCH_PLANKS) == 2
+                        && logs * 4 + planks == 4,
+                        "取消后只能退回原木或已经制成的木板，不能交付最终产物或重复结算：" + status);
+            });
+        });
+    }
+
+    private static void assertConsumerMachineSlot(GameTestHelper test, RSICraftConsumerApi api,
+            FakePlayer player, ResourceLocation consumer) {
+        var first = new ItemStack(Items.RAW_IRON);
+        first.getOrCreateTag().putString("rsi_test_variant", "A");
+        var second = new ItemStack(Items.RAW_IRON);
+        second.getOrCreateTag().putString("rsi_test_variant", "B");
+        player.getInventory().setItem(4, first);
+        player.getInventory().setItem(5, second);
+        var recipe = new ConsumerRecipeKey(ResourceLocation.fromNamespaceAndPath("minecraft", "iron_ingot_from_smelting_raw_iron"),
+                null, new ConsumerRequestAmount.Executions(2), new ConsumerPlanningPreferences(
+                        Map.of("minecraft:raw_iron", RecipeChoice.NO_RECIPE_ID), Map.of(), Set.of()));
+        awaitConsumerPage(test, api, player, openPublicInspection(test, api, player, consumer, recipe), page -> {
+            var result = page.results().get(0);
+            test.assertTrue(result.status() == ConsumerCraftabilityStatus.MISSING_MATERIALS && result.planId() == null,
+                    "两种 NBT 变体不能合并供应同一个炉槽：" + result);
+            test.assertTrue(player.getInventory().countItem(Items.RAW_IRON) == 2, "检查不能扣料");
+        });
+    }
+
+    @GameTest(template = "infinite_water", timeoutTicks = 400)
+    public static void publicConsumerSharesExternalBudgetAndRevalidatesQuote(GameTestHelper test) {
+        var api = RSICraftConsumerApi.get().orElseThrow();
+        if (api.state() != ConsumerServiceState.READY) {
+            test.runAfterDelay(1, () -> publicConsumerSharesExternalBudgetAndRevalidatesQuote(test));
+            return;
+        }
+        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "RSIQuote"));
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        connection.setProtocol(ConnectionProtocol.PLAY);
+        var players = test.getLevel().getServer().getPlayerList();
+        players.placeNewPlayer(connection, player);
+        var consumer = ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "consumer_quote_gametest");
+        var pool = ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "consumer_quote_pool");
+        var recipe = new ConsumerRecipeKey(ResourceLocation.fromNamespaceAndPath("minecraft", "iron_pickaxe"), null,
+                new ConsumerRequestAmount.Executions(1), new ConsumerPlanningPreferences(
+                        Map.of("minecraft:iron_ingot", RecipeChoice.NO_RECIPE_ID, "minecraft:stick", RecipeChoice.NO_RECIPE_ID),
+                        Map.of(), Set.of()));
+        var budget = new AtomicInteger(4);
+        var price = new AtomicInteger(1);
+        var reserves = new AtomicInteger();
+        test.assertTrue(RSICraftingMaterialSources.register(consumer, RSIPlanExtensions.Source.INVENTORY,
+                new RSICraftingMaterialSources.Source() {
+                    @Override
+                    public RSICraftingMaterialSources.Snapshot snapshot(RSICraftingMaterialSources.Context context) {
+                        if (context.player() != player) return RSICraftingMaterialSources.Snapshot.EMPTY;
+                        var cost = BigInteger.valueOf(price.get());
+                        return new RSICraftingMaterialSources.Snapshot(Map.of(pool, BigInteger.valueOf(budget.get())),
+                                List.of(new RSICraftingMaterialSources.Offer(new ItemStack(Items.IRON_INGOT), 8, pool, cost),
+                                        new RSICraftingMaterialSources.Offer(new ItemStack(Items.STICK), 8, pool, cost)));
+                    }
+
+                    @Override
+                    public Optional<RSICraftingMaterialSources.Reservation> reserve(RSICraftingMaterialSources.Context context,
+                            RSICraftingMaterialSources.Allocation requested, List<RSICraftingMaterialSources.Allocation> earlier) {
+                        reserves.incrementAndGet();
+                        return Optional.empty();
+                    }
+                }), "应注册测试报价来源");
+        awaitConsumerPage(test, api, player, openPublicInspection(test, api, player, consumer, recipe), shortage -> {
+            test.assertTrue(shortage.results().get(0).status() == ConsumerCraftabilityStatus.MISSING_MATERIALS,
+                    "铁锭和木棍共用余额 4，不足以支付总价 5：" + shortage.results());
+            budget.set(5);
+            awaitConsumerPage(test, api, player, openPublicInspection(test, api, player, consumer, recipe), ready -> {
+                var plan = ready.results().get(0);
+                test.assertTrue(plan.status() == ConsumerCraftabilityStatus.READY, "共用余额 5 应恰好可用：" + plan);
+                budget.set(20);
+                price.set(2);
+                var submission = api.submit(player, new ConsumerOrderRequest(consumer,
+                        new ConsumerExternalRequestId(UUID.randomUUID()), plan.planId()));
+                test.assertTrue(!submission.successful()
+                                && submission.diagnostics().get(0).code() == ConsumerDiagnosticCode.PLAN_STALE
+                                && reserves.get() == 0,
+                        "即使新额度足够，重报价也应在预留前拒绝：" + submission);
+                players.remove(player);
+                channel.finishAndReleaseAll();
+                test.succeed();
+            });
+        });
+    }
+
+    private static ConsumerInspectionTicketId openPublicInspection(GameTestHelper test, RSICraftConsumerApi api,
+            FakePlayer player, ResourceLocation consumer, ConsumerRecipeKey recipe) {
+        var request = new ConsumerInspectionRequest(consumer, new ConsumerInspectionRequestId(UUID.randomUUID()),
+                List.of(recipe), new ConsumerMachineSelector.AutomaticBound(),
+                new ConsumerStorageSelector.PlayerInventoryOnly(), ConsumerOutputDestination.PLAYER_INVENTORY,
+                new ConsumerInspectionOptions(1, true));
+        var result = api.openInspection(player, request);
+        test.assertTrue(result.successful(), "应打开公开检查：" + result.diagnostics());
+        return result.value().ticketId();
+    }
+
+    private static void awaitConsumerPage(GameTestHelper test, RSICraftConsumerApi api, FakePlayer player,
+                                          ConsumerInspectionTicketId ticket, Consumer<ConsumerInspectionPage> callback) {
+        var result = api.nextInspectionPage(player, ticket);
+        test.assertTrue(result.successful(), "检查分页失败：" + result.diagnostics());
+        if (result.value().state() == ConsumerInspectionPageState.COMPLETE) {
+            callback.accept(result.value());
+        } else {
+            test.runAfterDelay(1, () -> awaitConsumerPage(test, api, player, ticket, callback));
+        }
+    }
+
 }
