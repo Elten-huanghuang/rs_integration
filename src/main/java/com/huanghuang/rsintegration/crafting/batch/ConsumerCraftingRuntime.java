@@ -619,7 +619,7 @@ public final class ConsumerCraftingRuntime {
         if (validation != PlanningStateValidator.ExecutionState.CURRENT) {
             ConsumerResult<ConsumerOrderReceipt> stale = reject(
                     ConsumerDiagnosticCode.PLAN_STALE,
-                    "execution plan must be refreshed: STALE",
+                    "execution plan must be refreshed: " + validation.name(),
                     true
             );
             SubmissionRecord record =

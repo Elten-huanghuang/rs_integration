@@ -368,6 +368,7 @@ public final class VanillaFurnaceGameTest {
                         new ConsumerExternalRequestId(UUID.randomUUID()), plan.planId()));
                 test.assertTrue(!submission.successful()
                                 && submission.diagnostics().get(0).code() == ConsumerDiagnosticCode.PLAN_STALE
+                                && submission.diagnostics().get(0).detail().endsWith(": QUOTE_CHANGED")
                                 && reserves.get() == 0,
                         "即使新额度足够，重报价也应在预留前拒绝：" + submission);
                 players.remove(player);
