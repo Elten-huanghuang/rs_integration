@@ -72,6 +72,14 @@ public final class PurePlanGraphAdapter {
                 result.materialFlow().roots(), result.materialFlow().additionalOutput());
     }
 
+    public static List<IngredientRef> normalizedRoots(List<IngredientRef> roots) {
+        return PureDemandNormalizer.mergeEquivalent(roots);
+    }
+
+    public static ItemStack displayStack(MaterialRef material) {
+        return stack(material);
+    }
+
     public static boolean targetsOutput(PureRecipePlanner.Result result,
                                         RecipeNode target) {
         if (result == null || result.materialFlow() == null || target == null

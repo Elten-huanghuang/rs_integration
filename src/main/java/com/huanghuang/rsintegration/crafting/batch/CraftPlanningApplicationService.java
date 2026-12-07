@@ -23,6 +23,7 @@ import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
 import com.huanghuang.rsintegration.crafting.PlanningCallbackException;
 import com.huanghuang.rsintegration.crafting.CraftingResolver;
+import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
@@ -160,31 +161,33 @@ public final class CraftPlanningApplicationService {
     private static final LogSampler PREVIEW_FAILURE_LOGS = new LogSampler(2_000);
 
     private CraftPlanningApplicationService() {}
-
-    /** 业务请求的材料规划；在能力切流前沿用兼容路由与调用方的预算。 */
     public static CraftPlanGraph planMaterials(
             List<IngredientSpec> needed, Map<StackKey, ? extends Number> available,
-            Level level, ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
+            Level level, @Nullable ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
             List<String> missing, int timeoutMs) {
-        return CraftingResolver.resolveGraphForSpecsWithTypes(needed, available, level, player,
-                endpoint, missing, null, false, timeoutMs);
+        var scaled = needed.stream().map(spec -> ScaledIngredientSpec.of(spec, spec.count())).toList();
+        return FrozenMaterialPlanning.collectMissing(FrozenMaterialPlanning.plan(scaled, available,
+                level, player, timeoutMs, Map.of(), Map.of(), PlanningPreferences.empty(),
+                player == null ? RegisteredMaterialSources.StockSnapshot.EMPTY
+                        : RevalidationStock.captureRevalidationStock(player, endpoint, PlanningPreferences.empty(), null)), missing);
     }
 
-    /** 支持放大数量、指定配方和材料锁的交互预览。 */
-    public static CraftPlanGraph planScaledMaterials(
+    public static PlanGraphView planScaledMaterials(
             List<ScaledIngredientSpec> needed, Map<StackKey, ? extends Number> available,
             Level level, ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
             List<String> missing, Map<ResourceLocation, ResourceLocation> overrides, int timeoutMs,
             Map<String, ItemStack> materialLocks, PlanningPreferences preferences) {
-        return CraftingResolver.resolveGraphForScaledSpecsWithTypes(needed, available, level, player,
-                endpoint, missing, overrides, true, timeoutMs, null, materialLocks, preferences);
+        var plan = FrozenMaterialPlanning.plan(needed, available, level, player, timeoutMs,
+                overrides, materialLocks, preferences, player == null ? RegisteredMaterialSources.StockSnapshot.EMPTY
+                        : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, null));
+        FrozenMaterialPlanning.collectMissing(plan, missing);
+        return plan.view();
     }
 
     private static PlanGraphView projectLegacyDraft(CraftingResolver.TypedPreview.DraftSnapshot draft) {
         return PlanGraphProjection.fromDraft(draft.completed(), draft.completedOrders(), draft.pendingRoots());
     }
 
-    /** 手动仪式在调用栈内等齐材料；兼容原有工作台补齐，不把机器任务混进本次执行。 */
     public static List<ResolutionStep> planImmediateMaterials(List<ItemStack> needed,
             Map<StackKey, Long> available, Level level, List<String> missing) {
         return ImmediateWorkbenchPlanning.planStacks(level, needed, available, missing);
@@ -272,7 +275,6 @@ public final class CraftPlanningApplicationService {
                         player.getUUID(), previewGeneration)
                 && CraftPlanningRevision.isCurrent(snapshot.recipeRevision());
     }
-
 
     static void sendPurePlanningFailure(
             ServerPlayer player,
@@ -1716,7 +1718,6 @@ public final class CraftPlanningApplicationService {
                     IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, recipe.getId().toString()));
             return;
         }
-        // 有界轨迹只控制预览展示，不授权执行，也不启动另一轮求解。
         boolean timedOutMissingRoute = !pureTerminal && dynamicTarget == null && !pureSlotTarget && !extensionPlanning
                 && materialLocks.isEmpty() && routeDecision.action() == PlannerAction.REPORT_FAILURE
                 && CraftPlanDecisionRules.canOpenBoundedMissingPlan(precomputedPlan, demandTree);
@@ -1958,7 +1959,6 @@ public final class CraftPlanningApplicationService {
         RSIntegrationMod.debug("[RSI-plan] stepIds: total={} unique={} | {}",
                 stepIds.size(), diagStepCounts.size(), diagStepCounts);
 
-        // 从完整目录补充同产物的机器路线，供计划树切换。
         Map<Item, List<RecipeIndex.Entry>> recipeIndex = RecipeIndex.get(player.serverLevel());
         if (resolutionSteps != null) {
             resolutionSteps = CraftDisplayMaterials.attachIndexedAlternatives(

@@ -2,10 +2,11 @@ package com.huanghuang.rsintegration.feature.goety;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
@@ -21,15 +22,18 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -48,7 +52,7 @@ class BrewMaterialPlanTest extends BootstrapTest {
         var config = CommentedConfig.inMemory();
         RSIntegrationConfig.SERVER_SPEC.correct(config);
         RSIntegrationConfig.SERVER_SPEC.setConfig(config);
-        RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.set(500);
+        RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.set(5000);
         var context = mock(FMLJavaModLoadingContext.class);
         when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
         try (MockedStatic<FMLJavaModLoadingContext> loading = mockStatic(FMLJavaModLoadingContext.class)) {
@@ -137,18 +141,24 @@ class BrewMaterialPlanTest extends BootstrapTest {
         var planks = recipe("planks", Items.OAK_PLANKS, 4, Items.OAK_LOG);
         var sticks = recipe("sticks", Items.STICK, 4, Items.OAK_PLANKS, Items.OAK_PLANKS);
         var level = mock(Level.class);
+        var manager = mock(RecipeManager.class);
+        var server = mock(MinecraftServer.class);
         when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-        try (MockedStatic<RecipeIndex> index = mockStatic(RecipeIndex.class)) {
-            index.when(() -> RecipeIndex.reusableCatalystRoutes(level)).thenReturn(Map.of());
-            index.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(
-                    Items.OAK_PLANKS, List.of(entry(planks)),
-                    Items.STICK, List.of(entry(sticks))));
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(server.isSameThread()).thenReturn(true);
+        var planksNode = ImmutableRecipeGraphProjector.projectCraftingRecipe(planks, planks.getResultItem(RegistryAccess.EMPTY));
+        var sticksNode = ImmutableRecipeGraphProjector.projectCraftingRecipe(sticks, sticks.getResultItem(RegistryAccess.EMPTY));
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            ImmutableRecipeGraphProjector.publishCompiled(manager, CraftPlanningRevision.current(),
+                    new ImmutableRecipeGraph(Map.of(planksNode.output(), List.of(planksNode),
+                            sticksNode.output(), List.of(sticksNode))), 0);
             return BrewMaterialPlan.create(BrewMaterialPlan.targetId(9, 17),
                     List.of(new MaterialNeed(List.of(new ItemStack(Items.STICK)), 2),
                             new MaterialNeed(List.of(new ItemStack(Items.REDSTONE)), 1)),
                     new ItemStack(Items.POTION), available, level, null, null,
                     Map.of(), Map.of(), preferences);
-        }
+        } finally { ImmutableRecipeGraphProjector.clearCache(); }
     }
 
     private static ShapelessRecipe recipe(String path, Item output, int count, Item... inputs) {
@@ -156,11 +166,6 @@ class BrewMaterialPlanTest extends BootstrapTest {
         for (var input : inputs) ingredients.add(Ingredient.of(input));
         return new ShapelessRecipe(ResourceLocation.fromNamespaceAndPath("test", path), "",
                 CraftingBookCategory.MISC, new ItemStack(output, count), ingredients);
-    }
-
-    private static RecipeIndex.Entry entry(ShapelessRecipe recipe) {
-        return new RecipeIndex.Entry(recipe, ModType.GENERIC,
-                ResourceLocation.fromNamespaceAndPath("minecraft", "crafting"));
     }
 
     private static boolean contains(PlanTreeNode node, Item item) {

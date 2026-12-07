@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
-import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -96,13 +97,13 @@ public final class ApothSpawnerUpgradeService {
             if (required > state.available()) specs.add(new IngredientSpec(modifier.getMainhandInput(), required));
         }
         List<String> missing = new ArrayList<>();
-        var graph = specs.isEmpty() ? null : CraftPlanningApplicationService.planMaterials(specs,
+        PlanGraphView graphView = specs.isEmpty() ? null : CraftPlanningApplicationService.planScaledMaterials(
+                specs.stream().map(spec -> ScaledIngredientSpec.of(spec, spec.count())).toList(),
                 MaterialSources.listAllAvailable(player, endpoint), context.level, player, endpoint,
-                missing, -1);
+                missing, Map.of(), -1, Map.of(), PlanningPreferences.empty());
         PENDING.put(player.getUUID(), new PendingPlan(dimension, pos, Map.copyOf(selected),
                 now + PREVIEW_TTL_MS));
-        PlanGraphView graphView = graph == null ? null : PlanGraphProjection.from(graph);
-        boolean ok = graph == null || graph.unresolvedDemands().isEmpty();
+        boolean ok = graphView == null || !graphView.hasUnresolvedDemands();
         ItemStack target = new ItemStack(Items.SPAWNER);
         PlanResponse response = new PlanResponse(ok, target.getHoverName().getString(), target,
                 List.of(), Map.of(), missing, ApothSpawnerPlanTarget.ID.toString(), null,
@@ -149,7 +150,7 @@ public final class ApothSpawnerUpgradeService {
         return execute(player, dimension, pos, selected, true);
     }
 
-    /** Starts one recursive material chain when selected upgrade inputs are missing. */
+    /** 所需材料不足时，提交一个可执行的补料图。 */
     public static Snapshot executeOrQueueRecursive(ServerPlayer player, ResourceLocation dimension,
                                                    BlockPos pos, Map<ResourceLocation, Integer> selected) {
         Context context = context(player, dimension, pos);
@@ -175,16 +176,13 @@ public final class ApothSpawnerUpgradeService {
                     List.of(new IngredientSpec(modifier.getMainhandInput(), required)),
                     MaterialSources.listAllAvailable(player, endpoint), context.level, player, endpoint,
                     missing, -1);
-            // An unresolved root is isolated to this upgrade. Continue scanning
-            // so another selected upgrade can still recurse successfully.
-            if (!graph.unresolvedDemands().isEmpty() || graph.nodes().isEmpty()) continue;
+            if (!missing.isEmpty() || graph.nodes().isEmpty()) continue;
             AsyncCraftChain chain = new AsyncCraftChain(
                     player.getUUID(), player.getServer(), endpoint, graph);
             AsyncCraftManager.getInstance().submit(chain);
             chain.onDone(() -> {
                 if (chain.state() == AsyncCraftChain.State.COMPLETED) {
-                    // Re-plan from fresh inventory. This avoids double-counting
-                    // shared raw materials across independently resolvable roots.
+                    // 以最新库存处理剩余升级，避免不同升级重复计算同一份原料。
                     Snapshot finished = executeOrQueueRecursive(player, dimension, pos, selected);
                     if (player.connection != null) {
                         NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
@@ -194,8 +192,7 @@ public final class ApothSpawnerUpgradeService {
             });
             return scan(player, dimension, pos, "rsi.apotheosis.spawner.recursive_started");
         }
-        // No further resolvable missing root remains. Apply every selected
-        // upgrade whose material is now available; unresolved ones are skipped.
+        // 补料完成后应用材料已齐的升级。
         return execute(player, dimension, pos, selected, false);
     }
 

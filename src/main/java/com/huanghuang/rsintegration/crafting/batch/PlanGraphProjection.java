@@ -17,11 +17,18 @@ import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.RootEdgeView;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.RootView;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.SourceView;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.UnresolvedView;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -121,6 +128,84 @@ public final class PlanGraphProjection {
                     producer.outputPort().index());
         }
         return new SourceView(true, -1, -1, ((MaterialSource.InitialPool) source).extensionId());
+    }
+
+    /** 失败轨迹只生成展示协议，不能传给执行或账本。 */
+    @Nullable
+    static PlanGraphView fromPureDraft(PureRecipePlanner.Result plan, ImmutableRecipeGraph graph,
+                                       List<IngredientRef> requested) {
+        var trace = plan.previewTrace();
+        if (trace.roots() == null || trace.inputs().size() != plan.steps().size()) return null;
+        var nodes = new ArrayList<NodeView>();
+        var edges = new ArrayList<EdgeView>();
+        var unresolved = new ArrayList<UnresolvedView>();
+        var ports = new ArrayList<Map<MaterialRef, Integer>>();
+        for (int i = 0; i < plan.steps().size(); i++) {
+            var step = plan.steps().get(i);
+            var node = graph.recipesById().get(step.recipeId());
+            if (node == null || step.batches() > Integer.MAX_VALUE) return null;
+            var material = step.demandedOutput() == null ? node.output() : step.demandedOutput();
+            var output = PurePlanGraphAdapter.displayStack(material);
+            var inputs = new ArrayList<InputView>();
+            for (var input : trace.inputs().get(i)) {
+                var item = PurePlanGraphAdapter.displayStack(input.material());
+                int port = inputs.size();
+                inputs.add(new InputView(port, item, input.quantity(), input.role().ordinal()));
+                if (input.shortage()) unresolved.add(new UnresolvedView(i, port, item, input.quantity()));
+                else {
+                    var source = draftSource(input, ports);
+                    if (source == null) return null;
+                    edges.add(new EdgeView(i, port, source, item, input.quantity()));
+                }
+            }
+            long count = SaturatingLongMath.multiply(node.outputCount(), step.batches());
+            var outputs = new ArrayList<OutputView>();
+            var outputPorts = new HashMap<MaterialRef, Integer>();
+            outputs.add(new OutputView(0, output, count, OutputKind.PRIMARY.ordinal()));
+            outputPorts.put(material, 0);
+            for (var side : node.guaranteedOutputs().entrySet()) {
+                if (side.getKey().equals(node.output()) || outputPorts.containsKey(side.getKey())) continue;
+                int index = outputs.size();
+                outputPorts.put(side.getKey(), index);
+                outputs.add(new OutputView(index, PurePlanGraphAdapter.displayStack(side.getKey()),
+                        SaturatingLongMath.multiply(side.getValue(), step.batches()), OutputKind.SECONDARY.ordinal()));
+            }
+            ports.add(outputPorts);
+            nodes.add(new NodeView(i, node.recipeId(), node.modTypeId(), (int) step.batches(), output,
+                    List.of(), List.of(), inputs, outputs, null));
+        }
+        var roots = new ArrayList<RootView>();
+        int cursor = 0;
+        for (var root : PurePlanGraphAdapter.normalizedRoots(requested)) {
+            long remaining = root.count();
+            long missing = 0;
+            var allocations = new ArrayList<RootEdgeView>();
+            var display = PurePlanGraphAdapter.displayStack(root.alternatives().get(0));
+            while (remaining > 0 && cursor < trace.roots().size()) {
+                var part = trace.roots().get(cursor++);
+                if (part.quantity() > remaining) return null;
+                remaining -= part.quantity();
+                if (part.shortage()) missing += part.quantity();
+                else {
+                    var source = draftSource(part, ports);
+                    if (source == null) return null;
+                    allocations.add(new RootEdgeView(source,
+                            PurePlanGraphAdapter.displayStack(part.material()), part.quantity()));
+                }
+            }
+            roots.add(new RootView(display, root.count(), missing + remaining, allocations, root.role().ordinal()));
+        }
+        if (cursor != trace.roots().size()) return null;
+        return new PlanGraphView(CraftPlanGraph.CURRENT_VERSION, nodes, edges, roots, unresolved,
+                nodes.stream().map(NodeView::nodeId).toList(), plan.magicCosts());
+    }
+
+    @Nullable
+    private static SourceView draftSource(PureRecipePlanner.PreviewDemand input, List<Map<MaterialRef, Integer>> ports) {
+        if (input.producer() < 0) return new SourceView(true, -1, -1);
+        if (input.producer() >= ports.size()) return null;
+        var port = ports.get(input.producer()).get(input.material());
+        return port == null ? null : new SourceView(false, input.producer(), port);
     }
 
     /** 已结算根按原槽位回填，尚未展开的根只进入预览。 */

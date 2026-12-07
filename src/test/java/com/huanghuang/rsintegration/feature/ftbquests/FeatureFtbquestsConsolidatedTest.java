@@ -4,6 +4,19 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.server.ServerLifecycleHooks;
+import java.util.ArrayList;
+import java.util.Map;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
@@ -46,6 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
@@ -267,6 +281,50 @@ class FeatureFtbquestsConsolidatedTest {
                     List.of(water));
             assertTrue(IngredientMatcher.test(ingredient, water));
             assertFalse(IngredientMatcher.test(ingredient, changed));
+        }
+
+        @Test
+        void frozenBusinessPlanUsesTaskPredicateOnStockAndGuaranteedOutputs() {
+            if (!RSIntegrationConfig.SERVER_SPEC.isLoaded()) {
+                var config = CommentedConfig.inMemory();
+                RSIntegrationConfig.SERVER_SPEC.correct(config);
+                RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+            }
+            ItemStack wanted = namedVariant("wanted");
+            ItemStack rejected = namedVariant("other");
+            var wantedRef = ImmutableRecipeGraphProjector.material(wanted, true);
+            var recipe = new RecipeNode(ResourceLocation.parse("test:tagged_iron"), wantedRef, 1,
+                    List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(new ItemStack(Items.COAL), true)),
+                            1, NbtMatchMode.ANY)));
+            var manager = mock(RecipeManager.class);
+            var level = mock(Level.class);
+            when(level.getRecipeManager()).thenReturn(manager);
+            var server = mock(MinecraftServer.class);
+            when(server.isSameThread()).thenReturn(true);
+            var ingredient = new QuestTaskIngredient(stack -> ItemStack.isSameItemSameTags(wanted, stack), List.of(rejected));
+            var requests = List.of(new IngredientSpec(ingredient, 1));
+            try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
+                lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+                ImmutableRecipeGraphProjector.publishCompiled(manager, CraftPlanningRevision.current(),
+                        new ImmutableRecipeGraph(Map.of(wantedRef, List.of(recipe))), 0);
+                var missing = new ArrayList<String>();
+                var blocked = CraftPlanningApplicationService.planMaterials(requests,
+                        Map.of(StackKey.of(rejected, true), 1), level, null, null, missing, 5000);
+                assertEquals(1, blocked.rootDemands().get(0).unresolvedQuantity());
+                assertTrue(blocked.rootDemands().get(0).allocations().isEmpty());
+                assertFalse(missing.isEmpty());
+
+                missing.clear();
+                var planned = CraftPlanningApplicationService.planMaterials(requests,
+                        Map.of(StackKey.of(rejected, true), 1, StackKey.of(new ItemStack(Items.COAL), true), 1),
+                        level, null, null, missing, 5000);
+                assertTrue(missing.isEmpty(), missing.toString());
+                assertEquals(1, planned.nodes().size());
+                assertTrue(ItemStack.isSameItemSameTags(wanted,
+                        planned.rootDemands().get(0).allocations().get(0).material().toStack(1)));
+            } finally {
+                ImmutableRecipeGraphProjector.clearCache();
+            }
         }
 
         private static ItemStack namedVariant(String name) {
