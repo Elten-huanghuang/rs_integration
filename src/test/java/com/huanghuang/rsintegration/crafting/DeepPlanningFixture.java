@@ -47,6 +47,7 @@ import org.mockito.MockedStatic;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,17 @@ public final class DeepPlanningFixture implements AutoCloseable {
         var pool = new RegisteredMaterialSources.Pool(source, source);
         return new RegisteredMaterialSources.StockSnapshot(Map.of(pool, BigInteger.valueOf(count)),
                 Map.of(key, List.of(new RegisteredMaterialSources.Stock(source, key, pool, BigInteger.ONE, count))));
+    }
+
+    public static RegisteredMaterialSources.StockSnapshot sharedOffers(ResourceLocation source, long balance,
+                                                                        long price, Item... items) {
+        var pool = new RegisteredMaterialSources.Pool(source, source);
+        Map<StackKey, List<RegisteredMaterialSources.Stock>> offers = new LinkedHashMap<>();
+        for (Item item : items) {
+            var key = new StackKey(item, null);
+            offers.put(key, List.of(new RegisteredMaterialSources.Stock(source, key, pool, BigInteger.valueOf(price), 10)));
+        }
+        return new RegisteredMaterialSources.StockSnapshot(Map.of(pool, BigInteger.valueOf(balance)), offers);
     }
 
     public static void initializeMod() {

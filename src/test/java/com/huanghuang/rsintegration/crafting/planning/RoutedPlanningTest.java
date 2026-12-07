@@ -1,6 +1,13 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import net.minecraft.world.item.crafting.Ingredient;
 import com.huanghuang.rsintegration.util.PerformanceMonitor;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -560,6 +567,111 @@ class RoutedPlanningTest extends BootstrapTest {
         var routed = compute(snapshot, routing(snapshot, Set.of(IRON.itemId()), 512), 1);
         assertNotNull(routed.plan());
         assertFalse(routed.plan().feasible());
+    }
+
+    @Test
+    void sharedQuoteIsDebitedAcrossPortsAndReplayedBySource() {
+        var source = id("shared_source");
+        var quote = DeepPlanningFixture.sharedOffers(source, 10, 1, Items.IRON_INGOT, Items.GOLD_INGOT);
+        var iron = new StackKey(Items.IRON_INGOT, null);
+        var gold = new StackKey(Items.GOLD_INGOT, null);
+        var goldRef = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+        for (int count : List.of(6, 4)) {
+            var root = new RecipeNode(TARGET, RESULT, 1, List.of(
+                    new IngredientRef(List.of(IRON), 6), new IngredientRef(List.of(goldRef), count)));
+            var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1, 1, TARGET, Map.of(), Map.of(),
+                    new ImmutableRecipeGraph(Map.of(RESULT, List.of(root))), "network", "binding", false)
+                    .withExtensionStock(quote, true);
+            var routed = compute(snapshot, routing(snapshot, Set.of(), 512), 1);
+            assertNotNull(routed.plan());
+            assertEquals(count == 4, routed.plan().feasible());
+            assertEquals(quote.covers(Map.of(iron, 6L, gold, (long) count), Map.of()), routed.plan().feasible());
+            if (count == 6) {
+                assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, routed.plan().failureReason());
+                assertNull(routed.plan().materialFlow());
+                continue;
+            }
+            var shares = routed.plan().materialFlow().events().stream()
+                    .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                    .map(PureRecipePlanner.MaterialUse.class::cast)
+                    .flatMap(use -> use.sourceShares().stream()).toList();
+            assertEquals(List.of(new Share(source, iron, 6), new Share(source, gold, 4)), shares);
+            var graph = PurePlanGraphAdapter.toInputGraph(routed.plan(), Map.of(),
+                    List.of(new ScaledIngredientSpec(Ingredient.of(Items.IRON_INGOT), 6, InputConsumption.consumed()),
+                            new ScaledIngredientSpec(Ingredient.of(Items.GOLD_INGOT), 4, InputConsumption.consumed())));
+            assertEquals(10, graph.rootDemands().stream().flatMap(demand -> demand.allocations().stream())
+                    .filter(allocation -> ((MaterialSource.InitialPool) allocation.source()).extensionId().equals(source))
+                    .mapToLong(allocation -> allocation.quantity()).sum());
+
+            var limited = AsyncPurePlanningService.computeRouted(snapshot, routing(snapshot, Set.of(), 512),
+                    1, 20, 1, 100, 5000).plan();
+            assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, limited.status());
+            assertTrue(limited.missing().isEmpty());
+            assertNull(limited.materialFlow());
+        }
+    }
+
+    @Test
+    void failedQuotedRecipeRestoresBudgetForTheNextRecipe() {
+        var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+        var diamond = new MaterialRef(ResourceLocation.parse("minecraft:diamond"), "");
+        var target = new RecipeNode(TARGET, RESULT, 1, List.of(new IngredientRef(List.of(IRON), 1)));
+        var impossible = new RecipeNode(id("a_fails_after_quote"), IRON, 1,
+                List.of(new IngredientRef(List.of(gold), 10), new IngredientRef(List.of(diamond), 1)));
+        var viable = new RecipeNode(id("z_restored"), IRON, 1, List.of(new IngredientRef(List.of(gold), 10)));
+        var graph = new ImmutableRecipeGraph(Map.of(RESULT, List.of(target), IRON, List.of(impossible, viable)));
+        var source = id("rollback_source");
+        var quote = DeepPlanningFixture.sharedOffers(source, 10, 1, Items.GOLD_INGOT);
+        var preferences = new PlanningPreferences(
+                Map.of(PlanningPreferences.preferenceKey(IRON).toString(), new RecipeChoice.Normal(impossible.recipeId())),
+                Map.of(), Set.of());
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(), target.inputs(), 20, 500, 100,
+                Long.MAX_VALUE, Set.of(RESULT), Map.of(), preferences, false, quote);
+        assertTrue(result.feasible(), result.toString());
+        assertTrue(result.backtracks() > 0, "应先进入使用报价后失败的分支");
+        assertEquals(List.of(viable.recipeId()), result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
+        var shares = result.materialFlow().events().stream()
+                .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                .map(PureRecipePlanner.MaterialUse.class::cast)
+                .flatMap(use -> use.sourceShares().stream()).toList();
+        assertEquals(List.of(new Share(source, new StackKey(Items.GOLD_INGOT, null), 10)), shares);
+    }
+
+    @Test
+    void quotedAlternativeLeavesPhysicalStockForTheNextStrictDemand() {
+        var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+        var root = new RecipeNode(TARGET, RESULT, 1, List.of(
+                new IngredientRef(List.of(IRON, gold), 2),
+                new IngredientRef(List.of(IRON), 1, ImmutableRecipeGraph.NbtMatchMode.STACK_IDENTITY)));
+        var graph = new ImmutableRecipeGraph(Map.of(RESULT, List.of(root)));
+        var source = id("quoted_alternative");
+        var quote = DeepPlanningFixture.sharedOffers(source, 2, 1, Items.GOLD_INGOT);
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(IRON, 1L), root.inputs(),
+                20, 500, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(), PlanningPreferences.empty(), false, quote);
+        assertTrue(result.feasible(), result.toString());
+        var uses = result.materialFlow().events().stream().filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                .map(PureRecipePlanner.MaterialUse.class::cast).toList();
+        assertEquals(List.of(new Share(source, new StackKey(Items.GOLD_INGOT, null), 2)), uses.get(0).sourceShares());
+        assertEquals(Map.of(IRON, 1L), uses.get(1).materials());
+    }
+
+    @Test
+    void limitedQuoteCombinesWithPartialProductionOfTheSameMaterial() {
+        var ore = new MaterialRef(ResourceLocation.parse("minecraft:iron_ore"), "");
+        var target = new RecipeNode(TARGET, RESULT, 1, List.of(new IngredientRef(List.of(IRON), 10)));
+        var smelting = new RecipeNode(id("quoted_partial_production"), IRON, 1,
+                List.of(new IngredientRef(List.of(ore), 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(RESULT, List.of(target), IRON, List.of(smelting)));
+        var source = id("partial_source");
+        var quote = DeepPlanningFixture.sharedOffers(source, 6, 1, Items.IRON_INGOT);
+        var result = PureRecipePlanner.resolveWithSourceStock(graph, Map.of(ore, 4L), target.inputs(),
+                20, 500, 100, Long.MAX_VALUE, Set.of(RESULT), Map.of(), PlanningPreferences.empty(), false, quote);
+        assertTrue(result.feasible(), result.toString());
+        assertEquals(4L, result.steps().stream().mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
+        assertEquals(6L, result.materialFlow().events().stream()
+                .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                .map(PureRecipePlanner.MaterialUse.class::cast)
+                .flatMap(use -> use.sourceShares().stream()).mapToLong(Share::count).sum());
     }
 
     private static PlanningSnapshot mixedProducerSnapshot(boolean stocked) {

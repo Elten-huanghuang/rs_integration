@@ -16,6 +16,7 @@ import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -131,6 +132,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -993,6 +995,33 @@ class GenericCraftPacketTest extends BootstrapTest {
     }
 
     @Test
+    void reportedQuoteShortageAndSearchLimitDoNotReenterTheTypedRoute() {
+        var target = new ResourceLocation("test:quoted_target");
+        var iron = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft:iron_ingot"), "");
+        var unrelated = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("test:unrelated_gap"), "");
+        var missing = new ImmutableRecipeGraph.IngredientRef(List.of(iron), 6);
+        var quote = DeepPlanningFixture.paidOffer(new ResourceLocation("test:source"), Items.IRON_INGOT, 4);
+        var inspection = new PureDemandTreeInspector.Result(
+                PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY, 7, unrelated, true);
+        var gap = new PurePlanningCoverage.Probe(unrelated, PurePlanningCoverage.Status.GAP);
+        for (long generation : List.of(0L, 9L)) {
+            var snapshot = new PlanningSnapshot(UUID.randomUUID(), generation, 7L, target,
+                    Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false)
+                    .withExtensionStock(quote, true);
+            var infeasible = new PureRecipePlanner.Result(false, List.of(), List.of(missing), Map.of());
+            var limited = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
+                    Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
+            assertEquals(RouteReason.PROVEN_INFEASIBLE, CraftPlanDecisionRules.completedRoute(
+                    snapshot, false, true, inspection, infeasible, gap, Set.of(), false).reason());
+            assertEquals(RouteReason.BUDGET_EXHAUSTED, CraftPlanDecisionRules.completedRoute(
+                    snapshot, false, true, inspection, limited, gap, Set.of(), false).reason());
+            assertEquals(RouteReason.UNPROJECTED_DEPENDENCY, CraftPlanDecisionRules.completedRoute(
+                    snapshot, false, true, inspection, infeasible,
+                    new PurePlanningCoverage.Probe(iron, PurePlanningCoverage.Status.GAP), Set.of(), false).reason());
+        }
+    }
+
+    @Test
     void successfulPlanCannotBypassLocksForcedRecipesOrRequiredCatalyst() {
         var target = new ResourceLocation("test:target");
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 0L, 7L, target,
@@ -1279,6 +1308,113 @@ class GenericCraftPacketTest extends BootstrapTest {
                 var lossGeneration = CraftPlanningRuntime.planRequests().begin(playerId);
                 quoteLossGeneration.set(lossGeneration);
                 checkMaximumAfterQuoteLoss(player, aeternalis.getId(), serverTasks, lossGeneration);
+            }
+        } finally {
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);
+            CraftPlanningRuntime.removePlayer(playerId);
+            try (var mods = mockStatic(ModList.class)) {
+                mods.when(ModList::get).thenReturn(mock(ModList.class));
+                RecipeIndex.invalidate();
+            }
+        }
+    }
+
+    @Test
+    void quotedPreviewPublishesPureAllocationsAndRejectsRepricedConfirmation() throws Exception {
+        var id = ResourceLocation.parse("test:quoted_preview");
+        var source = ResourceLocation.parse("test:quoted_provider");
+        var recipe = new ShapelessRecipe(id, "", CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND),
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT), Ingredient.of(Items.GOLD_INGOT)));
+        var player = mock(ServerPlayer.class);
+        var level = mock(ServerLevel.class);
+        var server = mock(MinecraftServer.class);
+        var manager = mock(RecipeManager.class);
+        var playerId = UUID.randomUUID();
+        var serverTasks = new LinkedBlockingQueue<Runnable>();
+        var quote = new AtomicReference<>(DeepPlanningFixture.sharedOffers(source, 10, 1,
+                Items.IRON_INGOT, Items.GOLD_INGOT));
+        var selection = PlanningPreferences.empty().materialSources();
+        var response = new AtomicReference<PlanResponse>();
+        var snapshot = new AtomicReference<PlanningSnapshot>();
+        var sink = mock(CraftPlanResultDispatcher.Sink.class);
+        doAnswer(call -> {
+            response.set(call.getArgument(0));
+            snapshot.set(call.getArgument(1));
+            return null;
+        }).when(sink).success(any(PlanResponse.class), any(PlanningSnapshot.class));
+        doReturn(List.of(recipe)).when(manager).getRecipes();
+        doReturn(Optional.of(recipe)).when(manager).byKey(id);
+        var serverField = ServerPlayer.class.getField("server");
+        serverField.setAccessible(true);
+        serverField.set(player, server);
+        when(player.getUUID()).thenReturn(playerId);
+        when(player.getGameProfile()).thenReturn(new GameProfile(playerId, "quote_test"));
+        when(player.getInventory()).thenReturn(new Inventory(player));
+        when(player.getServer()).thenReturn(server);
+        when(player.level()).thenReturn(level);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(level.getServer()).thenReturn(server);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(server.isSameThread()).thenReturn(true);
+        doAnswer(call -> { serverTasks.add(call.getArgument(0)); return null; }).when(server).execute(any(Runnable.class));
+        doAnswer(call -> { serverTasks.add(call.getArgument(0)); return null; }).when(server).tell(any());
+        boolean previous = RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.get();
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var mods = mockStatic(ModList.class);
+             var bindings = mockStatic(AltarBindingRegistry.class);
+             var favorites = mockStatic(MachineFavoritesSavedData.class);
+             var sources = mockStatic(RegisteredMaterialSources.class, CALLS_REAL_METHODS)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+            mods.when(ModList::get).thenReturn(mock(ModList.class));
+            favorites.when(() -> MachineFavoritesSavedData.get(player.server))
+                    .thenReturn(mock(MachineFavoritesSavedData.class));
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(selection)).thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.capture(eq(player), isNull(), eq(selection),
+                    anySet(), any(RSICraftingMaterialSources.Phase.class), any(RSICraftingMaterialSources.Plan.class),
+                    isNull())).thenAnswer(call -> quote.get());
+            RecipeIndex.warmUpBlocking(level);
+            RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(false);
+            long generation = CraftPlanningRuntime.planRequests().begin(playerId);
+            CraftPlanningApplicationService.tryBuildPlan(player, id, Map.of(), null, null, 2, null, null,
+                    1, generation, null, null, false, false, sink, null, Map.of(), null, PlanningPreferences.empty());
+            runPlanningUntil(player, serverTasks, () -> response.get() != null);
+            var plan = response.get();
+            assertTrue(plan.canConfirmExecution());
+            assertTrue(snapshot.get().extensionPlanning());
+            assertEquals(Map.of(source, 4L), quotedQuantities(plan));
+            CraftPlanningRuntime.planCache().retainForRequest(playerId, 1, snapshot.get());
+            CraftPlanningRuntime.planCache().retainForRequest(playerId, 2, snapshot.get());
+            var confirmed = CraftPlanningApplicationService.findValidatedExecutionPlan(player, id, Map.of(), 2,
+                    plan.targetResult(), ModType.GENERIC, null, null, null, Map.of(), 1);
+            assertFalse(confirmed.rejected());
+            assertNotNull(confirmed.entry());
+            assertNotNull(confirmed.entry().purePlan());
+            quote.set(DeepPlanningFixture.sharedOffers(source, 10, 2, Items.IRON_INGOT, Items.GOLD_INGOT));
+            var repriced = CraftPlanningApplicationService.findValidatedExecutionPlan(player, id, Map.of(), 2,
+                    plan.targetResult(), ModType.GENERIC, null, null, null, Map.of(), 2);
+            assertEquals(RegisteredMaterialSources.QUOTE_CHANGED, repriced.rejectionKey());
+
+            // 回调已到服务端队列后取消或更换配方代际，旧报价均不能发布。
+            for (boolean cancel : List.of(true, false)) {
+                long nextGeneration = CraftPlanningRuntime.planRequests().begin(playerId);
+                var discarded = mock(CraftPlanResultDispatcher.Sink.class);
+                CraftPlanningApplicationService.tryBuildPlan(player, id, Map.of(), null, null, 3, null, null,
+                        3, nextGeneration, null, null, false, false, discarded, null, Map.of(), null,
+                        PlanningPreferences.empty());
+                var callback = serverTasks.poll(5, TimeUnit.SECONDS);
+                assertNotNull(callback);
+                if (cancel) CraftPlanningRuntime.planRequests().cancel(playerId, nextGeneration);
+                else CraftPlanningRevision.bump();
+                callback.run();
+                if (cancel) {
+                    var notifyCancellation = serverTasks.poll(5, TimeUnit.SECONDS);
+                    if (notifyCancellation != null) notifyCancellation.run();
+                }
+                verifyNoInteractions(discarded);
+                assertEquals(0, CraftPlanningRuntime.typedPreviewRequests().size());
             }
         } finally {
             RSIntegrationConfig.REQUIRE_RS_NETWORK_FOR_RECIPE_TREE.set(previous);

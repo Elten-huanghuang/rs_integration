@@ -134,6 +134,10 @@ public record PlanningSnapshot(
         return capturedExtensionStock == null ? StockSnapshot.EMPTY : capturedExtensionStock;
     }
 
+    StockSnapshot planningSourceStock() {
+        return extensionPlanning ? extensionStock() : StockSnapshot.EMPTY;
+    }
+
     public static boolean hasPureShortage(@Nullable PureRecipePlanner.Result result) {
         return result != null && result.feasibility() == PureRecipePlanner.Feasibility.INFEASIBLE
                 && result.failureReason() == PureRecipePlanner.FailureReason.MISSING_INPUTS;
@@ -190,7 +194,7 @@ public record PlanningSnapshot(
                     if (--work < 0) return true;
                     for (var alternative : input.alternatives()) {
                         if (--work < 0) return true;
-                        // NBT、锁定和强制配方仍由兼容求解器按实际需求验证。
+                        // 这里只确定报价是否相关；实际匹配、份额和限制交给求解器。
                         if (alternative.isItem() && (!stock.variants(
                                 BuiltInRegistries.ITEM.get(alternative.itemId())).isEmpty()
                                 || unprojectedOutputs.contains(alternative.itemId()))) return true;

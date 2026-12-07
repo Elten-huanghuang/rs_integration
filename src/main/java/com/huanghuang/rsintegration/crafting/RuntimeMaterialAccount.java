@@ -176,6 +176,12 @@ final class RuntimeMaterialAccount {
 
     boolean ensure(Map<MaterialKey, Long> required, List<Ingredient> reusable,
                    Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares, ServerPlayer player) {
+        return ensure(required, reusable, sourceShares, null, player);
+    }
+
+    boolean ensure(Map<MaterialKey, Long> required, List<Ingredient> reusable,
+                   Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares,
+                   @Nullable RegisteredMaterialSources.StockSnapshot quote, ServerPlayer player) {
         admissionFailure = null;
         admissionShortage = null;
         if (!usable() || !belongsTo(player)) return false;
@@ -198,7 +204,7 @@ final class RuntimeMaterialAccount {
             for (Ingredient ingredient : reusable) acquisition.preferResonanceFor(ingredient);
             for (Map.Entry<MaterialKey, Long> entry : missing.entrySet()) {
                 if (!acquisition.reservePlannedMaterial(entry.getKey().toStack(1), entry.getValue(),
-                        sourceShares.getOrDefault(entry.getKey(), Map.of()), player)) {
+                        sourceShares.getOrDefault(entry.getKey(), Map.of()), quote, player)) {
                     admissionFailure = acquisition.reservationFailure();
                     admissionShortage = acquisition.plannedMaterialShortage();
                     acquisition.cancelUncommittedReservations();

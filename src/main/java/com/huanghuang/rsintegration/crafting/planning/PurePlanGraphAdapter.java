@@ -254,6 +254,10 @@ public final class PurePlanGraphAdapter {
                 return;
             }
             List<RootAllocation> supply = takeRecorded(use.materials());
+            for (var share : use.sourceShares()) {
+                var material = new MaterialKey(share.key().item(), share.key().tag());
+                supply.add(new RootAllocation(new MaterialSource.InitialPool(material, share.source()), material, share.count()));
+            }
             if (use.consumer() < 0) {
                 rootSupply.computeIfAbsent(use.port(), ignored -> new ArrayList<>()).addAll(supply);
             } else {

@@ -5,6 +5,8 @@ import com.google.common.collect.ForwardingMap;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
 import com.mojang.logging.LogUtils;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
+import net.minecraft.core.registries.BuiltInRegistries;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -66,7 +68,7 @@ public final class AsyncPurePlanningService {
                 snapshot.recipeId(), snapshot.availableItems(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
-                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), repeatCount,
+                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
                 PlanningProgressSnapshot.Phase.SEARCH);
@@ -93,7 +95,7 @@ public final class AsyncPurePlanningService {
                 snapshot.recipeId(), snapshot.availableItems(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
-                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), repeatCount,
+                snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
                 maxSteps, maxSearchStates, maxMemoizedFailures, timeoutMs);
         PlanningProgressServer.queued(snapshot.playerId(), snapshot.requestGeneration(),
                 PlanningProgressSnapshot.Phase.DEPENDENCIES);
@@ -164,15 +166,17 @@ public final class AsyncPurePlanningService {
         // 贪心检查可能先访问副产物，或先选到不产该副产物的配方。保留有保证产量时的完整根试探。
         boolean probeCoProduct = inspection.status() == PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY
                 && inspection.coProductRouteAvailable();
-        boolean canSearch = forcedRecipesProjected && (inspection.backgroundCompatible() || probeCoProduct)
-                && !snapshot.mainThreadOnly();
+        boolean quoted = !snapshot.planningSourceStock().isEmpty();
+        boolean canSearch = forcedRecipesProjected && !snapshot.mainThreadOnly()
+                && (inspection.backgroundCompatible() || probeCoProduct
+                    || quoted && inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
                 snapshot.preferences(), Math.min(session.deadlineNanos(), System.nanoTime() + 100_000_000L))
                 : PurePlanningCoverage.Probe.notChecked();
-        boolean boundedProbe = probeCoProduct || coverage.status() == PurePlanningCoverage.Status.GAP;
+        boolean boundedProbe = !quoted && (probeCoProduct || coverage.status() == PurePlanningCoverage.Status.GAP);
         long proofNanos = 0L;
-        if (proofEnabled && projectedStock != null && coverage.status() == PurePlanningCoverage.Status.GAP) {
+        if (!quoted && proofEnabled && projectedStock != null && coverage.status() == PurePlanningCoverage.Status.GAP) {
             long start = System.nanoTime();
             coverage = PureSupplyProof.check(coverage, routingGraph, snapshot.recipeId(), projectedStock,
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
@@ -190,7 +194,7 @@ public final class AsyncPurePlanningService {
                         boundedProbe ? Math.min(maxSearchStates, COVERAGE_GAP_PROBE_STATES) : maxSearchStates,
                         maxMemoizedFailures, session, routingGraph, projectedStock, searchDeadline) : null;
         long searchNanos = runSearch ? System.nanoTime() - searchStarted : 0L;
-        if (probeCoProduct && runSearch) {
+        if (!quoted && probeCoProduct && runSearch) {
             if (plan.feasible() && plan.materialFlow() != null) {
                 inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE,
                         inspection.visitedNodes(), null, inspection.catalystRouteAvailable());
@@ -207,7 +211,7 @@ public final class AsyncPurePlanningService {
     private static RoutedPlan tryPreviousRoute(PlanningSnapshot snapshot, RouteInputs routing,
                                                int repeatCount, int maxSteps, int maxSearchStates,
                                                int maxMemoizedFailures, PlanningSession session) {
-        if (routing.previousRoute() == null) return null;
+        if (routing.previousRoute() == null || !snapshot.planningSourceStock().isEmpty()) return null;
         setPhase(session, snapshot, PlanningSession.Phase.PREPARATION);
         ImmutableRecipeGraph graph = routing.previousRoute().graphFor(snapshot);
         if (graph == null) return null;
@@ -278,7 +282,8 @@ public final class AsyncPurePlanningService {
             if (root == null) return new PureRecipePlanner.Result(false, List.of(), List.of(), stock);
             setPhase(session, snapshot, PlanningSession.Phase.RECURSIVE_SEARCH);
             return resolveInScope(graph, stock, root, repeatCount, maxSteps, maxSearchStates,
-                    maxMemoizedFailures, session.deadlineNanos(), snapshot.forcedRecipes(), snapshot.preferences());
+                    maxMemoizedFailures, session.deadlineNanos(), snapshot.forcedRecipes(), snapshot.preferences(),
+                    true, snapshot.planningSourceStock());
         }
         ImmutableRecipeGraph planningGraph;
         if (projectedGraph != null) {
@@ -306,7 +311,8 @@ public final class AsyncPurePlanningService {
         PureRecipePlanner.Result result = resolveInScope(
                 planningGraph, stock, target, repeatCount, maxSteps,
                 maxSearchStates, maxMemoizedFailures, deadlineNanos,
-                snapshot.forcedRecipes(), snapshot.preferences(), searchDeadlineNanos == session.deadlineNanos());
+                snapshot.forcedRecipes(), snapshot.preferences(), searchDeadlineNanos == session.deadlineNanos(),
+                snapshot.planningSourceStock());
         long elapsedNanos = System.nanoTime() - searchStarted;
         PerformanceMonitor.recordPurePlanningSearch(
                 result, elapsedNanos);
@@ -343,7 +349,7 @@ public final class AsyncPurePlanningService {
                                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
                                                    PlanningPreferences preferences) {
         return resolveInScope(graph, stock, target, repeatCount, maxSteps, maxSearchStates,
-                maxMemoizedFailures, deadlineNanos, forcedRecipes, preferences, true);
+                maxMemoizedFailures, deadlineNanos, forcedRecipes, preferences, true, StockSnapshot.EMPTY);
     }
 
     private static PureRecipePlanner.Result resolveInScope(ImmutableRecipeGraph graph,
@@ -352,7 +358,7 @@ public final class AsyncPurePlanningService {
                                                    int maxSteps, int maxSearchStates,
                                                    int maxMemoizedFailures, long deadlineNanos,
                                                    Map<ResourceLocation, ResourceLocation> forcedRecipes,
-                                                   PlanningPreferences preferences, boolean buildPartialPreview) {
+                                                   PlanningPreferences preferences, boolean buildPartialPreview, StockSnapshot sources) {
         boolean amplification = SelfAmplifyingRecipePolicy.isSelfAmplifying(target);
         if (target.hasSlotBindings() && !amplification) {
             // 必须完成本次点选的加工次数，库存里的成品不能抵扣终端操作。
@@ -363,9 +369,9 @@ public final class AsyncPurePlanningService {
             var roots = SelfAmplifyingRecipePolicy.directProductionRoots(target, repeatCount);
             roots = List.of(new IngredientRef(roots.get(0).alternatives(), roots.get(0).count(),
                     ImmutableRecipeGraph.NbtMatchMode.STACK_IDENTITY));
-            var result = PureRecipePlanner.resolve(graph, inputStock, roots, maxSteps, maxSearchStates,
-                    maxMemoizedFailures, deadlineNanos, System::nanoTime, Set.of(),
-                    selected, preferences, false);
+            var result = PureRecipePlanner.resolveWithSourceStock(graph, inputStock, roots, maxSteps, maxSearchStates,
+                    maxMemoizedFailures, deadlineNanos, Set.of(), selected, preferences, false,
+                    withoutOutputQuote(sources, target.output()));
             if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
                 return new PureRecipePlanner.Result(result.feasibility(), List.of(), List.of(), stock,
                         result.status(), result.expandedStates(), result.backtracks(), result.memoHits());
@@ -385,21 +391,28 @@ public final class AsyncPurePlanningService {
             selectedRecipes = new LinkedHashMap<>(forcedRecipes);
             selectedRecipes.put(PlanningPreferences.preferenceKey(target.output()), target.recipeId());
         }
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
+        PureRecipePlanner.Result result = PureRecipePlanner.resolveWithSourceStock(
                 graph, stock, SelfAmplifyingRecipePolicy.planningRoots(target, repeatCount, existingOutputCount),
                 maxSteps, maxSearchStates, maxMemoizedFailures, deadlineNanos,
-                System::nanoTime, planningRootGuard(target), selectedRecipes, preferences, buildPartialPreview);
+                planningRootGuard(target), selectedRecipes, preferences, buildPartialPreview,
+                amplification ? withoutOutputQuote(sources, target.output()) : sources);
         if (amplification) result = result.withAdditionalOutputTarget();
         if (result.feasible()
                 || !SelfAmplifyingRecipePolicy.isUnseededReverseTarget(target, graph, stock)) {
             return result;
         }
-        PureRecipePlanner.Result direct = PureRecipePlanner.resolve(
+        PureRecipePlanner.Result direct = PureRecipePlanner.resolveWithSourceStock(
                 graph, stock,
                 SelfAmplifyingRecipePolicy.directProductionRoots(target, repeatCount),
                 maxSteps, maxSearchStates, maxMemoizedFailures, deadlineNanos,
-                System::nanoTime, Set.of(), forcedRecipes, preferences, buildPartialPreview).withOutputTarget();
+                Set.of(), forcedRecipes, preferences, buildPartialPreview,
+                withoutOutputQuote(sources, target.output())).withOutputTarget();
         return direct.feasible() || !direct.missing().isEmpty() ? direct : result;
+    }
+
+    private static StockSnapshot withoutOutputQuote(StockSnapshot sources, MaterialRef output) {
+        if (sources.isEmpty() || !output.isItem()) return sources;
+        return sources.withoutVariant(new StackKey(BuiltInRegistries.ITEM.get(output.itemId()), output.nbt()));
     }
 
     static Set<ImmutableRecipeGraph.MaterialRef> planningRootGuard(
@@ -513,6 +526,6 @@ public final class AsyncPurePlanningService {
                                ImmutableRecipeGraph recipeGraph, String networkFingerprint,
                                String bindingFingerprint,
                                Set<ResourceLocation> bindingBlockedOutputIds,
-                               boolean mainThreadOnly, int repeatCount, int maxSteps,
+                               boolean mainThreadOnly, StockSnapshot sourceStock, int repeatCount, int maxSteps,
                                int maxSearchStates, int maxMemoizedFailures, int timeoutMs) {}
 }

@@ -70,6 +70,7 @@ public final class ExtractionLedger implements AutoCloseable {
     private final MaterialSourceSelection materialSources = MaterialSourceSelection.current();
     @Nullable private RSICraftingMaterialSources.Context extensionContext;
     @Nullable private RegisteredMaterialSources.Budget extensionBudget;
+    private RegisteredMaterialSources.StockSnapshot extensionStock;
     static final Component QUOTE_CHANGED = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
     @Nullable private Component reservationFailure;
     @Nullable private PlannedMaterialShortage plannedMaterialShortage;
@@ -707,7 +708,7 @@ public final class ExtractionLedger implements AutoCloseable {
 
     /** 按已确认计划中的材料源和份额补足实物缺口。 */
     boolean reservePlannedMaterial(ItemStack template, long total, Map<ResourceLocation, Long> sources,
-                                   ServerPlayer player) {
+                                   @Nullable RegisteredMaterialSources.StockSnapshot expectedQuote, ServerPlayer player) {
         var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
         long inventory = countExactAvailableInInventory(player, template);
         // 网络状态未知时，只允许完全由随身库存供料且未报价的需求。
@@ -737,14 +738,18 @@ public final class ExtractionLedger implements AutoCloseable {
         }
         if (sources.isEmpty()) return true;
         if (extensionContext == null) return quoteChanged();
-        if (extensionBudget == null) extensionBudget = RegisteredMaterialSources.capture(extensionContext).budget();
+        if (extensionBudget == null) {
+            extensionStock = RegisteredMaterialSources.capture(extensionContext);
+            extensionBudget = extensionStock.budget();
+        }
         if (state == State.IDLE) transition(State.RESERVING);
         var key = StackKey.of(template, true);
         Ingredient ingredient = Ingredient.of(template);
         for (var source : sources.entrySet()) {
-            if (!extensionBudget.retain(new RegisteredMaterialSources.Share(source.getKey(), key, source.getValue()))) {
-                return quoteChanged();
-            }
+            var plannedShare = new RegisteredMaterialSources.Share(source.getKey(), key, source.getValue());
+            if ((expectedQuote != null && !expectedQuote.isEmpty()
+                    && !expectedQuote.hasSameTerms(extensionStock, plannedShare))
+                    || !extensionBudget.retain(plannedShare)) return quoteChanged();
             long remaining = source.getValue();
             while (remaining > 0) {
                 int part = (int) Math.min(remaining, Integer.MAX_VALUE);
@@ -1564,6 +1569,7 @@ public final class ExtractionLedger implements AutoCloseable {
         releaseUncommittedAccountReservations();
         releaseRegisteredReservations();
         extensionBudget = null;
+        extensionStock = null;
         reservationFailure = null;
         plannedMaterialShortage = null;
         entries.clear();
@@ -2405,11 +2411,6 @@ public final class ExtractionLedger implements AutoCloseable {
         return out;
     }
 
-    /**
-     * Refund all committed entries by re-inserting their actual fragments back to
-     * the original source (network, altar binding, or player inventory).
-     * Best-effort: individual failures are logged but do not abort the loop.
-     */
     /** 兼容旧调用签名的端点退款入口。 */
     public void refundCommitted(@Nullable CraftStorageEndpoint endpoint,
                                 @Nullable ServerPlayer player) {

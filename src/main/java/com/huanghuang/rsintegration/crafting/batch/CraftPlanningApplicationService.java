@@ -1578,7 +1578,8 @@ public final class CraftPlanningApplicationService {
                 || recursiveHandler == null
                 ? recipeSpecs
                 : recursiveHandler.getRecursiveScaledIngredients(recipe, recipeSpecs);
-        if (dynamicTarget == null && (!directTerminalPlan || maxCraftableProbe) && typedStorageAllowed
+        if ((!directTerminalPlan || maxCraftableProbe)
+                && (typedStorageAllowed || dynamicTarget != null || slotTarget)
                 && planningSnapshot.capturedExtensionStock() == null) {
             if (previewGeneration > 0L && !isSnapshotActive(player, planningSnapshot, previewGeneration)) return;
             planningSnapshot = capturePreviewExtensionStock(player, planningEndpoint, planningSnapshot);
@@ -1611,7 +1612,8 @@ public final class CraftPlanningApplicationService {
         }
 
         int demandMaxNodes = RSIntegrationConfig.CRAFTING_PURE_DEMAND_MAX_NODES.get();
-        boolean pureSlotTarget = slotTarget && !extensionPlanning && !planningSnapshot.mainThreadOnly();
+        boolean legacyQuotedCatalyst = extensionPlanning && targetUsesReusableCatalyst;
+        boolean pureSlotTarget = slotTarget && !legacyQuotedCatalyst && !planningSnapshot.mainThreadOnly();
         if ((dynamicTarget != null || pureSlotTarget) && !directTerminalPlan && precomputedPlan == null) {
             if (asyncAttempted || planningSnapshot.mainThreadOnly()
                     || !planningSnapshot.recipeGraph().recipesById().containsKey(recipeId)) {
@@ -1636,7 +1638,7 @@ public final class CraftPlanningApplicationService {
                     });
             return;
         }
-        if (dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && !extensionPlanning && CraftPlanDecisionRules.initialRoute(
+        if (dynamicTarget == null && !slotTarget && !asyncAttempted && !directTerminalPlan && !legacyQuotedCatalyst && CraftPlanDecisionRules.initialRoute(
                 planningSnapshot.mainThreadOnly(), !materialLocks.isEmpty(),
                 effectiveOverrides.isEmpty() || ForcedRecipeGraphProjector.apply(
                         planningSnapshot.recipeGraph(), effectiveOverrides) != null,
@@ -1680,8 +1682,8 @@ public final class CraftPlanningApplicationService {
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.COMPLETE, 0, null, false);
             demandTreeElapsed = 0L;
-        } else if (extensionPlanning || planningSnapshot.mainThreadOnly()) {
-            // 外部报价和动态机器配方交给实际配料求解器，避免先遍历一遍投影图。
+        } else if (legacyQuotedCatalyst || planningSnapshot.mainThreadOnly()) {
+            // 上下文配方与待迁移催化剂保留原有兼容路由。
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED, 0,
                     null, false);
@@ -1722,8 +1724,8 @@ public final class CraftPlanningApplicationService {
                 ? new RouteDecision(PlannerAction.USE_PURE_RESULT, RouteReason.PURE_SUCCESS)
                 : dynamicTarget != null || pureSlotTarget
                 ? CraftPlanDecisionRules.frozenTargetRoute(precomputedPlan)
-                : extensionPlanning
-                ? new RouteDecision(PlannerAction.RUN_TYPED, RouteReason.EXTERNAL_MATERIAL_SOURCE)
+                : legacyQuotedCatalyst
+                ? new RouteDecision(PlannerAction.RUN_TYPED, RouteReason.TYPED_CATALYST_REQUIRED)
                 : CraftPlanDecisionRules.completedRoute(planningSnapshot, !materialLocks.isEmpty(),
                         projectedOverrides, demandTree, precomputedPlan,
                         routedPlan == null ? PurePlanningCoverage.Probe.notChecked() : routedPlan.coverage(),
@@ -1737,7 +1739,8 @@ public final class CraftPlanningApplicationService {
                     planningSnapshot.mainThreadOnly(), demandTree.catalystRouteAvailable(), targetUsesReusableCatalyst);
         }
         // 有界轨迹只控制预览展示，不授权执行，也不启动另一轮求解。
-        boolean timedOutMissingRoute = dynamicTarget == null && !pureSlotTarget && routeDecision.action() == PlannerAction.REPORT_FAILURE
+        boolean timedOutMissingRoute = dynamicTarget == null && !pureSlotTarget && !extensionPlanning
+                && routeDecision.action() == PlannerAction.REPORT_FAILURE
                 && CraftPlanDecisionRules.canOpenBoundedMissingPlan(precomputedPlan, demandTree);
         if (routeDecision.action() == PlannerAction.REPORT_FAILURE
                 && !timedOutMissingRoute) {

@@ -267,6 +267,58 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
     }
 
     @Test
+    void aChangedButAffordableQuoteDoesNotDebitPhysicalOrExternalStock() {
+        var source = ResourceLocation.parse("test:reported_price");
+        var expected = DeepPlanningFixture.sharedOffers(source, 10, 1, Items.IRON_INGOT);
+        var changed = DeepPlanningFixture.sharedOffers(source, 10, 2, Items.IRON_INGOT);
+        var context = mock(RSICraftingMaterialSources.Context.class);
+        stock.put(IRON, 3L);
+        try (var sources = mockStatic(RegisteredMaterialSources.class)) {
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(any())).thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.context(eq(player), eq(endpoint), any(), anySet(),
+                    eq(RSICraftingMaterialSources.Phase.TASK), isNull(), any())).thenReturn(context);
+            sources.when(() -> RegisteredMaterialSources.capture(context)).thenReturn(changed);
+            var account = account();
+            assertFalse(account.ensure(Map.of(IRON, 8L), List.of(), Map.of(IRON, Map.of(source, 5L)), expected, player));
+            assertEquals(RegisteredMaterialSources.QUOTE_CHANGED,
+                    ((TranslatableContents) account.admissionFailure().getContents()).getKey());
+            sources.verify(() -> RegisteredMaterialSources.reserve(any(), any(), any(), any()), never());
+            assertEquals(3L, stock.get(IRON));
+            assertEquals(0L, account.count(IRON));
+        }
+    }
+
+    @Test
+    void secondShareReservationFailureReleasesTheFirstWithoutChargingOrRemovingStock() {
+        var source = ResourceLocation.parse("test:shared_failure");
+        var quote = DeepPlanningFixture.sharedOffers(source, 10, 1, Items.IRON_INGOT, Items.GOLD_INGOT);
+        var context = mock(RSICraftingMaterialSources.Context.class);
+        var firstHold = mock(RSICraftingMaterialSources.Reservation.class);
+        stock.put(IRON, 2L);
+        var required = new LinkedHashMap<MaterialKey, Long>();
+        required.put(IRON, 8L);
+        required.put(GOLD, 4L);
+        try (var sources = mockStatic(RegisteredMaterialSources.class)) {
+            sources.when(() -> RegisteredMaterialSources.hasEnabled(any())).thenReturn(true);
+            sources.when(() -> RegisteredMaterialSources.context(eq(player), eq(endpoint), any(), anySet(),
+                    eq(RSICraftingMaterialSources.Phase.TASK), isNull(), any())).thenReturn(context);
+            sources.when(() -> RegisteredMaterialSources.capture(context)).thenReturn(quote);
+            sources.when(() -> RegisteredMaterialSources.reserve(eq(source), eq(context), any(), eq(List.of())))
+                    .thenReturn(Optional.of(firstHold), Optional.empty());
+            var account = account();
+            assertFalse(account.ensure(required, List.of(),
+                    Map.of(IRON, Map.of(source, 6L), GOLD, Map.of(source, 4L)), quote, player));
+            account.close();
+            account.close();
+            verify(firstHold).release();
+            verify(firstHold, never()).commit();
+            assertEquals(2L, stock.get(IRON));
+            assertEquals(0L, account.count(IRON));
+            assertEquals(0L, account.count(GOLD));
+        }
+    }
+
+    @Test
     void deniedSelectedNetworkDoesNotAuthorizeAnExternalReservation() {
         when(session.snapshotItems(player, Set.of(Items.IRON_INGOT))).thenReturn(
                 StorageSnapshotResult.failure(StorageSnapshotStatus.DENIED));

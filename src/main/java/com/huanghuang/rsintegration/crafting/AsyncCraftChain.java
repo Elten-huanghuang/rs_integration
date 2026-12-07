@@ -185,6 +185,7 @@ public final class AsyncCraftChain {
     @Nullable
     private final CraftStorageEndpoint storageEndpoint;
     private final InitialMaterialPlan initialMaterialPlan;
+    private RegisteredMaterialSources.StockSnapshot initialSourceQuote;
     @Nullable private RuntimeMaterialAccount materialAccount;
     private final MaterialSourceSelection materialSources = MaterialSourceSelection.current();
     @Nullable private GlobalMaterialCoordinator materialCoordinator;
@@ -476,6 +477,10 @@ public final class AsyncCraftChain {
         fluidWakeKeys = Set.copyOf(fluidKeys);
     }
 
+    public void useInitialSourceQuote(RegisteredMaterialSources.StockSnapshot quote) {
+        initialSourceQuote = quote;
+    }
+
     public void onInitialQuoteChanged(@Nullable Runnable refresh) {
         initialQuoteChanged = refresh;
     }
@@ -507,8 +512,11 @@ public final class AsyncCraftChain {
         long start = System.nanoTime();
         materialAdmissionInProgress = true;
         try {
-            admitted = materialAccount.ensure(
-                    initialMaterialPlan.materials(), initialMaterialPlan.reusable(), initialMaterialPlan.sourceShares(), player);
+            admitted = initialSourceQuote == null || initialMaterialPlan.sourceShares().isEmpty()
+                    ? materialAccount.ensure(initialMaterialPlan.materials(), initialMaterialPlan.reusable(),
+                            initialMaterialPlan.sourceShares(), player)
+                    : materialAccount.ensure(initialMaterialPlan.materials(), initialMaterialPlan.reusable(),
+                            initialMaterialPlan.sourceShares(), initialSourceQuote, player);
         } finally {
             materialAdmissionInProgress = false;
             // 本次提取和回滚产生的库存通知不能唤醒自己的下一次准入。

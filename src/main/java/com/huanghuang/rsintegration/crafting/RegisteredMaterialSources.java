@@ -160,6 +160,26 @@ public final class RegisteredMaterialSources {
         public List<StackKey> variants(Item item) { return variantsByItem.getOrDefault(item, List.of()); }
         public Budget budget() { return new Budget(this); }
 
+        public StockSnapshot withoutVariant(StackKey key) {
+            if (!offers.containsKey(key)) return this;
+            var filtered = new LinkedHashMap<>(offers);
+            filtered.remove(key);
+            return filtered.isEmpty() ? EMPTY : new StockSnapshot(balances, filtered);
+        }
+
+        /** 只比较计划用到的报价。未使用的来源变化不影响确认。 */
+        public boolean hasSameTerms(StockSnapshot current, Share share) {
+            var previous = offers.getOrDefault(share.key(), List.of());
+            var candidates = current.offers.getOrDefault(share.key(), List.of());
+            for (Stock old : previous) {
+                if (!old.source().equals(share.source())) continue;
+                return candidates.stream().anyMatch(offer -> offer.source().equals(share.source())
+                        && offer.pool().equals(old.pool()) && offer.cost().equals(old.cost())
+                        && offer.limit() >= old.limit());
+            }
+            return false;
+        }
+
         /** 只保留比上一次可用性更高的报价，供预览缓存检查。 */
         public StockSnapshot improvedOffersComparedTo(StockSnapshot previous) {
             if (isEmpty() || equals(previous)) return EMPTY;

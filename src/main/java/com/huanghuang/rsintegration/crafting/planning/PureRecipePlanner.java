@@ -6,6 +6,8 @@ import com.huanghuang.rsintegration.config.PurePlannerLimits;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 
 import com.huanghuang.rsintegration.crafting.MaterialVariantPreferences;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.Share;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.RecoveryRoutePolicy;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -181,9 +183,30 @@ public final class PureRecipePlanner {
                           long deadlineNanos, LongSupplier nanoTime, Set<MaterialRef> activeRootOutputs,
                           Map<ResourceLocation, ResourceLocation> forcedRecipes, PlanningPreferences preferences,
                           boolean buildPartialPreview, boolean wholeOrderStockRanking, boolean directStockFirst) {
+        return resolveWithSourceStock(graph, available, roots, maxSteps, maxSearchStates, maxMemoizedFailures,
+                deadlineNanos, nanoTime, activeRootOutputs, forcedRecipes, preferences, buildPartialPreview,
+                wholeOrderStockRanking, directStockFirst, StockSnapshot.EMPTY);
+    }
+
+    static Result resolveWithSourceStock(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
+            List<IngredientRef> roots, int maxSteps, int maxSearchStates, int maxMemoizedFailures, long deadlineNanos,
+            Set<MaterialRef> activeRootOutputs, Map<ResourceLocation, ResourceLocation> forcedRecipes,
+            PlanningPreferences preferences, boolean buildPartialPreview, StockSnapshot sources) {
+        return resolveWithSourceStock(graph, available, roots, maxSteps, maxSearchStates, maxMemoizedFailures,
+                deadlineNanos, System::nanoTime, activeRootOutputs, forcedRecipes, preferences, buildPartialPreview,
+                Boolean.getBoolean("rsi.planning.wholeOrderStockRanking"),
+                !Boolean.getBoolean("rsi.planning.disableDirectStockFirst"), sources);
+    }
+
+    private static Result resolveWithSourceStock(ImmutableRecipeGraph graph, Map<MaterialRef, ? extends Number> available,
+            List<IngredientRef> roots, int maxSteps, int maxSearchStates, int maxMemoizedFailures, long deadlineNanos,
+            LongSupplier nanoTime, Set<MaterialRef> activeRootOutputs, Map<ResourceLocation, ResourceLocation> forcedRecipes,
+            PlanningPreferences preferences, boolean buildPartialPreview, boolean wholeOrderStockRanking,
+            boolean directStockFirst, StockSnapshot sources) {
         return PlanningLookupCache.run(() -> resolveInScope(graph, available, roots,
                 maxSteps, maxSearchStates, maxMemoizedFailures, deadlineNanos, nanoTime,
-                activeRootOutputs, forcedRecipes, preferences, buildPartialPreview, wholeOrderStockRanking, directStockFirst));
+                activeRootOutputs, forcedRecipes, preferences, buildPartialPreview, wholeOrderStockRanking, directStockFirst,
+                sources));
     }
 
     private static Result resolveInScope(ImmutableRecipeGraph graph,
@@ -193,7 +216,7 @@ public final class PureRecipePlanner {
                                         LongSupplier nanoTime, Set<MaterialRef> activeRootOutputs,
                                         Map<ResourceLocation, ResourceLocation> forcedRecipes,
                                         PlanningPreferences preferences, boolean buildPartialPreview,
-                                        boolean wholeOrderStockRanking, boolean directStockFirst) {
+                                        boolean wholeOrderStockRanking, boolean directStockFirst, StockSnapshot sources) {
         List<IngredientRef> normalizedRoots = PureDemandNormalizer.mergeEquivalent(roots);
         Map<MaterialRef, Long> preciseAvailable = longAvailability(available);
         try {
@@ -203,8 +226,8 @@ public final class PureRecipePlanner {
                     limit.timedOut ? Status.TIME_LIMIT : Status.SEARCH_LIMIT, 0, 0, 0);
         }
         Search search = new Search(graph, preciseAvailable, maxSteps, maxSearchStates,
-                maxMemoizedFailures, deadlineNanos, nanoTime, activeRootOutputs, forcedRecipes,
-                preferences, PurePlannerLimits.load(), wholeOrderStockRanking, directStockFirst);
+                sources.isEmpty() ? maxMemoizedFailures : 0, deadlineNanos, nanoTime, activeRootOutputs,
+                forcedRecipes, preferences, PurePlannerLimits.load(), wholeOrderStockRanking, directStockFirst);
         List<Task> rootTasks = new ArrayList<>(normalizedRoots.size());
         for (int index = 0; index < normalizedRoots.size(); index++) {
             rootTasks.add(new DemandTask(normalizedRoots.get(index), -1, index));
@@ -212,8 +235,12 @@ public final class PureRecipePlanner {
         PersistentTaskQueue<Task> pending = PersistentTaskQueue.from(rootTasks);
         Status status;
         try {
-            search.initialPreparation = search.compilationCache.prepare(search.stock,
-                    normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
+            if (sources.isEmpty()) {
+                search.initialPreparation = search.compilationCache.prepare(search.stock,
+                        normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
+            } else {
+                search.sourceBudget = new FrozenMaterialBudget(sources, search::checkBudget);
+            }
             search.initialTasks = pending;
             DeterministicRecipePlanner.Plan aggregated = search.initialPreparation == null
                     ? null : search.initialPreparation.plan();
@@ -233,7 +260,8 @@ public final class PureRecipePlanner {
         IngredientRef unresolved = search.deepestFailure != null
                 ? search.deepestFailure : (roots.isEmpty() ? null : roots.get(0));
         List<IngredientRef> missing = status == Status.SUCCESS || unresolved == null
-                || status != Status.UNRESOLVABLE && roots.stream().anyMatch(root -> root.slotBinding() != null)
+                || status != Status.UNRESOLVABLE
+                        && (!sources.isEmpty() || roots.stream().anyMatch(root -> root.slotBinding() != null))
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
@@ -241,7 +269,7 @@ public final class PureRecipePlanner {
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
-        if (buildPartialPreview && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT)
+        if (buildPartialPreview && sources.isEmpty() && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT)
                 && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
             PartialPlanBuilder partialBuilder = new PartialPlanBuilder(
                     graph, preciseAvailable, maxSteps, activeRootOutputs,
@@ -329,9 +357,14 @@ public final class PureRecipePlanner {
     public sealed interface FlowEvent permits MaterialUse, Production {}
 
     public record MaterialUse(int consumer, int port, IngredientRef demand,
-                              Map<MaterialRef, Long> materials) implements FlowEvent {
+                              Map<MaterialRef, Long> materials, List<Share> sourceShares) implements FlowEvent {
+        public MaterialUse(int consumer, int port, IngredientRef demand, Map<MaterialRef, Long> materials) {
+            this(consumer, port, demand, materials, List.of());
+        }
+
         public MaterialUse {
             materials = Map.copyOf(materials);
+            sourceShares = List.copyOf(sourceShares);
         }
     }
 
@@ -672,7 +705,7 @@ public final class PureRecipePlanner {
         }
     }
 
-    private enum DemandPhase { MATCHING_STOCK, SINGLE_STOCK, COMBINED_STOCK, PRODUCTION }
+    private enum DemandPhase { MATCHING_STOCK, SINGLE_STOCK, COMBINED_STOCK, QUOTED_STOCK, PRODUCTION }
 
     private static final class Search {
         private final ImmutableRecipeGraph graph;
@@ -682,6 +715,7 @@ public final class PureRecipePlanner {
         private StateMap<MaterialRef, Long> stockChanges = StateMap.empty();
         private StateMap<MaterialRef, Boolean> resolvingState = StateMap.empty();
         private final DeterministicRecipePlanner.CompilationCache compilationCache;
+        @Nullable private FrozenMaterialBudget sourceBudget;
         private DeterministicRecipePlanner.Prepared initialPreparation;
         private PersistentTaskQueue<Task> initialTasks;
         private int aggregationWork;
@@ -770,7 +804,9 @@ public final class PureRecipePlanner {
             initialStock = Map.copyOf(stock);
             this.activeRootOutputs = Set.copyOf(activeRootOutputs);
             resolving.addAll(activeRootOutputs);
-            if (maxMemoizedFailures > 0) for (MaterialRef material : activeRootOutputs) resolvingState = resolvingState.with(material, true);
+            if (maxMemoizedFailures > 0) {
+                for (MaterialRef material : activeRootOutputs) resolvingState = resolvingState.with(material, true);
+            }
             this.maxSteps = Math.max(1, maxSteps);
             this.maxSearchStates = Math.max(1, maxSearchStates);
             this.maxMemoizedFailures = Math.max(0, maxMemoizedFailures);
@@ -853,6 +889,8 @@ public final class PureRecipePlanner {
             private boolean assignedFromStock;
             private List<MaterialRef> wantedAlternatives;
             private List<Integer> wantedBranches;
+            private List<MaterialRef> quotedAlternatives;
+            private int quoteCursor;
             private NbtMatchMode wantedMode;
             private List<RecipeNode> producers = List.of();
             private RecipeNode directProducer;
@@ -871,8 +909,8 @@ public final class PureRecipePlanner {
                 this.pending = pending;
                 this.rest = pending.tail();
                 this.task = pending.head();
-                // 单一路径没有失败状态复用价值，避免每步复制逐渐增长的库存差量。
-                boolean branching = task instanceof DemandTask demand
+                // 报价预算未纳入状态键；有报价时不缓存失败。
+                boolean branching = maxMemoizedFailures > 0 && task instanceof DemandTask demand
                         && (demand.ingredient().slotBinding() != null
                         || demand.ingredient().alternatives().size() > 1
                         || candidates(demand.ingredient().alternatives().get(0),
@@ -895,10 +933,15 @@ public final class PureRecipePlanner {
             private PersistentTaskQueue<Task> use(DemandTask demand,
                                                   Map<MaterialRef, Long> materials,
                                                   Runnable restore) {
+                return use(demand, materials, List.of(), restore);
+            }
+
+            private PersistentTaskQueue<Task> use(DemandTask demand, Map<MaterialRef, Long> materials,
+                                                  List<Share> shares, Runnable restore) {
                 assignedFromStock = true;
                 if (!demand.supplyOnly()) {
                     flow.add(new MaterialUse(demand.consumer(), demand.port(),
-                            demand.ingredient(), materials));
+                            demand.ingredient(), materials, shares));
                 }
                 undo = restore;
                 return rest;
@@ -958,7 +1001,7 @@ public final class PureRecipePlanner {
                     phase = DemandPhase.COMBINED_STOCK;
                 }
                 if (phase == DemandPhase.COMBINED_STOCK) {
-                    phase = DemandPhase.PRODUCTION;
+                    phase = DemandPhase.QUOTED_STOCK;
                     Map<MaterialRef, Long> previous = catalyst || ingredient.mixedModes()
                             ? null : consumeAcrossAlternatives(ingredient, rest);
                     if (previous != null) {
@@ -968,6 +1011,13 @@ public final class PureRecipePlanner {
                         }
                         previous.forEach(Search.this::setStock);
                     }
+                }
+                if (phase == DemandPhase.QUOTED_STOCK) {
+                    if (sourceBudget != null && !catalyst) {
+                        PersistentTaskQueue<Task> quoted = useQuotedStock(demand);
+                        if (quoted != null) return quoted;
+                    }
+                    phase = DemandPhase.PRODUCTION;
                 }
                 if (!ingredient.recursive()) return deferForCoProduct(demand);
                 if (wantedAlternatives == null) {
@@ -992,7 +1042,7 @@ public final class PureRecipePlanner {
                         long scheduledBatches = batches;
                         if (partialProduction) {
                             if (!splittable.contains(candidate) || selfConsumed > 0 || batches <= 1L
-                                    || candidates(wanted, wantedMode).size() == 1
+                                    || sourceBudget == null && candidates(wanted, wantedMode).size() == 1
                                     && ingredient.alternatives().size() == 1
                                     && candidate.guaranteedOutputs().size() == 1
                                     && !canSplitMachineOperations(candidate)) {
@@ -1017,8 +1067,8 @@ public final class PureRecipePlanner {
                         if (batches <= 0L) continue;
                         if (isNonProductiveBroadFamilyConversion(candidate, ingredient.alternatives(), scheduledBatches)) continue;
                         boolean broadFamily = ingredient.alternatives().size() > 1;
-                        if (broadFamily && !reachability().canReach(candidate)) continue;
-                        RecipeNode reverse = selfConsumed == 0
+                        if (broadFamily && sourceBudget == null && !reachability().canReach(candidate)) continue;
+                        RecipeNode reverse = selfConsumed == 0 && sourceBudget == null
                                 ? unseededReverseProducer(candidate, wanted, scheduledBatches) : null;
                         // 整批需要补料时保留已有库存能支持的拆批，连一批都无法启动时跳过数量枚举。
                         if (!partialProduction && selfConsumed == 0 && batches > 1L
@@ -1133,8 +1183,15 @@ public final class PureRecipePlanner {
             private PersistentTaskQueue<Task> bindSlot(DemandTask demand) {
                 IngredientRef ingredient = demand.ingredient();
                 if (slotVariants == null) {
-                    slotVariants = MachineSlotVariants.collect(graph, ingredient, matchingStock(ingredient),
-                            material -> stock.getOrDefault(material, 0L), Search.this::chargeSlotWork);
+                    Stream<MaterialRef> variants = matchingStock(ingredient);
+                    if (sourceBudget != null) {
+                        variants = Stream.concat(variants, sourceBudget.matching(
+                                ingredient, matchingItemIds(ingredient), Search.this::checkBudget).stream());
+                    }
+                    slotVariants = MachineSlotVariants.collect(graph, ingredient, variants,
+                            material -> saturatedAdd(stock.getOrDefault(material, 0L),
+                                    sourceBudget == null ? 0L : sourceBudget.count(material, ingredient.count())),
+                            Search.this::chargeSlotWork);
                 }
                 if (slotCursor == slotVariants.size()) {
                     if (slotCursor == 0) recordFailure(demand, pending, FailureReason.MISSING_INPUTS, null, null, null);
@@ -1145,8 +1202,61 @@ public final class PureRecipePlanner {
                         demand.port(), demand.supplyOnly(), false, demand.deferredAtFlow()));
             }
 
+            @Nullable
+            private PersistentTaskQueue<Task> useQuotedStock(DemandTask demand) {
+                IngredientRef ingredient = demand.ingredient();
+                if (quotedAlternatives == null) {
+                    quotedAlternatives = sourceBudget.matching(ingredient, matchingItemIds(ingredient),
+                            Search.this::checkBudget);
+                }
+                if (quotedAlternatives.isEmpty()) return null;
+                List<MaterialRef> physical = matchingStock(ingredient).toList();
+                int quoteCount = quotedAlternatives.size();
+                while (quoteCursor / quoteCount < 2) {
+                    if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+                    boolean useReservedStock = quoteCursor / quoteCount != 0;
+                    int first = quoteCursor++ % quoteCount;
+                    int mark = sourceBudget.mark();
+                    Map<MaterialRef, Long> quantities = new LinkedHashMap<>();
+                    List<Share> shares = new ArrayList<>();
+                    long remaining = ingredient.count();
+                    // 优先用实物，同时给后续单选需求留料。报价不足时，再尝试动用留料。
+                    for (MaterialRef candidate : physical) {
+                        checkBudget();
+                        long available = useReservedStock ? stock.getOrDefault(candidate, 0L)
+                                : unreservedStock(rest, candidate);
+                        long take = Math.min(remaining, available);
+                        if (take > 0L) quantities.put(candidate, take);
+                        if ((remaining -= take) == 0L) break;
+                    }
+                    for (int i = 0; i < quotedAlternatives.size() && remaining > 0L; i++) {
+                        checkBudget();
+                        MaterialRef candidate = quotedAlternatives.get((first + i) % quotedAlternatives.size());
+                        for (Share share : sourceBudget.take(candidate, remaining)) {
+                            shares.add(share);
+                            remaining -= share.count();
+                        }
+                    }
+                    if (remaining != 0L || shares.isEmpty()) {
+                        sourceBudget.rollback(mark);
+                        continue;
+                    }
+                    Map<MaterialRef, Long> previous = new LinkedHashMap<>();
+                    quantities.forEach((key, amount) -> {
+                        long before = stock.get(key);
+                        previous.put(key, before);
+                        setStock(key, before - amount);
+                    });
+                    return use(demand, quantities, shares, () -> {
+                        sourceBudget.rollback(mark);
+                        previous.forEach(Search.this::setStock);
+                    });
+                }
+                return null;
+            }
+
             private void loadProducers(IngredientRef ingredient, @Nullable RecipeNode alreadyTried) {
-                var raw = inventoryFirstCandidates(wanted, ingredient.alternatives().size() == 1,
+                var raw = inventoryFirstCandidates(wanted, sourceBudget == null && ingredient.alternatives().size() == 1,
                         wantedMode, needed, rest);
                 producers = preferNonCyclicCandidates(raw);
                 if (producers.size() < raw.size()) {
@@ -1236,7 +1346,8 @@ public final class PureRecipePlanner {
             private long supplyUpperBound(IngredientRef input, long available,
                                           Set<MaterialRef> visiting, int[] work) {
                 checkBudget();
-                if (work[0]-- <= 0) return Long.MAX_VALUE;
+                // 实物探针无法证明外部报价的容量上界，不据此剪去拆批分支。
+                if (sourceBudget != null || work[0]-- <= 0) return Long.MAX_VALUE;
                 for (MaterialRef alternative : input.alternatives()) {
                     checkBudget();
                     if (work[0]-- <= 0
@@ -1281,7 +1392,7 @@ public final class PureRecipePlanner {
 
             /** 复杂边界由原搜索选择；边界内的连续确定性需求仍共享一次聚合。 */
             private PersistentTaskQueue<Task> aggregateSegment() {
-                if (!(task instanceof DemandTask first)
+                if (sourceBudget != null || !(task instanceof DemandTask first)
                         || !first.allowAggregation() || first.supplyOnly()
                         || aggregationWork >= maxSearchStates
                         || !DeterministicRecipePlanner.supported(first.ingredient())

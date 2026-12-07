@@ -223,7 +223,10 @@ final class CraftExecutionRequestService {
             CraftExecutionService.launchGraph(player, storageEndpoint, completeGraph,
                     recipeId, null, targetOutput, outputDestination,
                     machineSelectionMode, dim, pos, forcedRecipes, materialLocks,
-                    confirmedPreviewRequestId, chain -> chain.onInitialQuoteChanged(refreshQuote));
+                    confirmedPreviewRequestId, chain -> {
+                        chain.useInitialSourceQuote(cached.snapshot().extensionStock());
+                        chain.onInitialQuoteChanged(refreshQuote);
+                    });
             return true;
         } catch (IllegalArgumentException | ArithmeticException exception) {
             RSIntegrationMod.LOGGER.warn(
@@ -365,7 +368,8 @@ final class CraftExecutionRequestService {
                                    @Nullable StorageReference storageReference,
                                    Map<String, ItemStack> materialLocks) {
         tryResolveTypedGraphOnly(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
-                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks, null);
+                baseItem, targetOutput, outputDestination, machineSelectionMode, storageReference, materialLocks,
+                PlanningPreferences.empty(), null);
     }
 
     static void tryResolveTypedGraphOnly(
@@ -373,10 +377,11 @@ final class CraftExecutionRequestService {
             @Nullable ResourceLocation dim, @Nullable BlockPos pos, int repeatCount, boolean inferMode,
             @Nullable ItemStack baseItem, @Nullable ItemStack targetOutput, OutputDestination outputDestination,
             MachineSelectionMode machineSelectionMode, @Nullable StorageReference storageReference,
-            Map<String, ItemStack> materialLocks, @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
+            Map<String, ItemStack> materialLocks, PlanningPreferences preferences,
+            @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
         tryResolve(player, recipeId, forcedRecipes, dim, pos, repeatCount, inferMode,
                 baseItem, targetOutput, outputDestination, machineSelectionMode,
-                storageReference, materialLocks, true, false, PlanningPreferences.empty(), 0L, null, capturedStock);
+                storageReference, materialLocks, true, false, preferences, 0L, null, capturedStock);
     }
 
     static void tryResolve(ServerPlayer player, ResourceLocation recipeId,
@@ -429,6 +434,8 @@ final class CraftExecutionRequestService {
                                    @Nullable RegisteredMaterialSources.StockSnapshot capturedStock) {
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
+        boolean sourceSelectionOnly = safePreferences.recipeChoices().isEmpty()
+                && safePreferences.ingredientChoices().isEmpty() && safePreferences.excludedRecipes().isEmpty();
         CraftForcedRecipeOverrides.Resolution forcedResolution =
                 CraftForcedRecipeOverrides.resolve(player, forcedRecipes);
         if (!forcedResolution.valid()) {
@@ -732,12 +739,12 @@ final class CraftExecutionRequestService {
                         FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe) ? repeatCount : 0);
                 // 可冻结的配方先尝试后台规划，其余保留兼容求解。
                 boolean physicalPureQueued = false;
-                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()) {
+                if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && sourceSelectionOnly) {
                     physicalPureQueued = CraftPureExecutionPlanner.queuePhysical(
                             player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                             inferMode, baseItem, targetOutput, outputDestination,
                             machineSelectionMode, storageEndpoint, executionStorageReference,
-                            graphSpecs, recipeOutput, materialLocks);
+                            graphSpecs, recipeOutput, materialLocks, safePreferences);
                     if (physicalPureQueued) return;
                 }
                 List<String> missing = new ArrayList<>();
@@ -761,12 +768,12 @@ final class CraftExecutionRequestService {
                         avail = refreshed;
                     }
                 } catch (CraftingPlanningTimeoutException timeout) {
-                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && safePreferences.isEmpty()
+                    if (!slotTarget && !graphSpecs.isEmpty() && !typedGraphOnly && sourceSelectionOnly
                             && CraftPureExecutionPlanner.queuePhysical(player, recipe, recipeId,
                             forcedRecipes, dim, pos, repeatCount, inferMode, baseItem,
                             targetOutput, outputDestination, machineSelectionMode, storageEndpoint,
                             executionStorageReference, graphSpecs, recipeOutput,
-                            materialLocks)) {
+                            materialLocks, safePreferences)) {
                         return;
                     }
                     throw timeout;
@@ -810,12 +817,12 @@ final class CraftExecutionRequestService {
         if (recipe instanceof CraftingRecipe craftingRecipe
                 && !CraftExecutionPolicy.isPhysicalMachineRecipe(recipe, modType)) {
             // 普通工作台配方在后台规划，成功后按同一份材料轨迹执行。
-            if (!typedGraphOnly && materialLocks.isEmpty() && safePreferences.isEmpty()
+            if (!typedGraphOnly && materialLocks.isEmpty() && sourceSelectionOnly
                     && CraftPureExecutionPlanner.queue(
                             player, craftingRecipe, recipeId, forcedRecipes,
                     dim, pos, repeatCount, inferMode, baseItem, targetOutput,
                     outputDestination, machineSelectionMode, storageEndpoint,
-                    executionStorageReference)) {
+                    executionStorageReference, safePreferences)) {
                 return;
             }
         }
@@ -845,12 +852,12 @@ final class CraftExecutionRequestService {
                         new ActiveRootRecipe(recipeId, recipeOutput),
                         materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
-                if (!typedGraphOnly && safePreferences.isEmpty()
+                if (!typedGraphOnly && sourceSelectionOnly
                         && CraftPureExecutionPlanner.queue(
                                 player, cr, recipeId, forcedRecipes, dim, pos,
                         repeatCount, inferMode, baseItem, targetOutput, outputDestination,
                         machineSelectionMode, storageEndpoint,
-                        executionStorageReference)) {
+                        executionStorageReference, safePreferences)) {
                     return;
                 }
                 throw timeout;
@@ -914,11 +921,11 @@ final class CraftExecutionRequestService {
                         materialLocks, safePreferences, capturedStock);
             } catch (CraftingPlanningTimeoutException timeout) {
                 if (!typedGraphOnly && materialLocks.isEmpty()
-                        && safePreferences.isEmpty() && CraftPureExecutionPlanner.queue(
+                        && sourceSelectionOnly && CraftPureExecutionPlanner.queue(
                         player, cr2, recipeId, forcedRecipes, dim, pos,
                         repeatCount, inferMode, baseItem, targetOutput, outputDestination,
                         machineSelectionMode, storageEndpoint,
-                        executionStorageReference)) {
+                        executionStorageReference, safePreferences)) {
                     return;
                 }
                 throw timeout;
@@ -1003,13 +1010,13 @@ final class CraftExecutionRequestService {
                 // 否则锻造配方会掉到末尾的“不支持的机器类型”兜底上。
                 // 后台物理路线需要存储端点，无端点时直接走前台解析。
                 if (!directSmithing.available() && storageEndpoint != null
-                        && !typedGraphOnly && safePreferences.isEmpty()
+                        && !typedGraphOnly && sourceSelectionOnly
                         && CraftPureExecutionPlanner.queuePhysical(
                         player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                         inferMode, baseItem, targetOutput, outputDestination,
                         machineSelectionMode, storageEndpoint,
                         executionStorageReference, smithingSpecs, smithingOutput,
-                        materialLocks)) {
+                        materialLocks, safePreferences)) {
                     return;
                 }
                 List<String> missing = new ArrayList<>();
@@ -1024,13 +1031,13 @@ final class CraftExecutionRequestService {
                             forcedOverrides, false, false, typedResolverBudgetMs(), null,
                             materialLocks, safePreferences, capturedStock);
                 } catch (CraftingPlanningTimeoutException timeout) {
-                    if (storageEndpoint != null && !typedGraphOnly && safePreferences.isEmpty()
+                    if (storageEndpoint != null && !typedGraphOnly && sourceSelectionOnly
                             && CraftPureExecutionPlanner.queuePhysical(
                             player, recipe, recipeId, forcedRecipes, dim, pos, repeatCount,
                             inferMode, baseItem, targetOutput, outputDestination,
                             machineSelectionMode, storageEndpoint,
                             executionStorageReference, smithingSpecs, smithingOutput,
-                            materialLocks)) {
+                            materialLocks, safePreferences)) {
                         return;
                     }
                     throw timeout;

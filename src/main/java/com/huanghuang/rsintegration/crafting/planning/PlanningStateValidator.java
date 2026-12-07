@@ -189,7 +189,8 @@ public final class PlanningStateValidator {
         if (!physical.snapshotSuccessful()) return ExecutionState.STOCK_UNAVAILABLE;
         var extension = captureExtensionStock(player, snapshot, endpoint, types,
                 RSICraftingMaterialSources.Phase.REVALIDATE);
-        if (extension.matchesAllocation(required, currentAvailable, shares)) return ExecutionState.CURRENT;
+        if (extension.matchesAllocation(required, currentAvailable, shares)
+                && sameQuoteTerms(snapshot, extension, shares)) return ExecutionState.CURRENT;
         if (!shares.isEmpty() || extension.covers(required, currentAvailable)) {
             LOGGER.debug("[RSI-PlanValidation] Material allocation changed for {} ({})", snapshot.recipeId(), snapshot.playerId());
             return ExecutionState.QUOTE_CHANGED;
@@ -254,13 +255,20 @@ public final class PlanningStateValidator {
             var shares = extensionShares(plan.graph());
             if (shares.isEmpty()) return !hasRequiredInitialSupply(required, physical);
             var extension = captureExtensionStock(player, snapshot, endpoint, types, RSICraftingMaterialSources.Phase.PLAN);
-            return !extension.matchesAllocation(required, physical, shares);
+            return !extension.matchesAllocation(required, physical, shares)
+                    || !sameQuoteTerms(snapshot, extension, shares);
         }
         if (snapshot.capturedExtensionStock() != null) {
             var extension = captureExtensionStock(player, snapshot, endpoint, Set.of(), RSICraftingMaterialSources.Phase.PLAN);
             if (!snapshot.extensionStock().equals(extension)) return true;
         }
         return previewNeedsRefresh(snapshot, plan, physical);
+    }
+
+    private static boolean sameQuoteTerms(PlanningSnapshot snapshot, RegisteredMaterialSources.StockSnapshot current,
+                                          List<RegisteredMaterialSources.Share> shares) {
+        return snapshot.capturedExtensionStock() == null || shares.stream().allMatch(
+                share -> snapshot.extensionStock().hasSameTerms(current, share));
     }
 
     private static RegisteredMaterialSources.StockSnapshot captureExtensionStock(ServerPlayer player,
@@ -323,9 +331,11 @@ public final class PlanningStateValidator {
                 && cached.extensionStock().equals(current.extensionStock())) return true;
         if (plan == null || !plan.success()) return false;
         if (plan.graph() == null) return true;
+        var shares = extensionShares(plan.graph());
         return !plan.graph().hasUnresolvedDemands()
                 && current.extensionStock().matchesAllocation(
-                        requiredInitialSupply(plan.graph()), current.availableItems(), extensionShares(plan.graph()));
+                        requiredInitialSupply(plan.graph()), current.availableItems(), shares)
+                && sameQuoteTerms(cached, current.extensionStock(), shares);
     }
 
     private static List<RegisteredMaterialSources.Share> extensionShares(PlanGraphView graph) {

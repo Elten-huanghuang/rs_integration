@@ -45,7 +45,7 @@ public final class CraftPlanDecisionRules {
 
     enum RouteReason {
         PROJECTABLE, MAIN_THREAD_REQUIRED, MATERIAL_LOCK, FORCED_RECIPE_UNPROJECTED,
-        TARGET_NOT_PROJECTED, TYPED_CATALYST_REQUIRED, EXTERNAL_MATERIAL_SOURCE, UNPROJECTED_DEPENDENCY,
+        TARGET_NOT_PROJECTED, TYPED_CATALYST_REQUIRED, UNPROJECTED_DEPENDENCY,
         COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, PURE_SUCCESS,
         PROVEN_INFEASIBLE, BUDGET_EXHAUSTED, PURE_NOT_RUN, PROVEN_NO_PURE_SUPPLY
     }
@@ -74,6 +74,24 @@ public final class CraftPlanDecisionRules {
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         if (eligibility.action() == PlannerAction.RUN_TYPED) return eligibility;
         if (result == null && coverage.noSupply() != null) return typed(RouteReason.PROVEN_NO_PURE_SUPPLY);
+        if (snapshot.extensionPlanning() && result != null && !targetUsesReusableCatalyst) {
+            // 仅缺料结果能证明命中了尚未迁移的能力；物理库存探测不含外部报价。
+            if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE) {
+                return frozenTargetRoute(result);
+            }
+            if (inspection.catalystRouteAvailable()
+                    && missingTouchesOutputSet(result.missing(), catalystOutputs)) {
+                return typed(RouteReason.TYPED_CATALYST_REQUIRED);
+            }
+            if (shouldRetryTypedPlanning(result, snapshot.bindingBlockedOutputIds())) {
+                return typed(RouteReason.BINDING_BLOCKED_DEPENDENCY);
+            }
+            if (coverage.status() == PurePlanningCoverage.Status.GAP && coverage.uncovered() != null
+                    && missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId()))) {
+                return typed(RouteReason.UNPROJECTED_DEPENDENCY);
+            }
+            return frozenTargetRoute(result);
+        }
         if (requiresTypedCatalystRoute(inspection.catalystRouteAvailable(),
                 targetUsesReusableCatalyst, result, catalystOutputs)) {
             return typed(RouteReason.TYPED_CATALYST_REQUIRED);
