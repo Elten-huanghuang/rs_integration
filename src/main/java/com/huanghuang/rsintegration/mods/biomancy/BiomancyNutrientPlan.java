@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineState;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 
 /** 只对已冻结的一台机器和实物燃料做计算；不读取世界、库存或模组回调。 */
@@ -40,6 +42,9 @@ final class BiomancyNutrientPlan {
             externalFuel = List.copyOf(externalFuel);
         }
     }
+
+    record FrozenRun(UUID machine, int cost, int mainSlots, @Nullable StackKey resident,
+                     Run nutrients) implements MachineState {}
 
     /** 仅接受同一台机器上仍可按原顺序兑现的整件燃料。 */
     static boolean canReplay(Run run, MachineStock current, int cost) {

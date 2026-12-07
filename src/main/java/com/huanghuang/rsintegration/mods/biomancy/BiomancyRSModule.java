@@ -50,7 +50,7 @@ public final class BiomancyRSModule implements IModIntegration {
                 new String[][]{{"biomancy:" + categoryId}},
                 List.of(recipePrefixes).stream().map(prefix -> new String[]{prefix}).toArray(String[][]::new));
         ModType.byId(typeId).rejectPureProjection(
-                "Biomancy machine state and nutrient fuel are runtime-managed");
+                "全局目录没有机器实例与营养预算；确定性终端使用请求级冻结投影");
     }
 
     @Override

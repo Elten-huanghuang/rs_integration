@@ -41,6 +41,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -312,7 +313,8 @@ public final class PlanningStateValidator {
                 && left.forcedRecipes().equals(right.forcedRecipes())
                 && left.preferences().equals(right.preferences())
                 && left.networkFingerprint().equals(right.networkFingerprint())
-                && left.bindingFingerprint().equals(right.bindingFingerprint());
+                && left.bindingFingerprint().equals(right.bindingFingerprint())
+                && Objects.equals(left.frozenTerminal(), right.frozenTerminal());
     }
 
     /** 缓存预览只有在原计划的初始材料仍能满足时才可复用；执行前会再核验。 */
@@ -323,6 +325,7 @@ public final class PlanningStateValidator {
                 || !cached.forcedRecipes().equals(current.forcedRecipes())
                 || !cached.preferences().equals(current.preferences())
                 || !cached.bindingFingerprint().equals(current.bindingFingerprint())
+                || !Objects.equals(cached.frozenTerminal(), current.frozenTerminal())
                 || !networkIdentity(cached.networkFingerprint())
                 .equals(networkIdentity(current.networkFingerprint()))) {
             return false;

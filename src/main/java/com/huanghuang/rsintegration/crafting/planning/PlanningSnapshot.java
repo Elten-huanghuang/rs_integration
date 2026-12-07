@@ -19,7 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/** Immutable, value-only input captured on the server thread for background planning. */
+/** 主线程冻结的纯规划输入，不持有世界或执行账户。 */
 public record PlanningSnapshot(
         UUID playerId,
         long requestGeneration,
@@ -36,7 +36,8 @@ public record PlanningSnapshot(
         @Nullable BindingAnchor bindingAnchor,
         @Nullable StockSnapshot capturedExtensionStock,
         boolean networkStockReadable,
-        boolean extensionPlanning) {
+        boolean extensionPlanning,
+        @Nullable FrozenTerminalPlan frozenTerminal) {
 
     private static final int MAX_EXTENSION_PROBE_WORK = 4096;
 
@@ -48,7 +49,7 @@ public record PlanningSnapshot(
                             boolean mainThreadOnly, PlanningPreferences preferences, @Nullable BindingAnchor bindingAnchor) {
         this(playerId, requestGeneration, recipeRevision, recipeId, availableItems, forcedRecipes, recipeGraph,
                 networkFingerprint, bindingFingerprint, bindingBlockedOutputIds, mainThreadOnly, preferences,
-                bindingAnchor, null, true, false);
+                bindingAnchor, null, true, false, null);
     }
 
     public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
@@ -101,7 +102,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId,
                 availableItems, forcedRecipes, graph, networkFingerprint, bindingFingerprint,
                 blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
-                extensionPlanning);
+                extensionPlanning, frozenTerminal);
     }
 
     public PlanningSnapshot withBindingAnchor(ResourceKey<Level> dimension, @Nullable BlockPos position) {
@@ -109,14 +110,14 @@ public record PlanningSnapshot(
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences,
                 new BindingAnchor(dimension, position == null ? null : position.immutable()),
-                capturedExtensionStock, networkStockReadable, extensionPlanning);
+                capturedExtensionStock, networkStockReadable, extensionPlanning, frozenTerminal);
     }
 
     public PlanningSnapshot withNetworkStockReadable(boolean readable) {
         if (networkStockReadable == readable) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable, extensionPlanning);
+                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable, extensionPlanning, frozenTerminal);
     }
 
     public PlanningSnapshot withExtensionStock(@Nullable StockSnapshot stock) {
@@ -127,7 +128,19 @@ public record PlanningSnapshot(
         if (capturedExtensionStock == stock && extensionPlanning == useInPlanning) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable, useInPlanning);
+                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable, useInPlanning, frozenTerminal);
+    }
+
+    public PlanningSnapshot withFrozenTerminal(@Nullable FrozenTerminalPlan terminal) {
+        if (terminal == frozenTerminal) return this;
+        return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
+                forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
+                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
+                extensionPlanning, terminal);
+    }
+
+    public Map<StackKey, Long> searchAvailability() {
+        return frozenTerminal == null ? availableItems : frozenTerminal.availableAfterFuel(availableItems);
     }
 
     public StockSnapshot extensionStock() {

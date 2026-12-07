@@ -5,6 +5,7 @@ import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.api.execution.CancelReason;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineTarget;
 import com.huanghuang.rsintegration.crafting.graph.InputDemand;
 import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,9 @@ import java.util.List;
 public interface IBatchDelegate {
 
     MachineOperation machineOperation();
+
+    /** 拒绝不能重放的冻结机器状态，不得退回复用普通委托。 */
+    default boolean bindFrozenMachine(MachineTarget target) { return false; }
 
     /** 产物审计只比较物品类型，保留机器写入的附魔、耐久和能力等实际 NBT。 */
     static boolean matchesProducedItem(@Nullable ItemStack actual, @Nullable ItemStack expected) {

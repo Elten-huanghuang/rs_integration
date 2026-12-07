@@ -1942,19 +1942,17 @@ public final class AsyncCraftChain {
             if (aSame != bSame) return aSame ? -1 : 1;
             return IronFurnaceMachinePriority.compare(a, b);
         });
-        machines = applyMachineSelection(machines, step.recipeId());
+        var node = graphNodes.get(nodeId);
+        machines = MachineDispatchPlanner.frozenCandidates(applyMachineSelection(machines, step.recipeId()), node.physicalRun());
         String label = machines.isEmpty() ? "" : machines.get(0).dim() + "@" + machines.get(0).pos().toShortString()
                 + (machines.size() > 1 ? " (+" + (machines.size() - 1) + ")" : "");
         graphMonitorDiagnostics.put(nodeId, new NodeDiagnostic(Reason.NONE, "", label));
         graphWaitingMachines.put(nodeId, leasedMachineKeys(machines, step.modType().id()));
-        boolean useInference = EreAlchemyDelegateMode.shouldUseInference(graphNodes.get(nodeId));
+        boolean useInference = EreAlchemyDelegateMode.shouldUseInference(node);
         IBatchDelegate delegate = createStepDelegate(step, null, useInference);
         if (delegate == null) {
             return PreparationResult.fatal("No delegate for mod type " + step.modType().id());
         }
-        // Generic and virtual delegates are positionless. Physical adapters may
-        // reuse the generic material transaction logic while still requiring a
-        // bound machine, so the virtual ModType check must stay explicit.
         if (delegate.getClass() == GenericBatchDelegate.class || step.modType().isVirtual()) {
             IBatchDelegate.PreparationResult virtualPrep = prepareDelegate(
                     delegate, online, step.recipeId(), null, BlockPos.ZERO);
@@ -2025,14 +2023,13 @@ public final class AsyncCraftChain {
                     protectionRejection = true;
                     continue;
                 }
-                candidate = createStepDelegate(step, machine.type(), useInference);
+                candidate = MachineDispatchPlanner.configureFrozenRun(createStepDelegate(step, machine.type(), useInference), node.physicalRun());
                 if (candidate == null) {
                     fatalDetail = "delegate factory returned null for " + step.modType().id();
                     continue;
                 }
                 if (candidate instanceof AbstractBatchDelegate abd) {
-                    // Preparation may inspect storage-backed fuel or catalyst
-                    // availability. Reuse the endpoint selected for this chain.
+                    // 燃料和催化剂复核沿用任务的库存端点。
                     abd.setStorageEndpoint(storageEndpoint);
                 }
                 IBatchDelegate.PreparationResult result = PreparationMessageScope.prepare(
@@ -2262,12 +2259,13 @@ public final class AsyncCraftChain {
         // 同一组后续操作继续使用已经预留的材料布局，不能因首轮写入密码缓存而换代理。
         boolean useInference = ModIds.ID_EMBERS_ALCHEMY.equals(step.modType().id())
                 ? prepared.delegate() instanceof EreAlchemyInferDelegate : step.inferMode();
-        var declaredInputs = graphNodes.get(nodeId).inputs();
+        var node = graphNodes.get(nodeId);
+        var declaredInputs = node.inputs();
         boolean atomicBatch = prepared.delegate().usesAtomicMaterialBatch(declaredInputs);
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
                 step.recipeId(), online, atomicBatch ? 1 : step.executions(), useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
-                machine -> createStepDelegate(step, machine.type(), useInference), prepared.delegate(), materialAccess);
+                machine -> MachineDispatchPlanner.configureFrozenRun(createStepDelegate(step, machine.type(), useInference), node.physicalRun()), prepared.delegate(), materialAccess);
         if (atomicBatch) group.setAtomicBatchOperations(step.executions());
         group.setMachineServer(server);
         group.setMachineLeases(machineLeases);

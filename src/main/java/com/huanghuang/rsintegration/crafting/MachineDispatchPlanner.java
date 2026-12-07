@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode.PhysicalRun;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import net.minecraft.core.BlockPos;
@@ -40,6 +42,20 @@ final class MachineDispatchPlanner {
             distinct.putIfAbsent(identity, machine);
         }
         return new ArrayList<>(distinct.values());
+    }
+
+    static List<BoundMachine> frozenCandidates(List<BoundMachine> machines, @Nullable PhysicalRun run) {
+        if (run == null) return machines;
+        return machines.stream().filter(machine -> machine.dim().equals(run.target().dimension())
+                && machine.pos().equals(run.target().position())).toList();
+    }
+
+    @Nullable
+    static IBatchDelegate configureFrozenRun(@Nullable IBatchDelegate delegate, @Nullable PhysicalRun run) {
+        if (delegate == null || run == null) return delegate;
+        if (delegate.bindFrozenMachine(run.target())) return delegate;
+        delegate.releasePreparationResources();
+        return null;
     }
 
     static List<BoundMachine> filterUnleased(List<BoundMachine> machines,

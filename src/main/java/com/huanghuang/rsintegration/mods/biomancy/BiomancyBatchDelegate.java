@@ -1,12 +1,15 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
 import com.huanghuang.rsintegration.ModType;
+import com.google.common.collect.MapMaker;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineTarget;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger.ReservationToken;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -41,8 +44,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 final class BiomancyBatchDelegate extends InstantBatchDelegate {
+    private static final Map<BlockEntity, UUID> MACHINE_IDENTITIES = new MapMaker().weakKeys().makeMap();
 
     private ServerPlayer player;
     private ServerLevel level;
@@ -55,12 +60,44 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     private final List<PlacedInput> placedInputs = new ArrayList<>();
     private final List<ItemStack> unplacedInputs = new ArrayList<>();
     private final List<ItemStack> injectedFuel = new ArrayList<>();
+    private final List<ItemStack> refundablePlannedFuel = new ArrayList<>();
+    @Nullable private MachineTarget frozenMachine;
     private List<ItemStack> bioForgeRecoveredInputs = List.of();
     private boolean bioForgeStarted;
     private boolean bioForgeConsumedNutrients;
     /** 最近一次启动失败的具体原因，供执行链写入故障报告。 */
     @Nullable
     private String startFailureDetail;
+
+    static UUID machineIdentity(BlockEntity machine) {
+        return MACHINE_IDENTITIES.computeIfAbsent(machine, ignored -> UUID.randomUUID());
+    }
+
+    @Nullable
+    static ItemStack fuelSlot(BlockEntity machine) {
+        Object slot = invoke(machine, "getStackInFuelSlot");
+        return slot instanceof ItemStack stack ? stack.copy() : null;
+    }
+
+    @Override
+    public boolean bindFrozenMachine(MachineTarget target) {
+        if (!(target.state() instanceof BiomancyNutrientPlan.FrozenRun)) return false;
+        frozenMachine = target;
+        return true;
+    }
+
+    @Override
+    public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
+                                     @Nullable ResourceLocation dim, BlockPos pos) {
+        if (frozenMachine == null) return super.prepare(player, recipeId, dim, pos);
+        if (!frozenMachine.dimension().equals(dim) || !frozenMachine.position().equals(pos)
+                || !validateAndInit(player, recipeId, dim, pos) || !matchesFrozenMachine() || !hasCurrentBinding(player)) {
+            return PreparationResult.fatal("生物科技机器在规划后已更换或解绑");
+        }
+        if (!hasEmptyMachineSlots()) return PreparationResult.retry("生物科技机器槽位已被占用");
+        return matchesFrozenNutrients() ? PreparationResult.ready()
+                : PreparationResult.fatal("生物科技机器的营养或燃料槽已变化");
+    }
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
@@ -88,6 +125,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         this.unplacedInputs.clear();
         this.placedInputs.clear();
         this.injectedFuel.clear();
+        this.refundablePlannedFuel.clear();
         return true;
     }
 
@@ -171,6 +209,86 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         return startWithNutrients(player, materials);
     }
 
+    @Override
+    protected boolean startOperationImpl(OperationStartContext context) {
+        if (frozenMachine == null) return super.startOperationImpl(context);
+        startFailureDetail = null;
+        var run = (BiomancyNutrientPlan.FrozenRun) frozenMachine.state();
+        var materials = context.inputSlots();
+        int mainSlots = Math.min(run.mainSlots(), materials.size());
+        var main = materials.subList(0, mainSlots);
+        var fuel = materials.subList(mainSlots, materials.size());
+        sharedMaterials = true;
+        refundablePlannedFuel.clear();
+        fuel.forEach(stack -> refundablePlannedFuel.add(stack.copy()));
+        if (isBioForge()) bioForgeRecoveredInputs = main.stream().map(ItemStack::copy).toList();
+        else rememberUnplacedInputs(main);
+        if (context.ledger().storageEndpoint() != null) setStorageEndpoint(context.ledger().storageEndpoint());
+        if (context.buffered() || mainSlots != run.mainSlots() || !matchesFrozenMachine()
+                || !hasEmptyMachineSlots() || !hasCurrentBinding(context.player()) || !matchesFrozenNutrients()) {
+            return failStart("生物科技机器的发料条件已变化");
+        }
+        Object handler = fuelHandler(preparedMachine);
+        int cost = preparedNutrientCost(preparedMachine, handler, main);
+        if (cost != run.cost() || !matchesPlannedFuel(run.nutrients(), fuel, handler)) {
+            return failStart("实际材料或营养成本与计划不符");
+        }
+        int previous = fuelAmount(preparedMachine);
+        var resident = stack(invoke(preparedMachine, "getStackInFuelSlot")).copy();
+        fuelLoad = new BiomancyFuelLoad(storageEndpoint(), context.player());
+        boolean started = false;
+        bioForgeConsumedNutrients = false;
+        try {
+            if (run.nutrients().residentUsed() > 0 && !refuelExactly(handler, resident, run.nutrients().residentUsed())) {
+                return failStart("机器未按计划吸收槽内燃料");
+            }
+            for (var stack : fuel) {
+                if (!matchesFrozenMachine() || !stack(invoke(preparedMachine, "getStackInFuelSlot")).isEmpty()) return false;
+                fuelLoad.changingMachine();
+                refundablePlannedFuel.remove(0);
+                if (!invokeVoid(preparedMachine, "setStackInFuelSlot", stack.copy())
+                        || !refuelExactly(handler, stack, stack.getCount())) return failStart("机器未按计划吸收外部燃料");
+            }
+            started = matchesFrozenMachine() && hasEmptyMachineSlots() && hasCurrentBinding(context.player())
+                    && fuelAmount(preparedMachine) >= cost
+                    && (isBioForge() ? startBioForge(context.player(), main) : placeInputs(context.player(), main));
+            if (started) refundablePlannedFuel.clear();
+            return started;
+        } finally {
+            if (fuelLoad.finish(started, bioForgeConsumedNutrients,
+                    () -> matchesFrozenMachine() && restoreFuel(handler, previous, resident))) {
+                refundablePlannedFuel.clear();
+                fuel.forEach(stack -> refundablePlannedFuel.add(stack.copy()));
+            }
+            fuelLoad = null;
+        }
+    }
+
+    private boolean matchesFrozenMachine() {
+        return hasPreparedMachine() && frozenMachine != null
+                && ((BiomancyNutrientPlan.FrozenRun) frozenMachine.state()).machine().equals(machineIdentity(preparedMachine));
+    }
+
+    private boolean matchesFrozenNutrients() {
+        var frozen = (BiomancyNutrientPlan.FrozenRun) frozenMachine.state();
+        if (!(invoke(preparedMachine, "getStackInFuelSlot") instanceof ItemStack resident)) return false;
+        var current = machineStock(fuelHandler(preparedMachine), resident);
+        var identity = resident.isEmpty() ? null : StackKey.of(resident, true);
+        return current != null && (resident.isEmpty() || Objects.equals(frozen.resident(), identity))
+                && BiomancyNutrientPlan.canReplay(frozen.nutrients(), current, frozen.cost());
+    }
+
+    private static boolean matchesPlannedFuel(BiomancyNutrientPlan.Run run, List<ItemStack> fuel, Object handler) {
+        if (fuel.size() != run.externalFuel().size()) return false;
+        for (int i = 0; i < fuel.size(); i++) {
+            var actual = fuel.get(i);
+            var planned = run.externalFuel().get(i);
+            if (actual.getCount() != planned.count() || !StackKey.of(actual, true).equals(planned.key())
+                    || machineFuelValue(handler, actual) != planned.value()) return false;
+        }
+        return true;
+    }
+
     private boolean startWithNutrients(ServerPlayer player, List<ItemStack> materials) {
         if (isBioForge()) bioForgeRecoveredInputs = materials.stream().map(ItemStack::copy).toList();
         else rememberUnplacedInputs(materials);
@@ -212,7 +330,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         try {
             plan = BiomancyNutrientPlan.freeze(local, List.of(), List.of(required));
             if (plan == null) {
-                plan = BiomancyNutrientPlan.freeze(local, freezeFuelSupplies(player, handler), List.of(required));
+                plan = BiomancyNutrientPlan.freeze(local, freezeFuelSupplies(materialAccess().available(player, storageEndpoint()), handler), List.of(required));
             }
         } catch (BiomancyNutrientPlan.Limit limit) {
             return failStart("营养燃料组合超过计算上限");
@@ -278,7 +396,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     }
 
     @Nullable
-    private static BiomancyNutrientPlan.MachineStock machineStock(Object handler, ItemStack resident) {
+    static BiomancyNutrientPlan.MachineStock machineStock(Object handler, ItemStack resident) {
         int amount = number(invoke(handler, "getFuelAmount"), -1);
         int capacity = number(invoke(handler, "getMaxFuelAmount"), -1);
         if (amount < 0 || capacity < amount) return null;
@@ -304,10 +422,10 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
                 && number(invoke(handler, "getFuelAmount"), -1) == amount + count * value;
     }
 
-    private List<BiomancyNutrientPlan.Supply> freezeFuelSupplies(ServerPlayer player, Object handler) {
+    static List<BiomancyNutrientPlan.Supply> freezeFuelSupplies(Map<StackKey, Long> available, Object handler) {
         Ingredient paste = nutrientPasteIngredient();
         var result = new ArrayList<BiomancyNutrientPlan.Supply>();
-        materialAccess().available(player, storageEndpoint()).forEach((key, count) -> {
+        available.forEach((key, count) -> {
             if (count <= 0L) return;
             ItemStack item = key.toStack();
             int value = machineFuelValue(handler, item);
@@ -659,7 +777,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
             return;
         }
         if (isBioForge()) {
-            recordFailureRecoveredInputs(bioForgeRecoveredInputs);
+            recordBiomancyRecovery(bioForgeRecoveredInputs);
             recoverInjectedFuel(machine, player);
             bioForgeStarted = false;
             results.clear();
@@ -671,7 +789,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         Object inventory = invoke(machine, "getInputInventory");
         List<ItemStack> recovered = new ArrayList<>(unplacedInputs);
         recovered.addAll(removePlacedInputs(inventory));
-        recordFailureRecoveredInputs(recovered);
+        recordBiomancyRecovery(recovered);
         if (!sharedMaterials) {
             for (ItemStack input : recovered) insertIntoStorage(player, input, false);
         }
@@ -684,7 +802,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
 
     @Override
     protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        recordFailureRecoveredInputs(isBioForge() ? bioForgeRecoveredInputs : unplacedInputs);
+        recordBiomancyRecovery(isBioForge() ? bioForgeRecoveredInputs : unplacedInputs);
         bioForgeRecoveredInputs = List.of();
         unplacedInputs.clear();
         placedInputs.clear();
@@ -695,6 +813,13 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     @Override
     protected boolean isFailureRefundSafe() {
         return false;
+    }
+
+    private void recordBiomancyRecovery(List<ItemStack> inputs) {
+        var recovered = new ArrayList<>(inputs);
+        recovered.addAll(refundablePlannedFuel);
+        refundablePlannedFuel.clear();
+        recordFailureRecoveredInputs(recovered);
     }
 
     @Override
@@ -897,7 +1022,12 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     }
 
     private int nutrientCost(BlockEntity machine) {
-        return isBioForge() ? number(invoke(recipe, "getCraftingCostNutrients"), -1)
+        return nutrientCost(machine, recipe);
+    }
+
+    static int nutrientCost(BlockEntity machine, Recipe<?> recipe) {
+        return ModIds.ID_BIOMANCY_BIO_FORGE.equals(typeForRecipe(recipe))
+                ? number(invoke(recipe, "getCraftingCostNutrients"), -1)
                 : number(invokeCompatible(machine, "getFuelCost", recipe), -1);
     }
 
@@ -906,7 +1036,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
     }
 
     @Nullable
-    private static Object fuelHandler(BlockEntity machine) {
+    static Object fuelHandler(BlockEntity machine) {
         for (Class<?> type = machine.getClass(); type != null; type = type.getSuperclass()) {
             try {
                 Method method = type.getDeclaredMethod("getFuelHandler");
@@ -931,7 +1061,7 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         }
     }
 
-    private static boolean machineMatchesRecipe(BlockEntity machine, Recipe<?> recipe) {
+    static boolean machineMatchesRecipe(BlockEntity machine, Recipe<?> recipe) {
         String machineName = machine.getClass().getSimpleName();
         return switch (typeForRecipe(recipe)) {
             case ModIds.ID_BIOMANCY_DIGESTER -> machineName.equals("DigesterBlockEntity");

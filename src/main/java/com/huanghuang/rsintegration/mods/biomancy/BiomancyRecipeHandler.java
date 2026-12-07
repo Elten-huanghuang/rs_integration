@@ -1,9 +1,15 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -12,6 +18,7 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 final class BiomancyRecipeHandler implements ModRecipeHandler {
 
@@ -119,6 +126,26 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     @Override
     public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) {
         return kind != Kind.DECOMPOSER;
+    }
+
+    @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return kind == Kind.BIO_LAB || kind == Kind.BIO_FORGE
+                || kind == Kind.DIGESTER && recipe.getClass().getSimpleName().equals("StaticDigestingRecipe");
+    }
+
+    @Override
+    public int terminalBatchLimit(Recipe<?> recipe) {
+        return usesFrozenTerminalPrefix(recipe) ? 1 : Integer.MAX_VALUE;
+    }
+
+    @Nullable
+    @Override
+    public FrozenTerminalPlan freezeTerminal(Recipe<?> recipe, ServerPlayer player,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position, int operations,
+            List<ScaledIngredientSpec> inputs, Map<StackKey, Long> available) {
+        return usesFrozenTerminalPrefix(recipe) ? BiomancyTerminalPlanning.freeze(player, recipe, modType(),
+                dimension, position, operations, inputs, available) : null;
     }
 
     private static void addIngredientStack(List<IngredientSpec> result, @Nullable Object value) {

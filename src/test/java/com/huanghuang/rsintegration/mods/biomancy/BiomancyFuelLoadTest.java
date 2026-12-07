@@ -1,23 +1,42 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
+import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger.ReservationToken;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.graph.DagScheduler;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
+import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer.TerminalOutput;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.items.ItemStackHandler;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -72,6 +91,48 @@ class BiomancyFuelLoadTest extends BootstrapTest {
         assertNull(BiomancyNutrientPlan.freeze(local, List.of(paste), List.of(7, 8, 1)));
         var other = new BiomancyNutrientPlan.MachineStock(0, 12, 0, 0);
         assertNull(BiomancyNutrientPlan.freeze(other, List.of(paste), List.of(7, 8)));
+    }
+
+    @Test
+    void frozenRunsKeepFuelAndRecipeInputsInOneLedgerWithoutSpendingTheSameStackTwice() {
+        var tagged = new ItemStack(Items.CHARCOAL);
+        tagged.getOrCreateTag().putInt("origin", 17);
+        var fuel = StackKey.of(tagged, true);
+        var otherVariant = StackKey.of(new ItemStack(Items.CHARCOAL), true);
+        var specs = List.of(new ScaledIngredientSpec(Ingredient.of(Items.CHARCOAL), 2, InputConsumption.consumed()));
+        var frozen = BiomancyTerminalPlanning.freezeRuns(new ResourceLocation("minecraft:overworld"), BlockPos.ZERO,
+                UUID.randomUUID(), null, new BiomancyNutrientPlan.MachineStock(5, 15, 0, 0),
+                List.of(new BiomancyNutrientPlan.Supply(fuel, 1, 5, 64)), 5, 2, specs);
+        assertNotNull(frozen);
+        assertTrue(frozen.runs().get(0).fuel().isEmpty());
+        assertEquals(1, frozen.runs().get(1).fuel().size());
+
+        var empty = new ImmutableRecipeGraph(Map.of());
+        var shortStock = frozen.availableAfterFuel(Map.of(fuel, 1L, otherVariant, 1L));
+        assertFalse(PureRecipePlanner.resolveConfigured(empty, ImmutableRecipeGraphProjector.projectAvailability(shortStock),
+                frozen.roots(), 8, 100, 16, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty()).feasible());
+
+        var sufficient = frozen.availableAfterFuel(Map.of(fuel, 1L, otherVariant, 2L));
+        var result = PureRecipePlanner.resolveConfigured(empty, ImmutableRecipeGraphProjector.projectAvailability(sufficient),
+                frozen.roots(), 8, 100, 16, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertTrue(result.feasible());
+        var prefix = PurePlanGraphAdapter.toInputGraph(result, sufficient, specs);
+        var id = new ResourceLocation("test:bio_forge");
+        var graph = frozen.compose(prefix, new ResolutionStep(id, ModType.GENERIC, id, List.of(), List.of(), false, 2),
+                List.of(TerminalOutput.item(MaterialKey.of(new ItemStack(Items.DIAMOND)), 1, OutputKind.PRIMARY)), 8);
+        var first = graph.nodes().get(0);
+        var second = graph.nodes().get(1);
+        assertEquals(1, first.inputs().size());
+        assertEquals(2, second.inputs().size());
+        var fuelPort = second.inputs().get(1);
+        assertEquals(fuel, StackKey.of(fuelPort.displayHint(), true));
+        assertEquals(1, graph.allocations().stream().filter(a -> a.consumer().equals(fuelPort.id())
+                && a.source() instanceof MaterialSource.InitialPool initial && initial.extensionId() == null)
+                .mapToLong(a -> a.quantity()).sum());
+        var scheduler = new DagScheduler(graph);
+        assertEquals(List.of(first.id()), scheduler.claimReady(8));
+        scheduler.succeed(first.id());
+        assertEquals(List.of(second.id()), scheduler.claimReady(8));
     }
 
     @Test

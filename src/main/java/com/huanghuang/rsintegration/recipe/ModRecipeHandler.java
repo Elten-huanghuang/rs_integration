@@ -10,9 +10,11 @@ import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import java.util.ArrayList;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +22,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -129,6 +133,14 @@ public interface ModRecipeHandler {
     /** 选中的配方由执行侧复核；应用层只冻结并规划它的材料前缀。 */
     default boolean usesFrozenTerminalPrefix(@Nonnull Recipe<?> recipe) {
         return false;
+    }
+
+    /** 对按实际机器状态拆批的终端，在主线程冻结炉次和实物端口。 */
+    @Nullable
+    default FrozenTerminalPlan freezeTerminal(Recipe<?> recipe, ServerPlayer player,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position, int operations,
+            List<ScaledIngredientSpec> inputs, Map<StackKey, Long> available) {
+        return null;
     }
 
     /** 终端一次物理启动能处理的份数；默认不拆分终端节点。 */

@@ -65,17 +65,28 @@ public final class BatchedTerminalGraphComposer {
             var roots = new ArrayList<RootDemand>();
             for (int slot = 0; slot < requested.length; slot++) {
                 var supply = supplies.get(slot);
+                var frozenSlot = batch.target() == null || requested[slot] == 0 ? null : new ArrayList<RootAllocation>();
                 for (long needed = requested[slot]; needed > 0;) {
                     RootAllocation stock = supply.pollFirst();
                     if (stock == null) throw new IllegalArgumentException("物理批次材料不足");
                     long taken = Math.min(needed, stock.quantity());
                     var item = stock.material().toStack(1);
-                    roots.add(new RootDemand(StrictNBTIngredient.of(item), taken, 0L, item,
-                            List.of(new RootAllocation(stock.source(), stock.material(), taken)),
-                            DemandRole.CONSUMED, MachineSlotBinding.WHOLE_BATCH));
+                    var portion = new RootAllocation(stock.source(), stock.material(), taken);
+                    if (frozenSlot != null) frozenSlot.add(portion);
+                    else roots.add(new RootDemand(StrictNBTIngredient.of(item), taken, 0L, item,
+                            List.of(portion), DemandRole.CONSUMED, MachineSlotBinding.WHOLE_BATCH));
                     if (taken < stock.quantity()) supply.addFirst(new RootAllocation(
                             stock.source(), stock.material(), stock.quantity() - taken));
                     needed -= taken;
+                }
+                if (frozenSlot != null) {
+                    var material = frozenSlot.get(0).material();
+                    if (frozenSlot.stream().anyMatch(part -> !part.material().equals(material))) {
+                        throw new IllegalArgumentException("冻结机器槽位含不同材料变体");
+                    }
+                    var item = material.toStack(1);
+                    roots.add(new RootDemand(StrictNBTIngredient.of(item), requested[slot], 0L, item,
+                            frozenSlot, DemandRole.CONSUMED, MachineSlotBinding.WHOLE_BATCH));
                 }
             }
             var stage = new ResolutionStep(terminal.recipeId(), terminal.modType(), terminal.recipeTypeId(),

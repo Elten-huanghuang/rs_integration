@@ -49,6 +49,7 @@ import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.S
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
 import com.huanghuang.rsintegration.crafting.planning.ForcedRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PlanCache;
@@ -1337,7 +1338,8 @@ public final class CraftPlanningApplicationService {
                 || sink instanceof CraftPreviewInventoryRefresh refresh && refresh.maxCraftableProbe();
         boolean checkCachedQuotes = cachedRecursive && RegisteredMaterialSources.hasEnabled(safePreferences.materialSources());
         if (!maxCraftableProbe && !checkCachedQuotes
-                && cached != null && cached.snapshot().preferences().equals(safePreferences)
+                && cached != null && cached.snapshot().frozenTerminal() == null
+                && cached.snapshot().preferences().equals(safePreferences)
                 && cached.plan().success() && cached.plan().graph() != null
                 && PlanningStateValidator.revalidateForExecution(player, cached.snapshot(),
                 cached.plan(), planDimKey, planLookupPos, planStorageReference)) {
@@ -1393,8 +1395,9 @@ public final class CraftPlanningApplicationService {
                                 player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs);
                 var slotBinding = slotTarget ? CraftPureExecutionPlanner.captureSlotTarget(
                         player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput) : null;
-                var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(
-                        player, recipe, recipeModType, CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available)) : null;
+                var machine = pureTerminal ? CraftTerminalSteps.freezeMachine(player, recipe, dim, pos, repeatCount, recipeSpecs, available) : null;
+                var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(player, recipe, recipeModType,
+                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), machine) : null;
                 ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
                         : slotBinding != null ? slotBinding.graph()
                         : dynamicBinding != null ? dynamicBinding.graph() : projectable
@@ -1441,7 +1444,7 @@ public final class CraftPlanningApplicationService {
                         bindingGraph.requiresTypedPlanning()
                                 || !(recipe instanceof CraftingRecipe) && !backgroundProjectable,
                         safePreferences).withBindingAnchor(planDimKey, pos)
-                        .withNetworkStockReadable(physical.snapshotSuccessful());
+                        .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
             } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
                 if (!pureTerminal && dynamicTarget == null && !slotTarget && materialLocks.isEmpty()) throw unavailable;
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1450,6 +1453,9 @@ public final class CraftPlanningApplicationService {
             } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+                return;
+            } catch (FrozenTerminalPlan.CaptureFailure failure) {
+                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(CraftTerminalSteps.diagnostic(failure)));
                 return;
             } catch (CraftPureExecutionPlanner.UnsupportedSlotInput | LockedRecipeProjection.UnsupportedInput unsupported) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1888,11 +1894,19 @@ public final class CraftPlanningApplicationService {
                         planningSnapshot.recipeGraph().recipesById().get(recipeId));
                 planGraph = completedTyped != null ? completedTyped.graph() : terminalEmbedded
                         ? PurePlanGraphAdapter.toOutputGraph(precomputedPlan, available)
-                        : PurePlanGraphAdapter.toInputGraph(precomputedPlan, available, recursiveRecipeSpecs);
+                        : PurePlanGraphAdapter.toInputGraph(precomputedPlan, planningSnapshot.searchAvailability(), recursiveRecipeSpecs);
                 cacheInputGraph = planGraph;
                 if (pureTerminal && !CraftTerminalSteps.fitsTerminalNodeLimit(recipe, repeatCount, planGraph.nodes().size())) {
                     sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
                     return;
+                }
+                var machine = planningSnapshot.frozenTerminal();
+                if (machine != null) {
+                    terminalEmbedded = true;
+                    if (completedTyped == null) planGraph = CraftTerminalSteps.composeFrozenMachine(machine, planGraph,
+                            CraftTerminalSteps.selectedTerminalStep(recipeId, recipeModType, inferMode, repeatCount, terminalMode, planTargetOutput),
+                            planTargetOutput, player.serverLevel(), recipe);
+                    cacheInputGraph = planGraph;
                 }
             } catch (IllegalArgumentException | ArithmeticException mismatch) {
                 RSIntegrationMod.LOGGER.warn(
@@ -2305,9 +2319,6 @@ public final class CraftPlanningApplicationService {
                 }
             }
             if (targetAlts.isEmpty()) { targetAlts = Collections.emptyList(); targetAltModTypes = Collections.emptyList(); }
-            RSIntegrationMod.debug("[RSI-OR] target step {}: {} alternatives from index",
-                    recipeId, targetAlts.size());
-
             if (recipeModType != null) {
                 var warningResult = CraftPrerequisiteChecks.SERVER.preview(recipeModType.id(),
                         new CraftPrerequisiteChecks.Binding(player, recipe, dim, pos, planningEndpoint), steps);
@@ -2322,18 +2333,6 @@ public final class CraftPlanningApplicationService {
                         cacheKey.embersInference(), null));
             }
 
-            if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
-                StringBuilder sb = new StringBuilder("[RSI-Generic] Target step: ")
-                        .append(recipeId).append(" -> ")
-                        .append(BuiltInRegistries.ITEM.getKey(planTargetOutput.getItem()))
-                        .append(" [");
-                for (ItemStack in : targetInputs) {
-                    if (in.isEmpty()) sb.append("EMPTY ");
-                    else sb.append(BuiltInRegistries.ITEM.getKey(in.getItem())).append(" ");
-                }
-                sb.append("] grid=").append(targetW).append("x").append(targetH);
-                RSIntegrationMod.LOGGER.debug(sb.toString());
-            }
         }
 
         steps = CraftPreviewSteps.linkSlashBladeInputs(steps,

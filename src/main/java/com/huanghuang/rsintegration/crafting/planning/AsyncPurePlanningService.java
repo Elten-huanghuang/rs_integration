@@ -65,7 +65,7 @@ public final class AsyncPurePlanningService {
             return;
         }
         PlanningKey key = new PlanningKey(snapshot.playerId(), snapshot.recipeRevision(),
-                snapshot.recipeId(), snapshot.availableItems(),
+                snapshot.recipeId(), snapshot.searchAvailability(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
                 snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
@@ -92,7 +92,7 @@ public final class AsyncPurePlanningService {
                              int maxMemoizedFailures, int timeoutMs,
                              Consumer<RoutedPlan> commit, Consumer<Throwable> rollback) {
         PlanningKey planning = new PlanningKey(snapshot.playerId(), snapshot.recipeRevision(),
-                snapshot.recipeId(), snapshot.availableItems(),
+                snapshot.recipeId(), snapshot.searchAvailability(),
                 snapshot.forcedRecipes(), snapshot.preferences(), snapshot.recipeGraph(),
                 snapshot.networkFingerprint(), snapshot.bindingFingerprint(),
                 snapshot.bindingBlockedOutputIds(), snapshot.mainThreadOnly(), snapshot.planningSourceStock(), repeatCount,
@@ -277,7 +277,7 @@ public final class AsyncPurePlanningService {
         setPhase(session, snapshot, PlanningSession.Phase.PREPARATION);
         Map<ImmutableRecipeGraph.MaterialRef, Long> stock =
                 projectedStock != null ? projectedStock : ImmutableRecipeGraphProjector.projectAvailability(
-                        snapshot.availableItems());
+                        snapshot.searchAvailability());
         // 动态快照已在服务端裁剪。让求解器按冻结根递归展开，并在每个材料需求上应用强制配方。
         if (projectedGraph == null && snapshot.recipeGraph().requestLocal()) {
             var graph = snapshot.recipeGraph();

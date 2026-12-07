@@ -13,6 +13,8 @@ import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -32,6 +34,8 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -95,6 +99,30 @@ public final class CraftTerminalSteps {
     static boolean hasFrozenPrefix(Recipe<?> recipe, @Nullable TerminalMode mode) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return mode != null || handler != null && handler.usesFrozenTerminalPrefix(recipe);
+    }
+
+    @Nullable
+    static FrozenTerminalPlan freezeMachine(ServerPlayer player, Recipe<?> recipe,
+            @Nullable ResourceLocation dimension, @Nullable BlockPos position, int operations,
+            List<ScaledIngredientSpec> specs, Map<StackKey, Long> available) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return handler == null ? null : handler.freezeTerminal(recipe, player, dimension, position,
+                operations, specs, available);
+    }
+
+    static IntegrationDiagnosticCode diagnostic(FrozenTerminalPlan.CaptureFailure failure) {
+        return switch (failure.reason()) {
+            case NO_MACHINE -> IntegrationDiagnosticCode.NO_BOUND_MACHINE;
+            case INSUFFICIENT_FUEL -> IntegrationDiagnosticCode.MISSING_MATERIALS;
+            case LIMIT -> IntegrationDiagnosticCode.COMPLEXITY_LIMIT;
+            case UNSUPPORTED -> IntegrationDiagnosticCode.UNSUPPORTED_RECIPE;
+        };
+    }
+
+    static CraftPlanGraph composeFrozenMachine(FrozenTerminalPlan frozen, CraftPlanGraph input,
+            ResolutionStep terminal, ItemStack output, ServerLevel level, Recipe<?> recipe) {
+        return frozen.compose(input, terminal, terminalOutputs(terminal, output, level, recipe),
+                RSIntegrationConfig.CRAFTING_MAX_STEPS.get());
     }
 
     static boolean fitsTerminalNodeLimit(Recipe<?> recipe, int operations, int prefixNodes) {

@@ -24,6 +24,7 @@ import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -371,16 +372,27 @@ final class CraftPureExecutionPlanner {
     static CraftPlanningApplicationService.BindingAwareGraph captureDynamicTarget(
             ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
             String modType, List<ScaledIngredientSpec> lockedInputs) {
+        return captureDynamicTarget(player, recipe, target, modType, lockedInputs, null);
+    }
+
+    private static CraftPlanningApplicationService.BindingAwareGraph captureDynamicTarget(
+            ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
+            String modType, List<ScaledIngredientSpec> lockedInputs, @Nullable FrozenTerminalPlan terminal) {
         ImmutableRecipeGraph graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
         var budget = new DynamicTargetRecipeProvider.CaptureBudget();
-        List<ImmutableRecipeGraph.IngredientRef> inputs = new ArrayList<>();
-        for (ScaledIngredientSpec spec : lockedInputs) {
-            budget.checkpoint();
-            if (spec.isEmpty()) continue;
-            var input = ImmutableRecipeGraphProjector.projectIngredient(spec);
-            if (input == null) return new CraftPlanningApplicationService.BindingAwareGraph(
-                    new ImmutableRecipeGraph(Map.of()), Set.of(), true);
-            inputs.add(input);
+        List<ImmutableRecipeGraph.IngredientRef> inputs;
+        if (terminal != null) {
+            inputs = terminal.roots();
+        } else {
+            inputs = new ArrayList<>();
+            for (ScaledIngredientSpec spec : lockedInputs) {
+                budget.checkpoint();
+                if (spec.isEmpty()) continue;
+                var input = ImmutableRecipeGraphProjector.projectIngredient(spec);
+                if (input == null) return new CraftPlanningApplicationService.BindingAwareGraph(
+                        new ImmutableRecipeGraph(Map.of()), Set.of(), true);
+                inputs.add(input);
+            }
         }
         ItemStack output = target.output();
         RecipeNode root = new RecipeNode(recipe.getId(), ImmutableRecipeGraphProjector.material(output, true),
@@ -399,13 +411,19 @@ final class CraftPureExecutionPlanner {
 
     static CraftPlanningApplicationService.BindingAwareGraph captureTerminalPrefix(
             ServerPlayer player, Recipe<?> recipe, ModType type, List<ScaledIngredientSpec> specs) {
+        return captureTerminalPrefix(player, recipe, type, specs, null);
+    }
+
+    static CraftPlanningApplicationService.BindingAwareGraph captureTerminalPrefix(
+            ServerPlayer player, Recipe<?> recipe, ModType type, List<ScaledIngredientSpec> specs,
+            @Nullable FrozenTerminalPlan terminal) {
         var marker = new ItemStack(Items.BARRIER);
         // 设备终端负责磨损。规划时预留已按容量计算的工具实物，不能再缩放成耐久点。
         var frozenSpecs = specs.stream().map(spec -> spec.role() == DemandRole.DURABILITY
                 ? new ScaledIngredientSpec(spec.ingredient(), spec.count(), InputConsumption.consumed())
                 : spec).toList();
         var frozen = captureDynamicTarget(player, recipe,
-                new DynamicTargetRecipeProvider.Target(marker, List.of(), List.of()), type.id(), frozenSpecs);
+                new DynamicTargetRecipeProvider.Target(marker, List.of(), List.of()), type.id(), frozenSpecs, terminal);
         var graph = frozen.graph();
         var root = graph.recipesById().get(recipe.getId());
         if (root == null) return frozen;
@@ -414,7 +432,9 @@ final class CraftPureExecutionPlanner {
         var bucket = candidates.getOrDefault(root.output(), List.of()).stream()
                 .filter(node -> !node.equals(root)).toList();
         if (bucket.isEmpty()) candidates.remove(root.output()); else candidates.put(root.output(), bucket);
-        var prefix = new ImmutableRecipeGraph(candidates, graph.recipesById(), graph.coProductsByItem(), true, List.of());
+        boolean stockOnly = terminal != null && !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
+        var prefix = new ImmutableRecipeGraph(stockOnly ? Map.of() : candidates, graph.recipesById(),
+                stockOnly ? Map.of() : graph.coProductsByItem(), true, List.of());
         return new CraftPlanningApplicationService.BindingAwareGraph(
                 prefix, frozen.blockedOutputIds(), frozen.requiresTypedPlanning());
     }
@@ -443,14 +463,19 @@ final class CraftPureExecutionPlanner {
         }
         var prefixSpecs = CraftTerminalSteps.prefixInputs(specs, count, physical.counts());
         final CraftPlanningApplicationService.BindingAwareGraph binding;
+        final FrozenTerminalPlan machine;
         try {
-            binding = withLockedDependencies(player, captureTerminalPrefix(player, recipe, type, prefixSpecs),
+            machine = CraftTerminalSteps.freezeMachine(player, recipe, dimension, position, count, prefixSpecs, physical.counts());
+            binding = withLockedDependencies(player, captureTerminalPrefix(player, recipe, type, prefixSpecs, machine),
                     id, locks);
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
             return;
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
+            return;
+        } catch (FrozenTerminalPlan.CaptureFailure failure) {
+            CraftChatNotifier.sendError(player, CraftTerminalSteps.diagnostic(failure).translationKey());
             return;
         } catch (IllegalArgumentException invalid) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
@@ -471,23 +496,26 @@ final class CraftPureExecutionPlanner {
                 selected, binding.graph(), PlanningStateValidator.networkFingerprint(reference, available),
                 PlanningStateValidator.bindingFingerprint(player, dim, lookup), binding.blockedOutputIds(),
                 binding.requiresTypedPlanning(), preferences).withBindingAnchor(dim, lookup)
-                .withExtensionStock(quote, !quote.isEmpty());
+                .withExtensionStock(quote, !quote.isEmpty()).withFrozenTerminal(machine);
         CraftPlanningRuntime.planRequests().submit(snapshot, 1, player.getServer()::execute,
                 RSIntegrationConfig.CRAFTING_MAX_STEPS.get(), completed -> {
                     var result = completed.result();
+                    if (player.hasDisconnected() || player.isRemoved()) return;
                     if (!result.feasible()) {
                         CraftPlanningApplicationService.sendPurePlanningFailure(player, result, available, binding.blockedOutputIds());
                         return;
                     }
                     try (var sources = preferences.materialSources().enter()) {
-                        CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, available, prefixSpecs);
+                        CraftPlanGraph graph = PurePlanGraphAdapter.toInputGraph(result, snapshot.searchAvailability(), prefixSpecs);
                         if (!preparation) {
                             if (!CraftTerminalSteps.fitsTerminalNodeLimit(recipe, count, graph.nodes().size())) {
                                 CraftChatNotifier.sendError(player, "rsi.plan.failure.complexity_limit");
                                 return;
                             }
                             var terminal = CraftTerminalSteps.selectedTerminalStep(id, type, inferMode, count, mode, output);
-                            graph = CraftTerminalSteps.composeEquivalentTerminalGraph(graph, terminal, output, player.serverLevel());
+                            graph = machine == null
+                                    ? CraftTerminalSteps.composeEquivalentTerminalGraph(graph, terminal, output, player.serverLevel())
+                                    : CraftTerminalSteps.composeFrozenMachine(machine, graph, terminal, output, player.serverLevel(), recipe);
                         }
                         if (!revalidateExecution(player, snapshot, graph, dim, lookup, reference)) return;
                         if (preparation) {
