@@ -5,6 +5,7 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
@@ -117,6 +118,22 @@ class BrewMaterialPlanTest extends BootstrapTest {
     }
 
     @Test
+    void lockedRootAndForcedProducerStillShowMissingInputWhenAnotherRouteIsStocked() {
+        var alternatives = List.of(new ItemStack(Items.STICK), new ItemStack(Items.IRON_INGOT));
+        var key = MaterialLocks.key(BrewMaterialPlan.ID, Ingredient.of(alternatives.stream()));
+        var needs = List.of(new MaterialNeed(alternatives, 2));
+        var stock = Map.of(new StackKey(Items.OAK_LOG, null), 1L, new StackKey(Items.IRON_INGOT, null), 2L);
+        var locked = Map.of(key, new ItemStack(Items.STICK));
+        var forced = Map.of("minecraft:stick", "test:sticks_from_bamboo");
+        var result = plan(stock, PlanningPreferences.empty(), needs, locked, forced);
+        assertFalse(result.success());
+        assertTrue(result.graph().nodes().stream().anyMatch(node -> node.recipeId().toString().equals("test:sticks_from_bamboo")));
+        assertTrue(result.materials().entrySet().stream().anyMatch(entry ->
+                entry.getKey().item() == Items.BAMBOO && entry.getValue().missingCount() > 0));
+        assertTrue(plan(stock, PlanningPreferences.empty(), needs, locked, Map.of()).success());
+    }
+
+    @Test
     void planRequestsCarryTheMenuRevisionAndBranchPreferences() {
         var preferences = new PlanningPreferences(Map.of(
                 "minecraft:oak_planks", RecipeChoice.NoRecipe.INSTANCE), Map.of(), Set.of());
@@ -138,8 +155,15 @@ class BrewMaterialPlanTest extends BootstrapTest {
     }
 
     private static PlanResponse plan(Map<StackKey, Long> available, PlanningPreferences preferences) {
+        return plan(available, preferences, List.of(new MaterialNeed(List.of(new ItemStack(Items.STICK)), 2),
+                new MaterialNeed(List.of(new ItemStack(Items.REDSTONE)), 1)), Map.of(), Map.of());
+    }
+
+    private static PlanResponse plan(Map<StackKey, Long> available, PlanningPreferences preferences,
+            List<MaterialNeed> needs, Map<String, ItemStack> locks, Map<String, String> forced) {
         var planks = recipe("planks", Items.OAK_PLANKS, 4, Items.OAK_LOG);
         var sticks = recipe("sticks", Items.STICK, 4, Items.OAK_PLANKS, Items.OAK_PLANKS);
+        var bamboo = recipe("sticks_from_bamboo", Items.STICK, 4, Items.BAMBOO);
         var level = mock(Level.class);
         var manager = mock(RecipeManager.class);
         var server = mock(MinecraftServer.class);
@@ -148,16 +172,15 @@ class BrewMaterialPlanTest extends BootstrapTest {
         when(server.isSameThread()).thenReturn(true);
         var planksNode = ImmutableRecipeGraphProjector.projectCraftingRecipe(planks, planks.getResultItem(RegistryAccess.EMPTY));
         var sticksNode = ImmutableRecipeGraphProjector.projectCraftingRecipe(sticks, sticks.getResultItem(RegistryAccess.EMPTY));
+        var bambooNode = ImmutableRecipeGraphProjector.projectCraftingRecipe(bamboo, bamboo.getResultItem(RegistryAccess.EMPTY));
         try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             ImmutableRecipeGraphProjector.publishCompiled(manager, CraftPlanningRevision.current(),
                     new ImmutableRecipeGraph(Map.of(planksNode.output(), List.of(planksNode),
-                            sticksNode.output(), List.of(sticksNode))), 0);
-            return BrewMaterialPlan.create(BrewMaterialPlan.targetId(9, 17),
-                    List.of(new MaterialNeed(List.of(new ItemStack(Items.STICK)), 2),
-                            new MaterialNeed(List.of(new ItemStack(Items.REDSTONE)), 1)),
+                            sticksNode.output(), forced.isEmpty() ? List.of(sticksNode) : List.of(sticksNode, bambooNode))), 0);
+            return BrewMaterialPlan.create(BrewMaterialPlan.targetId(9, 17), needs,
                     new ItemStack(Items.POTION), available, level, null, null,
-                    Map.of(), Map.of(), preferences);
+                    forced, locks, preferences);
         } finally { ImmutableRecipeGraphProjector.clearCache(); }
     }
 

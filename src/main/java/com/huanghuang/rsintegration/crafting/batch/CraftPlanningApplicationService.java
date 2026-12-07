@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.model.ActiveRootRecipe;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
 import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
@@ -19,10 +18,6 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.PlannerAction;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteDecision;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.RouteReason;
-import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.CraftingPlanningLimitException;
-import com.huanghuang.rsintegration.crafting.PlanningCallbackException;
-import com.huanghuang.rsintegration.crafting.CraftingResolver;
 import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
@@ -48,7 +43,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
-import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
 import com.huanghuang.rsintegration.crafting.planning.ForcedRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -129,9 +123,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.Executor;
-import java.util.function.IntSupplier;
-import com.huanghuang.rsintegration.crafting.planning.PlanRequestService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.function.LongPredicate;
@@ -182,10 +173,6 @@ public final class CraftPlanningApplicationService {
                         : RevalidationStock.captureRevalidationStock(player, endpoint, preferences, null));
         FrozenMaterialPlanning.collectMissing(plan, missing);
         return plan.view();
-    }
-
-    private static PlanGraphView projectLegacyDraft(CraftingResolver.TypedPreview.DraftSnapshot draft) {
-        return PlanGraphProjection.fromDraft(draft.completed(), draft.completedOrders(), draft.pendingRoots());
     }
 
     public static List<ResolutionStep> planImmediateMaterials(List<ItemStack> needed,
@@ -605,7 +592,7 @@ public final class CraftPlanningApplicationService {
         return pure || directTerminal || typed;
     }
 
-    private record CompletedTypedPreview(CraftPlanGraph graph, List<String> missing,
+    private record CompletedPurePreview(CraftPlanGraph graph,
                                          ItemStack output, List<TypedRootKey> roots,
                                          Map<Integer, ParallelPlan> parallelPlans, @Nullable PlanGraphView view) {}
 
@@ -687,217 +674,6 @@ public final class CraftPlanningApplicationService {
                     return new TypedRootKey(root.ingredient().getClass(), predicate, root.count(), root.consumption());
                 })
                 .toList();
-    }
-
-    private static void scheduleTypedPreview(ServerPlayer player, ResourceLocation recipeId, long generation,
-                                             PlanningSnapshot snapshot, CraftPlanResultDispatcher.Sink sink,
-                                             CraftingResolver.TypedPreview job, BooleanSupplier sameWorldContext,
-                                             Consumer<CompletedTypedPreview> completed,
-                                             Consumer<IntegrationDiagnostic> incomplete,
-                                             List<String> missing, ItemStack output, List<TypedRootKey> roots) {
-        var queue = CraftPlanningRuntime.typedPreviewRequests();
-        class PreviewTask implements Runnable {
-            private final long startedNanos = System.nanoTime();
-            private boolean solved;
-            private CraftPlanGraph graph;
-            private long computeNanos;
-            private long maxSliceNanos;
-            private int solveSlices;
-            private IntegrationDiagnostic budgetFailure;
-            private ParallelPlanEstimator.Request.GraphEstimate estimates;
-            private Map<Integer, ParallelPlan> parallelPlans;
-            private PlanGraphProjection.Projection projection;
-            private PlanGraphView view;
-
-            void enqueue() {
-                var offered = queue.offer(new TypedPreviewAdmissionQueue.Request(player.getUUID(), generation,
-                        System.nanoTime(), this, () -> sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                                IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY)), this::failed));
-                if (offered == TypedPreviewAdmissionQueue.OfferResult.FULL) {
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
-                }
-            }
-
-            @Override
-            public void run() {
-                if (!isSnapshotActive(player, snapshot, generation) || !sameWorldContext.getAsBoolean()) {
-                    job.cancel();
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
-                    return;
-                }
-                try (var scope = snapshot.preferences().materialSources().enter()) {
-                    if (budgetFailure != null) {
-                        incomplete.accept(budgetFailure);
-                        return;
-                    }
-                    if (!solved) {
-                        long budget = queue.remainingTickNanos();
-                        if (budget > 0L) {
-                            solveSlices++;
-                            long start = System.nanoTime();
-                            try {
-                                solved = job.advance(budget);
-                            } finally {
-                                long elapsed = System.nanoTime() - start;
-                                computeNanos += elapsed;
-                                maxSliceNanos = Math.max(maxSliceNanos, elapsed);
-                                PerformanceMonitor.recordPlanningLatency(
-                                        PerformanceMonitor.PlanningLatencyPhase.TYPED_SLICE, elapsed);
-                            }
-                        }
-                        if (solved) {
-                            long wallMs = (System.nanoTime() - startedNanos) / 1_000_000L;
-                            if (wallMs >= 1_000L || RSIntegrationMod.isDebugLoggingEnabled()) {
-                                var stats = job.sliceStats();
-                                RSIntegrationMod.LOGGER.info(
-                                        "[RSI-plan] 兼容求解完成 recipe={} generation={} wallMs={} activeMs={} slices={} maxSliceMs={}"
-                                                + " branchesSubmitted={} branchesAccepted={} checkedBranchesReused={} branchHandoffMs={}"
-                                                + " budgetSlices={} branchPauseSlices={} branchPendingSlices={} branchPauseAtBudgetSlices={} branchResumeWaitMs={}",
-                                        recipeId, generation, wallMs, computeNanos / 1_000_000L, solveSlices,
-                                        maxSliceNanos / 1_000_000L, job.submittedBranches(), job.admittedBranches(),
-                                        job.reusedCheckedBranches(), job.branchHandoffNanos() / 1_000_000L,
-                                        stats.budgetSlices(), stats.branchPauseSlices(), stats.branchPendingSlices(),
-                                        stats.branchPauseAtBudgetSlices(), stats.branchResumeWaitNanos() / 1_000_000L);
-                            }
-                        }
-                        // 整图校验和响应组装分到后续 tick，避免与求解的最后切片叠加。
-                        enqueue();
-                        return;
-                    }
-                    if (graph == null) {
-                        long start = System.nanoTime();
-                        try {
-                            long budget = queue.remainingTickNanos();
-                            if (budget > 0 && job.advanceGraph(budget)) graph = job.graph();
-                        } finally {
-                            long elapsed = System.nanoTime() - start;
-                            computeNanos += elapsed;
-                            if (graph != null) PerformanceMonitor.recordTypedResolver(computeNanos);
-                            PerformanceMonitor.recordPlanningLatency(
-                                    PerformanceMonitor.PlanningLatencyPhase.TYPED_GRAPH, elapsed);
-                        }
-                        enqueue();
-                        return;
-                    }
-                    if (parallelPlans == null) {
-                        long start = System.nanoTime();
-                        try {
-                            if (estimates == null) {
-                                var estimator = new ParallelPlanEstimator.Request(player,
-                                        aggregateAvailableItems(snapshot.availableItems()));
-                                estimates = estimator.start(graph);
-                            }
-                            long budget = queue.remainingTickNanos();
-                            if (budget > 0L && estimates.advance(budget)) parallelPlans = estimates.result();
-                        } finally {
-                            PerformanceMonitor.recordPlanningLatency(
-                                    PerformanceMonitor.PlanningLatencyPhase.TYPED_ESTIMATE, System.nanoTime() - start);
-                        }
-                        // 每个 tick 只推进一批机器探针，不与最终的展示组装叠加。
-                        enqueue();
-                        return;
-                    }
-                    long start = System.nanoTime();
-                    try {
-                        if (view == null) {
-                            if (projection == null) projection = new PlanGraphProjection.Projection(graph, parallelPlans);
-                            long budget = queue.remainingTickNanos();
-                            if (budget > 0 && projection.advance(budget)) view = projection.result();
-                            enqueue();
-                            return;
-                        }
-                        completed.accept(new CompletedTypedPreview(graph, missing, output, roots,
-                                parallelPlans, view));
-                    } finally {
-                        PerformanceMonitor.recordPlanningLatency(
-                                PerformanceMonitor.PlanningLatencyPhase.TYPED_ASSEMBLY, System.nanoTime() - start);
-                    }
-                }
-            }
-
-            private void failed(Throwable failure) {
-                if (failure instanceof StalePlanningResultException) {
-                    job.cancel();
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
-                    return;
-                }
-                if (failure instanceof PlanningCallbackException unavailable) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-plan] 规划探针失败 recipe={} request={}",
-                            unavailable.recipe(), generation, unavailable);
-                    budgetFailure = IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
-                            unavailable.recipe().toString());
-                } else if (failure instanceof CraftingPlanningLimitException) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-plan] 兼容规划达到上限：recipe={} {}", recipeId, failure.getMessage());
-                    budgetFailure = IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT);
-                } else if (failure instanceof CraftingPlanningTimeoutException) {
-                    PerformanceMonitor.recordResolveTimeout();
-                    RSIntegrationMod.LOGGER.warn(
-                            "[RSI-plan] 类型规划超时 recipe={} request={} activeMs={} maxSliceMs={} stockKeys={} projectedRecipes={} {}",
-                            recipeId, generation, computeNanos / 1_000_000L,
-                            maxSliceNanos / 1_000_000L, snapshot.availableItems().size(),
-                            snapshot.recipeGraph().recipesById().size(), job.timeoutSummary());
-                    budgetFailure = IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNING_TIMEOUT);
-                } else {
-                    RSIntegrationMod.LOGGER.error("[RSI-plan] 兼容规划失败：recipe={}", recipeId, failure);
-                    sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                            IntegrationDiagnostic.error(IntegrationDiagnosticCode.INTERNAL_ERROR));
-                    return;
-                }
-                // 停止求解，下一 tick 只发送有界的已完成分支。
-                enqueue();
-            }
-        }
-        new PreviewTask().enqueue();
-    }
-
-    static CheckedRecipeBranches checkedBranchesForRoute(RouteReason reason, PureDemandTreeInspector.Result inspection) {
-        return reason == RouteReason.UNPROJECTED_DEPENDENCY || reason == RouteReason.PROVEN_NO_PURE_SUPPLY
-                ? inspection.checkedBranches() : CheckedRecipeBranches.EMPTY;
-    }
-
-    static CraftingResolver.TypedPreview startCompatiblePreview(
-            PlanningSnapshot snapshot, PlanRequestService requests, Executor server, IntSupplier tick,
-            Function<Set<Item>, Map<StackKey, Long>> readStock, List<ScaledIngredientSpec> roots, Level level,
-            ServerPlayer player, CraftStorageEndpoint endpoint, List<String> missing, boolean physical,
-            int timeout, ActiveRootRecipe activeRoot, Map<String, ItemStack> locks,
-            CheckedRecipeBranches checkedBranches) {
-        // 同一 tick 内共享精确物品的只读库存探针。账本中的中间产物没有对应的实物扣款。
-        var validate = new CraftingResolver.BranchStockValidator() {
-            int lastTick = Integer.MIN_VALUE;
-            final Map<StackKey, Long> checked = new HashMap<>();
-            final Set<Item> checkedItems = new HashSet<>();
-            final Map<StackKey, Long> corrections = new HashMap<>();
-
-            public boolean check(Set<StackKey> touched, CraftingResolver.StockCorrection correction) {
-                if (!requests.isCurrent(snapshot.playerId(), snapshot.requestGeneration())
-                        || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())) throw new StalePlanningResultException(snapshot);
-                int current = tick.getAsInt();
-                if (current != lastTick) {
-                    checked.clear();
-                    checkedItems.clear();
-                    lastTick = current;
-                }
-                Set<Item> needed = new HashSet<>();
-                for (StackKey key : touched) if (checkedItems.add(key.item())) needed.add(key.item());
-                if (!needed.isEmpty()) checked.putAll(readStock.apply(needed));
-                boolean unchanged = true;
-                for (StackKey key : touched) {
-                    long previous = corrections.getOrDefault(key, snapshot.availableItems().getOrDefault(key, 0L));
-                    long live = checked.getOrDefault(key, 0L);
-                    if (live == previous) continue;
-                    if (!correction.apply(key, previous, live)) throw new StalePlanningResultException(snapshot);
-                    corrections.put(key, live);
-                    unchanged = false;
-                }
-                return unchanged;
-            }
-        };
-        return CraftingResolver.startHybridPreview(roots, snapshot.availableItems(), level, player, endpoint,
-                missing, snapshot.forcedRecipes(), physical, timeout, activeRoot, locks, snapshot.preferences(),
-                requests.branchDispatcher(snapshot, server), validate, snapshot.extensionPlanning()
-                        ? snapshot.extensionStock() : RegisteredMaterialSources.StockSnapshot.EMPTY, checkedBranches);
     }
 
     static void tryBuildPlan(ServerPlayer player, ResourceLocation recipeId,
@@ -993,7 +769,7 @@ public final class CraftPlanningApplicationService {
                              Map<String, ItemStack> materialLocks,
                              @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
                              PlanningPreferences preferences,
-                              @Nullable CompletedTypedPreview completedTyped, boolean inferMode) {
+                              @Nullable CompletedPurePreview completedPure, boolean inferMode) {
         long planStartNanos = System.nanoTime();
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
@@ -1668,7 +1444,7 @@ public final class CraftPlanningApplicationService {
                     PureDemandTreeInspector.Status.COMPLETE, 0, null, false);
             demandTreeElapsed = 0L;
         } else if (planningSnapshot.mainThreadOnly()) {
-            // 上下文配方保留原有兼容路由。
+            // 无法冻结的上下文不能交给后台。
             demandTree = new PureDemandTreeInspector.Result(
                     PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED, 0,
                     null, false);
@@ -1729,53 +1505,20 @@ public final class CraftPlanningApplicationService {
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
-        boolean selectedPureResolver = routeDecision.action() == PlannerAction.USE_PURE_RESULT || timedOutMissingRoute;
-        boolean needsTypedResolver = routeDecision.action() == PlannerAction.RUN_TYPED;
-        if (needsTypedResolver && !typedStorageAllowed) {
-            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                    IntegrationDiagnostic.error(IntegrationDiagnosticCode.NETWORK_UNAVAILABLE));
-            return;
-        }
-        if (needsTypedResolver
-                && !CraftPlanningRuntime.typedPreviewRequests().isAdmitted(player.getUUID(), previewGeneration)) {
-            PlanningProgressServer.queued(player.getUUID(), previewGeneration,
-                    PlanningProgressSnapshot.Phase.SPECIAL_RECIPE);
-            PlanningSnapshot queuedSnapshot = planningSnapshot;
-            TypedPreviewAdmissionQueue queue = CraftPlanningRuntime.typedPreviewRequests();
-            TypedPreviewAdmissionQueue.OfferResult queued = queue.offer(
-                    new TypedPreviewAdmissionQueue.Request(
-                            player.getUUID(), previewGeneration, System.nanoTime(),
-                            () -> tryBuildPlan(player, recipeId, forcedRecipes, dim, pos,
-                                    repeatCount, baseItem, clickedOutput, requestId,
-                                    previewGeneration, precomputedPlan, queuedSnapshot, true,
-                                    true, sink, planStorageReference,
-                                    materialLocks, routedPlan, safePreferences, inferMode),
-                            () -> {
-                                PerformanceMonitor.recordTypedPreviewRejected(queue.size());
-                                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                                        IntegrationDiagnostic.error(
-                                                IntegrationDiagnosticCode.PLANNER_BUSY));
-                            }, failure -> {
-                                RSIntegrationMod.LOGGER.error(
-                                        "[RSI-plan] Deferred typed preview failed for {}",
-                                        recipeId, failure);
-                                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                                        IntegrationDiagnostic.error(
-                                                IntegrationDiagnosticCode.INTERNAL_ERROR));
-                            }));
-            if (queued == TypedPreviewAdmissionQueue.OfferResult.FULL) {
-                PerformanceMonitor.recordTypedPreviewRejected(queue.size());
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
-                return;
+        boolean selectedPureResolver = routeDecision.action() == PlannerAction.USE_PURE_RESULT
+                || timedOutMissingRoute || precomputedPlan != null && precomputedPlan.feasible();
+        if (!selectedPureResolver) {
+            var code = CraftFailureMessages.frozenRouteDiagnostic(routeDecision.reason(), demandTree, precomputedPlan);
+            var diagnostic = IntegrationDiagnostic.error(code);
+            if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE
+                    || code == IntegrationDiagnosticCode.PLANNING_TIMEOUT || code == IntegrationDiagnosticCode.COMPLEXITY_LIMIT) {
+                sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,
+                        baseItem, clickedOutput, planStorageReference, PlanGraphProjection.pendingRoots(recipeSpecs),
+                        available, diagnostic));
+            } else {
+                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, diagnostic);
             }
-            PerformanceMonitor.recordTypedPreviewQueued(
-                    queued == TypedPreviewAdmissionQueue.OfferResult.REPLACED, queue.size());
             return;
-        }
-        if (needsTypedResolver) {
-            PlanningProgressServer.running(player.getUUID(), previewGeneration,
-                    PlanningProgressSnapshot.Phase.SPECIAL_RECIPE);
         }
 
         List<String> missing = new ArrayList<>();
@@ -1794,7 +1537,6 @@ public final class CraftPlanningApplicationService {
         List<ResourceLocation> stepIds;
         boolean usedPurePlan = false;
 
-        boolean selectedTypedResolver = false;
         boolean selectedDirectTerminalResolver = false;
         if (directTerminalPlan) {
             resolutionSteps = List.of();
@@ -1829,57 +1571,10 @@ public final class CraftPlanningApplicationService {
             resolutionSteps = PurePlanAdapter.toResolutionSteps(precomputedPlan,
                     planningSnapshot.recipeGraph());
             usedPurePlan = true;
-        } else {
-            selectedTypedResolver = true;
-            if (completedTyped == null) {
-                PlanningSnapshot typedSnapshot = planningSnapshot;
-                var level = player.serverLevel();
-                var bindingFingerprint = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
-                var activeRoot = new ActiveRootRecipe(recipeId, targetOutput,
-                        cuttingBoard ? repeatCount : 0);
-                List<TypedRootKey> rootKeys = typedRootKeys(recursiveRecipeSpecs);
-                CheckedRecipeBranches checkedBranches = matchesRoutedSnapshot && !extensionPlanning
-                        ? checkedBranchesForRoute(routeDecision.reason(), demandTree) : CheckedRecipeBranches.EMPTY;
-                var job = startCompatiblePreview(typedSnapshot, CraftPlanningRuntime.planRequests(),
-                        player.getServer()::execute, player.getServer()::getTickCount,
-                        types -> MaterialSources.listAvailableForTypes(player, planningEndpoint, types,
-                                typedSnapshot.preferences().materialSources()),
-                        recursiveRecipeSpecs, level, player, planningEndpoint, missing,
-                        CraftExecutionPolicy.usesPhysicalMachineInputSlots(recipe),
-                        RSIntegrationConfig.CRAFTING_TYPED_PREVIEW_TIMEOUT_MS.get(), activeRoot, materialLocks,
-                        checkedBranches);
-                scheduleTypedPreview(player, recipeId, previewGeneration, typedSnapshot, sink, job,
-                        () -> player.serverLevel() == level && Objects.equals(bindingFingerprint,
-                                PlanningStateValidator.bindingFingerprint(player, planDimKey, pos)),
-                        preview -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
-                                baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, typedSnapshot,
-                                true, true, sink, planStorageReference, materialLocks, routedPlan, safePreferences,
-                                preview, inferMode),
-                        diagnostic -> sink.incomplete(PlanResponse.incomplete(recipeId, activeRoot.output(),
-                                repeatCount, dim, pos, baseItem, clickedOutput, planStorageReference,
-                                projectLegacyDraft(job.draftSnapshot()), available, diagnostic)),
-                        missing, activeRoot.output(), rootKeys);
-                return;
-            }
-            if (!ItemStack.matches(completedTyped.output(), targetOutput)
-                    || !completedTyped.roots().equals(typedRootKeys(recursiveRecipeSpecs))) {
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
-                return;
-            }
-            planGraph = completedTyped.graph();
-            missing.addAll(completedTyped.missing());
-            resolutionSteps = ExecutionEquivalence.projectFlatSteps(planGraph);
-            if (planningEndpoint == null
-                    && resolutionSteps.stream().anyMatch(step -> step.modType() != ModType.GENERIC)) {
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.NETWORK_UNAVAILABLE));
-                return;
-            }
         }
         if (usedPurePlan && precomputedPlan.feasible()) {
-            if (completedTyped != null && (!ItemStack.matches(completedTyped.output(), planTargetOutput)
-                    || !completedTyped.roots().equals(typedRootKeys(recursiveRecipeSpecs)))) {
+            if (completedPure != null && (!ItemStack.matches(completedPure.output(), planTargetOutput)
+                    || !completedPure.roots().equals(typedRootKeys(recursiveRecipeSpecs)))) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.STALE_PLAN));
                 return;
@@ -1887,7 +1582,7 @@ public final class CraftPlanningApplicationService {
             try {
                 terminalEmbedded = PurePlanGraphAdapter.targetsOutput(precomputedPlan,
                         planningSnapshot.recipeGraph().recipesById().get(recipeId));
-                planGraph = completedTyped != null ? completedTyped.graph() : terminalEmbedded
+                planGraph = completedPure != null ? completedPure.graph() : terminalEmbedded
                         ? PurePlanGraphAdapter.toOutputGraph(precomputedPlan, available)
                         : PurePlanGraphAdapter.toInputGraph(precomputedPlan, planningSnapshot.searchAvailability(), recursiveRecipeSpecs);
                 cacheInputGraph = planGraph;
@@ -1898,7 +1593,7 @@ public final class CraftPlanningApplicationService {
                 var machine = planningSnapshot.frozenTerminal();
                 if (machine != null) {
                     terminalEmbedded = true;
-                    if (completedTyped == null) planGraph = CraftTerminalSteps.composeFrozenMachine(machine, planGraph,
+                    if (completedPure == null) planGraph = CraftTerminalSteps.composeFrozenMachine(machine, planGraph,
                             CraftTerminalSteps.selectedTerminalStep(recipeId, recipeModType, inferMode, repeatCount, terminalMode, planTargetOutput),
                             planTargetOutput, player.serverLevel(), recipe);
                     cacheInputGraph = planGraph;
@@ -1912,7 +1607,7 @@ public final class CraftPlanningApplicationService {
                                 recipe.getClass().getSimpleName()));
                 return;
             }
-            if (completedTyped == null && previewGeneration > 0L
+            if (completedPure == null && previewGeneration > 0L
                     && planGraph.nodes().size() > IMMEDIATE_BINDING_SCAN_RECIPES) {
                 var graph = planGraph;
                 var level = player.serverLevel();
@@ -1926,27 +1621,14 @@ public final class CraftPlanningApplicationService {
                         () -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
                                 baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, currentSnapshot,
                                 true, reuseValidatedSnapshot, sink, planStorageReference, materialLocks, routedPlan,
-                                safePreferences, new CompletedTypedPreview(graph, List.of(), planTargetOutput,
+                                safePreferences, new CompletedPurePreview(graph, planTargetOutput,
                                         roots, work.result(), null), inferMode), sink);
                 return;
             }
             resolutionSteps = ExecutionEquivalence.projectFlatSteps(planGraph);
         }
-        boolean usedTypedResolver = selectedTypedResolver
-                && resolutionSteps != null && !resolutionSteps.isEmpty();
-
-        RSIntegrationMod.debug("[RSI-OR] tryBuildPlan recipe={} typedResolver={} steps={} alts={}",
-                recipeId, usedTypedResolver,
-                resolutionSteps != null ? resolutionSteps.size() : -1,
-                resolutionSteps != null ? resolutionSteps.stream()
-                        .filter(rs -> !rs.alternativeIds().isEmpty()).count() : -1);
-        if (hasSelectedCraftingPlanner(
-                selectedPureResolver, selectedDirectTerminalResolver, selectedTypedResolver)) {
-            stepIds = resolutionSteps == null ? List.of() : resolutionSteps.stream()
-                    .map(ResolutionStep::recipeId).collect(Collectors.toList());
-        } else {
-            throw new IllegalStateException("No crafting planner selected for " + recipeId);
-        }
+        stepIds = resolutionSteps == null ? List.of() : resolutionSteps.stream()
+                .map(ResolutionStep::recipeId).toList();
 
         Map<ResourceLocation, Integer> diagStepCounts = new LinkedHashMap<>();
         for (ResourceLocation id : stepIds) diagStepCounts.merge(id, 1, Integer::sum);
@@ -2403,14 +2085,14 @@ public final class CraftPlanningApplicationService {
                 recipeModTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
 
         CraftPlanGraph displayGraph = planGraph != null ? planGraph : cacheInputGraph;
-        boolean reuseTypedEstimates = completedTyped != null && displayGraph == completedTyped.graph();
+        boolean reuseTypedEstimates = completedPure != null && displayGraph == completedPure.graph();
         var parallelEstimates = new ParallelPlanEstimator.Request(player, itemAvailable);
         Map<Integer, PlanStep> nodeTemplates = new HashMap<>();
         for (var entry : templateIndices.entrySet()) nodeTemplates.put(entry.getKey(), steps.get(entry.getValue()));
         PlanGraphView planGraphView = displayGraph != null
-                ? (reuseTypedEstimates && completedTyped.view() != null ? completedTyped.view()
+                ? (reuseTypedEstimates && completedPure.view() != null ? completedPure.view()
                         : PlanGraphProjection.from(displayGraph, reuseTypedEstimates
-                        ? completedTyped.parallelPlans() : parallelEstimates.estimate(displayGraph)))
+                        ? completedPure.parallelPlans() : parallelEstimates.estimate(displayGraph)))
                         .withNodePresentations(nodeTemplates)
                 : null;
         if (planGraphView != null) {
@@ -2519,8 +2201,8 @@ public final class CraftPlanningApplicationService {
 
         if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
             long shortageCount = materials.values().stream().filter(a -> a.missingCount() > 0).count();
-            RSIntegrationMod.debug("[RSI-Generic] Plan for {}: {} steps, feasible={}, resolver={}, missing={}, shortages={}",
-                    recipeId, steps.size(), feasible, usedTypedResolver ? "typed" : "pure",
+            RSIntegrationMod.debug("[RSI-Generic] 纯图计划 recipe={} steps={} feasible={} missing={} shortages={}",
+                    recipeId, steps.size(), feasible,
                     missing.size(), shortageCount);
         }
         List<String> dedupedMissing = missing.stream().distinct().toList();

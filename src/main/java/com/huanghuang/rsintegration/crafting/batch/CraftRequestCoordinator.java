@@ -194,7 +194,7 @@ public final class CraftRequestCoordinator {
                     request.repeatCount, request.inferMode, request.baseItem, request.targetOutput,
                     request.outputDestination, request.machineSelectionMode,
                     request.storageReference, request.materialLocks,
-                    false, preparationRequest, request.planningPreferences, request.confirmedPreviewRequestId,
+                    preparationRequest, request.planningPreferences, request.confirmedPreviewRequestId,
                     request.confirmedPreviewRequestId > 0L && request.requestId > 0L
                             ? () -> refreshConfirmedQuote(player, request) : null);
         } catch (CraftingPlanningTimeoutException timeout) {

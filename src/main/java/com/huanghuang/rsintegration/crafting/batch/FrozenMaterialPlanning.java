@@ -116,7 +116,7 @@ final class FrozenMaterialPlanning {
                 scoped.frozenVariants().stream().filter(node -> !node.recipeId().equals(excludedTerminal)).toList());
         var stock = ImmutableRecipeGraphProjector.projectAvailability(available);
         var overrides = preferredOverrides(graph, forced);
-        var plan = resolve(usable, stock, searchable, overrides, preferences, sources, budget);
+        var plan = resolve(usable, stock, searchable, overrides, preferences, sources, budget, true);
         long[] quantities = new long[specs.size()];
         PureRecipePlanner.Result accepted = null;
         if (plan.feasible()) {
@@ -133,7 +133,7 @@ final class FrozenMaterialPlanning {
                     long distance = high - low;
                     long trial = low + distance / 2 + distance % 2;
                     selected.add(demand.withCount(trial));
-                    var tested = resolve(usable, stock, selected, overrides, preferences, sources, budget);
+                    var tested = resolve(usable, stock, selected, overrides, preferences, sources, budget, false);
                     selected.remove(selected.size() - 1);
                     if (tested.feasible()) {
                         accepted = tested;
@@ -294,11 +294,11 @@ final class FrozenMaterialPlanning {
 
     private static PureRecipePlanner.Result resolve(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
             List<IngredientRef> roots, Map<ResourceLocation, ResourceLocation> forced,
-            PlanningPreferences preferences, StockSnapshot sources, Budget budget) {
+            PlanningPreferences preferences, StockSnapshot sources, Budget budget, boolean preview) {
         budget.check();
         if (budget.states <= 0) throw new CraftingPlanningLimitException("材料规划搜索超限");
         var result = PureRecipePlanner.resolveWithSourceStock(graph, stock, roots, budget.maxSteps,
-                budget.states, budget.config.maxMemoizedFailures(), budget.deadline, Set.of(), forced, preferences, true, sources);
+                budget.states, budget.config.maxMemoizedFailures(), budget.deadline, Set.of(), forced, preferences, preview, sources);
         budget.states -= Math.max(1, result.expandedStates());
         if (result.status() == PureRecipePlanner.Status.TIME_LIMIT) throw new CraftingPlanningTimeoutException();
         if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN)

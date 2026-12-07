@@ -81,9 +81,7 @@ class CraftingLayerBoundaryGuardTest {
     private static final Set<String> LEGACY_RESOLVER_CALLERS = Set.of(
             "crafting/HybridBranchPlanning.java",
             "crafting/StepExecutor.java",
-            "crafting/batch/ConsumerCraftingRuntime.java",
-            "crafting/batch/CraftExecutionRequestService.java",
-            "crafting/batch/CraftPlanningApplicationService.java");
+            "crafting/batch/ConsumerCraftingRuntime.java");
 
     // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；U1–U5 每消一条就删除一条。
     private static final String LEGACY_MOD_LINKS = """
@@ -132,7 +130,7 @@ class CraftingLayerBoundaryGuardTest {
             ironsspellbooks.IronSpellBooksRecipeCatalog
             > batch/CraftExecutionRequestService.java
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
-            crockpot.CrockPotRecipeHandler farmersdelight.FarmersDelightRecipeHandler
+            crockpot.CrockPotRecipeHandler
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate
             goety.GoetyRecipeHandler historystages.HistoryStagesCompat
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler

@@ -29,6 +29,15 @@ import net.minecraft.world.level.Level;
 import java.util.HashMap;
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Function;
+import java.util.Set;
+import java.util.HashSet;
+import net.minecraft.world.item.Item;
+import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
+import com.huanghuang.rsintegration.crafting.planning.CheckedRecipeBranches;
+import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,14 +71,60 @@ public final class PackReplayConfirmation {
         if (route.action() != CraftPlanDecisionRules.PlannerAction.RUN_TYPED) {
             throw new IllegalStateException("创造之心未触发兼容路由：" + route);
         }
-        System.out.printf("production_route recipe=%s action=%s reason=%s pure=%s coverage=%s witness=%s%n",
+        System.out.printf("legacy_baseline_route recipe=%s action=%s reason=%s pure=%s coverage=%s witness=%s%n",
                 snapshot.recipeId(), route.action(), route.reason(),
                 evidence.pure() == null ? "SKIPPED" : evidence.pure().status(), evidence.coverage().status(),
                 evidence.coverage().noSupply());
-        var branches = CraftPlanningApplicationService.checkedBranchesForRoute(route.reason(), evidence.inspection());
-        return CraftPlanningApplicationService.startCompatiblePreview(snapshot, requests, server, tick,
+        var branches = route.reason() == CraftPlanDecisionRules.RouteReason.UNPROJECTED_DEPENDENCY
+                || route.reason() == CraftPlanDecisionRules.RouteReason.PROVEN_NO_PURE_SUPPLY
+                ? evidence.inspection().checkedBranches() : CheckedRecipeBranches.EMPTY;
+        return startLegacyBaseline(snapshot, requests, server, tick,
                 types -> snapshot.availableItems(), roots, level, player, null, missing, true, timeout, root, Map.of(),
                 branches.mapOutputs(outputAlias));
+    }
+
+    /** 旧版本差分对照，生产服务不调用此路径。 */
+    private static CraftingResolver.TypedPreview startLegacyBaseline(
+            PlanningSnapshot snapshot, PlanRequestService requests, Executor server, IntSupplier tick,
+            Function<Set<Item>, Map<StackKey, Long>> readStock, List<ScaledIngredientSpec> roots, Level level,
+            ServerPlayer player, CraftStorageEndpoint endpoint, List<String> missing, boolean physical,
+            int timeout, ActiveRootRecipe activeRoot, Map<String, ItemStack> locks,
+            CheckedRecipeBranches checkedBranches) {
+        // 同一 tick 内共享精确物品的只读库存探针。账本中的中间产物没有对应的实物扣款。
+        var validate = new CraftingResolver.BranchStockValidator() {
+            int lastTick = Integer.MIN_VALUE;
+            final Map<StackKey, Long> checked = new HashMap<>();
+            final Set<Item> checkedItems = new HashSet<>();
+            final Map<StackKey, Long> corrections = new HashMap<>();
+
+            public boolean check(Set<StackKey> touched, CraftingResolver.StockCorrection correction) {
+                if (!requests.isCurrent(snapshot.playerId(), snapshot.requestGeneration())
+                        || !CraftPlanningRevision.isCurrent(snapshot.recipeRevision())) throw new StalePlanningResultException(snapshot);
+                int current = tick.getAsInt();
+                if (current != lastTick) {
+                    checked.clear();
+                    checkedItems.clear();
+                    lastTick = current;
+                }
+                Set<Item> needed = new HashSet<>();
+                for (StackKey key : touched) if (checkedItems.add(key.item())) needed.add(key.item());
+                if (!needed.isEmpty()) checked.putAll(readStock.apply(needed));
+                boolean unchanged = true;
+                for (StackKey key : touched) {
+                    long previous = corrections.getOrDefault(key, snapshot.availableItems().getOrDefault(key, 0L));
+                    long live = checked.getOrDefault(key, 0L);
+                    if (live == previous) continue;
+                    if (!correction.apply(key, previous, live)) throw new StalePlanningResultException(snapshot);
+                    corrections.put(key, live);
+                    unchanged = false;
+                }
+                return unchanged;
+            }
+        };
+        return CraftingResolver.startHybridPreview(roots, snapshot.availableItems(), level, player, endpoint,
+                missing, snapshot.forcedRecipes(), physical, timeout, activeRoot, locks, snapshot.preferences(),
+                requests.branchDispatcher(snapshot, server), validate, snapshot.extensionPlanning()
+                        ? snapshot.extensionStock() : RegisteredMaterialSources.StockSnapshot.EMPTY, checkedBranches);
     }
 
     public static void verify(RecipeManager recipes, PlanResponse plan, PlanResponse displayed, long requestId,
