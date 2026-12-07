@@ -618,7 +618,11 @@ check.dependsOn tasks.named('apismokeClasses')
 
 apply from: 'gradle/compatibility-test-fixtures.gradle'
 
+// 守卫读取源码，源码变动时需重新执行（即使编译产物未变化）。
+def craftingGuardSources = fileTree('src/main/java') { include '**/*.java' }
+
 test {
+    inputs.files(craftingGuardSources).withPathSensitivity(PathSensitivity.RELATIVE)
     useJUnitPlatform()
     if (providers.gradleProperty('sophisticatedCoreCompatibilityJar').isPresent()) {
         systemProperty 'rsintegration.sophisticatedcore.compatibilityJar',
@@ -637,6 +641,7 @@ test {
 }
 
 tasks.register('fastTest', Test) {
+    inputs.files(craftingGuardSources).withPathSensitivity(PathSensitivity.RELATIVE)
     group = 'verification'
     description = '运行规划、执行、存储和协议的核心回归用例。'
     testClassesDirs = sourceSets.test.output.classesDirs
@@ -651,6 +656,7 @@ tasks.register('fastTest', Test) {
                 'crafting.graph.CraftPlanGraphCompactorTest',
                 'crafting.batch.CraftPlanOutcomeResolverTest',
                 'crafting.plan.client.PlanInventoryClientStateTest',
+                'crafting.CraftingLayerBoundaryGuardTest',
                 // 执行产物、调度、扣料与退款
                 'crafting.AsyncCraftChainProductionTest',
                 'crafting.loadbalancer.ParallelCraftGroupSchedulingTest',
