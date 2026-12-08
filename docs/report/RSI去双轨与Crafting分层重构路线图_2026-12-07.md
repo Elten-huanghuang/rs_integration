@@ -882,3 +882,44 @@ flowchart TD
 用终局回放驱动加载 `10ba5c24` 的编译产物，在相同快照、模式和预算下复跑两个目标场景：磁盘仍为 `TIME_LIMIT`，部分图仍为 23 步、220 次操作及同一组 8 个缺口示例；固定补料仍为 `SEARCH_LIMIT`、65,537 个状态及 25,104 次回溯。这两个停止现象在清场前可复现。单次运行耗时有波动，这不是性能签收。对照日志为 `build/stage4-heart-before-saved_disks.log`、`build/stage4-heart-before-fixed_restock.log`。
 
 **实机复验清单**：在另机的当前「创造之心」存档复验足量库存下完整预览、确认、执行和耗时；真实客户端联机验证计划、进度及监控收包；由玩家在发布专服运行旧消费者命令，记录检查、提交、过期、取消及诊断；回放 WR 真机单级投料、连续升级和退款、Biomancy 确认后换机或占槽、备用燃料、D8 独立副产物实际交付、Apoth 完成回调和第三方锻造实际扣料；在固定整合包回放铁魔法、铜锅及混合磨损工具等此前人工项。
+
+## 第五阶段：纯图漏斗盲区根治（2026-12-08）
+
+旧轨删除后，搜索索引和纯图之间的差异暴露出来：记录可在浏览器找到，不代表它具有可以交给后台求解的输入及产物合同。此前目标未入图会被当成“不支持”，某些其他未入图配方还会连带拒绝一条已有解或已有确定缺料的计划。
+
+覆盖缺口和零供给探针现在只用于诊断，共用正式求解的剩余预算。预览和确认共用终端准入：已有冻结根、动态目标、绑定槽位和具名终端优先；其余已认领但未入图的目标，只有能确认执行器、材料与产物时才在当前请求冻结终端。前置材料仍由唯一纯图规划器处理。无法证明输出标签时只声明物品身份；未冻结的脚本、无法枚举且不能从当前库存验证的输入、无法验证的产物和没有执行器的配方不进入后台或实际执行。未新增公共 API、包编号或编解码字段。
+
+计划页原有切换配方、选材料变体保留。独立选择仅用于同一配方不能预先确定成品的情况：例如纹饰锻造指定底材及纹饰结果，禁忌魔法指定待修改的底材。RSI 从配方数据渲染选项，轮播不等于选择；服务端按实际配方重验。捕蟹笼仍只远程打开，不参加递归。
+
+| 漏网点 | 根因、文件及修复 | 验收证据 | 剩余风险 |
+| --- | --- | --- | --- |
+| 1 · WR 配方族 | `WRRecipeHandler` 放行固定结晶注入；固定结晶器与迭代器允许作依赖。附魔迭代按等级冻结；香炉无执行器，结晶仪式只供迭代器引用。 | `WRRecipeProjectionTest`：固定、动态及逐级材料。 | 香炉没有自动执行路径；自定义结晶族需要实机验证。 |
+| 2 · WR 炼金药剂 | `WRAlchemyAccess` 从原生配方的输入与输出药剂对象读取身份；`potionIngredient` 用严格 NBT 比较，执行用原生瓶子和声明的产物药剂，不把轮播标签当成权威。 | 审读本地配方 API 及炼金委托；`WRAlchemyRecipeHandlerTest` 现有材料、双产物与流体 NBT 回归通过。 | 尚缺真实 II 级药剂点选、扣料、收货的联合回归。 |
+| 3 · Goety | `GoetyRecipeHandler` 声明转移能力、附魔和耐久的产物为运行时身份；替代仪式按尝试结算，清掉空白聚晶占位产物，由执行收取实际激活物。 | `GoetyRecipeHandlerTest`：手动仪式策略、三档附魔备料与替代仪式无占位保证。 | 真实祭坛交付及退单待实机。 |
+| 4 · 女仆、附魔冷却器、学徒法典 | 各处理器通过结构化合同声明运行时标签。不能证明整份标签来自某个固定槽时保留未知身份。 | `RecipeConsolidatedTest` 与 `PureSupplyRoutedPlanningTest`：只按物品取料可行，严格标签需求不能误匹配。 | 各机器真实产物的标签来源仍需按版本复验。 |
+| 5 · Embers/Aetherworks | 三个接口型处理器按接口读取，保留背景规划守卫，并要求输入、产物可提取；印模允许原生子类，按真实标签解析结果入图。 | 印模子类、空标签、沸腾与混合接口、金属成型接口的正反例。 | 接口若用固定展示物隐藏动态产物，仍需对应实现声明；空结果不会被索引。 |
+| 6 · Biomancy、Aetherworks 概率终端 | 保持 `ATTEMPTS`：按操作次数而非必达产量记账，多结果铁砧没有必出成品，允许空产物。 | `CraftTerminalStepsTest`、`GenericCraftPacketTest` 覆盖定额尝试、空输出与终端结算；铁砧用真实处理器。 | Biomancy 的原生随机结果和真实设备回收入库尚缺专门实机覆盖。 |
+| 7 · 纹饰锻造 | RSI 渲染选项；`SmithingRecipeHandler` 按底材和成品重建严格输入，`VanillaMachineBatchDelegate` 用实际材料组装并拒绝与选择不匹配的结果。 | 两个 GameTest：变体穿过现有包校验；错误底材拒绝、正确底材在锻造执行器交付。 | JEI、EMI 的渲染和人工点选未在玩家客户端操作。 |
+| 8 · 鸟笼蛋与天气 | `SIDE_EFFECT` 空产物可作为指定目标，鸟笼蛋及天气不能充当递归供料。 | `CraftTerminalStepsTest` 用鸟笼和天气处理器验证准入及无保证端口的执行图。 | 世界中的掉落或天气变化需要装模组现场复验。 |
+| 9 · 不可枚举原料 | `ImmutableRecipeGraphProjector` 遇到无法投影的端口，报告配方 ID、槽号、谓词类及计数；请求可以冻结当前库存中可验证的变体。 | `ImmutableRecipeGraphProjectorTest` 谓词和冻结例，`CraftTerminalStepsTest` 准入矩阵。 | 没有可验证实例时报告具体槽位，不能猜材料或给出保证产物。 |
+
+| T3-B 补充项 | 修复与证据 | 剩余风险 |
+| --- | --- | --- |
+| 1 · 灵魂锅认领缓存 | `BossesDelightRecipeHandler` 不缓存实例判定，执行与取材料共用 `SoulCookingPotBatchDelegate.isSupportedRecipe`；一并禁用 MythicBotany 的实例序列化器缓存。处理器 AST 检查覆盖当前可选源码。 | 静态扫描覆盖直接访问和同类辅助调用，不保证识别任意跨类间接调用。 |
+| 2 · 模组工作台耗损 | `ImmutableRecipeGraphProjector` 用 `CraftingInputTransitions` 保留耐久、替换及容器归还。保留 Malum 的复制槽与聚焦工具回归。 | 未建模的脚本余物继续不保证递归。 |
+| 3 · 虚拟目录 | 市集、神化切宝石、远境和有明确成品的禁忌仪式接入 `VirtualRecipeCatalogs.Capture.addDeterministicEntry`；市集可实算为下游依赖，由 `RecipeIndexBuildSessionTest` 验证。 | 其余三个目录仍需各自完整模组环境确认从原生数据到下游依赖；原地修改仪式只靠实际执行确定产物。 |
+| 4 · 副产物 | `RecipeIndex` 只为已承诺的副产物建立反查；确定副产物进入纯图的保证输出，不确定的继续展示。通用测试覆盖保证副产物作下游输入。 | YHK、精灵交易、WR 炼金副产物的原生收货与下游交付仍待实机。 |
+| 5 · 坏配方隔离 | `RecipeIndex.BuildSession` 一条一条采集，计算完才写入；异常记录 ID 与累计数。用坏条目后仍能发布下一条的测试覆盖。 | 隔离目标是单配方，不延伸到第三方数据包加载前的反序列化。 |
+| 6 · 铜锅同 ID | 图在索引、绑定和冻结时保留机器及产物区别；同 ID 上下文端口不会串线。`RecipeIndexBuildSessionTest` 验证铜锅产物、容器和机器。 | 整合包对锅输出或槽位的自定义仍需按配方复验。 |
+| 7 · 中间机器开关 | `CraftPureExecutionPlanner` 预览仍采集动态依赖，`CraftExecutionPolicy` 在预览/确认禁止启动关掉的机器前置链。 | 真实联机条件下切换开关与库存时序待复验。 |
+| 8 · 铁魔法卷轴回收 | `IronSpellBooksRecipeHandler` 用 `ACTUAL_OUTPUT`；`IronSpellBooksRecipeTest` 验证缺精确卷轴先求出制作节点，回收液体按实际产量。 | 原生机器回收概率和真实库存结算有待复验。 |
+| 9 · 禁忌魔法锻造 | `FaRecipeHandler` 不把展示原件索引为成品；接入底材选择并经原生组装校验，确认后打开锻造台手工取出。 | 不保证手工锻造自动交付；需要绑定锻造台。 |
+| 10 · 统一点击捕获 | JEI、EMI、农家与风情的原生配方书入口调用同一 `RecipeTargetPicker`，由动态目标注册判断；酿造不在 JEI 私自创建服务端未知 ID，禁忌仪式探测可重试。 | 不扩建原版工作台没有的入口；客户端的鼠标交互需玩家复验。 |
+| 11 · NBT 来源槽 | `RecipeOutputNbtSpecializer` 不再按机器名猜槽位，使用处理器冻结的复制端口；`UnbreakableSmithingChainTest` 对照保有标签、耐久和精确需求。 | 没有证明来源槽的配方不会获得精确标签保证。 |
+
+- 定向验证：T0 快测 273、定向 111；T1 定向 121；请求冻结快照 100、模组处理器快照 84、目录快照 61、末次契约与终端定向 34。分别见 `build/stage5-{t0-verified,t1-targeted,request-isolated,handlers-isolated,directory-isolated,contract-final}.log`。初始工作区的状态及差异快照保存在 `build/stage5-worktree-baseline.{txt,patch}`，第一次失败及隔离基线复跑均有日志。
+- `fastTest check compileBenchmarkJava --offline --console=plain` 通过：快测 273；全量登记 4,291 项（4,284 通过、7 跳过）；包括 `compileApismokeJava`、基准编译及旧符号守卫。三块架构基线、公共 API 和网络包无差异；中英文键一致，既有值未改。见 `build/stage5-fast-check.log`。
+- GameTest 17/17，见 `build/stage5-gametest.log`；`jarJar verifyReleaseJar --offline` 通过，见 `build/stage5-release.log`。两套物理专服读取同一个发布包，SHA-256 为 `3f0d3cb8be19a5aed7ac41f0589f3c6b45110a719f2730494112703d86a731df`。
+- Forge 47.4.13：单 RSI 的 `Done` 为 1.731 秒，目录 794 / 1,434 / 1,407（物品 / 条目 / 纯配方）；RSI + Refined Storage 1.12.4 的 `Done` 为 1.758 秒，目录 1,106 / 1,819 / 1,790，确认 RS 后端注册。两套都正常执行 `stop` 并以 0 退出，见 `build/stage5-physical-rsi.log` 和 `build/stage5-physical-rsi-rs.log`。
+
+本机未操作玩家客户端。「创造之心」按约定留给另一台电脑；最小物理专服只验证装载、目录和停服，不能代替表内列出的原生机器验证。
