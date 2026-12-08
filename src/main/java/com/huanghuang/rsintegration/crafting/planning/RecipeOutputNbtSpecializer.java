@@ -56,8 +56,7 @@ public final class RecipeOutputNbtSpecializer {
     }
 
     static int stateInput(RecipeNode recipe) {
-        if (recipe.outputNbtCopy() != null) return recipe.outputNbtCopy().port();
-        return "smithing".equals(recipe.modTypeId()) && recipe.inputs().size() == 3 ? 1 : -1;
+        return recipe.outputNbtCopy() == null ? -1 : recipe.outputNbtCopy().port();
     }
 
     static boolean canBind(RecipeNode recipe, NbtMatchMode mode) {

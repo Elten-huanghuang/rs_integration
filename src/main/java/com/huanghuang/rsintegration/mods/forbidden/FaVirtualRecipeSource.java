@@ -25,7 +25,6 @@ import java.util.ArrayList;
 final class FaVirtualRecipeSource {
     private FaVirtualRecipeSource() {}
 
-    private static volatile boolean faClassesProbed;
     private static volatile boolean faAvailable;
     private static volatile ResourceKey<?> faRitualKey;
     private static volatile Class<?> faCreateItemResultClass;
@@ -33,9 +32,8 @@ final class FaVirtualRecipeSource {
     private static volatile Method faSetTierOnStack;
     private static volatile Item faForgeBlockItem;
 
-    private static void probeFaClasses() {
-        if (faClassesProbed) return;
-        faClassesProbed = true;
+    private static synchronized void probeFaClasses() {
+        if (faAvailable) return;
         try {
             Class<?> faRegistries = Class.forName(
                     "com.stal111.forbidden_arcanus.core.registry.FARegistries");
@@ -118,7 +116,8 @@ final class FaVirtualRecipeSource {
             Object result = getResult != null ? getResult.invoke(ritual) : null;
 
             ItemStack output = ItemStack.EMPTY;
-            if (result != null && faCreateItemResultClass.isInstance(result)) {
+            boolean createsItem = result != null && faCreateItemResultClass.isInstance(result);
+            if (createsItem) {
                 Method getStack = Reflect.findMethod(result.getClass(),
                         "getResult", new Class<?>[0]);
                 if (getStack != null) {
@@ -146,6 +145,7 @@ final class FaVirtualRecipeSource {
             }
 
             // 原地修改物品的仪式可能没有显式产物，取主材料的首个匹配物品兜底。
+            boolean fixedOutput = createsItem && !output.isEmpty();
             if (output.isEmpty()) {
                 output = fallbackOutput(ritual, id);
             }
@@ -154,8 +154,11 @@ final class FaVirtualRecipeSource {
             FaRitualWrapper wrapper = new FaRitualWrapper(id, ritual, output);
             Entry entryObj = new Entry(wrapper, ModType.byId(ModIds.FORBIDDEN_ARCANUS),
                     new ResourceLocation(ModIds.FORBIDDEN_ARCANUS, "hephaestus_forge"));
-            capture.entries().computeIfAbsent(output.getItem(),
-                    k -> new ArrayList<>()).add(entryObj);
+            if (fixedOutput) {
+                capture.addDeterministicEntry(entryObj, output);
+            } else {
+                capture.entries().computeIfAbsent(output.getItem(), k -> new ArrayList<>()).add(entryObj);
+            }
         } catch (Exception failure) {
             RSIntegrationMod.LOGGER.debug("[RecipeIndex] 无法索引禁忌仪式 {}", id, failure);
         }

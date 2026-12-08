@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.mods.apotheosis;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
-import java.util.ArrayList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.mods.apotheosis.client.ApotheosisLibraryClientEvents;
@@ -185,9 +184,9 @@ public final class ApotheosisRSModule implements IModIntegration {
                 VirtualRecipeCatalogs.entries(() -> ApotheosisGemCuttingCatalog.allRecipes().iterator(), recipe -> {
                     if (!capture.seen().add(recipe.getId())) return;
                     ItemStack output = recipe.getResultItem(capture.level().registryAccess());
-                    capture.entries().computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(
+                    capture.addDeterministicEntry(
                             new Entry(recipe, ModType.byId("apotheosis_gem_cutting"),
-                                    ResourceLocation.fromNamespaceAndPath("apotheosis", "gem_cutting"), true));
+                                    ResourceLocation.fromNamespaceAndPath("apotheosis", "gem_cutting"), true), output);
                 }));
         MinecraftForge.EVENT_BUS.register(ApothSpawnerInteractionHandler.class);
     }

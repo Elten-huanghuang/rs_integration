@@ -1,12 +1,14 @@
 package com.huanghuang.rsintegration.recipe.catalog;
 
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
@@ -41,7 +43,14 @@ public final class VirtualRecipeCatalogs {
 
     public record Capture(Level level, Map<Item, List<Entry>> knownIndex,
                           Map<Item, List<Entry>> entries, Set<ResourceLocation> seen,
-                          Map<MaterialRef, List<RecipeNode>> projected, BooleanSupplier current) {}
+                          Map<MaterialRef, List<RecipeNode>> projected, BooleanSupplier current) {
+        public void addDeterministicEntry(Entry entry, ItemStack output) {
+            if (output.isEmpty()) return;
+            RecipeNode node = RecipeIndex.projectCatalogRecipe(entry, output);
+            entries.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(entry);
+            if (node != null) projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+        }
+    }
 
     @FunctionalInterface
     public interface Start {

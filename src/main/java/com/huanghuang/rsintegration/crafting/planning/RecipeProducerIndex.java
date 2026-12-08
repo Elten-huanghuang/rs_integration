@@ -55,7 +55,7 @@ final class RecipeProducerIndex {
             for (RecipeNode node : entry.getValue()) {
                 byItem.computeIfAbsent(node.output().itemId(), ignored -> new ArrayList<>()).add(node);
                 if (node.inputs().isEmpty()) inputFree.add(node);
-                if ("smithing".equals(node.modTypeId())) uncertainOutputs = true;
+                if (node.outputNbtCopy() != null) uncertainOutputs = true;
                 for (int port = 0; port < node.inputs().size(); port++) {
                     Set<ResourceLocation> items = new LinkedHashSet<>();
                     for (MaterialRef alternative : node.inputs().get(port).alternatives()) {

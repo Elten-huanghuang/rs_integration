@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
@@ -191,7 +192,7 @@ public final class ImmutableRecipeGraphProjector {
                                            boolean includeOutputNbt) {
         return projectRecipe(recipe.getId(), output, specs, modTypeId, recipeTypeId,
                 includeOutputNbt, MagicResourceCostCatalog.costsFor(recipe),
-                "generic".equals(modTypeId) && recipe instanceof CraftingRecipe crafting ? crafting : null);
+                recipe instanceof CraftingRecipe crafting ? crafting : null);
     }
 
     private static RecipeNode projectRecipe(ResourceLocation recipeId, ItemStack output,
@@ -206,7 +207,10 @@ public final class ImmutableRecipeGraphProjector {
             if (spec.isEmpty()) continue;
             IngredientRef input = crafting == null ? projectIngredient(spec)
                     : CraftingInputTransitions.project(crafting, slot, spec);
-            if (input == null) return null;
+            if (input == null) {
+                RecipeIndexDiagnostics.unprojectedInput(recipeId, slot, spec.ingredient().getClass());
+                return null;
+            }
             inputs.add(input);
         }
         MaterialRef outputRef = includeOutputNbt ? material(output, output.hasTag())
@@ -459,7 +463,7 @@ public final class ImmutableRecipeGraphProjector {
         RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetRecipeId) : dynamicRoot;
         if (target == null) return graph;
 
-        Map<ResourceLocation, List<IngredientRef>> replacements = new HashMap<>();
+        Map<ContextInputKey, List<IngredientRef>> replacements = new HashMap<>();
         Set<ResourceLookup> neededResources = new LinkedHashSet<>();
         Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
         Set<RecipeNode> visitedVariants = new LinkedHashSet<>();
@@ -555,19 +559,28 @@ public final class ImmutableRecipeGraphProjector {
         return result;
     }
 
+    private record ContextInputKey(ResourceLocation recipeId, String machine, List<IngredientRef> inputs) {
+        ContextInputKey(RecipeNode recipe) {
+            this(recipe.recipeId(), recipe.modTypeId(), recipe.inputs());
+        }
+    }
+
     private static List<IngredientRef> captureInputs(
             RecipeNode recipe, @Nullable Function<RecipeNode, List<IngredientRef>> capture,
-            Map<ResourceLocation, List<IngredientRef>> replacements) {
+            Map<ContextInputKey, List<IngredientRef>> replacements) {
+        var key = new ContextInputKey(recipe);
+        var existing = replacements.get(key);
+        if (existing != null) return existing;
         List<IngredientRef> inputs = capture == null ? null : capture.apply(recipe);
         if (inputs == null || inputs.equals(recipe.inputs())) return recipe.inputs();
         inputs = List.copyOf(inputs);
-        replacements.put(recipe.recipeId(), inputs);
+        replacements.put(key, inputs);
         return inputs;
     }
 
     private static RecipeNode replaceInputs(
-            RecipeNode recipe, Map<ResourceLocation, List<IngredientRef>> replacements) {
-        List<IngredientRef> inputs = replacements.get(recipe.recipeId());
+            RecipeNode recipe, Map<ContextInputKey, List<IngredientRef>> replacements) {
+        List<IngredientRef> inputs = replacements.get(new ContextInputKey(recipe));
         return inputs == null ? recipe : recipe.withOutputAndInputs(recipe.output(), inputs);
     }
 

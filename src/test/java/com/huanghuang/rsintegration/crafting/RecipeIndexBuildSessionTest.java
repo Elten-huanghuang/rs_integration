@@ -15,6 +15,8 @@ import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRSModule;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
 import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
+import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeHandler;
+import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistBatchDelegate;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
@@ -91,6 +93,66 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RecipeIndexBuildSessionTest extends BootstrapTest {
+    @Test
+    void publishedMarketOfferCanPayForAnIntermediateRecipe() throws Exception {
+        withServer((level, manager) -> {
+            var output = new ItemStack(Items.WHEAT_SEEDS, 4);
+            var price = new ItemStack(Items.EMERALD, 3);
+            var market = new MarketRecipeWrapper(UUID.randomUUID(), output, price);
+            var handler = new MarketRecipeHandler();
+            var registry = new VirtualRecipeCatalogs();
+            registry.register("market", 0, capture -> VirtualRecipeCatalogs.entries(
+                    () -> List.of(market).iterator(), recipe -> capture.addDeterministicEntry(
+                            new RecipeIndex.Entry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
+                                    ResourceLocation.parse("farmingforblockheads:market")), output)));
+            var seeds = ImmutableRecipeGraphProjector.material(output, true);
+            var payment = ImmutableRecipeGraphProjector.material(price, true);
+            try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
+                handlers.when(() -> ModRecipeHandlers.claimFor(market))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                var session = newSession(level, registry);
+                assertTrue(session.advance(Long.MAX_VALUE));
+                var result = RecipeIndex.finalizeBuild(session.input());
+                assertTrue(RecipeIndex.publishBuildResult(session, result));
+                assertSame(market, registry.published(level, market.getId()));
+                var node = result.graph().recipesById().get(market.getId());
+                assertNotNull(node);
+                var parentOutput = ImmutableRecipeGraphProjector.material(new ItemStack(Items.BREAD), true);
+                var parent = new RecipeNode(ResourceLocation.parse("test:market_parent"), parentOutput,
+                        1, List.of(new IngredientRef(List.of(seeds), 4)));
+                var graph = new ImmutableRecipeGraph(Map.of(seeds, List.of(node), parentOutput, List.of(parent)));
+                var roots = List.of(new IngredientRef(List.of(parentOutput), 1));
+                assertFalse(PureRecipePlanner.resolve(graph, Map.of(payment, 2L), roots, 32).feasible());
+                assertTrue(PureRecipePlanner.resolve(graph, Map.of(payment, 3L), roots, 32).feasible());
+            }
+        });
+    }
+
+    @Test
+    void malformedRecipeCannotPreventPublishingTheFollowingRecipe() throws Exception {
+        withServer((level, manager) -> {
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            Recipe<?> broken = recipe("bad_type");
+            when(broken.getType()).thenThrow(new IllegalArgumentException("坏配方类型"));
+            Recipe<?> valid = recipe("valid_after_bad");
+            var handler = mock(ModRecipeHandler.class);
+            when(handler.modType(valid)).thenReturn(ModType.GENERIC);
+            when(handler.getResultItem(valid, RegistryAccess.EMPTY)).thenReturn(new ItemStack(Items.APPLE));
+            when(handler.indexPrimaryOutput(valid)).thenReturn(true);
+            doReturn(List.of(broken, valid)).when(manager).getRecipes();
+            try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
+                handlers.when(() -> ModRecipeHandlers.claimFor(valid))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                var session = newSession(level, new VirtualRecipeCatalogs());
+                assertTrue(session.advance(Long.MAX_VALUE));
+                assertEquals(1, session.skippedInvalid);
+                assertTrue(RecipeIndex.publishBuildResult(session, RecipeIndex.finalizeBuild(session.input())));
+                assertTrue(RecipeIndex.get(level).getOrDefault(Items.APPLE, List.of()).stream()
+                        .anyMatch(entry -> entry.recipe().getId().equals(valid.getId())));
+            }
+        });
+    }
+
     @Test
     void publishedCatalogKeepsTheFirstSourceAndDiscardsFailedOrStaleGenerations() throws Exception {
         withServer((level, manager) -> {

@@ -196,7 +196,7 @@ public final class MarketBatchDelegate extends VirtualExchangeBatchDelegate {
             if (ItemStack.isSameItem(output, recipe.costItem()) || !capture.seen().add(recipe.getId())) return;
             var indexed = new Entry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
                     ResourceLocation.fromNamespaceAndPath(ModIds.FARMINGFORBLOCKHEADS, "market"));
-            capture.entries().computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(indexed);
+            capture.addDeterministicEntry(indexed, output);
         });
     }
 }

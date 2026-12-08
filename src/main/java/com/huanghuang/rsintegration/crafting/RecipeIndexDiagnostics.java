@@ -13,11 +13,18 @@ public final class RecipeIndexDiagnostics {
     private static final Map<Key, Timing> SLOW = new LinkedHashMap<>();
     private static long calls;
     private static long suppressed;
+    private static long unprojectedInputs;
     private static Key worst;
     private static long worstNanos;
     private static boolean limitReported;
 
     private RecipeIndexDiagnostics() {}
+
+    public static synchronized void unprojectedInput(Object recipeId, int slot, Class<?> inputClass) {
+        unprojectedInputs++;
+        RSIntegrationMod.LOGGER.debug("[RecipeIndexDiagnostics] 未投影配料 recipe={} slot={} ingredient={}",
+                recipeId, slot + 1, inputClass.getName());
+    }
 
     public static synchronized void record(String stage, long elapsedNanos,
                                            Object recipeId, Object type,
@@ -57,6 +64,9 @@ public final class RecipeIndexDiagnostics {
     }
 
     public static synchronized void summarize(String reason) {
+        if (unprojectedInputs != 0L) {
+            RSIntegrationMod.LOGGER.info("[RecipeIndexDiagnostics] 未投影配料 reason={} count={}", reason, unprojectedInputs);
+        }
         if (calls == 0L) return;
         Key currentWorst = worst;
         RSIntegrationMod.LOGGER.info(
@@ -74,6 +84,7 @@ public final class RecipeIndexDiagnostics {
         SLOW.clear();
         calls = 0L;
         suppressed = 0L;
+        unprojectedInputs = 0L;
         worst = null;
         worstNanos = 0L;
         limitReported = false;

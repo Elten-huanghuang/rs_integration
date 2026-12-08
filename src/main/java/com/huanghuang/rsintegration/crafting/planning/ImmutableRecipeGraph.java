@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -79,9 +80,20 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
 
     private static Map<ResourceLocation, RecipeNode> indexById(
             Map<MaterialRef, List<RecipeNode>> recipesByOutput) {
+        // 同一配方 ID 可有不同机器、不同输出的变体。ID 查询只提供稳定的默认根，
+        // 具体递归与机器选择仍保留每个输出桶内的独立节点。
+        Comparator<RecipeNode> order = Comparator.comparing(RecipeNode::modTypeId)
+                .thenComparing(node -> node.output().kind())
+                .thenComparing(node -> node.output().resourceId())
+                .thenComparing(node -> node.output().nbt())
+                .thenComparing(node -> node.output().runtimeNbt())
+                .thenComparing(node -> node.output().constrainedNbt());
         Map<ResourceLocation, RecipeNode> indexed = new LinkedHashMap<>();
         for (List<RecipeNode> candidates : recipesByOutput.values()) {
-            for (RecipeNode candidate : candidates) indexed.putIfAbsent(candidate.recipeId(), candidate);
+            for (RecipeNode candidate : candidates) {
+                indexed.merge(candidate.recipeId(), candidate,
+                        (left, right) -> order.compare(left, right) <= 0 ? left : right);
+            }
         }
         return indexed;
     }
@@ -297,6 +309,15 @@ public record ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByO
             return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
                     magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false,
                     new OutputNbtCopy(port, defaultNbt));
+        }
+
+        public RecipeNode withAdditionalGuaranteedOutputs(Map<MaterialRef, Long> additional) {
+            if (additional.isEmpty()) return this;
+            Map<MaterialRef, Long> outputs = new LinkedHashMap<>(guaranteedOutputs);
+            additional.forEach((material, count) -> outputs.merge(material, count, Math::addExact));
+            return new RecipeNode(recipeId, output, outputs.get(output), inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs || additional.keySet().stream().anyMatch(material -> !material.isItem()),
+                    dynamicIdentityTargetable, outputs, boundExecutionOutput, outputNbtCopy);
         }
 
         public boolean hasInputTransitions() {

@@ -34,12 +34,10 @@ import net.minecraft.world.level.Level;
 import org.apache.logging.log4j.Logger;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.stream.Collectors;
 import java.util.function.LongSupplier;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraftforge.fml.ModList;
 
 import java.util.*;
@@ -314,11 +312,11 @@ public final class RecipeIndex {
         session.captureOverruns.report(RSIntegrationMod.LOGGER);
         RSIntegrationMod.LOGGER.info(
                 "[RecipeCatalog] generation ready: {} items, {} entries, {} pure recipes, {}ms elapsed, "
-                        + "{}ms capture, {}ms finalize; skipped {} unknown/{} empty/{} identity; slowest {} {}ms",
+                        + "{}ms capture, {}ms finalize; skipped {} unknown/{} empty/{} identity/{} invalid; slowest {} {}ms",
                 result.index.size(), session.seen.size(), result.graph.recipesById().size(),
                 (System.nanoTime() - session.started) / 1_000_000L,
                 session.captureNanos / 1_000_000L, result.finalizeNanos / 1_000_000L,
-                session.skippedUnknown, session.skippedEmptyResult, session.skippedIdentity,
+                session.skippedUnknown, session.skippedEmptyResult, session.skippedIdentity, session.skippedInvalid,
                 session.timing.slowestRecipe, session.timing.slowestRecipeNanos / 1_000_000L);
         session.sourceTimings.forEach((source, timing) -> RSIntegrationMod.LOGGER.info(
                 "[RecipeCatalog] source timing: {} {}ms capture, {}ms max unit",
@@ -405,6 +403,7 @@ public final class RecipeIndex {
         int skippedUnknown;
         int skippedEmptyResult;
         int skippedIdentity;
+        int skippedInvalid;
         long captureNanos;
         Iterator<Entry> scrollEntries = Collections.emptyIterator();
         Iterator<Item> outputItems = Collections.emptyIterator();
@@ -454,18 +453,27 @@ public final class RecipeIndex {
                             continue;
                         }
                         Recipe<?> recipe = recipes.next();
-                        unit = recipe.getId().toString();
-                        IndexOutcome outcome = indexRecipe(level, index, seen, projected,
-                                catalystOutputs, catalystRecipes, catalystRoutes, timing, recipe);
-                        long recipeElapsed = System.nanoTime() - unitStarted;
-                        timing.recordRecipe(recipe, recipeElapsed);
-                        RecipeIndexDiagnostics.record("recipe_index", recipeElapsed,
-                                recipe.getId(), recipe.getType(), recipe.getClass(), -1, -1);
-                        if (outcome == IndexOutcome.UNKNOWN) {
-                            skippedUnknown++;
-                            recordUnknownRecipeType(unknownRecipeTypes, recipe);
-                        } else if (outcome == IndexOutcome.EMPTY_RESULT) skippedEmptyResult++;
-                        else if (outcome == IndexOutcome.IDENTITY) skippedIdentity++;
+                        try {
+                            ResourceLocation id = recipe.getId();
+                            unit = String.valueOf(id);
+                            var nativeType = recipe.getType();
+                            IndexOutcome outcome = indexRecipe(level, index, seen, projected,
+                                    catalystOutputs, catalystRecipes, catalystRoutes, timing, recipe);
+                            long recipeElapsed = System.nanoTime() - unitStarted;
+                            timing.recordRecipe(id, recipeElapsed);
+                            RecipeIndexDiagnostics.record("recipe_index", recipeElapsed,
+                                    id, nativeType, recipe.getClass(), -1, -1);
+                            if (outcome == IndexOutcome.UNKNOWN) {
+                                skippedUnknown++;
+                                recordUnknownRecipeType(unknownRecipeTypes, recipe);
+                            } else if (outcome == IndexOutcome.EMPTY_RESULT) skippedEmptyResult++;
+                            else if (outcome == IndexOutcome.IDENTITY) skippedIdentity++;
+                        } catch (RuntimeException | LinkageError invalid) {
+                            skippedInvalid++;
+                            RSIntegrationMod.LOGGER.warn("[RecipeCatalog] 跳过无法采集的配方 {}（累计 {}）",
+                                    unit, skippedInvalid, invalid);
+                            continue;
+                        }
                     }
                     case SOURCES -> {
                         unit = catalogs.activeSource();
@@ -569,9 +577,15 @@ public final class RecipeIndex {
         if (typeId == null) typeId = new ResourceLocation("minecraft:crafting");
 
         Entry entry = new Entry(recipe, type, typeId);
+        var entries = new ArrayList<Map.Entry<Item, Entry>>();
+        var nodes = new ArrayList<ImmutableRecipeGraph.RecipeNode>();
+        List<ItemStack> secondaries = handler == null ? List.of()
+                : handler.getSecondaryOutputs(recipe, level.registryAccess()).stream()
+                        .filter(stack -> stack != null && !stack.isEmpty()).toList();
+        ReusableCatalystRoute catalyst = null;
         ImmutableRecipeGraph.RecipeNode copperProjection = null;
         if (!result.isEmpty()) {
-            target.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(entry);
+            entries.add(Map.entry(result.getItem(), entry));
         }
         if (!result.isEmpty()
                 && ModList.get().isLoaded(ModIds.MINERS_DELIGHT)
@@ -581,8 +595,7 @@ public final class RecipeIndex {
                 ItemStack copperResult = MinersDelightCopperPotSupport.convertResult(result);
                 if (!copperResult.isEmpty()) {
                     Entry copperEntry = new Entry(recipe, copperPotType, typeId);
-                    target.computeIfAbsent(copperResult.getItem(), key -> new ArrayList<>())
-                            .add(copperEntry);
+                    entries.add(Map.entry(copperResult.getItem(), copperEntry));
                     if (handler != null && handler.supportsDeterministicProjection(recipe)) {
                         List<IngredientSpec> adapted = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                                 copperPotType, handler.getIngredients(recipe), recipe, level.registryAccess());
@@ -596,70 +609,81 @@ public final class RecipeIndex {
         if (!result.isEmpty() && recipe instanceof CraftingRecipe crafting) {
             craftingSpecs = RecipeIngredients.extractCraftingIngredientSpecs(crafting);
             if (craftingSpecs.stream().anyMatch(spec -> spec.role() == DemandRole.CATALYST)) {
-                ResourceLocation outputId = ForgeRegistries.ITEMS.getKey(result.getItem());
-                if (outputId != null) catalystOutputIds.add(outputId);
-                catalystRecipeIds.add(recipe.getId());
-                catalystRoutes.computeIfAbsent(result.getItem(), ignored -> new ArrayList<>())
-                        .add(new ReusableCatalystRoute(recipe.getId(), result, craftingSpecs));
+                catalyst = new ReusableCatalystRoute(recipe.getId(), result, craftingSpecs);
             }
         }
         if (resourceNodes != null) {
-            for (ImmutableRecipeGraph.RecipeNode node : resourceNodes) {
-                projected.computeIfAbsent(
-                        node.output(), ignored -> new ArrayList<>()).add(node);
-            }
+            nodes.addAll(resourceNodes);
         } else if (type == ModType.GENERIC && recipe instanceof CraftingRecipe crafting) {
             long graphStarted = System.nanoTime();
             ImmutableRecipeGraph.RecipeNode node =
                     ImmutableRecipeGraphProjector.projectCraftingRecipe(
                             crafting, result, craftingSpecs);
             timing.graphNanos += System.nanoTime() - graphStarted;
-            if (node != null) {
-                projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
-            }
+            if (node != null) nodes.add(node);
         } else if (isTypedPureProjectionCandidate(handler, type, recipe)) {
             long graphStarted = System.nanoTime();
-            List<IngredientSpec> declaredSpecs = handler.getIngredients(recipe);
-            List<IngredientSpec> typedSpecs = declaredSpecs == null ? null
-                    : handler.getRecursiveScaledIngredients(recipe, declaredSpecs.stream()
-                            .map(spec -> ScaledIngredientSpec.of(spec, spec.count()))
-                            .toList()).stream()
-                    .map(spec -> new IngredientSpec(spec.ingredient(),
-                            SaturatingLongMath.clampToInt(spec.count()), spec.consumption()))
-                    .toList();
-            boolean runtimeNbt = handler.hasRuntimeDependentPrimaryNbt(recipe);
-            ImmutableRecipeGraph.RecipeNode node = typedSpecs == null ? null
-                    : ImmutableRecipeGraphProjector.projectRecipe(
-                    recipe, result, typedSpecs, type.id(), typeId,
-                    !runtimeNbt);
-            Integer copyPort = runtimeNbt ? handler.getPrimaryOutputNbtSourceInput(recipe) : null;
-            if (node != null && copyPort != null && copyPort >= 0 && copyPort < node.inputs().size()) {
-                node = node.withPrimaryNbtCopy(copyPort, ImmutableRecipeGraphProjector.material(result, true).nbt());
-            }
-            if (recipe instanceof SmithingTransformRecipe
-                    && typedSpecs != null && typedSpecs.size() == 3) {
-                RSIntegrationMod.LOGGER.debug(
-                        "[RecipeCatalog] smithing transform recipe={} base={} output={} projected={}",
-                        recipe.getId(), Arrays.toString(typedSpecs.get(1).ingredient().getItems()),
-                        ForgeRegistries.ITEMS.getKey(result.getItem()), node != null);
+            var node = projectTypedRecipe(entry, result, handler);
+            if (node != null && !secondaries.isEmpty() && !handler.hasRandomizedOutputs(recipe)) {
+                var guaranteed = new LinkedHashMap<ImmutableRecipeGraph.MaterialRef, Long>();
+                for (ItemStack secondary : secondaries) {
+                    guaranteed.merge(ImmutableRecipeGraphProjector.material(secondary, true),
+                            (long) secondary.getCount(), Math::addExact);
+                }
+                node = node.withAdditionalGuaranteedOutputs(guaranteed);
             }
             timing.graphNanos += System.nanoTime() - graphStarted;
-            if (node != null) {
-                projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>())
-                        .add(node.withSlotBindings(handler.machineSlotBindings(recipe)));
+            if (node != null) nodes.add(node);
+        }
+        if (copperProjection != null) nodes.add(copperProjection);
+        for (ItemStack secondary : secondaries) {
+            var material = ImmutableRecipeGraphProjector.material(secondary, true);
+            if (nodes.stream().anyMatch(node -> node.guaranteedOutputs().containsKey(material))
+                    && !ItemStack.isSameItem(secondary, result)) {
+                entries.add(Map.entry(secondary.getItem(), entry));
             }
         }
-        if (copperProjection != null) {
-            projected.computeIfAbsent(copperProjection.output(), ignored -> new ArrayList<>()).add(copperProjection);
-        }
-        if (handler != null) {
-            for (ItemStack secondary : handler.getSecondaryOutputs(recipe, level.registryAccess())) {
-                if (!secondary.isEmpty()) {
-                    target.computeIfAbsent(secondary.getItem(), key -> new ArrayList<>()).add(entry);
-                }
-            }
+        // 在第三方处理器全部返回后一次写入，坏配方不会留下半条目录记录。
+        entries.forEach(value -> target.computeIfAbsent(value.getKey(), key -> new ArrayList<>()).add(value.getValue()));
+        nodes.forEach(node -> projected.computeIfAbsent(node.output(), key -> new ArrayList<>()).add(node));
+        if (catalyst != null) {
+            ResourceLocation outputId = ForgeRegistries.ITEMS.getKey(result.getItem());
+            if (outputId != null) catalystOutputIds.add(outputId);
+            catalystRecipeIds.add(recipe.getId());
+            catalystRoutes.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(catalyst);
         }
         return IndexOutcome.INDEXED;
+    }
+
+    /** 目录已验证为确定性交易的虚拟配方，使用与原生配方相同的图投影及类型守卫。 */
+    @Nullable
+    public static ImmutableRecipeGraph.RecipeNode projectCatalogRecipe(Entry entry, ItemStack result) {
+        Recipe<?> recipe = entry.recipe();
+        ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
+        return !result.isEmpty() && isTypedPureProjectionCandidate(handler, entry.modType(), recipe)
+                && handler.supportsDeterministicProjection(recipe)
+                ? projectTypedRecipe(entry, result, handler) : null;
+    }
+
+    @Nullable
+    private static ImmutableRecipeGraph.RecipeNode projectTypedRecipe(Entry entry, ItemStack result,
+                                                                      ModRecipeHandler handler) {
+        Recipe<?> recipe = entry.recipe();
+        List<IngredientSpec> declared = handler.getIngredients(recipe);
+        if (declared == null) return null;
+        List<IngredientSpec> scaled = handler.getRecursiveScaledIngredients(recipe, declared.stream()
+                        .map(spec -> ScaledIngredientSpec.of(spec, spec.count())).toList()).stream()
+                .map(spec -> new IngredientSpec(spec.ingredient(),
+                        SaturatingLongMath.clampToInt(spec.count()), spec.consumption())).toList();
+        boolean runtimeNbt = handler.hasRuntimeDependentPrimaryNbt(recipe);
+        var node = ImmutableRecipeGraphProjector.projectRecipe(
+                recipe, result, scaled, entry.modType().id(), entry.recipeTypeId(), !runtimeNbt);
+        if (node == null) return null;
+        Integer copyPort = runtimeNbt ? handler.getPrimaryOutputNbtSourceInput(recipe) : null;
+        if (copyPort != null && copyPort >= 0 && copyPort < node.inputs().size()) {
+            node = node.withPrimaryNbtCopy(copyPort, ImmutableRecipeGraphProjector.material(result, true).nbt());
+        }
+        return node.withSlotBindings(handler.machineSlotBindings(recipe));
     }
 
     /**
@@ -766,10 +790,10 @@ public final class RecipeIndex {
         private long slowestRecipeNanos;
         private ResourceLocation slowestRecipe = new ResourceLocation("minecraft", "empty");
 
-        private void recordRecipe(Recipe<?> recipe, long elapsedNanos) {
+        private void recordRecipe(ResourceLocation recipeId, long elapsedNanos) {
             if (elapsedNanos <= slowestRecipeNanos) return;
             slowestRecipeNanos = elapsedNanos;
-            slowestRecipe = recipe.getId();
+            slowestRecipe = recipeId;
         }
     }
 

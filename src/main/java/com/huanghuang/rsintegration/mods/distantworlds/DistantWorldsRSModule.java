@@ -3,7 +3,6 @@ package com.huanghuang.rsintegration.mods.distantworlds;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
 import net.minecraft.resources.ResourceLocation;
-import java.util.ArrayList;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -75,7 +74,7 @@ public final class DistantWorldsRSModule implements IModIntegration {
                 if (!capture.seen().add(id) || !LithumAltarRecipeResolver.isComplete(definition)) return;
                 var entry = new Entry(new LithumAltarRecipeWrapper(id, definition), type,
                         ResourceLocation.fromNamespaceAndPath("rs_integration", "lithum_altar_firon"));
-                capture.entries().computeIfAbsent(definition.output().getItem(), ignored -> new ArrayList<>()).add(entry);
+                capture.addDeterministicEntry(entry, definition.output());
             });
         });
         MinecraftForge.EVENT_BUS.register(LithumCoreInteractionHandler.class);

@@ -159,12 +159,11 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
         var iron = material("minecraft:iron_ingot", "");
         Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
         source.recipesByOutput().forEach((output, nodes) -> recipes.put(output, nodes.stream()
-                .map(node -> new RecipeNode(node.recipeId(), node.output(), node.outputCount(),
+                .map(node -> node.withOutputAndInputs(node.output(),
                         node.inputs().stream().map(input -> new IngredientRef(input.alternatives().stream()
                                 .map(material -> material.equals(TEMPLATE) ? paper
                                         : material.equals(ADDITION) ? iron : material).toList(),
-                                input.count(), input.nbtMatchMode(), input.role())).toList(),
-                        node.modTypeId(), node.recipeTypeId())).toList()));
+                                input.count(), input.nbtMatchMode(), input.role())).toList())).toList()));
         var mapped = new ImmutableRecipeGraph(recipes);
         var available = Map.of(new StackKey(
                         start == 0 ? Items.WOODEN_SWORD : Items.STONE_SWORD, MODIFIED), 1L,
@@ -215,7 +214,7 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
         MaterialRef output = new MaterialRef(new ResourceLocation("test:any_upgrade"), "", true);
         RecipeNode upgrade = new RecipeNode(new ResourceLocation("test:any_upgrade_recipe"),
                 output, 1, List.of(any(TEMPLATE, 1), any(base, 1), any(ADDITION, 1)),
-                "smithing", new ResourceLocation("minecraft:smithing"));
+                "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "");
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(output, List.of(upgrade)));
         Map<MaterialRef, Long> stock = new LinkedHashMap<>();
         for (int index = 0; index < 512; index++) {
@@ -247,11 +246,11 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
         RecipeNode relevantUpgrade = new RecipeNode(
                 new ResourceLocation("test:relevant_upgrade_recipe"), relevantOutput, 1,
                 List.of(any(TEMPLATE, 1), any(relevantBase, 1), any(ADDITION, 1)),
-                "smithing", new ResourceLocation("minecraft:smithing"));
+                "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "");
         RecipeNode unrelatedUpgrade = new RecipeNode(
                 new ResourceLocation("test:unrelated_upgrade_recipe"), unrelatedOutput, 1,
                 List.of(any(TEMPLATE, 1), any(unrelatedBase, 1), any(ADDITION, 1)),
-                "smithing", new ResourceLocation("minecraft:smithing"));
+                "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "");
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
                 relevantOutput, List.of(relevantUpgrade),
                 unrelatedOutput, List.of(unrelatedUpgrade)));
@@ -287,10 +286,10 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
                 new ResourceLocation("test:tagless_upgrade"), "", true);
         RecipeNode taggedUpgrade = new RecipeNode(new ResourceLocation("test:tagged_recipe"),
                 taggedOutput, 1, List.of(any(TEMPLATE, 1), any(taggedBase, 1), any(ADDITION, 1)),
-                "smithing", new ResourceLocation("minecraft:smithing"));
+                "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "");
         RecipeNode taglessUpgrade = new RecipeNode(new ResourceLocation("test:tagless_recipe"),
                 taglessOutput, 1, List.of(any(TEMPLATE, 1), any(taglessBase, 1), any(ADDITION, 1)),
-                "smithing", new ResourceLocation("minecraft:smithing"));
+                "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "");
         ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
                 taggedOutput, List.of(taggedUpgrade), taglessOutput, List.of(taglessUpgrade)));
         Map<MaterialRef, Long> stock = Map.of(
@@ -377,10 +376,10 @@ class UnbreakableSmithingChainTest extends BootstrapTest {
     private static ImmutableRecipeGraph graph(NbtMatchMode mode) {
         Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
         for (int index = 0; index < UPGRADES.length; index++) {
-            MaterialRef output = material(SWORDS[index + 1], "");
+            MaterialRef output = new MaterialRef(new ResourceLocation(SWORDS[index + 1]), "", true);
             recipes.put(output, List.of(new RecipeNode(new ResourceLocation(UPGRADES[index]), output, 1,
                     List.of(any(TEMPLATE, 1), any(material(SWORDS[index], ""), 1), any(ADDITION, 1)),
-                    "smithing", new ResourceLocation("minecraft:smithing"))));
+                    "smithing", new ResourceLocation("minecraft:smithing")).withPrimaryNbtCopy(1, "")));
         }
         recipes.put(AWAKENED, List.of(new RecipeNode(new ResourceLocation("crafttweaker:yuusha.awakened_ichorium_sword"),
                 AWAKENED, 1, List.of(new IngredientRef(List.of(material(SWORDS[6], REQUIRED)), 1, mode)))));
