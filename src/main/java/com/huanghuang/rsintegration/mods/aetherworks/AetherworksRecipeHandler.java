@@ -23,9 +23,9 @@ public final class AetherworksRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
-        for (Class<?> iface : recipe.getClass().getInterfaces()) {
-            if ("net.sirplop.aetherworks.recipe.IAetheriumAnvilRecipe".equals(iface.getName())) {
-                return true;
+        for (Class<?> type = recipe.getClass(); type != null; type = type.getSuperclass()) {
+            for (Class<?> iface : type.getInterfaces()) {
+                if ("net.sirplop.aetherworks.recipe.IAetheriumAnvilRecipe".equals(iface.getName())) return true;
             }
         }
         return false;
@@ -33,6 +33,12 @@ public final class AetherworksRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
+        if (AetherworksRecipeAccess.hasNoArgMethod(recipe, "getAllResults")) {
+            var results = AetherworksRecipeAccess.list(recipe, "getAllResults");
+            // 原生方法每次按权重选出一项；预览不能用一次随机抽样充当保证产物。
+            return results != null && results.size() == 1 && results.get(0) instanceof ItemStack stack
+                    ? stack.copy() : ItemStack.EMPTY;
+        }
         return AetherworksRecipeAccess.result(recipe, access, RESULT_METHODS);
     }
 
@@ -40,7 +46,13 @@ public final class AetherworksRecipeHandler extends AbstractRecipeHandler {
     public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) {
         if (!AetherworksRecipeAccess.hasNoArgMethod(recipe, "getAllResults")) return true;
         List<?> results = AetherworksRecipeAccess.list(recipe, "getAllResults");
-        return results != null && results.size() <= 1;
+        return results != null && results.size() == 1
+                && results.get(0) instanceof ItemStack stack && !stack.isEmpty();
+    }
+
+    @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return hasDeterministicPrimaryOutput(recipe) ? null : TerminalMode.ATTEMPTS;
     }
 
     @Nullable

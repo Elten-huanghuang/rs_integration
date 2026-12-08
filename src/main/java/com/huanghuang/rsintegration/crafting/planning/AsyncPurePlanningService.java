@@ -26,8 +26,6 @@ import java.util.function.Consumer;
 
 public final class AsyncPurePlanningService {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final long COVERAGE_GAP_PROBE_NANOS = 3_000_000_000L;
-    private static final int COVERAGE_GAP_PROBE_STATES = 4_096;
     private static final int SUPPLY_PROOF_WORK = 16_384;
     private static final long SUPPLY_PROOF_NANOS = 100_000_000L;
     private final AsyncPlanningCoordinator coordinator;
@@ -187,20 +185,14 @@ public final class AsyncPurePlanningService {
         }
         long inspectionNanos = System.nanoTime() - inspectionStarted;
         PlanningThreadContext.throwIfCancelled();
-        // 贪心检查可能先访问副产物，或先选到不产该副产物的配方。保留有保证产量时的完整根试探。
-        boolean probeCoProduct = inspection.status() == PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY
-                && inspection.coProductRouteAvailable();
         boolean quoted = !snapshot.planningSourceStock().isEmpty();
         var target = routingGraph.recipesById().get(snapshot.recipeId());
         boolean transitions = target != null && target.hasInputTransitions();
-        boolean canSearch = forcedRecipesProjected && !snapshot.mainThreadOnly()
-                && (routing.frozenMaterialLocks() || transitions || inspection.supportsSearchWithoutExtraEvidence() || probeCoProduct
-                    || quoted && inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
+        boolean canSearch = forcedRecipesProjected && target != null && !snapshot.mainThreadOnly();
         var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
                 snapshot.preferences(), Math.min(session.deadlineNanos(), System.nanoTime() + 100_000_000L))
                 : PurePlanningCoverage.Probe.notChecked();
-        boolean boundedProbe = !quoted && (probeCoProduct || coverage.status() == PurePlanningCoverage.Status.GAP);
         if (!transitions && !quoted && projectedStock != null
                 && coverage.status() == PurePlanningCoverage.Status.GAP) {
             long start = System.nanoTime();
@@ -208,17 +200,12 @@ public final class AsyncPurePlanningService {
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
                     SUPPLY_PROOF_WORK, Math.min(session.deadlineNanos(), start + SUPPLY_PROOF_NANOS));
         }
-        // 截止时间包含协作式等待。保留原有时间和状态上限。
-        long searchDeadline = boundedProbe
-                ? Math.min(session.deadlineNanos(), System.nanoTime() + COVERAGE_GAP_PROBE_NANOS)
-                : session.deadlineNanos();
+        // 目录覆盖与零供给证明仅供诊断；仍运行纯图以生成真实的缺料和部分材料流。
         long searchStarted = System.nanoTime();
-        boolean runSearch = canSearch && coverage.noSupply() == null;
-        PureRecipePlanner.Result plan = runSearch
-                ? computeInScope(snapshot, repeatCount, maxSteps,
-                        boundedProbe ? Math.min(maxSearchStates, COVERAGE_GAP_PROBE_STATES) : maxSearchStates,
-                        maxMemoizedFailures, session, routingGraph, projectedStock, searchDeadline) : null;
-        long searchNanos = runSearch ? System.nanoTime() - searchStarted : 0L;
+        PureRecipePlanner.Result plan = canSearch
+                ? computeInScope(snapshot, repeatCount, maxSteps, maxSearchStates,
+                        maxMemoizedFailures, session, routingGraph, projectedStock, session.deadlineNanos()) : null;
+        long searchNanos = canSearch ? System.nanoTime() - searchStarted : 0L;
         var result = new RoutedPlan(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage);
         return new MeasuredRoute(result, inspectionNanos, searchNanos);
     }
@@ -462,21 +449,16 @@ public final class AsyncPurePlanningService {
                               int maxNodes, Set<ResourceLocation> catalystOutputs,
                               Set<ResourceLocation> catalystRecipes,
                               Set<ResourceLocation> incompatibleOutputs,
-                              @Nullable PlanningRouteHint previousRoute, boolean frozenMaterialLocks) {
+                              @Nullable PlanningRouteHint previousRoute) {
         public RouteInputs(Map<ImmutableRecipeGraph.MaterialRef, Long> available,
                            int maxNodes, Set<ResourceLocation> catalystOutputs,
                            Set<ResourceLocation> catalystRecipes, Set<ResourceLocation> incompatibleOutputs) {
-            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null, false);
+            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null);
         }
 
         public RouteInputs withPreviousRoute(@Nullable PlanningRouteHint hint) {
             return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
-                    hint, frozenMaterialLocks);
-        }
-
-        public RouteInputs withFrozenMaterialLocks() {
-            return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
-                    null, true);
+                    hint);
         }
 
         public RouteInputs {

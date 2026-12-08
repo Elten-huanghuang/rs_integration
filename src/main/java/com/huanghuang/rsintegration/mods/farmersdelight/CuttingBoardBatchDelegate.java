@@ -410,6 +410,12 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     private List<ItemStack> takeResults(@NotNull ServerPlayer player) {
         List<ItemStack> results = new ArrayList<>(pendingResults);
         pendingResults.clear();
+        if (hasPlannedDurabilityReturn() && craftDone) {
+            // 后继节点只能从产物端口领取这件已经磨损的工具。
+            results.addAll(reusableTools);
+            reusableTools.clear();
+            toolStockInitialized = false;
+        }
         return List.copyOf(results);
     }
 

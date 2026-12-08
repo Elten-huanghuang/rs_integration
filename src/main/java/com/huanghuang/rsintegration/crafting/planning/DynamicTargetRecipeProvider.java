@@ -1,16 +1,23 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.function.Function;
 
 /** 主线程按请求目标取候选。各模组负责自己的规则，后台只得到冻结节点。 */
 @FunctionalInterface
@@ -64,6 +71,44 @@ public interface DynamicTargetRecipeProvider {
         Registry.register(supports, provider);
     }
 
+    /** 库存相关的候选与点选目标共用主线程冻结边界，均不写回全局配方目录。 */
+    @FunctionalInterface
+    interface Dependency {
+        List<RecipeNode> freeze(RecipeIndex.Entry entry, ServerPlayer player,
+                                Map<StackKey, ? extends Number> stock, CaptureBudget budget);
+    }
+
+    static void registerDependency(Predicate<Recipe<?>> supports, Dependency provider) {
+        Registry.registerDependency(supports, provider);
+    }
+
+    @Nullable
+    static Function<ResourceLocation, List<RecipeNode>> dependencyLookup(
+            ServerPlayer player, Map<StackKey, ? extends Number> stock, CaptureBudget budget) {
+        var providers = Registry.dependencies;
+        if (providers.isEmpty()) return null;
+        var index = RecipeIndex.get(player.serverLevel());
+        var outputs = RecipeIndex.pureIncompatibleOutputIds(player.serverLevel());
+        return id -> {
+            if (!outputs.contains(id)) return List.of();
+            var item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+            if (item == null) return List.of();
+            List<RecipeNode> nodes = new ArrayList<>();
+            for (var entry : index.getOrDefault(item, List.of())) {
+                for (var registered : providers) {
+                    if (registered.supports().test(entry.recipe())) {
+                        budget.checkpoint();
+                        for (var node : registered.provider().freeze(entry, player, stock, budget)) {
+                            if (node.output().itemId().equals(id)) nodes.add(node);
+                        }
+                        break;
+                    }
+                }
+            }
+            return nodes;
+        };
+    }
+
     @Nullable
     static DynamicTargetRecipeProvider find(Recipe<?> recipe) {
         PlanningThreadContext.requireMainThread("动态配方目标");
@@ -75,7 +120,9 @@ public interface DynamicTargetRecipeProvider {
 
     final class Registry {
         private record Entry(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider) {}
+        private record DependencyEntry(Predicate<Recipe<?>> supports, Dependency provider) {}
         private static volatile List<Entry> providers = List.of();
+        private static volatile List<DependencyEntry> dependencies = List.of();
 
         private Registry() {}
 
@@ -83,6 +130,12 @@ public interface DynamicTargetRecipeProvider {
             var updated = new ArrayList<>(providers);
             updated.add(new Entry(supports, provider));
             providers = List.copyOf(updated);
+        }
+
+        private static synchronized void registerDependency(Predicate<Recipe<?>> supports, Dependency provider) {
+            var updated = new ArrayList<>(dependencies);
+            updated.add(new DependencyEntry(supports, provider));
+            dependencies = List.copyOf(updated);
         }
     }
 }

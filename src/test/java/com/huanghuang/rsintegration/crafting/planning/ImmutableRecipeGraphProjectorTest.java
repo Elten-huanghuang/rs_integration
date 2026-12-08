@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -16,9 +17,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,6 +32,38 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
+    @Nested
+    class RequestPredicates {
+        @Test
+        void displaylessInputUsesOnlyVerifiedStockAndGuaranteedOutputs() {
+            var predicate = new Ingredient(Stream.empty()) {
+                @Override public boolean test(ItemStack stack) {
+                    return stack != null && stack.is(Items.IRON_INGOT)
+                            && stack.getTag() != null && stack.getTag().getBoolean("verified");
+                }
+            };
+            var spec = ScaledIngredientSpec.of(new IngredientSpec(predicate, 1), 2);
+            var plain = new ItemStack(Items.IRON_INGOT);
+            var marked = plain.copy();
+            marked.getOrCreateTag().putBoolean("verified", true);
+            var expected = ImmutableRecipeGraphProjector.material(marked, true);
+            var producer = new RecipeNode(ResourceLocation.parse("test:verified_ingot"), expected, 1,
+                    List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(plain, true)), 1)));
+            var graph = new ImmutableRecipeGraph(Map.of(expected, List.of(producer)));
+
+            assertFalse(spec.isEmpty());
+            assertNull(ImmutableRecipeGraphProjector.projectIngredient(spec));
+            assertNull(ImmutableRecipeGraphProjector.freezeRequestIngredient(spec, List.of(StackKey.of(plain, true)),
+                    List.of(), new ImmutableRecipeGraph(Map.of()), () -> {}));
+            var frozen = ImmutableRecipeGraphProjector.freezeRequestIngredient(spec,
+                    List.of(StackKey.of(plain, true)), List.of(), graph, () -> {});
+            assertNotNull(frozen);
+            assertEquals(List.of(expected), frozen.alternatives());
+            assertEquals(NbtMatchMode.STACK_IDENTITY, frozen.nbtMatchMode());
+            assertEquals(2, frozen.count());
+        }
+    }
+
     @Test
     void matchingBucketKeepsBothProducersAndOnlySpecializesTargetableDynamicOutputs() {
         var wanted = material("{grade:1}");

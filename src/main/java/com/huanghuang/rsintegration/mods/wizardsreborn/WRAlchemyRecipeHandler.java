@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
-import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyAccess;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -63,7 +62,8 @@ public final class WRAlchemyRecipeHandler implements ModRecipeHandler {
     }
 
     @Override public boolean useClickedPrimaryOutput(Recipe<?> recipe, ItemStack declared, ItemStack clicked) {
-        return WRAlchemyAccess.hasPotionOutput(recipe);
+        // 药剂种类由服务端配方解析；JEI 的物品只可确认同一身份。
+        return WRAlchemyAccess.hasPotionOutput(recipe) && ItemStack.isSameItemSameTags(declared, clicked);
     }
 
     @Override public List<IngredientSpec> getIngredients(Recipe<?> recipe) {

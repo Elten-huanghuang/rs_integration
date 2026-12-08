@@ -2101,7 +2101,9 @@ public final class AsyncCraftChain {
     }
 
     void configureNodeTarget(NodeId id, AbstractBatchDelegate delegate) {
-        OutputDeclaration output = nodeTargetDeclaration(graphNodes.get(id));
+        var node = graphNodes.get(id);
+        configureGraphDurabilityReturn(node, delegate);
+        OutputDeclaration output = nodeTargetDeclaration(node);
         if (output != null) {
             ItemStack display = displayProductionTarget(ProductionTarget.of(output.resource(), 1L));
             if (!display.isEmpty()) delegate.setTargetOutput(display, graphNodes.get(id).syntheticOutput() != null);
@@ -2110,6 +2112,11 @@ public final class AsyncCraftChain {
             if (targetOutput != null) delegate.setTargetOutput(targetOutput);
             if (targetResource != null) delegate.setTargetResource(targetResource);
         }
+    }
+
+    private static void configureGraphDurabilityReturn(CraftNode node, AbstractBatchDelegate delegate) {
+        delegate.setPlannedDurabilityReturn(node != null
+                && node.outputs().stream().anyMatch(output -> output.kind() == OutputKind.DURABILITY_RETURN));
     }
 
     @Nullable
@@ -2251,7 +2258,12 @@ public final class AsyncCraftChain {
         ParallelCraftGroup group = new ParallelCraftGroup(prepared.machines(), step.modType(),
                 step.recipeId(), online, atomicBatch ? 1 : step.executions(), useInference, capability,
                 storageEndpoint, atomicBatch ? 1 : prepared.operationCost(),
-                machine -> MachineDispatchPlanner.configureFrozenRun(createStepDelegate(step, machine.type(), useInference), node.physicalRun()), prepared.delegate(), materialAccess);
+                machine -> {
+                    var child = MachineDispatchPlanner.configureFrozenRun(
+                            createStepDelegate(step, machine.type(), useInference), node.physicalRun());
+                    if (child instanceof AbstractBatchDelegate delegate) configureGraphDurabilityReturn(node, delegate);
+                    return child;
+                }, prepared.delegate(), materialAccess);
         if (atomicBatch) group.setAtomicBatchOperations(step.executions());
         group.setMachineServer(server);
         group.setMachineLeases(machineLeases);

@@ -34,7 +34,13 @@ public final class TlmAltarRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        return getResultItem(recipe, RegistryAccess.EMPTY).isEmpty() ? TerminalMode.SIDE_EFFECT : null;
+    }
+
+    @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
+        // 原生祭坛按谓词挑实物，把整段或子标签交给实体加载；没有固定输入槽的整份标签继承。
         Class<?> scan = recipe.getClass();
         while (scan != null && scan != Object.class) {
             try {

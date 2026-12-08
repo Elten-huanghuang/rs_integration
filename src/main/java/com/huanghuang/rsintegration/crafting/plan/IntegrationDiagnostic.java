@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 import java.util.Objects;
@@ -13,6 +14,9 @@ public record IntegrationDiagnostic(
         Severity severity,
         List<String> arguments
 ) {
+    private static final String DEPENDENCY_CONTEXT = "dependency_context";
+    private static final String INPUT_PREDICATE_CONTEXT = "input_predicate_context";
+
     public IntegrationDiagnostic {
         Objects.requireNonNull(code, "code");
         severity = severity == null ? Severity.ERROR : severity;
@@ -29,8 +33,27 @@ public record IntegrationDiagnostic(
         return new IntegrationDiagnostic(code, Severity.WARNING, List.of(arguments));
     }
 
+    public static IntegrationDiagnostic unavailableDependency(ResourceLocation material) {
+        // 沿用已有诊断码及字符串参数，旧客户端仍可显示通用提示。
+        return warning(IntegrationDiagnosticCode.MISSING_MATERIALS, DEPENDENCY_CONTEXT, material.toString());
+    }
+
+    public static IntegrationDiagnostic unverifiedIngredient(ResourceLocation recipe, int slot, String predicate) {
+        return error(IntegrationDiagnosticCode.MISSING_MATERIALS, INPUT_PREDICATE_CONTEXT,
+                recipe.toString(), Integer.toString(slot), predicate);
+    }
+
     /** 只能在客户端调用，避免专用服务器提前解析语言文本。 */
     public Component clientMessage() {
+        if (code == IntegrationDiagnosticCode.MISSING_MATERIALS && arguments.size() == 2
+                && DEPENDENCY_CONTEXT.equals(arguments.get(0))) {
+            return Component.translatable("rsi.plan.failure.dependency_unavailable", arguments.get(1));
+        }
+        if (code == IntegrationDiagnosticCode.MISSING_MATERIALS && arguments.size() == 4
+                && INPUT_PREDICATE_CONTEXT.equals(arguments.get(0))) {
+            return Component.translatable("rsi.plan.failure.no_verified_ingredient",
+                    arguments.get(1), arguments.get(2), arguments.get(3));
+        }
         return Component.translatable(code.translationKey(), arguments.toArray());
     }
 

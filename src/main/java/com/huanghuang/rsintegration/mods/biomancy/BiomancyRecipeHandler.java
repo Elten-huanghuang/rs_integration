@@ -129,6 +129,12 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     }
 
     @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        // 分解产物取决于随机轮次；点选按操作次数执行，不先承诺固定产量。
+        return kind == Kind.DECOMPOSER ? TerminalMode.ATTEMPTS : null;
+    }
+
+    @Override
     public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
         return kind == Kind.BIO_LAB || kind == Kind.BIO_FORGE
                 || kind == Kind.DIGESTER && recipe.getClass().getSimpleName().equals("StaticDigestingRecipe");

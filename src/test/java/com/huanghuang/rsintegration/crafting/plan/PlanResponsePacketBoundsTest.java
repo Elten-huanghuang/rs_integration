@@ -6,8 +6,10 @@ import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -16,12 +18,35 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Bounds checks for corrupt plan and graph collection lengths. */
 class PlanResponsePacketBoundsTest extends BootstrapTest {
 
     private static final int OVERSIZED_COUNT = PlanResponsePacket.MAX_DECODE_COUNT + 1;
+
+    @Test
+    void unavailableDependencyKeepsTheExistingWireCodeAndDisplaysTheIngredient() {
+        var dependency = new ResourceLocation("crabbersdelight", "pearl");
+        var plan = PlanResponse.incomplete(new ResourceLocation("test", "divine_pearl"),
+                new ItemStack(Items.ENDER_PEARL), 1, null, null, null, null, null, null, Map.of(),
+                IntegrationDiagnostic.unavailableDependency(dependency));
+        FriendlyByteBuf buf = buffer();
+        try {
+            new PlanResponsePacket(plan).encode(buf);
+            var decoded = PlanResponsePacket.decode(buf).plan();
+            var diagnostic = decoded.diagnostics().get(0);
+            assertEquals(IntegrationDiagnosticCode.MISSING_MATERIALS, diagnostic.code());
+            assertEquals(IntegrationDiagnostic.Severity.WARNING, diagnostic.severity());
+            var message = assertInstanceOf(TranslatableContents.class, diagnostic.clientMessage().getContents());
+            assertEquals("rsi.plan.failure.dependency_unavailable", message.getKey());
+            assertEquals(dependency.toString(), message.getArgs()[0]);
+        } finally {
+            buf.release();
+        }
+    }
 
     @Test
     void roundTripPreservesNetShortageSeparatelyFromGrossDemandAndNbt() {

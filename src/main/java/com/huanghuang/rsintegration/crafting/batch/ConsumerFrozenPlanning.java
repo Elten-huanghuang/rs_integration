@@ -72,17 +72,19 @@ final class ConsumerFrozenPlanning {
         var machine = CraftTerminalSteps.freezeMachine(player, recipe, dimension, machinePosition,
                 executions, inputs, available);
         var ports = machine != null ? machine.roots() : handler.freezeTerminalInputs(recipe, inputs, executions);
+        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
+        var lookup = allowDependencies ? CraftPureExecutionPlanner.stockDependencyLookup(player, available, budget) : null;
         CraftPlanningApplicationService.BindingAwareGraph binding;
         boolean needsTerminal;
         if (machine == null && !targeted && dynamic == null && (handler.requiresFrozenPlanningRoot(recipe, output)
                 || indexed != null && indexed.hasInputTransitions())) {
             if (indexed != null && indexed.hasInputTransitions() && !handler.requiresFrozenPlanningRoot(recipe, output)) {
                 var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                        allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), indexed, List.of());
+                        allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), indexed, List.of(), budget, lookup);
                 binding = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
             } else {
                 binding = CraftPureExecutionPlanner.captureSlotTarget(player, recipe, locked, executions,
-                        false, allowDependencies, locks, output);
+                        false, allowDependencies, locks, output, available);
             }
             needsTerminal = false;
         } else {
@@ -93,7 +95,7 @@ final class ConsumerFrozenPlanning {
             var variants = dynamic == null || !allowDependencies || !RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get()
                     ? List.<RecipeNode>of() : dynamic.candidates();
             var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                    allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), root, variants);
+                    allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), root, variants, budget, lookup);
             binding = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, id, false);
             needsTerminal = true;
         }

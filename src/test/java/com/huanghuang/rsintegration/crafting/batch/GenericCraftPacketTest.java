@@ -986,9 +986,6 @@ class GenericCraftPacketTest extends BootstrapTest {
                             inspection, result, coverage, false);
                     if (result.feasible()) {
                         assertEquals(FrozenPlanAssessment.FEASIBLE, decision);
-                    } else if (status != PurePlanningCoverage.Status.COMPLETE) {
-                        assertEquals(status == PurePlanningCoverage.Status.GAP
-                                ? FrozenPlanAssessment.UNPROJECTED_DEPENDENCY : FrozenPlanAssessment.COVERAGE_UNCERTAIN, decision);
                     } else if (feasibility == PureRecipePlanner.Feasibility.UNKNOWN) {
                         assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, decision);
                     } else {
@@ -997,6 +994,26 @@ class GenericCraftPacketTest extends BootstrapTest {
                 }
             }
         }
+    }
+
+    @Test
+    void provenPearlShortageIsNotMaskedByAnUnrelatedAmethystRecipeGap() {
+        var pearl = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("crabbersdelight:pearl"), "");
+        var amethyst = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:amethyst_shard"), "");
+        var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 7L, ResourceLocation.parse("test:divine_pearl"),
+                Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false);
+        var inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.MISSING_MATERIALS,
+                7, pearl, false);
+        var gap = new PurePlanningCoverage.Probe(amethyst, PurePlanningCoverage.Status.GAP);
+        var missingPearl = new PureRecipePlanner.Result(false,
+                List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(List.of(pearl), 1)), Map.of());
+        var missingAmethystAndPearl = new PureRecipePlanner.Result(false,
+                List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(List.of(pearl), 1),
+                        new ImmutableRecipeGraph.IngredientRef(List.of(amethyst), 1)), Map.of());
+        assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
+                snapshot, false, true, inspection, missingPearl, gap, false));
+        assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
+                snapshot, false, true, inspection, missingAmethystAndPearl, gap, false));
     }
 
     @Test
@@ -1020,7 +1037,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                     snapshot, false, true, inspection, infeasible, gap, false));
             assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, CraftPlanDecisionRules.assessFrozenPlan(
                     snapshot, false, true, inspection, limited, gap, false));
-            assertEquals(FrozenPlanAssessment.UNPROJECTED_DEPENDENCY, CraftPlanDecisionRules.assessFrozenPlan(
+            assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
                     snapshot, false, true, inspection, infeasible,
                     new PurePlanningCoverage.Probe(iron, PurePlanningCoverage.Status.GAP), false));
         }

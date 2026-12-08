@@ -123,7 +123,6 @@ final class CraftExecutionRequestService {
             @Nullable Runnable refreshQuote, @Nullable DynamicTargetRecipeProvider.Target dynamicTarget) {
         ModType terminalType = ModType.findById(cached.plan().executionModTypeId());
         if (terminalType == null) terminalType = CraftPlanningApplicationService.modTypeForCachedExecution(recipe);
-        var terminalMode = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput) ? null : CraftTerminalSteps.mode(recipe);
         if (cached.resolvedGraph() == null) {
             // 已展示的成功计划不能在确认后改走另一条未展示的递归路线。
             CraftChatNotifier.sendError(player, Component.translatable(
@@ -134,10 +133,12 @@ final class CraftExecutionRequestService {
         }
         // 回传物品只用于确认身份；显示同步字段不能覆盖服务端计划的产物 NBT 或能力。
         targetOutput = CraftConfirmationTarget.executionTarget(cached.plan()).copy();
+        var terminalMode = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)
+                ? null : CraftTerminalSteps.mode(recipe, targetOutput);
         ItemStack recipeOutput = dynamicTarget == null ? resolveCachedRecipeOutput(
                 recipe, player.serverLevel().registryAccess(), targetOutput) : dynamicTarget.output();
         recipeOutput = CraftMachineBindingSupport.routeRecipeOutput(terminalType, recipeOutput);
-        if ((recipeOutput.isEmpty() && terminalMode != TerminalMode.SIDE_EFFECT) || dynamicTarget != null
+        if ((recipeOutput.isEmpty() && !CraftTerminalSteps.allowsEmptyOutput(terminalMode)) || dynamicTarget != null
                 && !ItemStack.isSameItemSameTags(recipeOutput, targetOutput)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.plan.failure.planning_cancelled"));
             return true;
@@ -318,7 +319,8 @@ final class CraftExecutionRequestService {
             specs = MinersDelightCopperPotSupport.adaptIngredientSpecs(
                     specs, recipe, player.serverLevel().registryAccess());
         }
-        if (specs == null || specs.isEmpty() && CraftTerminalSteps.mode(recipe) == null && !CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)) {
+        if (specs == null || specs.isEmpty() && CraftTerminalSteps.mode(recipe, targetOutput) == null
+                && !CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput)) {
             // 纯类别配方可没有固定原料，选定库存端点和机器后才能求解。
             if (!CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.no_ingredients"));
@@ -452,8 +454,9 @@ final class CraftExecutionRequestService {
         }
 
         boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput);
-        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe);
-        boolean pureTerminal = !frozenRoot && CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
+        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe, targetOutput);
+        boolean pureTerminal = !frozenRoot && (CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode)
+                || CraftTerminalSteps.canFreezeUnindexedTarget(recipe, modType, player.serverLevel()));
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
                 CraftChatNotifier.sendError(player, Component.translatable(
@@ -464,6 +467,10 @@ final class CraftExecutionRequestService {
                 CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.generic.error.network_unavailable"));
                 return;
+            }
+            if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
+                specs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
+                if (specs == null) return;
             }
             if (pureTerminal || frozenRoot) {
                 var output = ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess());
@@ -478,10 +485,6 @@ final class CraftExecutionRequestService {
             ItemStack preparationOutput = CraftMachineBindingSupport.routeRecipeOutput(modType,
                     ModRecipeHandlers.tryGetResultItem(
                             recipe, player.serverLevel().registryAccess()));
-            if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
-                specs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
-                if (specs == null) return;
-            }
             List<ScaledIngredientSpec> preparationSpecs =
                     CraftIngredientPlanMath.scaleTerminalIngredientSpecs(
                     recipe, specs, preparationOutput, repeatCount);
@@ -522,7 +525,7 @@ final class CraftExecutionRequestService {
         }
 
         if (pureTerminal) {
-            if (effectiveDim == null || effectivePos == null) {
+            if ((effectiveDim == null || effectivePos == null) && CraftExecutionPolicy.requiresBoundMachine(recipe, modType)) {
                 CraftChatNotifier.sendError(player, "rsi.plan.failure.no_bound_machine");
                 return;
             }
@@ -535,6 +538,10 @@ final class CraftExecutionRequestService {
                 }
             }
             if (terminalMode == null) output = CraftTerminalSteps.selectTerminalGraphOutput(recipe, output, targetOutput);
+            if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
+                specs = crockPotInputs(recipe, output, storageEndpoint, player, effectiveDim, effectivePos);
+                if (specs == null) return;
+            }
             var inputs = selectedTerminalInputs(player, recipe, modType, specs, output,
                     repeatCount, effectiveDim, effectivePos, materialLocks);
             CraftPureExecutionPlanner.queueTerminalPrefix(player, recipe, modType, terminalMode,
@@ -583,10 +590,6 @@ final class CraftExecutionRequestService {
         if (modType == null) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
             return;
-        }
-        if (CrockPotRecipeHandler.hasCategoryConstraints(recipe)) {
-            specs = crockPotInputs(recipe, targetOutput, storageEndpoint, player, effectiveDim, effectivePos);
-            if (specs == null) return;
         }
         var output = CraftMachineBindingSupport.routeRecipeOutput(modType,
                 ModRecipeHandlers.tryGetResultItem(recipe, player.serverLevel().registryAccess()));

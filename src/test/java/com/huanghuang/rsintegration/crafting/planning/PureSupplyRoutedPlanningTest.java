@@ -33,14 +33,15 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
     private static final RecipeNode GOOD = recipe("from_extra", INTERMEDIATE, demand(EXTRA));
 
     @Test
-    void mandatoryZeroSupplySkipsSearchButRestockingTheSameRequestAllowsPureSuccess() {
+    void mandatoryZeroSupplyStillProducesAMissingTreeAndRestockingAllowsPureSuccess() {
         var graph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(ROOT), INTERMEDIATE, List.of(BAD)));
         var empty = routed(graph, Map.of(), Map.of());
         var witness = empty.coverage().noSupply();
         assertNotNull(witness);
         assertEquals(List.of(new PureSupplyProof.Port(ROOT.recipeId(), 0, INTERMEDIATE, NbtMatchMode.EXACT),
                 new PureSupplyProof.Port(BAD.recipeId(), 0, RAW, NbtMatchMode.EXACT)), witness.path());
-        assertNull(empty.plan());
+        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, empty.plan().feasibility());
+        assertNotNull(empty.plan().previewTrace());
         var stocked = routed(graph, Map.of(new StackKey(Items.IRON_INGOT, null), 1L), Map.of());
         assertNull(stocked.coverage().noSupply());
         assertTrue(stocked.plan().feasible());

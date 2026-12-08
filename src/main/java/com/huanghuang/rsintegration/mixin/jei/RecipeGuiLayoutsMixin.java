@@ -74,6 +74,7 @@ import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.client.recipe.CraftButtonTextures;
 import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
 import com.huanghuang.rsintegration.mods.goety.GoetyRitualPolicy;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
@@ -1652,8 +1653,16 @@ public class RecipeGuiLayoutsMixin {
             }
         }
         final ItemStack finalCapturedBase = capturedBase;
-        final ItemStack finalTargetOutput = targetOutput;
         return () -> {
+            ItemStack finalTargetOutput = targetOutput;
+            if (finalTargetOutput == null && recipe instanceof Recipe<?> candidate) {
+                var handler = ModRecipeHandlers.claimFor(candidate).winner();
+                if (handler != null && handler.hasStructuredOutputContract(candidate)
+                        && handler.usesFrozenTerminalPrefix(candidate)) {
+                    finalTargetOutput = RecipeBrowserBridge.focusedJeiOutput(
+                            stack -> handler.requiresTargetedProduction(candidate, stack)).orElse(null);
+                }
+            }
             if (PlanBackgroundClient.openExisting(recipeId, finalCapturedBase, finalTargetOutput)) return;
             GenericCraftPacket pkt;
             long requestId = PlanningRequestIds.next();

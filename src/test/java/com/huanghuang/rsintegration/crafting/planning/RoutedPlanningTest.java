@@ -113,11 +113,12 @@ class RoutedPlanningTest extends BootstrapTest {
     }
 
     @Test
-    void incompleteProjectionReturnsRouteWithoutInventingMissingPlan() {
+    void incompleteProjectionStillReturnsThePureMissingPlan() {
         var snapshot = snapshot(0, false, false);
         var routed = compute(snapshot, routing(snapshot, Set.of(IRON.itemId()), 512), 1);
         assertEquals(PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY, routed.inspection().status());
-        assertNull(routed.plan());
+        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, routed.plan().feasibility());
+        assertEquals(List.of(IRON), routed.plan().missing().get(0).alternatives());
     }
 
     @Test
@@ -467,7 +468,7 @@ class RoutedPlanningTest extends BootstrapTest {
                 callback.run();
             }
             assertNotNull(result.get());
-            assertNull(result.get().plan());
+            assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, result.get().plan().feasibility());
             assertEquals(PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY,
                     result.get().inspection().status());
         }

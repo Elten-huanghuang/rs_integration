@@ -134,13 +134,13 @@ class PlanningRouteReuseTest extends BootstrapTest {
     }
 
     @Test
-    void incompatibleDependencyStillUsesTypedRoute() {
+    void incompatibleDependencyStillRunsTheFullPureSearch() {
         var before = snapshot(Map.of(), new ImmutableRecipeGraph(Map.of(BLOCK, List.of(ROOT))));
         var hint = new PlanningRouteHint(before, List.of(ROOT));
         var routing = AsyncPurePlanningService.RouteInputs.fromItems(before.availableItems(),
                 512, Set.of(), Set.of(), Set.of(IRON.itemId())).withPreviousRoute(hint);
         var replay = AsyncPurePlanningService.computeRouted(before, routing, 1, 100, 1000, 100, 1500);
-        assertNull(replay.plan());
+        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, replay.plan().feasibility());
         assertEquals(PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY, replay.inspection().status());
     }
 

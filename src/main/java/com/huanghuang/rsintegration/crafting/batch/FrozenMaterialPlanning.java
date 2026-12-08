@@ -97,7 +97,8 @@ final class FrozenMaterialPlanning {
         var marker = new MaterialRef(ROOT, "");
         var root = new RecipeNode(ROOT, marker, 1, searchable);
         var captureBudget = new DynamicTargetRecipeProvider.CaptureBudget();
-        var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), captureBudget);
+        var lookup = player == null ? null : CraftPureExecutionPlanner.stockDependencyLookup(player, available, captureBudget);
+        var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), captureBudget, lookup);
         if (player != null) {
             var bound = CraftPlanningApplicationService.scopedBindingAwareGraph(player, scoped, ROOT, false);
             if (bound.hasUnfrozenInputs()) throw new UnsupportedInput();

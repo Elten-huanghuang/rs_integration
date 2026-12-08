@@ -54,6 +54,12 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     @Nullable
     protected final TaskFluidAccess nodeFluidAccess() { return nodeFluidAccess; }
 
+    private boolean plannedDurabilityReturn;
+
+    public final void setPlannedDurabilityReturn(boolean planned) { plannedDurabilityReturn = planned; }
+
+    protected final boolean hasPlannedDurabilityReturn() { return plannedDurabilityReturn; }
+
     /** 只退还已确认取回的输入；产物发布仍使用存储端点。 */
     protected final ItemStack refundMaterial(@Nullable ServerPlayer player, ItemStack stack) {
         CraftStorageEndpoint endpoint = storageEndpoint();

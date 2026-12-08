@@ -41,7 +41,7 @@ public final class EmbersMixingRecipeHandler implements ModRecipeHandler {
         return List.copyOf(specs);
     }
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return recipe.getClass() == MixingRecipe.class
+        return recipe instanceof MixingRecipe
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }
     @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) {

@@ -47,7 +47,15 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
+        // 香炉只产生区域效果，本集成没有香炉执行器。
+        if (recipe.getClass().getSimpleName().equals("CenserRecipe")) return false;
         return isArcaneWorkbenchRecipeId(recipe) || super.canHandle(recipe);
+    }
+
+    @Override
+    public TerminalMode terminalMode(Recipe<?> recipe) {
+        // 迭代器安装仪式；仪式本身不会交付物品。
+        return recipe.getClass().getSimpleName().equals("CrystalRitualRecipe") ? TerminalMode.SIDE_EFFECT : null;
     }
 
     /** 用配方 ID 识别被脚本包装的奥术工作台配方。 */
@@ -67,6 +75,11 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
                 || isArcaneWorkbenchRecipeId(recipe)
                 || hasStaticCrystallizerOutput(recipe)
                 || hasStaticIteratorOutput(recipe);
+    }
+
+    @Override
+    public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
+        return isCrystallizer(recipe) && !hasStaticCrystallizerOutput(recipe);
     }
 
     private static boolean hasStaticCrystallizerOutput(Recipe<?> recipe) {
@@ -106,12 +119,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         if (isCrystallizer(recipe)) return recipe.getResultItem(access).copy();
 
-        // CrystalRitualRecipe.getResultItem(RegistryAccess) returns EMPTY and
-        // getResultItem() returns RUNIC_PEDESTAL (the machine block icon).
-        // Crystal rituals produce runtime-determined effects (breeding,
-        // fertility, infusion), not statically-declared items.  Returning
-        // EMPTY skips them in RecipeIndex (no corruption) and avoids the
-        // plan builder showing the machine block as the output.
+        // 原生无参方法返回祭坛图标；仪式只安装到祭坛，不交付祭坛物品。
         String className = recipe.getClass().getName();
         if (className.endsWith("CrystalRitualRecipe")) return ItemStack.EMPTY;
 

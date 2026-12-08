@@ -76,8 +76,9 @@ final class CraftFailureMessages {
             return IntegrationDiagnosticCode.COMPLEXITY_LIMIT;
         }
         if (assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY) return IntegrationDiagnosticCode.NO_BOUND_MACHINE;
-        if (assessment == FrozenPlanAssessment.COVERAGE_UNCERTAIN
-                || inspection.status() == PureDemandTreeInspector.Status.NODE_LIMIT) {
+        if (assessment == FrozenPlanAssessment.FORCED_RECIPE_UNPROJECTED) return IntegrationDiagnosticCode.PREREQUISITE_UNAVAILABLE;
+        if (assessment == FrozenPlanAssessment.SEARCH_UNAVAILABLE) return IntegrationDiagnosticCode.PLANNER_BUSY;
+        if (inspection.status() == PureDemandTreeInspector.Status.NODE_LIMIT) {
             return IntegrationDiagnosticCode.COMPLEXITY_LIMIT;
         }
         return IntegrationDiagnosticCode.UNSUPPORTED_RECIPE;

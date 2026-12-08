@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
+import java.util.function.Predicate;
 
 /**
  * Shared Crock Pot food-value logic used by both plan building and batch execution.
@@ -160,6 +162,35 @@ public final class CrockPotFoodValues {
         }
 
         return chosen;
+    }
+
+    /** 常见情况沿用贪心；原生配方竞争拒绝后，在同一预算内试其他四槽组成。 */
+    static void findFillers(float[] start, float[] mins, float[] maxs, int slots, List<Candidate> candidates,
+                            Map<MaterialKey, Integer> remaining, Predicate<List<ItemStack>> accept,
+                            Runnable checkpoint, boolean tryAlternatives) {
+        var greedy = select(start, mins, maxs, slots, candidates, new HashMap<>(remaining));
+        if (greedy != null && accept.test(greedy) || !tryAlternatives || slots == 0) return;
+        searchFillers(start, mins, maxs, slots, candidates, remaining, new ArrayList<>(), 0, accept, checkpoint);
+    }
+
+    private static boolean searchFillers(float[] current, float[] mins, float[] maxs, int slots,
+            List<Candidate> candidates, Map<MaterialKey, Integer> remaining, List<ItemStack> chosen,
+            int start, Predicate<List<ItemStack>> accept, Runnable checkpoint) {
+        if (slots == 0) return meetsMins(current, mins) && accept.test(chosen);
+        for (int i = start; i < candidates.size(); i++) {
+            checkpoint.run();
+            Candidate candidate = candidates.get(i);
+            int count = remaining.getOrDefault(candidate.key(), 0);
+            if (count <= 0 || candidate.values() == null || breachesMax(current, maxs, candidate.values())) continue;
+            float[] next = current.clone();
+            take(candidate, remaining, chosen, next);
+            boolean found = searchFillers(next, mins, maxs, slots - 1,
+                    candidates, remaining, chosen, i, accept, checkpoint);
+            chosen.remove(chosen.size() - 1);
+            remaining.put(candidate.key(), count);
+            if (found) return true;
+        }
+        return false;
     }
 
     private static void take(Candidate candidate, Map<MaterialKey, Integer> avail,

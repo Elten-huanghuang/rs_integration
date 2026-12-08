@@ -4,6 +4,10 @@ import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -13,21 +17,130 @@ import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.level.Level;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
 
 class CraftTerminalStepsTest extends BootstrapTest {
+    @Nested
+    class FrozenMachineInputs {
+        @Test
+        void finalUseCanConsumeTheRemainingDurability() {
+            var tool = new ItemStack(Items.IRON_PICKAXE);
+            tool.setDamageValue(tool.getMaxDamage() - 3);
+            var spec = new ScaledIngredientSpec(Ingredient.of(Items.IRON_PICKAXE), 1,
+                    InputConsumption.durability(2));
+            var plan = CraftTerminalSteps.prefixInputs(List.of(spec), 2, Map.of(StackKey.of(tool, true), 1L));
+            assertEquals(1, plan.get(0).count());
+            assertTrue(plan.get(0).ingredient().test(tool));
+        }
+    }
+
+    @Nested
+    class TerminalsWithoutGuaranteedOutput {
+        @Test
+        void preserveTheRequestedOperationCountWithoutCreatingOutputPorts() {
+            for (var mode : List.of(ModRecipeHandler.TerminalMode.ATTEMPTS, ModRecipeHandler.TerminalMode.SIDE_EFFECT)) {
+                var id = ResourceLocation.parse("test:terminal_" + mode.ordinal());
+                var recipe = new SyntheticCuttingRecipe(id, ItemStack.EMPTY);
+                ModRecipeHandlers.register(new ModRecipeHandler() {
+                    @Override public ModType modType() { return ModType.GENERIC; }
+                    @Override public boolean canHandle(Recipe<?> candidate) { return candidate == recipe; }
+                    @Override public TerminalMode terminalMode(Recipe<?> candidate) { return mode; }
+                    @Override public ItemStack getResultItem(Recipe<?> candidate, RegistryAccess access) { return ItemStack.EMPTY; }
+                    @Override public List<IngredientSpec> getIngredients(Recipe<?> candidate) {
+                        return List.of(new IngredientSpec(Ingredient.of(Items.PAPER), 1));
+                    }
+                });
+                var level = mock(Level.class);
+                var manager = mock(RecipeManager.class);
+                when(level.getRecipeManager()).thenReturn(manager);
+                doReturn(Optional.of(recipe)).when(manager).byKey(id);
+                var input = new CraftPlanGraph(1, List.of(), List.of(), List.of(rootDemand(Items.PAPER)), List.of(), List.of());
+                var step = CraftTerminalSteps.selectedTerminalStep(id, ModType.GENERIC, false, 3, mode, ItemStack.EMPTY);
+
+                var graph = CraftTerminalSteps.composeEquivalentTerminalGraph(input, step, ItemStack.EMPTY, level);
+                assertTrue(CraftTerminalSteps.allowsEmptyOutput(mode));
+                assertEquals(3, graph.nodes().get(0).executions());
+                assertTrue(graph.nodes().get(0).outputs().isEmpty());
+                assertNull(ExecutionEquivalence.projectFlatSteps(graph).get(0).productionTarget());
+            }
+        }
+    }
+
+    @Nested
+    class ClickedRandomSecondary {
+        @Test
+        void retainsBothTheSelectedProbabilityAndTheGuaranteedMainOutput() {
+            var main = new ItemStack(Items.SALMON);
+            var secondary = new ItemStack(Items.ENDER_PEARL);
+            var chance = OutputProbability.probabilistic(0.5, 16, "test:clam");
+            var id = new ResourceLocation("test", "clam");
+            var recipe = new SyntheticCuttingRecipe(id, main);
+            ModRecipeHandlers.register(new ModRecipeHandler() {
+                @Override public ModType modType() { return ModType.GENERIC; }
+                @Override public boolean canHandle(Recipe<?> candidate) { return candidate == recipe; }
+                @Override public boolean usesFrozenTerminalPrefix(Recipe<?> candidate) { return true; }
+                @Override public boolean hasStructuredOutputContract(Recipe<?> candidate) { return true; }
+                @Override public ItemStack getResultItem(Recipe<?> candidate, RegistryAccess access) { return main; }
+                @Override public List<IngredientSpec> getIngredients(Recipe<?> candidate) { return List.of(); }
+                @Override public List<RecipeOutputSpec> getDeclaredOutputs(Recipe<?> candidate, RegistryAccess access) {
+                    return List.of(RecipeOutputSpec.item(MaterialKey.of(main), 1, 1, 1, OutputKind.PRIMARY,
+                                    OutputProbability.guaranteed(), false, null),
+                            RecipeOutputSpec.item(MaterialKey.of(secondary), 0, 0, 1, OutputKind.SECONDARY,
+                                    chance, false, null));
+                }
+            });
+            var mode = CraftTerminalSteps.mode(recipe, secondary);
+            assertEquals(ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT, mode);
+            assertNull(CraftTerminalSteps.mode(recipe, main));
+            var terminal = CraftTerminalSteps.selectedTerminalStep(id, ModType.GENERIC, false, 3, mode, secondary);
+            var level = mock(Level.class);
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            var input = new CraftPlanGraph(1, List.of(), List.of(), List.of(rootDemand(Items.PAPER)), List.of(), List.of());
+            var graph = TerminalGraphComposer.compose(input, terminal,
+                    CraftTerminalSteps.terminalOutputs(terminal, secondary, level, recipe));
+            var outputs = graph.nodes().get(0).outputs();
+            assertEquals(IntegrationResourceKey.item(secondary), outputs.get(0).resource());
+            assertEquals(3L, outputs.get(0).quantity());
+            assertEquals(0L, outputs.get(0).guaranteedMinimum());
+            assertEquals(chance, outputs.get(0).probability());
+            assertEquals(IntegrationResourceKey.item(main), outputs.get(1).resource());
+            assertEquals(3L, outputs.get(1).guaranteedMinimum());
+        }
+    }
+
+    private static final class SyntheticCuttingRecipe extends ShapelessRecipe {
+        private SyntheticCuttingRecipe(ResourceLocation id, ItemStack output) {
+            super(id, "", CraftingBookCategory.MISC, output, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
+        }
+    }
     @Test
     void fixedRandomOperationsDoNotBecomeAQuantityTarget() {
         TerminalGraphComposer.TerminalOutput primary = TerminalGraphComposer.TerminalOutput.item(

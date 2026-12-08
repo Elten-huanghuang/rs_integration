@@ -34,7 +34,7 @@ public final class EmbersBoilingRecipeHandler implements ModRecipeHandler {
         return input == null ? null : List.of(input);
     }
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return recipe.getClass() == BoilingRecipe.class
+        return recipe instanceof BoilingRecipe
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }
     @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) {

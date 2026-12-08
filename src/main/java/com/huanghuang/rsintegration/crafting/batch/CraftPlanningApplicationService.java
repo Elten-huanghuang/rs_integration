@@ -200,6 +200,15 @@ public final class CraftPlanningApplicationService {
         }
     }
 
+    static ImmutableRecipeGraph captureStockDependencies(ServerPlayer player, ImmutableRecipeGraph graph,
+            ResourceLocation recipeId, Map<StackKey, Long> available) {
+        if (!graph.recipesById().containsKey(recipeId)) return graph;
+        var lookup = CraftPureExecutionPlanner.stockDependencyLookup(player, available,
+                new DynamicTargetRecipeProvider.CaptureBudget());
+        return lookup == null ? graph
+                : ImmutableRecipeGraphProjector.captureRequestDependencies(graph, recipeId, lookup);
+    }
+
     static BindingAwareGraph scopedBindingAwareGraph(
             ServerPlayer player, ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             boolean inferMode) {
@@ -810,9 +819,11 @@ public final class CraftPlanningApplicationService {
             return;
         }
         boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe, clickedOutput);
-        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe);
-        boolean pureTerminal = !frozenRoot && CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
+        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe, clickedOutput);
         ModType previewModType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
+        boolean declaredTerminal = !frozenRoot && CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode);
+        boolean pureTerminal = !frozenRoot && (declaredTerminal
+                || CraftTerminalSteps.canFreezeUnindexedTarget(recipe, previewModType, player.serverLevel()));
         if (CraftExecutionPolicy.requiresBoundMachine(recipe, previewModType)
                 && !CraftExecutionPolicy.isSmithingRecipe(recipe)
                 && !CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, previewModType)) {
@@ -1161,18 +1172,21 @@ public final class CraftPlanningApplicationService {
                 }
                 var dynamicBinding = dynamicTarget == null ? null
                         : CraftPureExecutionPlanner.captureDynamicTarget(
-                                player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs);
+                                player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs, available);
                 var slotBinding = slotTarget ? CraftPureExecutionPlanner.captureSlotTarget(
-                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput) : null;
+                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput, available) : null;
                 var machine = pureTerminal ? CraftTerminalSteps.freezeMachine(player, recipe, dim, pos, repeatCount, recipeSpecs, available) : null;
                 var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(player, recipe, recipeModType,
-                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine) : null;
+                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine, available) : null;
                 ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
                         : slotBinding != null ? slotBinding.graph()
                         : dynamicBinding != null ? dynamicBinding.graph() : projectable
                         ? ImmutableRecipeGraphProjector.capture(level) : new ImmutableRecipeGraph(Map.of());
                 if (projectable && MinersDelightCopperPotSupport.isCompatibleRecipe(recipe)) {
                     graph = CraftPureExecutionPlanner.selectMachineRoot(graph, recipeId, recipeModType.id());
+                }
+                if (projectable && terminalBinding == null && dynamicBinding == null && slotBinding == null) {
+                    graph = captureStockDependencies(player, graph, recipeId, available);
                 }
                 ImmutableRecipeGraph scoped = projectable && terminalBinding == null && dynamicBinding == null && slotBinding == null
                         ? ImmutableRecipeGraphProjector.restrictToDependencies(graph, recipeId) : graph;
@@ -1226,7 +1240,13 @@ public final class CraftPlanningApplicationService {
             } catch (FrozenTerminalPlan.CaptureFailure failure) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(CraftTerminalSteps.diagnostic(failure)));
                 return;
+            } catch (CraftPureExecutionPlanner.UnresolvedPredicate failure) {
+                RSIntegrationMod.LOGGER.warn("配方 {}：{}", recipeId, failure.getMessage());
+                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
+                        IntegrationDiagnostic.unverifiedIngredient(recipeId, failure.slot, failure.materialType));
+                return;
             } catch (IllegalArgumentException | ArithmeticException unsupported) {
+                RSIntegrationMod.LOGGER.warn("无法冻结配方 {}：{}", recipeId, unsupported.getMessage());
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
                                 recipe.getClass().getSimpleName()));
@@ -1298,7 +1318,8 @@ public final class CraftPlanningApplicationService {
                 || CraftMachineBindingSupport.hasBindingForExecutionType(player, recipe, recipeModType);
         boolean cuttingBoard = FarmersDelightRecipeHandler.isCuttingBoardRecipe(recipe);
         DirectMaterialAllocator.Result directPreviewAllocation =
-                !pureTerminal && !slotTarget && !cuttingBoard && executionMachineAvailable && effectiveOverrides.isEmpty()
+                !declaredTerminal && dynamicTarget == null && !slotTarget && !cuttingBoard
+                        && executionMachineAvailable && effectiveOverrides.isEmpty()
                 && (hasFixedTerminalInputs || altarInputsPrepared)
                         ? (requiresExecutionBinding
                                 ? DirectMaterialAllocator.allocateScaledSingleVariant(
@@ -1403,7 +1424,6 @@ public final class CraftPlanningApplicationService {
             var routing = AsyncPurePlanningService.RouteInputs.fromItems(
                     planningSnapshot.availableItems(), demandMaxNodes,
                     reusableCatalystOutputIds, reusableCatalystRecipeIds, pureIncompatibleOutputIds);
-            if (!materialLocks.isEmpty()) routing = routing.withFrozenMaterialLocks();
             PlanCache.Entry previous = CraftPlanningRuntime.planCache().findForReplan(cacheKey);
             if (materialLocks.isEmpty() && previous != null && !requiresContextualPreview(previewModType, previous.plan())) {
                 routing = routing.withPreviousRoute(PlanningRouteHint.from(previous));
@@ -2282,6 +2302,14 @@ public final class CraftPlanningApplicationService {
         if (outcomeResolution.diagnostic() != null) {
             diagnostics.add(IntegrationDiagnostic.error(
                     outcomeResolution.diagnostic()));
+        }
+        if (materialShortage && routedPlan != null && responsePurePlan != null) {
+            var coverage = routedPlan.coverage();
+            if (coverage.status() == PurePlanningCoverage.Status.GAP && coverage.uncovered() != null
+                    && CraftPlanDecisionRules.missingTouchesOutputSet(responsePurePlan.missing(),
+                            Set.of(coverage.uncovered().itemId()))) {
+                diagnostics.add(IntegrationDiagnostic.unavailableDependency(coverage.uncovered().itemId()));
+            }
         }
         if (outcome == PlanOutcome.CYCLE) {
             if (PREVIEW_FAILURE_LOGS.allow("cycle:" + recipeId)) {

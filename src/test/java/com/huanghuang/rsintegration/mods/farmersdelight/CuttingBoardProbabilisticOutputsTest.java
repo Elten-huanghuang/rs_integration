@@ -2,18 +2,30 @@ package com.huanghuang.rsintegration.mods.farmersdelight;
 
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
+import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Nested;
 import vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe;
 import vectorwing.farmersdelight.common.crafting.ingredient.ChanceResult;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,6 +34,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 概率切板产物不能被当成必需次产物，否则没滚出来就判输出缺失。 */
 class CuttingBoardProbabilisticOutputsTest extends BootstrapTest {
+    @Nested
+    class IntermediateProjection {
+        @Test
+        void fixedShardsCanSupplyTwoOperationsWithTheSameWornPickaxe() {
+            var recipe = new CuttingBoardRecipe(ResourceLocation.parse("farmersdelight:cutting/amethyst_block"), "",
+                    Ingredient.of(Items.AMETHYST_BLOCK), Ingredient.of(Items.IRON_PICKAXE),
+                    NonNullList.of(ChanceResult.EMPTY, new ChanceResult(new ItemStack(Items.AMETHYST_SHARD, 4), 1F),
+                            new ChanceResult(new ItemStack(Items.ENDER_PEARL), 0.5F)), "");
+            var node = new CuttingBoardRecipeHandler().projectImmutableRecipes(recipe).get(0);
+            assertEquals(1, node.guaranteedOutputs().size());
+            var graph = new ImmutableRecipeGraph(Map.of(node.output(), List.of(node)));
+            var pickaxe = new ItemStack(Items.IRON_PICKAXE);
+            pickaxe.setDamageValue(10);
+            var stock = Map.of(StackKey.of(new ItemStack(Items.AMETHYST_BLOCK), true), 2L,
+                    StackKey.of(pickaxe, true), 1L);
+            var roots = List.of(new IngredientRef(List.of(node.output()), 8));
+            var result = PureRecipePlanner.resolve(graph, ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 20);
+            assertTrue(result.feasible());
+            var replay = PurePlanGraphAdapter.toInputGraph(result, stock, List.of(
+                    new ScaledIngredientSpec(Ingredient.of(Items.AMETHYST_SHARD), 8, InputConsumption.consumed())));
+            assertEquals(2, replay.nodes().size());
+            var returnedTools = replay.nodes().stream().flatMap(step -> step.outputs().stream())
+                    .filter(output -> output.kind() == OutputKind.DURABILITY_RETURN)
+                    .map(output -> output.material().toStack(1).getDamageValue()).sorted().toList();
+            assertEquals(List.of(11, 12), returnedTools);
+            pickaxe.enchant(Enchantments.UNBREAKING, 1);
+            var randomWearStock = Map.of(StackKey.of(new ItemStack(Items.AMETHYST_BLOCK), true), 2L,
+                    StackKey.of(pickaxe, true), 1L);
+            assertFalse(PureRecipePlanner.resolve(graph, ImmutableRecipeGraphProjector.projectAvailability(randomWearStock),
+                    roots, 20).feasible());
+        }
+    }
+
     private static CuttingBoardRecipe recipe(ChanceResult... results) {
         return new CuttingBoardRecipe(
                 new ResourceLocation("farmersdelight", "cutting/probabilistic_test"),

@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -51,7 +52,21 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return hasRuntimeDependentPrimaryNbt(recipe);
+        return isFocusingRecipe(recipe) || hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
+    public List<ScaledIngredientSpec> getScaledTerminalIngredients(Recipe<?> recipe, List<ScaledIngredientSpec> inputs) {
+        if (!isFocusingRecipe(recipe)) return inputs;
+        // 坩埚加速器可以加倍磨损。预算按上限预留，最终耐久由机器决定并返还实物。
+        return inputs.stream().map(input -> input.role() == DemandRole.DURABILITY
+                ? new ScaledIngredientSpec(input.ingredient(), input.count(),
+                        InputConsumption.durability(2L * input.consumption().unitsPerOperation()))
+                : input).toList();
+    }
+
+    private static boolean isFocusingRecipe(Recipe<?> recipe) {
+        return recipe.getClass().getSimpleName().equals("SpiritFocusingRecipe");
     }
 
     @Override
@@ -146,8 +161,7 @@ public final class MalumRecipeHandler extends AbstractRecipeHandler {
             Field countField = iwcClass.get().getDeclaredField("count");
             countField.setAccessible(true);
             List<IngredientSpec> result = new ArrayList<>();
-            boolean focusingRecipe = recipe.getClass().getName()
-                    .endsWith(".SpiritFocusingRecipe");
+            boolean focusingRecipe = isFocusingRecipe(recipe);
 
             // Spirit/Focusing recipes: single "input" field. In older Malum this
             // is an IngredientWithCount; in malum 1.6.6+ SpiritFocusingRecipe.input

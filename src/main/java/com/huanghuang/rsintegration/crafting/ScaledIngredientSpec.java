@@ -23,7 +23,7 @@ public record ScaledIngredientSpec(
     }
 
     public boolean isEmpty() {
-        return ingredient.isEmpty() || count <= 0L;
+        return count <= 0L || IngredientSpec.isEmptySlot(ingredient);
     }
 
     public DemandRole role() {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.malum;
 
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
@@ -17,6 +18,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,7 +26,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -50,6 +54,18 @@ import static org.mockito.Mockito.when;
 class ModsMalumConsolidatedTest {
     @Nested
     class MalumRecipeHandlerFocusingInputTest extends BootstrapTest {
+
+        @Test
+        void selectedFocusingRecipeReservesToolsForAcceleratedWear() {
+            var handler = new MalumRecipeHandler();
+            var recipe = new SpiritFocusingRecipe();
+            var tool = new ScaledIngredientSpec(Ingredient.of(Items.IRON_PICKAXE), 1, InputConsumption.durability(1));
+            var spirit = new ScaledIngredientSpec(Ingredient.of(Items.GLOWSTONE_DUST), 2, InputConsumption.consumed());
+            assertTrue(handler.usesFrozenTerminalPrefix(recipe));
+            var inputs = handler.getScaledTerminalIngredients(recipe, List.of(tool, spirit));
+            assertEquals(InputConsumption.durability(2), inputs.get(0).consumption());
+            assertEquals(spirit, inputs.get(1));
+        }
 
         @Test
         void durabilityBearingInputIsAPerOperationReplacement() {
@@ -93,6 +109,13 @@ class ModsMalumConsolidatedTest {
 
             private FakeFocusingRecipe(int durabilityCost) {
                 this.durabilityCost = durabilityCost;
+            }
+        }
+
+        private static final class SpiritFocusingRecipe extends ShapelessRecipe {
+            private SpiritFocusingRecipe() {
+                super(new ResourceLocation("test", "crucible"), "", CraftingBookCategory.MISC,
+                        new ItemStack(Items.AMETHYST_SHARD), NonNullList.create());
             }
         }
     }

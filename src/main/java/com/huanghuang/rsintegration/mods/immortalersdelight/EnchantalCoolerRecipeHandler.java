@@ -105,6 +105,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
+        // 原生先复制刀，再把药水转换成涂层写入；结果同时取决于两件实物。
         return SPECIAL_RECIPE_CLASS.equals(recipe.getClass().getName());
     }
 

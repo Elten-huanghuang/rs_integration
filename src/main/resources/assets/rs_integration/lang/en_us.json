@@ -875,6 +875,8 @@
   "rsi.planning.phase.complete": "Opening crafting plan",
   "rsi.planning.detail.no_update": "No progress update received",
   "rsi.plan.failure.missing_materials": "Required crafting materials are missing",
+  "rsi.plan.failure.dependency_unavailable": "Unable to plan this ingredient: %s. Add it to the storage network and try again.",
+  "rsi.plan.failure.no_verified_ingredient": "No verified ingredient in stock or from guaranteed recipes for %s, slot %s (%s).",
   "rsi.plan.failure.cyclic_dependency": "Selected recipes form a material loop that cannot complete",
   "rsi.plan.failure.cyclic_dependency_chain": "Selected recipes form a material loop: %s; switch one of these steps to another recipe",
   "rsi.plan.failure.cyclic_dependency_item": "Selected recipes form a material loop at %s; switch a related step's recipe",

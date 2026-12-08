@@ -42,9 +42,9 @@ public final class CraftPlanDecisionRules {
     }
 
     enum FrozenPlanAssessment {
-        UNFROZEN_CONTEXT, FORCED_RECIPE_UNPROJECTED, TARGET_NOT_PROJECTED, UNPROJECTED_DEPENDENCY,
-        COVERAGE_UNCERTAIN, BINDING_BLOCKED_DEPENDENCY, FEASIBLE, PROVEN_INFEASIBLE,
-        BUDGET_EXHAUSTED, SEARCH_UNAVAILABLE, NO_FROZEN_SUPPLY;
+        UNFROZEN_CONTEXT, FORCED_RECIPE_UNPROJECTED, TARGET_NOT_PROJECTED,
+        BINDING_BLOCKED_DEPENDENCY, FEASIBLE, PROVEN_INFEASIBLE,
+        BUDGET_EXHAUSTED, SEARCH_UNAVAILABLE;
 
         boolean usable() {
             return this == FEASIBLE || this == PROVEN_INFEASIBLE;
@@ -71,53 +71,13 @@ public final class CraftPlanDecisionRules {
                 forcedRecipesProjected,
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);
         if (ineligible != null) return ineligible;
-        // 成功材料流已给出实际供给；未使用的目录缺口不能否定该证明。
-        if (result != null && result.feasible()) return FrozenPlanAssessment.FEASIBLE;
-        var target = snapshot.recipeGraph().recipesById().get(snapshot.recipeId());
-        if (hasMaterialLocks && result != null
-                && (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
-                    || coverage.status() != PurePlanningCoverage.Status.GAP
-                    || coverage.uncovered() == null
-                    || !missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId())))) {
-            return assessSearchResult(result);
-        }
-        if (result != null && target != null && target.hasInputTransitions()) {
-            if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE
-                    || coverage.status() == PurePlanningCoverage.Status.COMPLETE
-                    || coverage.status() == PurePlanningCoverage.Status.NOT_CHECKED) return assessSearchResult(result);
-        }
-        if (result == null && coverage.noSupply() != null) return FrozenPlanAssessment.NO_FROZEN_SUPPLY;
-        if (result != null && (snapshot.extensionPlanning() || targetUsesReusableCatalyst
-                || inspection.catalystRouteAvailable())) {
-            // 外部报价与催化剂可能改变供给；只归因于影响实际缺口的覆盖问题。
-            if (result.feasibility() != PureRecipePlanner.Feasibility.INFEASIBLE) {
-                return assessSearchResult(result);
-            }
-            if (isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
-                return FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
-            }
-            if (coverage.status() == PurePlanningCoverage.Status.GAP && coverage.uncovered() != null
-                    && missingTouchesOutputSet(result.missing(), Set.of(coverage.uncovered().itemId()))) {
-                return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
-            }
-            return assessSearchResult(result);
-        }
-        if (!inspection.supportsSearchWithoutExtraEvidence()) return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
         if (result == null) return FrozenPlanAssessment.SEARCH_UNAVAILABLE;
-        // 失败时区分覆盖缺口与探测预算耗尽。
-        if (coverage.status() == PurePlanningCoverage.Status.GAP) {
-            return FrozenPlanAssessment.UNPROJECTED_DEPENDENCY;
-        }
-        if (coverage.status() == PurePlanningCoverage.Status.UNCERTAIN) {
-            return FrozenPlanAssessment.COVERAGE_UNCERTAIN;
-        }
-        if (isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
+        // 覆盖诊断不影响纯图已经求出的结论；缺料仍可展开，预算耗尽也保留本义。
+        if (result.feasibility() == PureRecipePlanner.Feasibility.INFEASIBLE
+                && isBindingBlockedShortage(result, snapshot.bindingBlockedOutputIds())) {
             return FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY;
         }
-        if (result.feasibility() == PureRecipePlanner.Feasibility.UNKNOWN) {
-            return FrozenPlanAssessment.BUDGET_EXHAUSTED;
-        }
-        return FrozenPlanAssessment.PROVEN_INFEASIBLE;
+        return assessSearchResult(result);
     }
 
     static FrozenPlanAssessment assessSearchResult(PureRecipePlanner.Result result) {

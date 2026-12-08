@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.server.level.ServerLevel;
 import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
@@ -78,6 +80,8 @@ public final class CrockPotRSModule implements IModIntegration {
                 level instanceof ServerLevel server ? BirdcageEggCatalog.resolve(server, id) : null);
         CraftPrerequisiteChecks.SERVER.registerAdvisory(CrockPotBatchDelegate::getPlanWarnings, ModIds.CROCKPOT);
         ModRecipeHandlers.register(new CrockPotRecipeHandler());
+        DynamicTargetRecipeProvider.registerDependency(
+                CrockPotRecipeHandler::hasCategoryConstraints, CrockPotCategoryPlanning::freezeDependency);
         ModRecipeHandlers.register(new ParrotFeedingRecipeHandler());
     }
 

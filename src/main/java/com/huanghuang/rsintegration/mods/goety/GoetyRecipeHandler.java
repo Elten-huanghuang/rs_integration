@@ -107,16 +107,19 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) {
-        return !isManualRitual(recipe);
+        return !isManualRitual(recipe) && !isRuntimeTransformedSubstituteRecipe(recipe);
     }
 
     @Override
     public TerminalMode terminalMode(Recipe<?> recipe) {
-        return isManualRitual(recipe) ? TerminalMode.SIDE_EFFECT : null;
+        if (isManualRitual(recipe)) return TerminalMode.SIDE_EFFECT;
+        // 替代仪式由实际激活卷轴决定结果；执行委托回收实物，不声明占位产物。
+        return isRuntimeTransformedSubstituteRecipe(recipe) ? TerminalMode.ATTEMPTS : null;
     }
 
     @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
+        // 原生仪式分别转移法杖能力、可用附魔并换算耐久，不复制某个输入槽的整份标签。
         if (!RITUAL_CLASS.equals(supportedRecipeClass)) return false;
         return Reflect.invoke(recipe, "getRitual")
                 .map(GoetyRecipeHandler::isCraftItemRitual)
@@ -140,17 +143,14 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean indexPrimaryOutput(Recipe<?> recipe) {
-        // Manual rituals remain directly previewable by ID, but cannot serve as
-        // recursive producers for another automated plan. GoeticLegacy's
-        // substitute rituals also cannot be indexed by their declared
-        // minecraft:empty_focus placeholder: the real result is derived from
-        // the activation scroll at runtime.
+        // 手动仪式和以空白聚晶占位的替代仪式只按 ID 点选。
         return !isManualRitual(recipe)
                 && !isRuntimeTransformedSubstituteRecipe(recipe);
     }
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
+        if (isRuntimeTransformedSubstituteRecipe(recipe)) return ItemStack.EMPTY;
         // Enchant rituals (goety:enchant/*) declare a PLAIN minecraft:enchanted_book
         // as their `result` — the actual enchantment lives in a separate
         // `enchantment` field and is applied at ritual-execution time

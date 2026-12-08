@@ -873,6 +873,8 @@
   "rsi.planning.phase.complete": "正在打开合成计划",
   "rsi.planning.detail.no_update": "长时间未收到规划状态更新",
   "rsi.plan.failure.missing_materials": "缺少合成所需材料",
+  "rsi.plan.failure.dependency_unavailable": "无法为本次合成规划原料：%s。可先将该原料放入存储网络，再重新规划。",
+  "rsi.plan.failure.no_verified_ingredient": "配方 %s 的第 %s 个材料槽（%s）在当前库存和可确定的产物中没有可验证的材料。",
   "rsi.plan.failure.cyclic_dependency": "所选配方形成材料循环，无法完成制作",
   "rsi.plan.failure.cyclic_dependency_chain": "所选配方形成材料循环：%s，请为其中某一步切换其他配方",
   "rsi.plan.failure.cyclic_dependency_item": "所选配方在「%s」处形成材料循环，请切换相关步骤的配方",

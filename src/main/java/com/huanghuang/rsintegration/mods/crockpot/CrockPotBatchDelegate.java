@@ -21,6 +21,7 @@ import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.FuelMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.sihenzhang.crockpot.block.entity.CrockPotBlockEntity;
+import com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -254,7 +255,13 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                     itemHandler != null ? itemHandler.getSlots() : 0, expectedSlots);
             return false;
         }
-        if (!hasStorageAccess() || pot.getPotLevel() < recipeMinTier || !acquireInventory(itemHandler, pot)) return false;
+        if (!hasStorageAccess() || pot.getPotLevel() < recipeMinTier) return false;
+        if (recipe instanceof CrockPotCookingRecipe expected && CrockPotRecipeHandler.hasCategoryConstraints(expected)
+                && !CrockPotCategoryPlanning.matchesPreparedRecipe(expected, materials, pot.getPotLevel(), myLevel)) {
+            RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] 已分配的食材无法保证选中配方 {}", recipe.getId());
+            return false;
+        }
+        if (!acquireInventory(itemHandler, pot)) return false;
 
         int simulatedSlot = 0;
         for (ItemStack material : materials) {

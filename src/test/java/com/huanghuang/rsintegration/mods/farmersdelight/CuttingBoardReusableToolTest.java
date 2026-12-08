@@ -152,6 +152,21 @@ class CuttingBoardReusableToolTest extends BootstrapTest {
         assertEquals(1, actual.getValue().getDamageValue());
     }
 
+    @Test
+    void graphHandoffPublishesTheActualWornToolOnce() throws Exception {
+        var delegate = delegate();
+        delegate.setPlannedDurabilityReturn(true);
+        assertTrue(start(delegate, 1, tool(10, 1)));
+        var results = delegate.outputSource().collectFinal(player).stacks();
+        assertEquals(2, results.size());
+        var returned = results.stream().filter(stack -> stack.is(Items.IRON_SWORD)).findFirst().orElseThrow();
+        assertEquals(11, returned.getDamageValue());
+        assertEquals("actual-tool", returned.getTag().getString("owner"));
+        assertTrue(delegate.outputSource().collectFinal(player).stacks().isEmpty());
+        delegate.releaseReusableMaterials(player);
+        verifyNoInteractions(resonance);
+    }
+
     private CuttingBoardBatchDelegate delegate() throws Exception {
         CuttingBoardBatchDelegate delegate = spy(new CuttingBoardBatchDelegate());
         set(delegate, "player", player);

@@ -7,11 +7,14 @@ import com.huanghuang.rsintegration.crafting.tree.RecipeBrowserSlowCallDiagnosti
 import com.huanghuang.rsintegration.mixin.jei.BookmarkOverlayAccessor;
 import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
+import com.huanghuang.rsintegration.util.Reflect;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.forge.ForgeTypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.gui.bookmarks.IngredientBookmark;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
+import mezz.jei.gui.recipes.lookups.ILookupState;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -21,6 +24,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /** Shared player-facing recipe-browser operations for JEI + EMI coexistence. */
 public final class RecipeBrowserBridge {
@@ -74,6 +78,19 @@ public final class RecipeBrowserBridge {
         }
         var runtime = RSJeiPlugin.getRuntime();
         return runtime != null && runtime.getIngredientListOverlay().hasKeyboardFocus();
+    }
+
+    /** JEI 的公开 GUI 接口不暴露当前检索目标；仅在按钮点击时读取现有查找状态。 */
+    public static Optional<ItemStack> focusedJeiOutput(Predicate<ItemStack> accepts) {
+        var runtime = RSJeiPlugin.getRuntime();
+        if (runtime == null) return Optional.empty();
+        return Reflect.getField(runtime.getRecipesGui(), "logic")
+                .flatMap(logic -> Reflect.getField(logic, "state"))
+                .filter(ILookupState.class::isInstance).map(ILookupState.class::cast)
+                .flatMap(state -> state.getFocuses().getItemStackFocuses(RecipeIngredientRole.OUTPUT)
+                        .map(focus -> focus.getTypedValue().getIngredient())
+                        .filter(stack -> !stack.isEmpty() && accepts.test(stack))
+                        .findFirst()).map(stack -> stack.copyWithCount(1));
     }
 
     public static void setSearchText(String text) {

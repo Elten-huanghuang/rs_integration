@@ -11,6 +11,7 @@ import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator.StalePlanningResultException;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -68,7 +69,7 @@ final class SupplementalPlanningCoordinator implements SupplementalPlanningPort 
             var reference = request.endpoint() == null ? null : request.endpoint().session().reference();
             Map<String, ItemStack> locks = new HashMap<>();
             request.materialLocks().forEach((key, item) -> locks.put(key, item.toStack()));
-            var graph = freezeGraph(player, request, locks);
+            var graph = freezeGraph(player, request, locks, stock);
             var preferences = new PlanningPreferences(Map.of(), Map.of(), request.excluded(), request.sources());
             var requests = CraftPlanningRuntime.planRequests();
             var playerId = player.getUUID();
@@ -126,7 +127,8 @@ final class SupplementalPlanningCoordinator implements SupplementalPlanningPort 
         return true;
     }
 
-    private static ImmutableRecipeGraph freezeGraph(ServerPlayer player, Request request, Map<String, ItemStack> locks) {
+    private static ImmutableRecipeGraph freezeGraph(ServerPlayer player, Request request, Map<String, ItemStack> locks,
+                                                    Map<StackKey, Long> stock) {
         var budget = new DynamicTargetRecipeProvider.CaptureBudget();
         List<IngredientRef> inputs = new ArrayList<>();
         for (var port : request.missing()) {
@@ -140,7 +142,8 @@ final class SupplementalPlanningCoordinator implements SupplementalPlanningPort 
         var marker = new MaterialRef(ROOT, "");
         var root = new RecipeNode(ROOT, marker, 1L, inputs);
         var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                ImmutableRecipeGraphProjector.capture(player.serverLevel()), root, List.of(), budget);
+                ImmutableRecipeGraphProjector.capture(player.serverLevel()), root, List.of(), budget,
+                CraftPureExecutionPlanner.stockDependencyLookup(player, stock, budget));
         var scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(player, graph, ROOT, false);
         if (scoped.hasUnfrozenInputs()) throw new IllegalArgumentException("补料含未冻结的机器输入");
         var locked = LockedRecipeProjection.freeze(player, scoped.graph(), ROOT, true, locks);

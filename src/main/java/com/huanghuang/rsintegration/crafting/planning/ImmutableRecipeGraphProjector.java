@@ -423,22 +423,39 @@ public final class ImmutableRecipeGraphProjector {
     public static ImmutableRecipeGraph captureDynamicTarget(
             ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
             DynamicTargetRecipeProvider.CaptureBudget budget) {
+        return captureDynamicTarget(graph, root, variants, budget, null);
+    }
+
+    public static ImmutableRecipeGraph captureDynamicTarget(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         return PlanningLookupCache.run(() -> restrictToDependencies(
-                graph, root.recipeId(), null, root, variants, budget::checkpoint));
+                graph, root.recipeId(), null, root, variants, budget::checkpoint, captureProducers));
+    }
+
+    /** 只在遍历请求所需的材料时询问主线程目录；冻结节点可以继续引入自己的前驱。 */
+    public static ImmutableRecipeGraph captureRequestDependencies(
+            ImmutableRecipeGraph graph, ResourceLocation rootId,
+            Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        PlanningThreadContext.requireMainThread("库存相关配方投影");
+        return PlanningLookupCache.run(() -> restrictToDependencies(graph, rootId, null, null,
+                List.of(), PlanningThreadContext::throwIfCancelled, captureProducers));
     }
 
     private static ImmutableRecipeGraph restrictToDependenciesUncached(
             ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs) {
         return restrictToDependencies(graph, targetRecipeId, captureInputs, null, List.of(),
-                PlanningThreadContext::throwIfCancelled);
+                PlanningThreadContext::throwIfCancelled, null);
     }
 
     private static ImmutableRecipeGraph restrictToDependencies(
             ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
-            @Nullable RecipeNode dynamicRoot, List<RecipeNode> variants, Runnable checkpoint) {
+            @Nullable RecipeNode dynamicRoot, List<RecipeNode> variants, Runnable checkpoint,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
         RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetRecipeId) : dynamicRoot;
         if (target == null) return graph;
 
@@ -446,6 +463,7 @@ public final class ImmutableRecipeGraphProjector {
         Set<ResourceLookup> neededResources = new LinkedHashSet<>();
         Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
         Set<RecipeNode> visitedVariants = new LinkedHashSet<>();
+        Map<MaterialRef, List<RecipeNode>> captured = new LinkedHashMap<>();
         ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
         visitedRecipes.add(target.recipeId());
         visitedVariants.add(target);
@@ -462,8 +480,19 @@ public final class ImmutableRecipeGraphProjector {
         while (!pendingResources.isEmpty()) {
             checkpoint.run();
             ResourceLookup resource = pendingResources.removeFirst();
-            for (RecipeNode producer : PlanningLookupCache.producers(
-                    graph, resource.id(), checkpoint)) {
+            List<RecipeNode> producers = PlanningLookupCache.producers(graph, resource.id(), checkpoint);
+            if (captureProducers != null && resource.kind() == ResourceKind.ITEM) {
+                var frozen = captureProducers.apply(resource.id()).stream()
+                        .filter(node -> !node.recipeId().equals(targetRecipeId)
+                                && !graph.recipesById().containsKey(node.recipeId())).toList();
+                if (!frozen.isEmpty()) {
+                    List<RecipeNode> combined = new ArrayList<>(producers);
+                    combined.addAll(frozen);
+                    producers = combined;
+                    for (var node : frozen) captured.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
+                }
+            }
+            for (RecipeNode producer : producers) {
                 if (producer.output().kind() != resource.kind()
                         || !producer.output().resourceId().equals(resource.id())
                         || !visitedVariants.add(producer)) continue;
@@ -480,8 +509,9 @@ public final class ImmutableRecipeGraphProjector {
             }
         }
 
+        if (dynamicRoot == null && captureProducers != null && captured.isEmpty()) return graph;
         if (dynamicRoot == null && visitedRecipes.size() == graph.recipesById().size()
-                && replacements.isEmpty()) return graph;
+                && replacements.isEmpty() && captured.isEmpty()) return graph;
 
         // 只检查命中配方的输出桶；同 ID 的 NBT/动态变体也必须完整保留。
         Set<MaterialRef> selectedOutputs = new LinkedHashSet<>();
@@ -514,8 +544,12 @@ public final class ImmutableRecipeGraphProjector {
             projected.put(dynamicRoot.output(), withRoot);
             selectedById.put(targetRecipeId, dynamicRoot);
         }
+        captured.forEach((output, nodes) -> {
+            projected.computeIfAbsent(output, ignored -> new ArrayList<>()).addAll(nodes);
+            nodes.forEach(node -> selectedById.putIfAbsent(node.recipeId(), node));
+        });
         var result = new ImmutableRecipeGraph(projected, selectedById, ImmutableRecipeGraph.indexCoProducts(projected),
-                dynamicRoot != null || graph.requestLocal(),
+                dynamicRoot != null || graph.requestLocal() || !captured.isEmpty(),
                 dynamicRoot == null ? graph.frozenVariants() : variants);
         if (dynamicRoot != null) checkpoint.run();
         return result;
@@ -745,8 +779,40 @@ public final class ImmutableRecipeGraphProjector {
         return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
     }
 
+    /** 只有发料端能移交实际磨损余物的机器才能调用；带耐久附魔的随机余物不参加递归。 */
+    @Nullable
+    public static IngredientRef projectFixedMachineWear(IngredientSpec spec) {
+        return CraftingInputTransitions.projectFixedWear(spec, false, true);
+    }
+
     public static IngredientRef projectIngredient(ScaledIngredientSpec spec) {
         return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
+    }
+
+    /** 在主线程验证实际实物；未知谓词不能成为全局目录的物品通配。 */
+    @Nullable
+    public static IngredientRef freezeRequestIngredient(ScaledIngredientSpec spec, Iterable<StackKey> inventory,
+            Iterable<StackKey> sources, ImmutableRecipeGraph graph, Runnable checkpoint) {
+        if (spec.role() != DemandRole.CONSUMED && spec.role() != DemandRole.CATALYST) return null;
+        Set<MaterialRef> accepted = new LinkedHashSet<>();
+        for (var stock : List.of(inventory, sources)) {
+            for (StackKey key : stock) {
+                checkpoint.run();
+                if (spec.ingredient().test(key.toStack())) accepted.add(material(key.toStack(), true));
+            }
+        }
+        Set<MaterialRef> outputs = new LinkedHashSet<>(graph.recipesByOutput().keySet());
+        graph.coProductsByItem().values().forEach(outputs::addAll);
+        graph.frozenVariants().forEach(node -> outputs.addAll(node.guaranteedOutputs().keySet()));
+        for (MaterialRef output : outputs) {
+            checkpoint.run();
+            if (!output.isItem() || output.runtimeNbt() || output.constrainedNbt()) continue;
+            if (spec.ingredient().test(PurePlanGraphAdapter.displayStack(output))) {
+                accepted.add(output);
+            }
+        }
+        return accepted.isEmpty() ? null : new IngredientRef(List.copyOf(accepted),
+                spec.count(), NbtMatchMode.STACK_IDENTITY, spec.role());
     }
 
     @Nullable

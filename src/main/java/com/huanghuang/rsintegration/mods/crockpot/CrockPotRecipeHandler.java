@@ -28,12 +28,7 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
     private static final String RECIPE_CLASS = "com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe";
     public static final int CAT_COUNT = 10;
 
-    // The Crock Pot block entity has a fixed 4 input slots (RangedWrapper(0,4)),
-    // plus 1 fuel + 1 output = 6 total. This holds for every pot block including
-    // the portable one — they all share CrockPotBlockEntity. The pot will not
-    // start cooking until ALL input slots are occupied, so the filler must pad up
-    // to this count, NOT to the recipe's potLevel (which is only the minimum
-    // pot-TIER gate: matches() checks wrapper.potLevel >= recipe.potLevel).
+    // 方块实体需要四个输入槽全部有物品才开煮；配方的 potLevel 只限制机器等级。
     public static final int INPUT_SLOT_COUNT = 4;
 
     static {
@@ -97,11 +92,20 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
     @Nullable
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
-        // For recipes with category constraints, don't pad with the config
-        // filler — the plan shows only real ingredients (with food-value
-        // requirements as warnings) and execution fills remaining slots via
-        // food-value-aware selection at runtime.
+        // 品类配方的展示只列固定材料；点选后按本次库存冻结全部槽位。
         return getSpecificIngredients(recipe, !hasCategoryConstraints(recipe));
+    }
+
+    @Override
+    public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
+        if (hasCategoryConstraints(recipe) || !hasDeterministicPrimaryOutput(recipe)) return false;
+        var inputs = getIngredients(recipe);
+        return inputs != null && inputs.stream().mapToLong(IngredientSpec::count).sum() == INPUT_SLOT_COUNT;
+    }
+
+    @Override
+    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
+        return hasCategoryConstraints(recipe);
     }
 
     /**
