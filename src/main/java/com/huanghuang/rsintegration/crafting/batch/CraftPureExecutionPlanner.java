@@ -4,14 +4,12 @@ import com.huanghuang.rsintegration.crafting.availability.RevalidationStock;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
@@ -51,7 +49,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
@@ -407,98 +404,11 @@ final class CraftPureExecutionPlanner {
         return true;
     }
 
-    static CraftPlanningApplicationService.BindingAwareGraph captureDynamicTarget(
-            ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
-            String modType, List<ScaledIngredientSpec> lockedInputs, Map<StackKey, Long> available) {
-        return captureDynamicTarget(player, recipe, target, modType, lockedInputs, null, available, true);
-    }
-
-    private static CraftPlanningApplicationService.BindingAwareGraph captureDynamicTarget(
-            ServerPlayer player, Recipe<?> recipe, DynamicTargetRecipeProvider.Target target,
-            String modType, List<ScaledIngredientSpec> lockedInputs,
-            @Nullable List<ImmutableRecipeGraph.IngredientRef> frozenInputs, Map<StackKey, Long> available,
-            boolean preview) {
-        ImmutableRecipeGraph graph = ImmutableRecipeGraphProjector.capture(player.serverLevel());
-        var budget = new DynamicTargetRecipeProvider.CaptureBudget();
-        List<ImmutableRecipeGraph.IngredientRef> inputs;
-        if (frozenInputs != null) {
-            inputs = frozenInputs;
-        } else {
-            inputs = new ArrayList<>();
-            for (ScaledIngredientSpec spec : lockedInputs) {
-                budget.checkpoint();
-                if (spec.isEmpty()) continue;
-                var input = spec.ingredient() instanceof IngredientMatcher.AuthoritativePredicate ? null
-                        : ImmutableRecipeGraphProjector.projectIngredient(spec);
-                if (input == null && !IngredientMatcher.hasCompleteItemList(spec.ingredient())) {
-                    input = ImmutableRecipeGraphProjector.freezeRequestIngredient(spec, available.keySet(),
-                            List.of(), graph, budget::checkpoint);
-                    if (input == null && (spec.role() == DemandRole.CONSUMED || spec.role() == DemandRole.CATALYST)) {
-                        throw new UnresolvedPredicate(inputs.size() + 1, spec.ingredient().getClass().getSimpleName());
-                    }
-                }
-                if (input == null) return new CraftPlanningApplicationService.BindingAwareGraph(
-                        new ImmutableRecipeGraph(Map.of()), Set.of(), true);
-                inputs.add(input);
-            }
-        }
-        ItemStack output = target.output();
-        RecipeNode root = new RecipeNode(recipe.getId(), ImmutableRecipeGraphProjector.material(output, true),
-                output.getCount(), inputs, modType, recipe.getId()).withBoundExecutionOutput();
-        boolean automatic = RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
-        if (!automatic) graph = new ImmutableRecipeGraph(Map.of());
-        var variants = automatic && (preview || CraftExecutionPolicy.allowsMachineDependencies())
-                ? target.candidates() : List.<RecipeNode>of();
-        var scoped = ImmutableRecipeGraphProjector.captureDynamicTarget(
-                graph, root, variants, budget, stockDependencyLookup(player, available, budget, preview));
-        var capture = CraftPlanningApplicationService.bindingCapture(player, scoped, false, recipe.getId(), preview);
-        capture.advance(() -> {
-            budget.checkpointTraversal();
-            return true;
-        });
-        var filtered = capture.result();
-        budget.checkpointTraversal();
-        return filtered;
-    }
-
-    static final class UnresolvedPredicate extends IllegalArgumentException {
-        final int slot;
-        final String materialType;
-
-        UnresolvedPredicate(int slot, String materialType) {
-            super("材料槽 " + slot + " 的谓词无已验证候选：" + materialType);
-            this.slot = slot;
-            this.materialType = materialType;
-        }
-    }
-
     static CraftPlanningApplicationService.BindingAwareGraph captureTerminalPrefix(
             ServerPlayer player, Recipe<?> recipe, ModType type, List<ScaledIngredientSpec> specs, int operations,
             @Nullable FrozenTerminalPlan terminal, Map<StackKey, Long> available, boolean preview) {
-        var marker = new ItemStack(Items.BARRIER);
-        var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        var ports = terminal != null ? terminal.roots() : handler == null ? null
-                : handler.freezeTerminalInputs(recipe, specs, operations);
-        // 设备终端负责磨损。规划时预留已按容量计算的工具实物，不能再缩放成耐久点。
-        var frozenSpecs = specs.stream().map(spec -> spec.role() == DemandRole.DURABILITY
-                ? new ScaledIngredientSpec(spec.ingredient(), spec.count(), InputConsumption.consumed())
-                : spec).toList();
-        var frozen = captureDynamicTarget(player, recipe,
-                new DynamicTargetRecipeProvider.Target(marker, List.of(), List.of()), type.id(), frozenSpecs, ports, available,
-                preview);
-        var graph = frozen.graph();
-        var root = graph.recipesById().get(recipe.getId());
-        if (root == null) return frozen;
-        // 保留请求根的输入，但不让终端标记进入生产者索引。
-        var candidates = new HashMap<MaterialRef, List<RecipeNode>>();
-        graph.recipesByOutput().forEach((material, bucket) -> {
-            var keep = bucket.stream().filter(node -> !node.recipeId().equals(recipe.getId())).toList();
-            if (!keep.isEmpty()) candidates.put(material, keep);
-        });
-        boolean stockOnly = !RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get();
-        var prefix = new ImmutableRecipeGraph(stockOnly ? Map.of() : candidates, graph.recipesById(), true);
-        return new CraftPlanningApplicationService.BindingAwareGraph(
-                prefix, frozen.blockedOutputIds(), frozen.hasUnfrozenInputs());
+        return RequestRootCapture.terminal(player, recipe, type, specs, operations, terminal, available, preview)
+                .completeSynchronously();
     }
 
     static void queueTerminalPrefix(ServerPlayer player, Recipe<?> recipe, @Nullable ModType type, @Nullable TerminalMode mode,
@@ -539,7 +449,7 @@ final class CraftPureExecutionPlanner {
         } catch (FrozenTerminalPlan.CaptureFailure failure) {
             CraftChatNotifier.sendError(player, CraftTerminalSteps.diagnostic(failure).translationKey());
             return;
-        } catch (UnresolvedPredicate failure) {
+        } catch (RequestRootCapture.UnresolvedPredicate failure) {
             RSIntegrationMod.LOGGER.warn("终端配方 {}：{}", id, failure.getMessage());
             CraftChatNotifier.sendError(player, "rsi.plan.failure.no_verified_ingredient",
                     id.toString(), failure.slot, failure.materialType);
@@ -633,7 +543,7 @@ final class CraftPureExecutionPlanner {
             return;
         }
         try {
-            binding = withLockedDependencies(player, captureDynamicTarget(player, recipe, target, modTypeId, specs, null, physical.counts(), false),
+            binding = withLockedDependencies(player, RequestRootCapture.dynamic(player, recipe, target, modTypeId, specs, physical.counts(), false).completeSynchronously(),
                     recipeId, locks);
         } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
             CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");

@@ -1240,7 +1240,7 @@ public final class RSIntegrationConfig {
                         MIN_CRAFTING_MAX_GRAPH_NODES,
                         MAX_CRAFTING_MAX_GRAPH_NODES);
         CRAFTING_PLANNING_SLICE_MS = s
-                .comment("兼容预览在服务器主线程每 tick 共用的基础预算（毫秒）；单个原生配方回调不可抢占。",
+                .comment("预览依赖采集等准备工作在服务器主线程每 tick 共用的基础预算（毫秒）；单个原生配方回调不可抢占。",
                         "不限制只读快照的后台规划。")
                 .defineInRange("craftingPlanningSliceMs", CraftingPlanningConfig.DEFAULT_SLICE_MS,
                         1, CraftingPlanningConfig.PERIOD_MS);

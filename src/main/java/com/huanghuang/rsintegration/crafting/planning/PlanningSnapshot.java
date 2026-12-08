@@ -99,6 +99,11 @@ public record PlanningSnapshot(
     }
 
     public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs) {
+        return withRecipeGraph(graph, blockedOutputs, mainThreadOnly);
+    }
+
+    public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs,
+                                            boolean mainThreadOnly) {
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId,
                 availableItems, forcedRecipes, graph, networkFingerprint, bindingFingerprint,
                 blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,

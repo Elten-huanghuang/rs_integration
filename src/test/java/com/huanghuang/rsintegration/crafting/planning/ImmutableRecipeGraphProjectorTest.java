@@ -19,8 +19,10 @@ import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Nested;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -403,6 +405,98 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         time.set(100_000_000L);
         var deadline = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpointTraversal);
         assertTrue(deadline.getMessage().contains("主线程耗时"));
+    }
+
+    @Nested
+    class SlicedDependencies {
+        @Test
+        void resumesWideDependenciesWithoutRepeatingDynamicCallbacksOrLosingVariants() {
+            var output = new MaterialRef(ResourceLocation.parse("test:terminal"), "");
+            var component = new MaterialRef(ResourceLocation.parse("test:component"), "");
+            var componentVariant = new MaterialRef(component.itemId(), "{variant:1}");
+            var raw = new MaterialRef(ResourceLocation.parse("test:stock_component"), "");
+            var side = new MaterialRef(ResourceLocation.parse("test:side"), "");
+            var producerId = ResourceLocation.parse("test:produce_component");
+            var broadInput = new IngredientRef(IntStream.range(0, 300)
+                    .mapToObj(i -> new MaterialRef(ResourceLocation.parse("test:family_" + i), "")).toList(),
+                    1, NbtMatchMode.ANY);
+            var root = new RecipeNode(output.itemId(), output, 1, List.of(any(component)));
+            var producer = new RecipeNode(producerId, component, 1, List.of(any(raw)));
+            var variant = new RecipeNode(producerId, componentVariant, 1,
+                    List.of(broadInput)).withAdditionalGuaranteedOutputs(Map.of(side, 1L));
+            var stockProducer = new RecipeNode(raw.itemId(), raw, 1, List.of());
+            var catalog = new ImmutableRecipeGraph(Map.of(component, List.of(producer),
+                    componentVariant, List.of(variant)));
+            var time = new AtomicLong();
+            var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
+            var calls = new HashMap<ResourceLocation, Integer>();
+            var capture = ImmutableRecipeGraphProjector.startDynamicTargetCapture(
+                    catalog, root, List.of(root), budget, id -> {
+                        calls.merge(id, 1, Integer::sum);
+                        if (!id.equals(raw.itemId())) return List.of();
+                        budget.captureNode();
+                        return List.of(stockProducer);
+                    });
+
+            int slices = 0;
+            boolean complete;
+            do {
+                time.addAndGet(150_000_000L);
+                var operations = new AtomicLong(32);
+                complete = capture.advance(() -> operations.getAndDecrement() > 0);
+                if (!complete) assertThrows(IllegalStateException.class, capture::result);
+                assertTrue(++slices < 100);
+            } while (!complete);
+
+            var frozen = capture.result();
+            assertTrue(slices > 1);
+            assertEquals(1, calls.get(raw.itemId()));
+            assertTrue(calls.values().stream().allMatch(count -> count == 1));
+            assertEquals(List.of(producer), frozen.recipesByOutput().get(component));
+            assertEquals(List.of(variant), frozen.recipesByOutput().get(componentVariant));
+            assertEquals(List.of(stockProducer), frozen.recipesByOutput().get(raw));
+            assertTrue(frozen.coProductsByItem().get(side.itemId()).contains(side));
+            assertEquals(List.of(root), frozen.frozenVariants());
+            assertTrue(PureRecipePlanner.resolve(frozen, Map.of(), root.inputs(), 10).feasible());
+        }
+
+        @Test
+        void cancellationBetweenSlicesLeavesNoPartialGraph() {
+            var rootOutput = new MaterialRef(ResourceLocation.parse("test:terminal"), "");
+            var ingredient = new MaterialRef(ResourceLocation.parse("test:ingredient"), "");
+            var root = new RecipeNode(rootOutput.itemId(), rootOutput, 1, List.of(any(ingredient)));
+            var capture = ImmutableRecipeGraphProjector.startDynamicTargetCapture(
+                    new ImmutableRecipeGraph(Map.of()), root, List.of(),
+                    new DynamicTargetRecipeProvider.CaptureBudget(() -> 0L), null);
+            var operations = new AtomicLong(3);
+            assertFalse(capture.advance(() -> operations.getAndDecrement() > 0));
+            try {
+                Thread.currentThread().interrupt();
+                assertThrows(CancellationException.class, () -> capture.advance(() -> true));
+            } finally {
+                Thread.interrupted();
+            }
+            assertThrows(IllegalStateException.class, capture::result);
+        }
+
+        @Test
+        void nativeDeadlineAndDynamicWorkLimitStillApplyAcrossSlices() {
+            var time = new AtomicLong();
+            var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
+            budget.allowSlicing();
+            for (int i = 0; i < 20_000; i++) budget.checkpoint();
+            time.set(200_000_000L);
+            budget.checkpointTraversal();
+            var scanLimit = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class,
+                    () -> budget.runNative(() -> {
+                        budget.checkpoint();
+                        return null;
+                    }));
+            assertTrue(scanLimit.getMessage().contains("扫描工作量"));
+            var deadline = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class,
+                    () -> budget.runNative(() -> time.addAndGet(100_000_000L)));
+            assertTrue(deadline.getMessage().contains("主线程耗时"));
+        }
     }
 
     @Test

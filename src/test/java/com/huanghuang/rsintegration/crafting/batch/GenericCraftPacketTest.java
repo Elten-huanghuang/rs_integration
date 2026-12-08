@@ -1225,10 +1225,17 @@ class GenericCraftPacketTest extends BootstrapTest {
 
             var readySink = mock(CraftPlanResultDispatcher.Sink.class);
             doReturn(true).when(handler).isAvailableForPlanning(recipe, player);
+            long generation = CraftPlanningRuntime.planRequests().begin(playerId);
             CraftPlanningApplicationService.tryBuildPlan(player, recipeId, Map.of(), null, null, 1,
-                    null, null, 1, CraftPlanningRuntime.planRequests().begin(playerId), null, null,
+                    null, null, 1, generation, null, null,
                     true, false, readySink, null, Map.of(), null, PlanningPreferences.empty());
             verify(readySink, never()).error(any(PlanOutcome.class), any(IntegrationDiagnostic.class));
+            var queue = CraftPlanningRuntime.typedPreviewRequests();
+            for (int tick = 0; tick < 10 && queue.size() > 0; tick++) {
+                queue.run(1, System.nanoTime(), -1L,
+                        request -> request.playerId().equals(playerId) && request.generation() == generation);
+            }
+            assertEquals(0, queue.size());
             Runnable callback = serverTasks.poll(5, TimeUnit.SECONDS);
             assertNotNull(callback, "virtual preview should reach response finalization");
             callback.run();

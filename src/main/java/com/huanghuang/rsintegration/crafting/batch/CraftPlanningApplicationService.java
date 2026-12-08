@@ -607,6 +607,8 @@ public final class CraftPlanningApplicationService {
                                          ItemStack output, List<RootDemandKey> roots,
                                          Map<Integer, ParallelPlan> parallelPlans, @Nullable PlanGraphView view) {}
 
+    private record PreparedRoot(PlanningSnapshot snapshot, @Nullable DynamicTargetRecipeProvider.Target target) {}
+
     private record RootDemandKey(Class<?> predicateType, Object predicate, long count,
                                 InputConsumption consumption) {}
 
@@ -634,6 +636,14 @@ public final class CraftPlanningApplicationService {
             ServerPlayer player, ResourceLocation recipeId, long generation, PlanningSnapshot snapshot,
             BooleanSupplier sameContext, LongPredicate advance, Runnable completed,
             CraftPlanResultDispatcher.Sink sink) {
+        schedulePreviewWork(player, recipeId, generation, snapshot, sameContext, advance, completed, sink,
+                failure -> false);
+    }
+
+    private static void schedulePreviewWork(
+            ServerPlayer player, ResourceLocation recipeId, long generation, PlanningSnapshot snapshot,
+            BooleanSupplier sameContext, LongPredicate advance, Runnable completed,
+            CraftPlanResultDispatcher.Sink sink, Predicate<Throwable> handledFailure) {
         var queue = CraftPlanningRuntime.typedPreviewRequests();
         class CaptureTask implements Runnable {
             private boolean ready;
@@ -643,6 +653,7 @@ public final class CraftPlanningApplicationService {
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
                 var offered = queue.offer(new TypedPreviewAdmissionQueue.Request(
                         player.getUUID(), generation, System.nanoTime(), this, busy, failure -> {
+                    if (handledFailure.test(failure)) return;
                     RSIntegrationMod.LOGGER.error("[RSI-plan] 预览分片失败：recipe={}", recipeId, failure);
                     sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                             IntegrationDiagnostic.error(IntegrationDiagnosticCode.INTERNAL_ERROR));
@@ -669,6 +680,45 @@ public final class CraftPlanningApplicationService {
             }
         }
         new CaptureTask().enqueue();
+    }
+
+    private static void scheduleRootCapture(ServerPlayer player, Recipe<?> recipe, RequestRootCapture capture,
+            PlanningSnapshot snapshot, BooleanSupplier sameContext, Map<String, ItemStack> materialLocks,
+            Consumer<PlanningSnapshot> completed, CraftPlanResultDispatcher.Sink sink) {
+        capture.startSliced();
+        schedulePreviewWork(player, recipe.getId(), snapshot.requestGeneration(), snapshot, sameContext,
+                budget -> {
+                    long started = System.nanoTime();
+                    try {
+                        return capture.advance(() -> System.nanoTime() - started < budget);
+                    } finally {
+                        PerformanceMonitor.recordPlanningSnapshot(System.nanoTime() - started);
+                    }
+                }, () -> {
+                    var result = capture.result();
+                    var graph = LockedRecipeProjection.freeze(player, result.graph(), recipe.getId(), true, materialLocks);
+                    completed.accept(snapshot.withRecipeGraph(graph, result.blockedOutputIds(), result.hasUnfrozenInputs()));
+                }, sink, failure -> reportRootCaptureFailure(recipe, sink, failure));
+    }
+
+    private static boolean reportRootCaptureFailure(Recipe<?> recipe, CraftPlanResultDispatcher.Sink sink,
+                                                    Throwable failure) {
+        if (failure instanceof CancellationException) return true;
+        if (failure instanceof DynamicTargetRecipeProvider.FreezeLimit limit) {
+            RSIntegrationMod.LOGGER.warn("[RSI-plan] 请求依赖冻结超限 recipe={} detail={}", recipe.getId(), limit.getMessage());
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+        } else if (failure instanceof RequestRootCapture.UnresolvedPredicate unresolved) {
+            RSIntegrationMod.LOGGER.warn("配方 {}：{}", recipe.getId(), unresolved.getMessage());
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.unverifiedIngredient(
+                    recipe.getId(), unresolved.slot, unresolved.materialType));
+        } else if (failure instanceof IllegalArgumentException || failure instanceof ArithmeticException) {
+            RSIntegrationMod.LOGGER.warn("无法冻结配方 {}：{}", recipe.getId(), failure.getMessage());
+            sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(
+                    IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, recipe.getClass().getSimpleName()));
+        } else {
+            return false;
+        }
+        return true;
     }
 
     private static List<RootDemandKey> rootDemandKeys(List<ScaledIngredientSpec> roots) {
@@ -764,7 +814,7 @@ public final class CraftPlanningApplicationService {
             tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount, baseItem,
                     clickedOutput, requestId, previewGeneration, precomputedPlan, precomputedSnapshot,
                     asyncAttempted, reuseValidatedSnapshot, sink, storageReference, materialLocks,
-                    routedPlan, selected, null, inferMode);
+                    routedPlan, selected, null, null, inferMode);
         }
     }
 
@@ -780,7 +830,8 @@ public final class CraftPlanningApplicationService {
                              Map<String, ItemStack> materialLocks,
                              @Nullable AsyncPurePlanningService.RoutedPlan routedPlan,
                              PlanningPreferences preferences,
-                              @Nullable CompletedPurePreview completedPure, boolean inferMode) {
+                             @Nullable CompletedPurePreview completedPure, @Nullable PreparedRoot preparedRoot,
+                             boolean inferMode) {
         long planStartNanos = System.nanoTime();
         PlanningPreferences safePreferences = preferences == null
                 ? PlanningPreferences.empty() : preferences;
@@ -865,7 +916,8 @@ public final class CraftPlanningApplicationService {
 
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
-            dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel(), baseItem);
+            dynamicTarget = preparedRoot != null ? preparedRoot.target()
+                    : dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel(), baseItem);
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
             RSIntegrationMod.LOGGER.warn("[RSI-plan] 目标变体冻结超限 recipe={} detail={}", recipeId, limit.getMessage());
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
@@ -1096,16 +1148,17 @@ public final class CraftPlanningApplicationService {
         boolean slotTarget = frozenRoot || !pureTerminal && CraftExecutionPolicy.hasBoundMachineSlots(recipe);
         Map<StackKey, Long> available;
         PlanningSnapshot planningSnapshot;
-        if (precomputedSnapshot != null && (!pureTerminal || precomputedPlan != null)) {
-            if (!CraftPlanDecisionRules.matchesAsyncRequest(precomputedSnapshot, player.getUUID(), recipeId,
+        var suppliedSnapshot = preparedRoot == null ? precomputedSnapshot : preparedRoot.snapshot();
+        if (suppliedSnapshot != null && (preparedRoot != null || !pureTerminal || precomputedPlan != null)) {
+            if (!CraftPlanDecisionRules.matchesAsyncRequest(suppliedSnapshot, player.getUUID(), recipeId,
                     previewGeneration, effectiveOverrides, safePreferences)
-                    || !isSnapshotActive(player, precomputedSnapshot, previewGeneration)) {
+                    || !isSnapshotActive(player, suppliedSnapshot, previewGeneration)) {
                 RSIntegrationMod.debug("[RSI-plan] Discarding stale async result before assembly: recipeId={}",
                         recipeId);
                 return;
             }
-            planningSnapshot = precomputedSnapshot;
-            available = precomputedSnapshot.availableItems();
+            planningSnapshot = suppliedSnapshot;
+            available = suppliedSnapshot.availableItems();
         } else {
             long snapshotStarted = System.nanoTime();
             try {
@@ -1125,14 +1178,34 @@ public final class CraftPlanningApplicationService {
                                     recipe.getClass().getSimpleName()));
                     return;
                 }
-                var dynamicBinding = dynamicTarget == null ? null
-                        : CraftPureExecutionPlanner.captureDynamicTarget(
-                                player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs, available);
-                var slotBinding = slotTarget ? CraftPureExecutionPlanner.captureSlotTarget(
-                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput, available, true) : null;
                 var machine = pureTerminal ? CraftTerminalSteps.freezeMachine(player, recipe, dim, pos, repeatCount, recipeSpecs, available) : null;
-                var terminalBinding = pureTerminal ? CraftPureExecutionPlanner.captureTerminalPrefix(player, recipe, recipeModType,
-                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine, available, true) : null;
+                String network = PlanningStateValidator.networkFingerprint(planStorageReference, available);
+                String binding = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
+                var rootCapture = pureTerminal ? RequestRootCapture.terminal(player, recipe, recipeModType,
+                        CraftTerminalSteps.prefixInputs(recipeSpecs, repeatCount, available), repeatCount, machine, available, true)
+                        : dynamicTarget != null && !slotTarget ? RequestRootCapture.dynamic(
+                                player, recipe, dynamicTarget, recipeModType.id(), recipeSpecs, available, true) : null;
+                if (rootCapture != null && previewGeneration > 0L) {
+                    var pending = PlanningSnapshotFactory.capture(player.getUUID(), previewGeneration, recipeId,
+                            available, effectiveOverrides, new ImmutableRecipeGraph(Map.of()), network, binding, Set.of(),
+                            false, safePreferences).withBindingAnchor(planDimKey, pos)
+                            .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
+                    scheduleRootCapture(player, recipe, rootCapture, pending,
+                            () -> player.serverLevel() == level && binding.equals(
+                                    PlanningStateValidator.bindingFingerprint(player, planDimKey, pos)),
+                            materialLocks,
+                            current -> tryBuildPlanWithSources(player, recipeId, forcedRecipes, dim, pos, repeatCount,
+                                    baseItem, clickedOutput, requestId, previewGeneration, null, null,
+                                    false, reuseValidatedSnapshot, sink, planStorageReference, materialLocks,
+                                    null, safePreferences, null, new PreparedRoot(current, dynamicTarget), inferMode),
+                            sink);
+                    return;
+                }
+                var rootBinding = rootCapture == null ? null : rootCapture.completeSynchronously();
+                var dynamicBinding = pureTerminal ? null : rootBinding;
+                var terminalBinding = pureTerminal ? rootBinding : null;
+                var slotBinding = !pureTerminal && slotTarget ? CraftPureExecutionPlanner.captureSlotTarget(
+                        player, recipe, recipeSpecs, repeatCount, inferMode, true, materialLocks, targetOutput, available, true) : null;
                 ImmutableRecipeGraph graph = terminalBinding != null ? terminalBinding.graph()
                         : slotBinding != null ? slotBinding.graph()
                         : dynamicBinding != null ? dynamicBinding.graph() : projectable
@@ -1145,8 +1218,6 @@ public final class CraftPlanningApplicationService {
                 }
                 ImmutableRecipeGraph scoped = projectable && terminalBinding == null && dynamicBinding == null && slotBinding == null
                         ? ImmutableRecipeGraphProjector.restrictToDependencies(graph, recipeId) : graph;
-                String network = PlanningStateValidator.networkFingerprint(planStorageReference, available);
-                String binding = PlanningStateValidator.bindingFingerprint(player, planDimKey, pos);
                 boolean contextual = scoped.recipesById().values().stream()
                         .anyMatch(CraftPlanningApplicationService::hasContextualInputs);
                 if (materialLocks.isEmpty() && terminalBinding == null && dynamicBinding == null
@@ -1188,24 +1259,11 @@ public final class CraftPlanningApplicationService {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
                 return;
-            } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
-                RSIntegrationMod.LOGGER.warn("[RSI-plan] 请求依赖冻结超限 recipe={} detail={}", recipeId, limit.getMessage());
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
-                return;
             } catch (FrozenTerminalPlan.CaptureFailure failure) {
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE, IntegrationDiagnostic.error(CraftTerminalSteps.diagnostic(failure)));
                 return;
-            } catch (CraftPureExecutionPlanner.UnresolvedPredicate failure) {
-                RSIntegrationMod.LOGGER.warn("配方 {}：{}", recipeId, failure.getMessage());
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.unverifiedIngredient(recipeId, failure.slot, failure.materialType));
-                return;
-            } catch (IllegalArgumentException | ArithmeticException unsupported) {
-                RSIntegrationMod.LOGGER.warn("无法冻结配方 {}：{}", recipeId, unsupported.getMessage());
-                sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
-                        IntegrationDiagnostic.error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE,
-                                recipe.getClass().getSimpleName()));
+            } catch (DynamicTargetRecipeProvider.FreezeLimit | IllegalArgumentException | ArithmeticException failure) {
+                reportRootCaptureFailure(recipe, sink, failure);
                 return;
             } finally {
                 long elapsed = System.nanoTime() - snapshotStarted;
@@ -1586,7 +1644,7 @@ public final class CraftPlanningApplicationService {
                                 baseItem, clickedOutput, requestId, previewGeneration, precomputedPlan, currentSnapshot,
                                 true, reuseValidatedSnapshot, sink, planStorageReference, materialLocks, routedPlan,
                                 safePreferences, new CompletedPurePreview(graph, planTargetOutput,
-                                        roots, work.result(), null), inferMode), sink);
+                                        roots, work.result(), null), null, inferMode), sink);
                 return;
             }
             resolutionSteps = ExecutionEquivalence.projectFlatSteps(planGraph);

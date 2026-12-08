@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** 主线程按请求目标取候选。各模组负责自己的规则，后台只得到冻结节点。 */
 @FunctionalInterface
@@ -55,7 +56,7 @@ public interface DynamicTargetRecipeProvider {
         }
     }
 
-    /** 限制一次主线程投影及其绑定扫描；超限时整份局部图作废。 */
+    /** 同步调用有总耗时保护；分片预览只对不可让步的回调计时，动态计数跨 tick 保留。 */
     final class CaptureBudget {
         private final LongSupplier nanoTime;
         private final long started;
@@ -63,6 +64,9 @@ public interface DynamicTargetRecipeProvider {
         private int visited;
         private int traversed;
         private int capturedNodes;
+        private boolean sliced;
+        private boolean inNativeCall;
+        private long nativeStarted;
 
         public CaptureBudget() {
             this(System::nanoTime);
@@ -79,7 +83,7 @@ public interface DynamicTargetRecipeProvider {
             checkTime();
         }
 
-        /** 已冻结图的值遍历与绑定过滤共用时间预算，不占用动态候选扫描额度。 */
+        /** 已冻结图的值遍历与绑定过滤不占用动态候选扫描额度。 */
         public void checkpointTraversal() {
             PlanningThreadContext.throwIfCancelled();
             traversed++;
@@ -87,9 +91,32 @@ public interface DynamicTargetRecipeProvider {
         }
 
         private void checkTime() {
-            if (nanoTime.getAsLong() - started >= TimeUnit.MILLISECONDS.toNanos(100)) {
+            if ((!sliced || inNativeCall) && elapsedNanos() >= TimeUnit.MILLISECONDS.toNanos(100)) {
                 throw limit("主线程耗时");
             }
+        }
+
+        public void allowSlicing() {
+            checkTime();
+            sliced = true;
+        }
+
+        public <T> T runNative(Supplier<T> callback) {
+            if (!sliced || inNativeCall) return callback.get();
+            nativeStarted = nanoTime.getAsLong();
+            inNativeCall = true;
+            try {
+                T result = callback.get();
+                checkTime();
+                return result;
+            } finally {
+                inNativeCall = false;
+            }
+        }
+
+        private long elapsedNanos() {
+            if (inNativeCall) return nanoTime.getAsLong() - nativeStarted;
+            return sliced ? 0L : nanoTime.getAsLong() - started;
         }
 
         public void captureNode() {
@@ -100,7 +127,7 @@ public interface DynamicTargetRecipeProvider {
         private FreezeLimit limit(String reason) {
             return new FreezeLimit(reason + "，动态检查=" + visited + "，遍历与绑定检查=" + traversed
                     + "，冻结节点=" + capturedNodes
-                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(nanoTime.getAsLong() - started));
+                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(elapsedNanos()));
         }
     }
 

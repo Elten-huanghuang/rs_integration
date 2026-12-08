@@ -30,7 +30,6 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
-import java.util.ArrayDeque;
 import java.util.function.Supplier;
 import java.util.function.Function;
 import net.minecraftforge.common.crafting.PartialNBTIngredient;
@@ -338,13 +337,6 @@ public final class ImmutableRecipeGraphProjector {
 
     private record DependencyEntry(ImmutableRecipeGraph graph, GraphIndexes indexes) {}
 
-    private record ResourceLookup(ResourceKind kind, ResourceLocation id) {
-        private static ResourceLookup of(MaterialRef material) {
-            return new ResourceLookup(
-                    material.kind(), material.resourceId());
-        }
-    }
-
     public static Map<MaterialRef, Long> projectAvailability(
             Map<StackKey, ? extends Number> available) {
         Map<MaterialRef, Long> projected = new HashMap<>();
@@ -455,137 +447,27 @@ public final class ImmutableRecipeGraphProjector {
                 PlanningThreadContext::throwIfCancelled, null);
     }
 
+    /** 在主线程分片采集请求根的上游；动态生产者只在首次访问对应材料时调用。 */
+    public static RecipeDependencyCapture startDynamicTargetCapture(
+            ImmutableRecipeGraph graph, RecipeNode root, List<RecipeNode> variants,
+            DynamicTargetRecipeProvider.CaptureBudget budget,
+            @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
+        PlanningThreadContext.requireMainThread("动态目标投影");
+        budget.allowSlicing();
+        return new RecipeDependencyCapture(graph, root.recipeId(), null, root, variants,
+                budget::checkpointTraversal,
+                captureProducers == null ? null : id -> budget.runNative(() -> captureProducers.apply(id)), true);
+    }
+
     private static ImmutableRecipeGraph restrictToDependencies(
             ImmutableRecipeGraph graph, ResourceLocation targetRecipeId,
             @Nullable Function<RecipeNode, List<IngredientRef>> captureInputs,
             @Nullable RecipeNode dynamicRoot, List<RecipeNode> variants, Runnable checkpoint,
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
-        RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetRecipeId) : dynamicRoot;
-        if (target == null) return graph;
-
-        Map<ContextInputKey, List<IngredientRef>> replacements = new HashMap<>();
-        Set<ResourceLookup> neededResources = new LinkedHashSet<>();
-        Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
-        Set<RecipeNode> visitedVariants = new LinkedHashSet<>();
-        Map<MaterialRef, List<RecipeNode>> captured = new LinkedHashMap<>();
-        ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
-        visitedRecipes.add(target.recipeId());
-        visitedVariants.add(target);
-        List<IngredientRef> targetInputs = new ArrayList<>(captureInputs(target, captureInputs, replacements));
-        for (RecipeNode variant : variants) targetInputs.addAll(variant.inputs());
-        for (IngredientRef input : targetInputs) {
-            if (!input.recursive()) continue;
-            for (MaterialRef alternative : input.alternatives()) {
-                if (dynamicRoot != null) checkpoint.run();
-                ResourceLookup key = ResourceLookup.of(alternative);
-                if (neededResources.add(key)) pendingResources.addLast(key);
-            }
-        }
-
-        while (!pendingResources.isEmpty()) {
-            checkpoint.run();
-            ResourceLookup resource = pendingResources.removeFirst();
-            List<RecipeNode> producers = PlanningLookupCache.producers(graph, resource.id(), checkpoint);
-            if (captureProducers != null && resource.kind() == ResourceKind.ITEM) {
-                var frozen = captureProducers.apply(resource.id()).stream()
-                        .filter(node -> !node.recipeId().equals(targetRecipeId)
-                                && !graph.recipesById().containsKey(node.recipeId())).toList();
-                if (!frozen.isEmpty()) {
-                    List<RecipeNode> combined = new ArrayList<>(producers);
-                    combined.addAll(frozen);
-                    producers = combined;
-                    for (var node : frozen) captured.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
-                }
-            }
-            for (RecipeNode producer : producers) {
-                if (producer.output().kind() != resource.kind()
-                        || !producer.output().resourceId().equals(resource.id())
-                        || dynamicRoot != null && producer.recipeId().equals(targetRecipeId)
-                        || !visitedVariants.add(producer)) continue;
-                visitedRecipes.add(producer.recipeId());
-                for (IngredientRef input : captureInputs(producer, captureInputs, replacements)) {
-                    if (!input.recursive()) continue;
-                    for (MaterialRef alternative : input.alternatives()) {
-                        if (dynamicRoot != null) checkpoint.run();
-                        ResourceLookup key = ResourceLookup.of(alternative);
-                        if (neededResources.add(key)) {
-                            pendingResources.addLast(key);
-                        }
-                    }
-                }
-            }
-        }
-
-        if (dynamicRoot == null && captureProducers != null && captured.isEmpty()) return graph;
-        if (dynamicRoot == null && visitedRecipes.size() == graph.recipesById().size()
-                && replacements.isEmpty() && captured.isEmpty()) return graph;
-
-        // 只检查命中配方的输出桶；同 ID 的 NBT/动态变体也必须完整保留。
-        Set<MaterialRef> selectedOutputs = new LinkedHashSet<>();
-        Map<ResourceLocation, RecipeNode> selectedById = new LinkedHashMap<>();
-        for (ResourceLocation recipeId : visitedRecipes) {
-            checkpoint.run();
-            if (dynamicRoot != null && recipeId.equals(targetRecipeId)) continue;
-            selectedOutputs.addAll(PlanningLookupCache.recipeOutputs(graph, recipeId));
-            RecipeNode canonical = graph.recipesById().get(recipeId);
-            if (canonical != null) selectedById.put(recipeId, replaceInputs(canonical, replacements));
-        }
-        Map<MaterialRef, List<RecipeNode>> projected = new LinkedHashMap<>();
-        for (MaterialRef output : selectedOutputs) {
-            checkpoint.run();
-            List<RecipeNode> selected = new ArrayList<>();
-            for (RecipeNode recipe : graph.recipesByOutput().getOrDefault(output, List.of())) {
-                if (dynamicRoot != null) checkpoint.run();
-                if (visitedRecipes.contains(recipe.recipeId())
-                        && (dynamicRoot == null || !targetRecipeId.equals(recipe.recipeId()))) {
-                    RecipeNode contextual = replaceInputs(recipe, replacements);
-                    selected.add(contextual);
-                    selectedById.putIfAbsent(recipe.recipeId(), contextual);
-                }
-            }
-            if (!selected.isEmpty()) projected.put(output, selected);
-        }
-        if (dynamicRoot != null) {
-            List<RecipeNode> withRoot = new ArrayList<>(projected.getOrDefault(dynamicRoot.output(), List.of()));
-            withRoot.add(dynamicRoot);
-            projected.put(dynamicRoot.output(), withRoot);
-            selectedById.put(targetRecipeId, dynamicRoot);
-        }
-        captured.forEach((output, nodes) -> {
-            projected.computeIfAbsent(output, ignored -> new ArrayList<>()).addAll(nodes);
-            nodes.forEach(node -> selectedById.putIfAbsent(node.recipeId(), node));
-        });
-        var result = new ImmutableRecipeGraph(projected, selectedById, ImmutableRecipeGraph.indexCoProducts(projected),
-                dynamicRoot != null || graph.requestLocal() || !captured.isEmpty(),
-                dynamicRoot == null ? graph.frozenVariants() : variants);
-        if (dynamicRoot != null) checkpoint.run();
-        return result;
-    }
-
-    private record ContextInputKey(ResourceLocation recipeId, String machine, List<IngredientRef> inputs) {
-        ContextInputKey(RecipeNode recipe) {
-            this(recipe.recipeId(), recipe.modTypeId(), recipe.inputs());
-        }
-    }
-
-    private static List<IngredientRef> captureInputs(
-            RecipeNode recipe, @Nullable Function<RecipeNode, List<IngredientRef>> capture,
-            Map<ContextInputKey, List<IngredientRef>> replacements) {
-        if (capture == null) return recipe.inputs();
-        var key = new ContextInputKey(recipe);
-        var existing = replacements.get(key);
-        if (existing != null) return existing;
-        List<IngredientRef> inputs = capture.apply(recipe);
-        if (inputs == null || inputs.equals(recipe.inputs())) return recipe.inputs();
-        inputs = List.copyOf(inputs);
-        replacements.put(key, inputs);
-        return inputs;
-    }
-
-    private static RecipeNode replaceInputs(
-            RecipeNode recipe, Map<ContextInputKey, List<IngredientRef>> replacements) {
-        List<IngredientRef> inputs = replacements.get(new ContextInputKey(recipe));
-        return inputs == null ? recipe : recipe.withOutputAndInputs(recipe.output(), inputs);
+        var capture = new RecipeDependencyCapture(graph, targetRecipeId, captureInputs, dynamicRoot, variants,
+                checkpoint, captureProducers, false);
+        capture.advance(() -> true);
+        return capture.result();
     }
 
     private static ImmutableRecipeGraph bindAvailabilityInScope(

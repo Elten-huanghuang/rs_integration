@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService.BindingAwareGraph;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.CaptureBudget;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -39,6 +41,10 @@ final class PreviewBindingCapture {
     }
 
     boolean advance(BooleanSupplier hasBudget) {
+        return advance(hasBudget, null);
+    }
+
+    boolean advance(BooleanSupplier hasBudget, @Nullable CaptureBudget budget) {
         while (hasBudget.getAsBoolean()) {
             if (output == null) {
                 if (!outputs.hasNext()) return true;
@@ -47,10 +53,11 @@ final class PreviewBindingCapture {
             List<RecipeNode> candidates = output.getValue();
             if (nextCandidate < candidates.size()) {
                 RecipeNode candidate = candidates.get(nextCandidate++);
-                if (runtimeAvailable.test(candidate)) {
-                    hasRuntimeCandidate = true;
-                    if (machineAvailable.test(candidate)) usable.add(candidate);
-                }
+                if (budget == null) checkCandidate(candidate);
+                else budget.runNative(() -> {
+                    checkCandidate(candidate);
+                    return null;
+                });
             } else {
                 changed |= usable.size() != candidates.size();
                 if (!usable.isEmpty()) filtered.put(output.getKey(), List.copyOf(usable));
@@ -62,6 +69,13 @@ final class PreviewBindingCapture {
             }
         }
         return false;
+    }
+
+    private void checkCandidate(RecipeNode candidate) {
+        if (runtimeAvailable.test(candidate)) {
+            hasRuntimeCandidate = true;
+            if (machineAvailable.test(candidate)) usable.add(candidate);
+        }
     }
 
     BindingAwareGraph result() {
