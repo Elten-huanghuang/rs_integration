@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.common.collect.ForwardingMap;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
@@ -167,7 +168,7 @@ public final class AsyncPurePlanningService {
 
     private record MeasuredRoute(RoutedPlan result, long inspectionNanos, long searchNanos) {}
 
-    /** 有界覆盖检查、供给证明与搜索共用同一请求截止时间。 */
+    /** 覆盖诊断只用求解剩下的时间，开启调试也不能抢占正式搜索。 */
     private static MeasuredRoute inspectAndSearch(PlanningSnapshot snapshot, RouteInputs routing, int repeatCount,
             int maxSteps, int maxSearchStates, int maxMemoizedFailures, PlanningSession session,
             ImmutableRecipeGraph routingGraph, boolean forcedRecipesProjected,
@@ -189,9 +190,20 @@ public final class AsyncPurePlanningService {
         var target = routingGraph.recipesById().get(snapshot.recipeId());
         boolean transitions = target != null && target.hasInputTransitions();
         boolean canSearch = forcedRecipesProjected && target != null && !snapshot.mainThreadOnly();
-        var coverage = canSearch ? PurePlanningCoverage.unprojectedDependency(routingGraph,
+        long searchStarted = System.nanoTime();
+        PureRecipePlanner.Result plan = canSearch
+                ? computeInScope(snapshot, repeatCount, maxSteps, maxSearchStates,
+                        maxMemoizedFailures, session, routingGraph, projectedStock, session.deadlineNanos()) : null;
+        long searchNanos = canSearch ? System.nanoTime() - searchStarted : 0L;
+        PlanningThreadContext.throwIfCancelled();
+        long coverageStarted = System.nanoTime();
+        var coverage = routing.incompatibleOutputs().isEmpty() && canSearch
+                ? new PurePlanningCoverage.Probe(null, PurePlanningCoverage.Status.COMPLETE)
+                : canSearch && coverageStarted - session.deadlineNanos() < 0
+                        && (routing.collectCoverage() || RSIntegrationMod.isDebugLoggingEnabled())
+                ? PurePlanningCoverage.unprojectedDependency(routingGraph,
                 snapshot.recipeId(), routing.incompatibleOutputs(), snapshot.forcedRecipes(),
-                snapshot.preferences(), Math.min(session.deadlineNanos(), System.nanoTime() + 100_000_000L))
+                snapshot.preferences(), Math.min(session.deadlineNanos(), coverageStarted + 100_000_000L))
                 : PurePlanningCoverage.Probe.notChecked();
         if (!transitions && !quoted && projectedStock != null
                 && coverage.status() == PurePlanningCoverage.Status.GAP) {
@@ -200,14 +212,8 @@ public final class AsyncPurePlanningService {
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
                     SUPPLY_PROOF_WORK, Math.min(session.deadlineNanos(), start + SUPPLY_PROOF_NANOS));
         }
-        // 目录覆盖与零供给证明仅供诊断；仍运行纯图以生成真实的缺料和部分材料流。
-        long searchStarted = System.nanoTime();
-        PureRecipePlanner.Result plan = canSearch
-                ? computeInScope(snapshot, repeatCount, maxSteps, maxSearchStates,
-                        maxMemoizedFailures, session, routingGraph, projectedStock, session.deadlineNanos()) : null;
-        long searchNanos = canSearch ? System.nanoTime() - searchStarted : 0L;
         var result = new RoutedPlan(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage);
-        return new MeasuredRoute(result, inspectionNanos, searchNanos);
+        return new MeasuredRoute(result, inspectionNanos + (System.nanoTime() - coverageStarted), searchNanos);
     }
 
     @Nullable
@@ -449,16 +455,21 @@ public final class AsyncPurePlanningService {
                               int maxNodes, Set<ResourceLocation> catalystOutputs,
                               Set<ResourceLocation> catalystRecipes,
                               Set<ResourceLocation> incompatibleOutputs,
-                              @Nullable PlanningRouteHint previousRoute) {
+                              @Nullable PlanningRouteHint previousRoute, boolean collectCoverage) {
         public RouteInputs(Map<ImmutableRecipeGraph.MaterialRef, Long> available,
                            int maxNodes, Set<ResourceLocation> catalystOutputs,
                            Set<ResourceLocation> catalystRecipes, Set<ResourceLocation> incompatibleOutputs) {
-            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null);
+            this(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs, null, false);
         }
 
         public RouteInputs withPreviousRoute(@Nullable PlanningRouteHint hint) {
             return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
-                    hint);
+                    hint, collectCoverage);
+        }
+
+        RouteInputs withCoverageDiagnostics() {
+            return new RouteInputs(available, maxNodes, catalystOutputs, catalystRecipes, incompatibleOutputs,
+                    previousRoute, true);
         }
 
         public RouteInputs {

@@ -152,6 +152,7 @@ public final class PureDemandTreeInspector {
     public enum Status {
         COMPLETE,
         MISSING_MATERIALS,
+        /** 仅描述预检发现的覆盖缺口，不能替代正式求解结论。 */
         UNPROJECTED_DEPENDENCY,
         TARGET_NOT_PROJECTED,
         NODE_LIMIT

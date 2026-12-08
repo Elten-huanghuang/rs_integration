@@ -514,6 +514,23 @@ class RoutedPlanningTest extends BootstrapTest {
     }
 
     @Test
+    void normalRequestsKeepTheSamePlanWithoutCollectingCoverageDiagnostics() {
+        for (boolean stocked : List.of(true, false)) {
+            var snapshot = mixedProducerSnapshot(stocked);
+            var normal = AsyncPurePlanningService.RouteInputs.fromItems(
+                    snapshot.availableItems(), 512, Set.of(), Set.of(), Set.of(IRON.itemId()));
+            var plan = compute(snapshot, normal, 1);
+            var debugPlan = compute(snapshot, normal.withCoverageDiagnostics(), 1);
+
+            assertEquals(PurePlanningCoverage.Probe.notChecked(), plan.coverage());
+            assertEquals(PurePlanningCoverage.Status.GAP, debugPlan.coverage().status());
+            assertEquals(stocked, plan.plan().feasible());
+            assertEquals(debugPlan.plan().steps(), plan.plan().steps());
+            assertEquals(debugPlan.plan().missing(), plan.plan().missing());
+        }
+    }
+
+    @Test
     void unrelatedUnprojectedOutputDoesNotForceTypedPlanning() {
         var snapshot = mixedProducerSnapshot(false);
         var routed = compute(snapshot, routing(snapshot, Set.of(id("unrelated")), 512), 1);
@@ -540,7 +557,7 @@ class RoutedPlanningTest extends BootstrapTest {
         var snapshot = mixedProducerSnapshot(false);
         var uncovered = PurePlanningCoverage.unprojectedDependency(snapshot.recipeGraph(), TARGET,
                 Set.of(IRON.itemId()), Map.of(), PlanningPreferences.empty(), System.nanoTime() - 1L);
-        assertNotNull(uncovered.uncovered(), "探测预算耗尽时必须保留类型解析兜底");
+        assertNotNull(uncovered.uncovered(), "探测预算耗尽时仍保留最后检查的材料");
         assertEquals(PurePlanningCoverage.Status.UNCERTAIN, uncovered.status(),
                 "探测超时不能当成已确认的目录缺口而削减正常搜索预算");
     }
@@ -697,9 +714,10 @@ class RoutedPlanningTest extends BootstrapTest {
 
     private static AsyncPurePlanningService.RouteInputs routing(PlanningSnapshot snapshot,
                                                                 Set<ResourceLocation> incompatible, int nodes) {
-        return AsyncPurePlanningService.RouteInputs.fromItems(
+        var inputs = AsyncPurePlanningService.RouteInputs.fromItems(
                 snapshot.availableItems(),
                 nodes, Set.of(), Set.of(), incompatible);
+        return incompatible.isEmpty() ? inputs : inputs.withCoverageDiagnostics();
     }
 
     private static PlanningSnapshot snapshot(int count, boolean mainThreadOnly, boolean forced) {

@@ -144,7 +144,7 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1, 1, ROOT.recipeId(),
                 Map.of(), Map.of(), graph, "", "", false);
         var routing = AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(), 1,
-                Set.of(), Set.of(), Set.of(RAW.itemId()));
+                Set.of(), Set.of(), Set.of(RAW.itemId())).withCoverageDiagnostics();
         var callbacks = new LinkedBlockingQueue<Runnable>();
         var delivered = new AtomicReference<AsyncPurePlanningService.RoutedPlan>();
         var failure = new AtomicReference<Throwable>();
@@ -167,7 +167,7 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
             Map<ResourceLocation, ResourceLocation> forced) {
         var snapshot = new PlanningSnapshot(new UUID(1, 1), 1, 1, ROOT.recipeId(), stock, forced, graph, "", "", false);
         var routing = AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(), 1,
-                Set.of(), Set.of(), Set.of(RAW.itemId()));
+                Set.of(), Set.of(), Set.of(RAW.itemId())).withCoverageDiagnostics();
         return AsyncPurePlanningService.computeRouted(snapshot, routing, 1, 64, 4096, 1024, 1500);
     }
 
