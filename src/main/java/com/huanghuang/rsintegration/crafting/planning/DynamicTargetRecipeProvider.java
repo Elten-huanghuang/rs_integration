@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +15,7 @@ import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -53,11 +56,18 @@ public interface DynamicTargetRecipeProvider {
     /** 限制一次主线程投影及其绑定扫描；超限时整份局部图作废。 */
     final class CaptureBudget {
         private final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
+        private final int maxNodes = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_MAX_STEPS);
         private int visited;
+        private int capturedNodes;
 
         public void checkpoint() {
             PlanningThreadContext.throwIfCancelled();
             if (++visited > 20_000 || System.nanoTime() - deadline >= 0) throw new FreezeLimit();
+        }
+
+        public void captureNode() {
+            checkpoint();
+            if (++capturedNodes > maxNodes) throw new FreezeLimit();
         }
     }
 
@@ -68,7 +78,52 @@ public interface DynamicTargetRecipeProvider {
     }
 
     static void register(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider) {
-        Registry.register(supports, provider);
+        register(supports, provider, (recipe, registries, outputs, carried) ->
+                outputs.stream().filter(stack -> !stack.isEmpty()).map(Variant::new).toList());
+    }
+
+    static void register(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider,
+                         DisplayOptions options) {
+        Registry.register(supports, provider, options);
+    }
+
+    /** 只读取可展示选项，预览和执行仍调用服务端冻结器。 */
+    @FunctionalInterface
+    interface DisplayOptions {
+        List<Variant> collect(Recipe<?> recipe, RegistryAccess registries,
+                              List<ItemStack> shownOutputs, List<ItemStack> carried);
+    }
+
+    record Variant(ItemStack base, ItemStack output) {
+        public Variant {
+            base = base.copy();
+            output = output.copy();
+        }
+
+        public Variant(ItemStack output) { this(ItemStack.EMPTY, output); }
+    }
+
+    static boolean hasVariantSelection(Recipe<?> recipe) {
+        return Registry.find(recipe) != null;
+    }
+
+    static List<Variant> displayVariants(Recipe<?> recipe, RegistryAccess registries,
+                                         List<ItemStack> shownOutputs, List<ItemStack> carried) {
+        var entry = Registry.find(recipe);
+        if (entry == null) return List.of();
+        record VariantKey(StackKey base, StackKey output) {}
+        var variants = new LinkedHashMap<VariantKey, Variant>();
+        for (var variant : entry.options().collect(recipe, registries, shownOutputs, carried)) {
+            if (variant.output().isEmpty()) continue;
+            variants.putIfAbsent(new VariantKey(StackKey.of(variant.base(), true),
+                    StackKey.of(variant.output(), true)), variant);
+        }
+        return List.copyOf(variants.values());
+    }
+
+    static boolean needsDisplayedVariant(Recipe<?> recipe, @Nullable ItemStack output, @Nullable ItemStack base) {
+        return hasVariantSelection(recipe) && (output == null || output.isEmpty())
+                && (base == null || base.isEmpty());
     }
 
     /** 库存相关的候选与点选目标共用主线程冻结边界，均不写回全局配方目录。 */
@@ -99,7 +154,10 @@ public interface DynamicTargetRecipeProvider {
                     if (registered.supports().test(entry.recipe())) {
                         budget.checkpoint();
                         for (var node : registered.provider().freeze(entry, player, stock, budget)) {
-                            if (node.output().itemId().equals(id)) nodes.add(node);
+                            if (node.output().itemId().equals(id)) {
+                                budget.captureNode();
+                                nodes.add(node);
+                            }
                         }
                         break;
                     }
@@ -112,23 +170,29 @@ public interface DynamicTargetRecipeProvider {
     @Nullable
     static DynamicTargetRecipeProvider find(Recipe<?> recipe) {
         PlanningThreadContext.requireMainThread("动态配方目标");
-        for (var entry : Registry.providers) {
-            if (entry.supports().test(recipe)) return entry.provider();
-        }
-        return null;
+        var entry = Registry.find(recipe);
+        return entry == null ? null : entry.provider();
     }
 
     final class Registry {
-        private record Entry(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider) {}
+        private record Entry(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider,
+                             DisplayOptions options) {}
         private record DependencyEntry(Predicate<Recipe<?>> supports, Dependency provider) {}
         private static volatile List<Entry> providers = List.of();
         private static volatile List<DependencyEntry> dependencies = List.of();
 
         private Registry() {}
 
-        private static synchronized void register(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider) {
+        @Nullable
+        private static Entry find(Recipe<?> recipe) {
+            for (var entry : providers) if (entry.supports().test(recipe)) return entry;
+            return null;
+        }
+
+        private static synchronized void register(Predicate<Recipe<?>> supports, DynamicTargetRecipeProvider provider,
+                                                  DisplayOptions options) {
             var updated = new ArrayList<>(providers);
-            updated.add(new Entry(supports, provider));
+            updated.add(new Entry(supports, provider, options));
             providers = List.copyOf(updated);
         }
 

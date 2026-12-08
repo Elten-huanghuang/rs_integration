@@ -83,6 +83,24 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
     }
 
     @Test
+    void unknownProductTagSuppliesItemOnlyButCannotPromiseAnExactTag() {
+        var unknown = new MaterialRef(INTERMEDIATE.itemId(), "", true);
+        var runtime = new RecipeNode(BAD.recipeId(), unknown, 1, BAD.inputs(), "generic",
+                BAD.recipeTypeId(), List.of(), false, false);
+        var stock = Map.of(new StackKey(Items.IRON_INGOT, null), 1L);
+
+        var itemOnly = recipe("root", TARGET, new IngredientRef(List.of(INTERMEDIATE), 1, NbtMatchMode.ANY));
+        var itemGraph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(itemOnly), unknown, List.of(runtime)));
+        assertTrue(routed(itemGraph, stock, Map.of()).plan().feasible());
+
+        var strict = recipe("root", TARGET, demand(new MaterialRef(INTERMEDIATE.itemId(), "{v:1}")));
+        var strictGraph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(strict), unknown, List.of(runtime)));
+        var missing = routed(strictGraph, stock, Map.of()).plan();
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
+        assertNotNull(missing.previewTrace());
+    }
+
+    @Test
     void forcedKeyDoesNotRuleOutSurplusFromADifferentlyKeyedPort() {
         var tagged = new MaterialRef(INTERMEDIATE.itemId(), "{v:1}");
         var otherPort = new IngredientRef(List.of(tagged), 1, NbtMatchMode.ANY);

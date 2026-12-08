@@ -79,6 +79,7 @@ public final class FARSModule implements IModIntegration {
         CraftPrerequisiteChecks.SERVER.registerAdvisory(FaBatchDelegate::getPlanWarnings, ModIds.FORBIDDEN_ARCANUS);
         CraftPrerequisiteChecks.SERVER.registerAdvisory(ClibanoBatchDelegate::getPlanWarnings, ModIds.ID_FA_CLIBANO);
         ModRecipeHandlers.register(new FaRecipeHandler());
+        FaRecipeHandler.registerTargets();
         ModRecipeHandlers.register(new ClibanoRecipeHandler());
     }
 

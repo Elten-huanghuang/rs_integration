@@ -31,6 +31,7 @@ import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
+import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import com.huanghuang.rsintegration.util.ModIds;
@@ -43,6 +44,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
@@ -101,13 +103,19 @@ final class EmiCraftButtonResolver {
         ResourceLocation categoryId = originalCategoryId(emiRecipe);
         ResourceLocation recipeId = resolveRecipeId(emiRecipe, sourceRecipe, backingRecipe);
         if (recipeId == null) return Optional.empty();
+        Recipe<?> nativeRecipe = sourceRecipe instanceof Recipe<?> source ? source : backingRecipe;
+        Recipe<?> targetRecipe = nativeRecipe == null ? null
+                : RecipeTargetPicker.selectableRecipe(nativeRecipe, recipeId, minecraft.level.getRecipeManager());
+        boolean selectableSmithing = targetRecipe instanceof SmithingRecipe;
 
-        String filter = resolveFilter(sourceRecipe, backingRecipe, categoryId);
+        String filter = selectableSmithing ? "block.minecraft.smithing_table"
+                : resolveFilter(sourceRecipe, backingRecipe, categoryId);
         boolean generic = isCraftingRecipe(sourceRecipe, backingRecipe, categoryId);
         if (filter == null && generic) filter = "generic";
         if (filter == null) return Optional.empty();
 
-        ModType recipeModType = resolveModType(sourceRecipe, backingRecipe);
+        ModType recipeModType = selectableSmithing ? ModType.byId("smithing")
+                : resolveModType(sourceRecipe, backingRecipe);
         boolean virtual = recipeModType != null && recipeModType.isVirtual();
         if (isUnsupportedGoetyRitual(sourceRecipe)) return Optional.empty();
 
@@ -123,7 +131,7 @@ final class EmiCraftButtonResolver {
                 bindingType = recipeModType;
             }
             binding = findBinding(
-                    filter, sourceRecipe, backingRecipe, bindingType);
+                    filter, selectableSmithing ? targetRecipe : sourceRecipe, backingRecipe, bindingType);
             if (binding == null) return Optional.empty();
             dimension = binding.dim();
             machinePos = binding.pos();
@@ -131,10 +139,14 @@ final class EmiCraftButtonResolver {
 
         ModType filteredType = ModType.findById(filter);
         ModType modType = filteredType != null ? filteredType : recipeModType;
-        ItemStack baseItem = smithingBase(emiRecipe, categoryId, recipeId, filter);
-        ItemStack targetOutput = dynamicTargetOutput(emiRecipe, sourceRecipe, recipeId);
-        Runnable craftAction = createCraftAction(recipeId, dimension, machinePos, filter,
-                baseItem, targetOutput);
+        boolean selectable = targetRecipe != null;
+        ItemStack baseItem = selectable ? ItemStack.EMPTY : smithingBase(emiRecipe, categoryId, recipeId, filter);
+        ItemStack targetOutput = selectable ? ItemStack.EMPTY : adapterOutput(emiRecipe, sourceRecipe);
+        Runnable craftAction = selectable
+                ? RecipeTargetPicker.preview(targetRecipe, recipeId,
+                        "generic".equals(filter) ? null : dimension, "generic".equals(filter) ? null : machinePos,
+                        () -> emiRecipe.getOutputs().stream().map(EmiStack::getItemStack).toList())
+                : createCraftAction(recipeId, dimension, machinePos, filter, baseItem, targetOutput);
 
         Runnable machineAction = null;
         if (binding != null && modType != null
@@ -149,7 +161,7 @@ final class EmiCraftButtonResolver {
 
         return Optional.of(new EmiCraftButtonSpec(recipeId, modType,
                 RecipeCraftTooltip.resolve(filter, recipeModType, binding), craftAction, machineAction,
-                RecipeAvailabilityKey.of(
+                selectable ? null : RecipeAvailabilityKey.of(
                         recipeId, dimension, machinePos, baseItem, targetOutput)));
     }
 
@@ -438,19 +450,12 @@ final class EmiCraftButtonResolver {
         return ingredientStack(recipe.getInputs(), index);
     }
 
-    private static ItemStack dynamicTargetOutput(EmiRecipe recipe, Object source,
-                                                  ResourceLocation recipeId) {
+    private static ItemStack adapterOutput(EmiRecipe recipe, Object source) {
         if (source instanceof IronSpellBooksRecipe iron) {
             return iron.getResultItem(Minecraft.getInstance().level.registryAccess());
         }
-        String className = source.getClass().getName();
-        boolean dynamic = className.startsWith("io.redspace.ironsspellbooks.jei.")
-                || (ModIds.WIZARDS_REBORN.equals(recipeId.getNamespace())
-                    && recipeId.getPath().startsWith("arcane_iterator/"))
-                || className.equals("com.hollingsworth.arsnouveau.api.enchanting_apparatus.EnchantmentRecipe")
-                || className.equals("com.hollingsworth.arsnouveau.api.enchanting_apparatus.ArmorUpgradeRecipe")
-                || isGoetyRitual(className);
-        if (!dynamic || recipe.getOutputs().isEmpty()) return ItemStack.EMPTY;
+        if (!source.getClass().getName().startsWith("io.redspace.ironsspellbooks.jei.")
+                || recipe.getOutputs().isEmpty()) return ItemStack.EMPTY;
         return recipe.getOutputs().get(0).getItemStack().copy();
     }
 

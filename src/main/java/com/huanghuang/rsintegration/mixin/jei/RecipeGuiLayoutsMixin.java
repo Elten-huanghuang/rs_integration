@@ -25,7 +25,6 @@ import com.huanghuang.rsintegration.mods.botania.ManaPoolBindingFilters;
 import com.huanghuang.rsintegration.mods.crockpot.BirdcageEggCatalog;
 import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import com.huanghuang.rsintegration.mods.goety.GoetyBindingRules;
-import com.huanghuang.rsintegration.mods.goety.GoetyDynamicRitualRecipe;
 import com.huanghuang.rsintegration.mods.lychee.LycheeBlockInteractingRecipeHandler;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualRecipeHandler;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageRecipe;
@@ -48,7 +47,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.SmithingTrimRecipe;
+import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -75,6 +74,7 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.client.recipe.CraftButtonTextures;
 import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
 import com.huanghuang.rsintegration.mods.goety.GoetyRitualPolicy;
 import com.huanghuang.rsintegration.reflection.probes.FAReflection;
@@ -348,7 +348,11 @@ public class RecipeGuiLayoutsMixin {
                 continue;
             }
             boolean longTravailCrown = LongTravailCrownRecipeIdResolver.isDisplay(recipe, recipeId);
-            ModType recipeModType = computeModType(recipe);
+            Recipe<?> selectable = recipe instanceof Recipe<?> nativeRecipe
+                    ? RecipeTargetPicker.selectableRecipe(nativeRecipe, recipeId, player.level().getRecipeManager()) : null;
+            boolean selectableSmithing = selectable instanceof SmithingRecipe;
+            if (selectableSmithing) filter = "block.minecraft.smithing_table";
+            ModType recipeModType = selectableSmithing ? ModType.byId("smithing") : computeModType(recipe);
             boolean isVirtual = recipeModType != null && recipeModType.isVirtual();
             ResourceLocation externalProcessId =
                     recipe instanceof Recipe<?> nativeRecipe
@@ -369,11 +373,6 @@ public class RecipeGuiLayoutsMixin {
                 continue;
             }
 
-            // Skip SmithingTrimRecipe — output depends on input armor NBT, not predictable
-            if (recipe instanceof SmithingTrimRecipe) {
-                continue;
-            }
-
             ResourceLocation bindingDim;
             BlockPos machinePos;
             BindingStorage.BindingEntry binding = null;
@@ -390,7 +389,7 @@ public class RecipeGuiLayoutsMixin {
                                 && recipeModType != ModType.GENERIC
                                 ? recipeModType : bindingType;
                 binding = findBinding(
-                        filter, recipe, recipeMachineType,
+                        filter, selectableSmithing ? selectable : recipe, recipeMachineType,
                         externalProcessId);
                 if (binding == null) {
                     if (isFa) faNoBinding++;
@@ -405,19 +404,13 @@ public class RecipeGuiLayoutsMixin {
                 machinePos = binding.pos();
             }
 
-            // FA smithing: ApplyModifierRecipe has no fixed base ingredient,
-            // so extract the displayed base from JEI's visual slots instead.
-            // Two paths reach here:
-            //   1. FA's own hephaestus_smithing category → isFa=true (Ritual class)
-            //   2. Vanilla minecraft:smithing category → isFa=false for
-            //      SmithingTransformRecipe, but recipeId namespace is
-            //      forbidden_arcanus.  Check that so we don't miss it.
+            // 禁忌魔法的旧界面入口仍需携带底材。
             ItemStack faSmithingBase = null;
             boolean isSmithingFilter = filter.equals("block.minecraft.smithing_table");
             boolean isForgeFilter = filter.equals("hephaestus_forge");
             boolean faSmithing = (isSmithingFilter || isForgeFilter) && (isFa
                     || recipeId.getNamespace().equals(ModIds.FORBIDDEN_ARCANUS));
-            if (faSmithing) {
+            if (faSmithing && selectable == null) {
                 faSmithingBase = extractFaSmithingBaseItem(recipeLayout);
                 RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA smithing base extraction: result={} isFa={} class={}",
                         faSmithingBase != null ? faSmithingBase.getHoverName().getString() : "null",
@@ -425,11 +418,6 @@ public class RecipeGuiLayoutsMixin {
             } else if (isSmithingFilter && !faSmithing) {
                 RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Non-FA smithing filter matched, class={}", recipeClassName);
             }
-            // WR Arcane Iterator enchant recipes: levels I/II/III share one recipe
-            // id and declare no static output, so the server can't tell which level
-            // the player clicked from the id alone. Capture the OUTPUT ghost slot
-            // (the leveled enchanted book JEI renders) so the server can require the
-            // matching (N-1)-level center book and produce level N.
             ItemStack concreteTargetOutput = recipe instanceof IronSpellBooksRecipe ironRecipe
                     ? ironRecipe.getResultItem(player.level().registryAccess()) : ironSpellBooksTarget;
             if (ironSpellBooksTarget != null && !ironSpellBooksTarget.isEmpty()) {
@@ -440,34 +428,22 @@ public class RecipeGuiLayoutsMixin {
                     && new WRAlchemyRecipeHandler().canHandle(alchemyRecipe)) {
                 concreteTargetOutput = new WRAlchemyRecipeHandler()
                         .getResultItem(alchemyRecipe, player.level().registryAccess());
-            } else if (ModIds.WIZARDS_REBORN.equals(recipeId.getNamespace())
-                    && recipeId.getPath().startsWith("arcane_iterator/")) {
-                concreteTargetOutput = extractOutputStack(recipeLayout);
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] WR arcane iterator output capture: recipeId={} output={}",
-                        recipeId, concreteTargetOutput != null ? concreteTargetOutput.getHoverName().getString() : "null");
-            } else if (recipe instanceof Recipe<?> goetyRecipe
-                    && GoetyDynamicRitualRecipe
-                            .isSupported(goetyRecipe)) {
-                concreteTargetOutput = extractOutputStack(recipeLayout);
-                RSIntegrationMod.LOGGER.debug(
-                        "[RSI-JEI-Mixin] Goety dynamic enchant output capture: recipeId={} output={}",
-                        recipeId, concreteTargetOutput != null
-                                ? concreteTargetOutput.getHoverName().getString() : "null");
-            } else if (recipeClassName.equals(
-                    "com.hollingsworth.arsnouveau.api.enchanting_apparatus.EnchantmentRecipe")
-                    || recipeClassName.equals(
-                    "com.hollingsworth.arsnouveau.api.enchanting_apparatus.ArmorUpgradeRecipe")) {
-                concreteTargetOutput = extractOutputStack(recipeLayout);
-                RSIntegrationMod.LOGGER.debug(
-                        "[RSI-JEI-Mixin] Ars dynamic Apparatus output capture: recipeId={} output={}",
-                        recipeId, concreteTargetOutput != null
-                                ? concreteTargetOutput.getHoverName().getString() : "null");
             }
-            Runnable handler = longTravailCrown
-                    ? rsi$createLongTravailCrownHandler((CraftingRecipe) recipe,
-                            recipeLayout, recipeId, bindingDim, machinePos, filter)
-                    : createHandler(recipe, recipeId, bindingDim, machinePos, filter,
-                            faSmithingBase, concreteTargetOutput);
+            Runnable handler;
+            if (longTravailCrown) {
+                handler = rsi$createLongTravailCrownHandler((CraftingRecipe) recipe,
+                        recipeLayout, recipeId, bindingDim, machinePos, filter);
+            } else if (selectable != null) {
+                handler = RecipeTargetPicker.preview(selectable, recipeId,
+                        "generic".equals(filter) ? null : bindingDim,
+                        "generic".equals(filter) ? null : machinePos,
+                        () -> recipeLayout.getRecipeSlotsView().getSlotViews(RecipeIngredientRole.OUTPUT).stream()
+                                .flatMap(slot -> slot.getItemStacks()).toList(),
+                        () -> RecipeBrowserBridge.focusedJeiOutput(stack -> true).orElse(ItemStack.EMPTY));
+            } else {
+                handler = createHandler(recipe, recipeId, bindingDim, machinePos, filter,
+                        faSmithingBase, concreteTargetOutput);
+            }
             if (handler == null) continue;
 
             ModType filteredType = ModType.findById(filter);
@@ -482,7 +458,7 @@ public class RecipeGuiLayoutsMixin {
             rsi$positions.add(new int[]{0, 0, 10, 10});
 
             rsi$recipeIds.add(recipeId);
-            if (!longTravailCrown) {
+            if (!longTravailCrown && selectable == null) {
                 rsi$availabilityKeys.put(rsi$positions.size() - 1,
                         RecipeAvailabilityKey.of(recipeId, bindingDim, machinePos,
                                 faSmithingBase, concreteTargetOutput));
@@ -1194,12 +1170,6 @@ public class RecipeGuiLayoutsMixin {
                 for (ItemStack input : brewing.getPotionInputs()) {
                     for (ItemStack reagent : brewing.getIngredients()) {
                         ResourceLocation id = rsi$findBrewingCatalogId(input, reagent, output);
-                        if (id != null) return id;
-                    }
-                }
-                for (ItemStack input : brewing.getPotionInputs()) {
-                    for (ItemStack reagent : brewing.getIngredients()) {
-                        ResourceLocation id = VanillaBrewingCatalog.registerExact(input, reagent, output);
                         if (id != null) return id;
                     }
                 }

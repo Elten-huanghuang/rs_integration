@@ -7,6 +7,8 @@ import java.lang.reflect.Method;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.mods.forbidden.FaRitualWrapper;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -14,19 +16,89 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.Container;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
+import java.util.function.Predicate;
 
 public final class FaRecipeHandler extends AbstractRecipeHandler {
 
+    static void registerTargets() {
+        var handler = new FaRecipeHandler();
+        DynamicTargetRecipeProvider.register(FaRecipeHandler::isModifierRecipe,
+                (recipe, requested, level, base) -> level == null ? null
+                        : handler.modifierTarget((SmithingRecipe) recipe, requested, base, level.registryAccess()),
+                (recipe, registries, shown, carried) -> handler.modifierVariants((SmithingRecipe) recipe, registries, carried));
+    }
+
+    public static boolean isModifierRecipe(Recipe<?> recipe) {
+        return recipe instanceof SmithingRecipe && recipe.getClass().getSimpleName().equals("ApplyModifierRecipe");
+    }
+
+    @Override
+    public boolean indexPrimaryOutput(Recipe<?> recipe) {
+        return !isModifierRecipe(recipe);
+    }
+
+    private List<DynamicTargetRecipeProvider.Variant> modifierVariants(SmithingRecipe recipe,
+            RegistryAccess registries, List<ItemStack> carried) {
+        var bases = new LinkedHashMap<StackKey, ItemStack>();
+        for (ItemStack stack : carried) {
+            if (recipe.isBaseIngredient(stack)) bases.putIfAbsent(StackKey.of(stack, true), stack);
+        }
+        for (ItemStack stack : modifierBases(recipe)) {
+            if (recipe.isBaseIngredient(stack)) bases.putIfAbsent(StackKey.of(stack, true), stack);
+        }
+        var specs = getIngredients(recipe);
+        if (specs == null || specs.size() != 2) return List.of();
+        return bases.values().stream().map(stack -> {
+            var base = stack.copyWithCount(1);
+            var target = modifierTarget(recipe, null, base, registries, specs);
+            return target == null ? null : new DynamicTargetRecipeProvider.Variant(base, target.output());
+        }).filter(Objects::nonNull).toList();
+    }
+
+    @Nullable
+    private DynamicTargetRecipeProvider.Target modifierTarget(SmithingRecipe recipe, @Nullable ItemStack requested,
+            @Nullable ItemStack base, RegistryAccess registries) {
+        var specs = getIngredients(recipe);
+        return specs == null ? null : modifierTarget(recipe, requested, base, registries, specs);
+    }
+
+    @Nullable
+    private static DynamicTargetRecipeProvider.Target modifierTarget(SmithingRecipe recipe, @Nullable ItemStack requested,
+            @Nullable ItemStack base, RegistryAccess registries, List<IngredientSpec> specs) {
+        if (base == null || base.isEmpty() || !recipe.isBaseIngredient(base) || specs.size() != 2) return null;
+        var template = matchingStack(specs.get(0), recipe::isTemplateIngredient);
+        var addition = matchingStack(specs.get(1), recipe::isAdditionIngredient);
+        if (template.isEmpty() || addition.isEmpty()) return null;
+        var result = recipe.assemble(new SimpleContainer(template, base.copyWithCount(1), addition), registries);
+        if (result.isEmpty() || requested != null && !requested.isEmpty()
+                && !ItemStack.isSameItemSameTags(requested, result)) return null;
+        return new DynamicTargetRecipeProvider.Target(result, List.of(specs.get(0),
+                new IngredientSpec(StrictNBTIngredient.of(base.copyWithCount(1)), 1), specs.get(1)), List.of());
+    }
+
+    private static ItemStack matchingStack(IngredientSpec spec, Predicate<ItemStack> predicate) {
+        for (ItemStack stack : spec.ingredient().getItems()) {
+            if (!stack.isEmpty() && predicate.test(stack)) return stack.copyWithCount(1);
+        }
+        return ItemStack.EMPTY;
+    }
+
     @Override
     public ModType modType() { return ModType.byId("forbidden_arcanus"); }
+
+    @Override
+    public ModType modType(Recipe<?> recipe) { return isModifierRecipe(recipe) ? ModType.byId("smithing") : modType(); }
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
@@ -39,21 +111,11 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         if (recipe instanceof FaRitualWrapper w) return w.getResultItem(access);
+        if (isModifierRecipe(recipe)) return ItemStack.EMPTY;
         ItemStack result = recipe.getResultItem(access);
         if (result != null && !result.isEmpty()) return result;
 
-        // ApplyModifierRecipe: output depends on the input base item (slot 1).
-        // The virtual-container assemble fallback below would stuff a template
-        // ingredient into the base slot and produce a garbage result (template
-        // item with modifier applied).  Instead, produce a representative
-        // preview by applying the modifier to the first valid base item.
-        if (recipe.getClass().getSimpleName().equals("ApplyModifierRecipe")) {
-            return buildModifierPreview(recipe);
-        }
-
-        // ApplyModifierRecipe et al. return EMPTY from getResultItem() because
-        // the output depends on the input base item.  Try to assemble via a
-        // virtual container populated with the recipe's own ingredients.
+        // 对仍声明固定产物的旧配方尝试原生组装。
         Object target = recipe instanceof FaRitualWrapper w ? w.ritual() : recipe;
         List<IngredientSpec> specs = collectIngredients(target, recipe);
         if (specs.isEmpty()) return ItemStack.EMPTY;
@@ -179,63 +241,20 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
         return specs;
     }
 
-    /**
-     * Build a representative preview output for {@code ApplyModifierRecipe}
-     * by applying the modifier to the first valid base item.  Uses reflection
-     * to avoid compile-time dependency on Forbidden & Arcanus.
-     */
-    private static ItemStack buildModifierPreview(Recipe<?> recipe) {
+    /** 修饰锻造没有固定底材标签，读取修饰自身公布的适用物品。 */
+    private static List<ItemStack> modifierBases(Recipe<?> recipe) {
         try {
-            Method getModifier = Reflect.findMethod(
-                    recipe.getClass(), "getModifier", new Class<?>[0]);
-            if (getModifier == null) return ItemStack.EMPTY;
-            Object modifier = getModifier.invoke(recipe);
-            if (modifier == null) return ItemStack.EMPTY;
-
-            Method getValidItems = Reflect.findMethod(
-                    modifier.getClass(), "getValidItems", new Class<?>[0]);
-            if (getValidItems == null) return ItemStack.EMPTY;
+            Method getModifier = Reflect.findMethod(recipe.getClass(), "getModifier", new Class<?>[0]);
+            Object modifier = getModifier == null ? null : getModifier.invoke(recipe);
+            if (modifier == null) return List.of();
+            Method getValidItems = Reflect.findMethod(modifier.getClass(), "getValidItems", new Class<?>[0]);
+            if (getValidItems == null) return List.of();
             @SuppressWarnings("unchecked")
             List<ItemStack> valid = (List<ItemStack>) getValidItems.invoke(modifier);
-            if (valid == null || valid.isEmpty()) return ItemStack.EMPTY;
-
-            // Prefer a vanilla item as the preview representative so the
-            // plan doesn't show an arbitrary mod item (e.g. "candy cane sword").
-            ItemStack preview = null;
-            for (ItemStack v : valid) {
-                if (v.isEmpty()) continue;
-                if (preview == null) preview = v;
-                if (BuiltInRegistries.ITEM
-                        .getKey(v.getItem()).getNamespace().equals("minecraft")) {
-                    preview = v;
-                    break;
-                }
-            }
-            if (preview == null) return ItemStack.EMPTY;
-            preview = preview.copy();
-
-            // ModifierHelper.setModifier(preview, modifier)
-            // The method signature is setModifier(ItemStack, Modifier) — not
-            // the concrete subclass. Find it by name + param count to avoid
-            // NoSuchMethodException from getMethod() exact-type matching.
-            Class<?> helperClass = Class.forName(
-                    "com.stal111.forbidden_arcanus.common.item.modifier.ModifierHelper");
-            Method setModifier = null;
-            for (Method m : helperClass.getMethods()) {
-                if (m.getName().equals("setModifier")
-                        && m.getParameterCount() == 2
-                        && m.getParameterTypes()[0].isAssignableFrom(ItemStack.class)) {
-                    setModifier = m;
-                    break;
-                }
-            }
-            if (setModifier == null) return ItemStack.EMPTY;
-            setModifier.invoke(null, preview, modifier);
-
-            return preview;
-        } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FaHandler] buildModifierPreview failed", e);
-            return ItemStack.EMPTY;
+            return valid == null ? List.of() : valid;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            RSIntegrationMod.LOGGER.debug("读取禁忌魔法修饰底材失败", failure);
+            return List.of();
         }
     }
 }

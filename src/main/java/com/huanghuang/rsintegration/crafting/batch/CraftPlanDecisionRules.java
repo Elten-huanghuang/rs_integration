@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -61,12 +60,9 @@ public final class CraftPlanDecisionRules {
         return null;
     }
 
-    static FrozenPlanAssessment assessFrozenPlan(PlanningSnapshot snapshot, boolean hasMaterialLocks,
-                                         boolean forcedRecipesProjected,
-                                         PureDemandTreeInspector.Result inspection,
-                                         @Nullable PureRecipePlanner.Result result,
-                                         PurePlanningCoverage.Probe coverage,
-                                         boolean targetUsesReusableCatalyst) {
+    static FrozenPlanAssessment assessFrozenPlan(PlanningSnapshot snapshot, boolean forcedRecipesProjected,
+                                                 PureDemandTreeInspector.Result inspection,
+                                                 @Nullable PureRecipePlanner.Result result) {
         FrozenPlanAssessment ineligible = unfrozenRequest(snapshot.mainThreadOnly(),
                 forcedRecipesProjected,
                 inspection.status() != PureDemandTreeInspector.Status.TARGET_NOT_PROJECTED);

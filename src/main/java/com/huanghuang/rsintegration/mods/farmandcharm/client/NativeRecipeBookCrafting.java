@@ -1,23 +1,22 @@
 package com.huanghuang.rsintegration.mods.farmandcharm.client;
 
-
-
-import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
 import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
+import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Sends a native Let's Do recipe-book selection through RSI's plan flow. */
+/** 从农家与风情的原生配方书进入 RSI 计划。 */
 public final class NativeRecipeBookCrafting {
     private static final String COOKING_POT_RECIPE_CLASS =
             "net.satisfy.farm_and_charm.recipe.CookingPotRecipe";
@@ -36,7 +35,7 @@ public final class NativeRecipeBookCrafting {
         return className != null && SUPPORTED_RECIPE_CLASSES.contains(className);
     }
 
-    /** Starts the same preview used by the JEI/EMI craft buttons. */
+    /** 与 JEI 和 EMI 共用动态目标判定。 */
     public static void request(Recipe<?> recipe) {
         if (!isSupportedRecipe(recipe)) return;
         ResourceLocation recipeId = recipe.getId();
@@ -44,6 +43,11 @@ public final class NativeRecipeBookCrafting {
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null) return;
+        var selectable = RecipeTargetPicker.selectableRecipe(recipe, recipeId, minecraft.level.getRecipeManager());
+        if (selectable != null) {
+            RecipeTargetPicker.preview(selectable, recipeId, null, null, List::of).run();
+            return;
+        }
 
         long requestId = PlanningRequestIds.next();
         GenericCraftPacket packet = ClientPlanningPreferences.apply(

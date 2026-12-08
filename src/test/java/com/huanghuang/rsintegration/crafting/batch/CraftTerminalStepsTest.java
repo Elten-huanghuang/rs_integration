@@ -8,6 +8,8 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.model.ProductionTarget;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
@@ -41,13 +43,68 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 class CraftTerminalStepsTest extends BootstrapTest {
+    @Nested
+    class RequestLocalAdmission {
+        @Test
+        void acceptsOnlyAnUnindexedTargetWithInputsAndAVerifiedOutput() {
+            var output = new ItemStack(Items.BOOK);
+            var recipe = new SyntheticCuttingRecipe(ResourceLocation.parse("test:request_local"), output);
+            var handler = mock(ModRecipeHandler.class);
+            try (var registry = mockStatic(ModRecipeHandlers.class)) {
+                registry.when(() -> ModRecipeHandlers.claimFor(recipe)).thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
+                assertEquals(CraftTerminalSteps.FreezeReason.NO_HANDLER, decision(recipe, null).reason());
+                registry.when(() -> ModRecipeHandlers.claimFor(recipe))
+                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                when(handler.getIngredients(recipe)).thenReturn(List.of());
+                assertEquals(CraftTerminalSteps.FreezeReason.NO_INPUTS, decision(recipe, null).reason());
+
+                when(handler.getIngredients(recipe)).thenReturn(List.of(new IngredientSpec(Ingredient.of(Items.PAPER), 1)));
+                assertEquals(CraftTerminalSteps.FreezeReason.NO_OUTPUT, decision(recipe, null).reason());
+                when(handler.requiresTargetedProduction(recipe, output)).thenReturn(true);
+                assertEquals(ModRecipeHandler.TerminalMode.ACTUAL_OUTPUT, decision(recipe, output).mode());
+
+                when(handler.hasDeterministicPrimaryOutput(recipe)).thenReturn(true);
+                when(handler.hasStructuredOutputContract(recipe)).thenReturn(true);
+                when(handler.getResultItem(recipe, RegistryAccess.EMPTY)).thenReturn(ItemStack.EMPTY);
+                assertFalse(decision(recipe, output).freezable());
+
+                when(handler.getResultItem(recipe, RegistryAccess.EMPTY)).thenReturn(output);
+                when(handler.hasRuntimeDependentPrimaryNbt(recipe)).thenReturn(true);
+                when(handler.getPrimaryOutputNbtSourceInput(recipe)).thenReturn(null);
+                assertEquals(CraftTerminalSteps.FreezeReason.UNVERIFIED_OUTPUT_IDENTITY, decision(recipe, output).reason());
+                when(handler.getPrimaryOutputNbtSourceInput(recipe)).thenReturn(0);
+                assertEquals(CraftTerminalSteps.FreezeReason.UNINDEXED, decision(recipe, null).reason());
+                assertTrue(decision(recipe, null).freezable());
+
+                try (var scripts = mockStatic(KubeJsCraftingSemantics.class)) {
+                    scripts.when(() -> KubeJsCraftingSemantics.isKubeJsRecipe(recipe)).thenReturn(true);
+                    scripts.when(() -> KubeJsCraftingSemantics.hasUnfrozenResult(recipe)).thenReturn(true);
+                    var rejected = decision(recipe, output);
+                    assertEquals(CraftTerminalSteps.FreezeReason.UNFROZEN_SCRIPT, rejected.reason());
+                    assertTrue(rejected.rejectsTargetContract());
+                }
+                when(handler.machineSlotBindings(recipe)).thenReturn(Map.of(0, MachineSlotBinding.SINGLE_OPERATION));
+                var machine = decision(recipe, output);
+                assertEquals(CraftTerminalSteps.FreezeReason.BOUND_SLOTS, machine.reason());
+                assertFalse(machine.freezable());
+                assertFalse(machine.rejectsTargetContract());
+            }
+        }
+
+        private CraftTerminalSteps.FreezeDecision decision(Recipe<?> recipe, ItemStack clicked) {
+            return CraftTerminalSteps.freezeDecision(recipe, ModType.GENERIC, RegistryAccess.EMPTY, null, clicked, true);
+        }
+    }
+
     @Nested
     class FrozenMachineInputs {
         @Test

@@ -343,17 +343,6 @@ public final class VanillaBrewingCatalog {
         return null;
     }
 
-    /** 登记 JEI 可见、但候选扫描未覆盖的确切药水转换。 */
-    public static synchronized ResourceLocation registerExact(ItemStack input, ItemStack reagent,
-                                                               ItemStack output) {
-        if (input.isEmpty() || reagent.isEmpty() || output.isEmpty()) return null;
-        ResourceLocation existing = findId(input, reagent, output);
-        if (existing != null) return existing;
-        ResourceLocation id = recipeId(input, reagent, output);
-        CLIENT_BY_ID.putIfAbsent(id, new VanillaBrewingRecipeDefinition(id, input, reagent, output));
-        return id;
-    }
-
     public static synchronized void ensureBuilt(Level level) {
         if (CLIENT_BY_ID.isEmpty()) index(level, new HashMap<>(), new HashSet<>());
     }

@@ -5,10 +5,13 @@ import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
+import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
@@ -17,10 +20,23 @@ import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** 配方执行方式和物理绑定需求判断，不访问库存、缓存或网络状态。 */
 public final class CraftExecutionPolicy {
     private CraftExecutionPolicy() {}
+
+    static boolean allowsMachineDependencies() {
+        return RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING);
+    }
+
+    static boolean requiresMachineDependencies(CraftPlanGraph graph, @Nullable ResourceLocation target) {
+        var intermediates = graph.allocations().stream().map(allocation -> allocation.source())
+                .filter(MaterialSource.ProducerOutput.class::isInstance).map(MaterialSource.ProducerOutput.class::cast)
+                .map(output -> output.outputPort().nodeId()).collect(Collectors.toSet());
+        return graph.nodes().stream().anyMatch(node -> !ModType.GENERIC.id().equals(node.modTypeId())
+                && (!node.recipeId().equals(target) || intermediates.contains(node.id())));
+    }
 
     static boolean isPhysicalMachineRecipe(Recipe<?> recipe, @Nullable ModType modType) {
         return modType != null

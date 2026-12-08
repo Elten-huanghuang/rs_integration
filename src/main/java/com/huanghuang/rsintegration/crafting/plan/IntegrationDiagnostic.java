@@ -16,6 +16,7 @@ public record IntegrationDiagnostic(
 ) {
     private static final String DEPENDENCY_CONTEXT = "dependency_context";
     private static final String INPUT_PREDICATE_CONTEXT = "input_predicate_context";
+    private static final String TARGET_CONTEXT = "target_context";
 
     public IntegrationDiagnostic {
         Objects.requireNonNull(code, "code");
@@ -43,6 +44,10 @@ public record IntegrationDiagnostic(
                 recipe.toString(), Integer.toString(slot), predicate);
     }
 
+    public static IntegrationDiagnostic unfreezableTarget(ResourceLocation recipe, String reason) {
+        return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, TARGET_CONTEXT, recipe.toString(), reason);
+    }
+
     /** 只能在客户端调用，避免专用服务器提前解析语言文本。 */
     public Component clientMessage() {
         if (code == IntegrationDiagnosticCode.MISSING_MATERIALS && arguments.size() == 2
@@ -53,6 +58,13 @@ public record IntegrationDiagnostic(
                 && INPUT_PREDICATE_CONTEXT.equals(arguments.get(0))) {
             return Component.translatable("rsi.plan.failure.no_verified_ingredient",
                     arguments.get(1), arguments.get(2), arguments.get(3));
+        }
+        if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE && arguments.size() == 3
+                && TARGET_CONTEXT.equals(arguments.get(0))) {
+            if ("DISPLAYED_VARIANT_REQUIRED".equals(arguments.get(2))) {
+                return Component.translatable("rsi.plan.failure.displayed_variant_required");
+            }
+            return Component.translatable("rsi.plan.failure.target_unfreezable", arguments.get(1), arguments.get(2));
         }
         return Component.translatable(code.translationKey(), arguments.toArray());
     }

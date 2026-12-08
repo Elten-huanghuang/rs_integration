@@ -26,6 +26,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.Comparator;
 import java.util.function.Predicate;
 import java.util.Map;
@@ -40,7 +41,37 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
 
     public static void registerTrimTargets() {
         var handler = new SmithingRecipeHandler();
-        DynamicTargetRecipeProvider.register(SmithingTrimRecipe.class::isInstance, handler::freezeTrim);
+        DynamicTargetRecipeProvider.register(SmithingTrimRecipe.class::isInstance, handler::freezeTrim,
+                (recipe, registries, outputs, carried) ->
+                        handler.trimVariants((SmithingTrimRecipe) recipe, registries, carried));
+    }
+
+    List<DynamicTargetRecipeProvider.Variant> trimVariants(SmithingTrimRecipe recipe,
+            RegistryAccess registries, List<ItemStack> carried) {
+        var slots = getIngredients(recipe);
+        if (slots == null || slots.size() != 3) return List.of();
+        var bases = new LinkedHashMap<StackKey, ItemStack>();
+        for (ItemStack stack : carried) {
+            if (recipe.isBaseIngredient(stack)) bases.putIfAbsent(StackKey.of(stack, true), stack);
+        }
+        for (ItemStack stack : slots.get(1).ingredient().getItems()) {
+            bases.putIfAbsent(StackKey.of(stack, true), stack);
+        }
+        var templates = slots.get(0).ingredient().getItems();
+        var additions = slots.get(2).ingredient().getItems();
+        if (!bases.isEmpty() && (long) bases.size() * templates.length * additions.length > 8_192) {
+            throw new DynamicTargetRecipeProvider.FreezeLimit();
+        }
+        var result = new ArrayList<DynamicTargetRecipeProvider.Variant>();
+        for (ItemStack base : bases.values()) {
+            for (ItemStack template : templates) {
+                for (ItemStack addition : additions) {
+                    ItemStack output = assembleTrim(recipe, template, base, addition, registries);
+                    if (!output.isEmpty()) result.add(new DynamicTargetRecipeProvider.Variant(base.copyWithCount(1), output));
+                }
+            }
+        }
+        return List.copyOf(result);
     }
 
     @Nullable
@@ -71,9 +102,7 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
         for (ItemStack template : slots.get(0).ingredient().getItems()) {
             for (ItemStack addition : slots.get(2).ingredient().getItems()) {
                 budget.checkpoint();
-                ItemStack produced = recipe.assemble(
-                        new SimpleContainer(template.copyWithCount(1), source.copyWithCount(1),
-                                addition.copyWithCount(1)), registries);
+                ItemStack produced = assembleTrim(recipe, template, source, addition, registries);
                 if (produced.isEmpty()) continue;
                 if (selected == null) selected = produced;
                 if (!ItemStack.isSameItemSameTags(produced, selected)) continue;
@@ -87,6 +116,25 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
                 new IngredientSpec(exactAlternatives(templates), 1),
                 new IngredientSpec(StrictNBTIngredient.of(source.copyWithCount(1)), 1),
                 new IngredientSpec(exactAlternatives(additions), 1)), List.of());
+    }
+
+    private static ItemStack assembleTrim(SmithingTrimRecipe recipe, ItemStack template, ItemStack base,
+                                          ItemStack addition, RegistryAccess registries) {
+        return recipe.assemble(new SimpleContainer(template.copyWithCount(1), base.copyWithCount(1),
+                addition.copyWithCount(1)), registries);
+    }
+
+    static ItemStack assembleSelectedTrim(SmithingTrimRecipe recipe, List<ItemStack> extracted,
+                                          RegistryAccess registries, @Nullable ItemStack target, int operations) {
+        if (target == null || target.isEmpty() || extracted.size() != 3 || operations <= 0) return ItemStack.EMPTY;
+        ItemStack template = extracted.get(0);
+        ItemStack base = extracted.get(1);
+        ItemStack addition = extracted.get(2);
+        if (template.getCount() != operations || base.getCount() != operations || addition.getCount() != operations
+                || !recipe.isTemplateIngredient(template) || !recipe.isBaseIngredient(base)
+                || !recipe.isAdditionIngredient(addition)) return ItemStack.EMPTY;
+        var actual = assembleTrim(recipe, template, base, addition, registries);
+        return ItemStack.isSameItemSameTags(actual, target) ? actual : ItemStack.EMPTY;
     }
 
     private static Ingredient exactAlternatives(LinkedHashSet<StackKey> options) {
@@ -157,7 +205,13 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
     @Override
     public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
         // 升级配方复制底材标签，求解前可以从快照绑定成品。
-        return recipe instanceof SmithingTransformRecipe;
+        // 纹饰则由 registerTrimTargets 按底材和纹样冻结。
+        return recipe instanceof SmithingTransformRecipe && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
+    }
+
+    @Override
+    public Integer getPrimaryOutputNbtSourceInput(Recipe<?> recipe) {
+        return recipe.getClass() == SmithingTransformRecipe.class ? 1 : null;
     }
 
     public static ItemStack selectAvailableBase(SmithingTransformRecipe recipe,

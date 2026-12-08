@@ -43,7 +43,6 @@ import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.UnresolvedDemand;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
 import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -978,20 +977,12 @@ class GenericCraftPacketTest extends BootstrapTest {
                         feasibility == PureRecipePlanner.Feasibility.UNKNOWN ? PureRecipePlanner.Status.TIME_LIMIT
                                 : feasibility == PureRecipePlanner.Feasibility.FEASIBLE ? PureRecipePlanner.Status.SUCCESS
                                 : PureRecipePlanner.Status.UNRESOLVABLE, 4, 0, 0);
-                for (var status : List.of(PurePlanningCoverage.Status.COMPLETE,
-                        PurePlanningCoverage.Status.GAP, PurePlanningCoverage.Status.UNCERTAIN)) {
-                    var coverage = new PurePlanningCoverage.Probe(
-                            status == PurePlanningCoverage.Status.COMPLETE ? null : material, status);
-                    var decision = CraftPlanDecisionRules.assessFrozenPlan(snapshot, false, true,
-                            inspection, result, coverage, false);
-                    if (result.feasible()) {
-                        assertEquals(FrozenPlanAssessment.FEASIBLE, decision);
-                    } else if (feasibility == PureRecipePlanner.Feasibility.UNKNOWN) {
-                        assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, decision);
-                    } else {
-                        assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, decision);
-                    }
-                }
+                var decision = CraftPlanDecisionRules.assessFrozenPlan(snapshot, true, inspection, result);
+                assertEquals(switch (feasibility) {
+                    case FEASIBLE -> FrozenPlanAssessment.FEASIBLE;
+                    case UNKNOWN -> FrozenPlanAssessment.BUDGET_EXHAUSTED;
+                    case INFEASIBLE -> FrozenPlanAssessment.PROVEN_INFEASIBLE;
+                }, decision);
             }
         }
     }
@@ -1002,18 +993,17 @@ class GenericCraftPacketTest extends BootstrapTest {
         var amethyst = new ImmutableRecipeGraph.MaterialRef(ResourceLocation.parse("minecraft:amethyst_shard"), "");
         var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 7L, ResourceLocation.parse("test:divine_pearl"),
                 Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false);
-        var inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.MISSING_MATERIALS,
-                7, pearl, false);
-        var gap = new PurePlanningCoverage.Probe(amethyst, PurePlanningCoverage.Status.GAP);
+        var inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY,
+                7, amethyst, false);
         var missingPearl = new PureRecipePlanner.Result(false,
                 List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(List.of(pearl), 1)), Map.of());
         var missingAmethystAndPearl = new PureRecipePlanner.Result(false,
                 List.of(), List.of(new ImmutableRecipeGraph.IngredientRef(List.of(pearl), 1),
                         new ImmutableRecipeGraph.IngredientRef(List.of(amethyst), 1)), Map.of());
         assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
-                snapshot, false, true, inspection, missingPearl, gap, false));
+                snapshot, true, inspection, missingPearl));
         assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
-                snapshot, false, true, inspection, missingAmethystAndPearl, gap, false));
+                snapshot, true, inspection, missingAmethystAndPearl));
     }
 
     @Test
@@ -1025,7 +1015,6 @@ class GenericCraftPacketTest extends BootstrapTest {
         var quote = DeepPlanningFixture.paidOffer(new ResourceLocation("test:source"), Items.IRON_INGOT, 4);
         var inspection = new PureDemandTreeInspector.Result(
                 PureDemandTreeInspector.Status.UNPROJECTED_DEPENDENCY, 7, unrelated, true);
-        var gap = new PurePlanningCoverage.Probe(unrelated, PurePlanningCoverage.Status.GAP);
         for (long generation : List.of(0L, 9L)) {
             var snapshot = new PlanningSnapshot(UUID.randomUUID(), generation, 7L, target,
                     Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false)
@@ -1034,12 +1023,9 @@ class GenericCraftPacketTest extends BootstrapTest {
             var limited = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
                     Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
             assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
-                    snapshot, false, true, inspection, infeasible, gap, false));
+                    snapshot, true, inspection, infeasible));
             assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, CraftPlanDecisionRules.assessFrozenPlan(
-                    snapshot, false, true, inspection, limited, gap, false));
-            assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(
-                    snapshot, false, true, inspection, infeasible,
-                    new PurePlanningCoverage.Probe(iron, PurePlanningCoverage.Status.GAP), false));
+                    snapshot, true, inspection, limited));
         }
     }
 
@@ -1163,26 +1149,19 @@ class GenericCraftPacketTest extends BootstrapTest {
                 Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false);
         var inspection = new PureDemandTreeInspector.Result(PureDemandTreeInspector.Status.COMPLETE, 1, null, true);
         var result = new PureRecipePlanner.Result(true, List.of(), List.of(), Map.of());
-        var coverage = PurePlanningCoverage.Probe.notChecked();
         assertEquals(FrozenPlanAssessment.FEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                true, true, inspection, result, coverage, false));
+                true, inspection, result));
         assertEquals(FrozenPlanAssessment.FORCED_RECIPE_UNPROJECTED, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                false, false, inspection, result, coverage, false));
-        assertEquals(FrozenPlanAssessment.FEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                false, true, inspection, result, coverage, true));
+                false, inspection, result));
         var limited = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
                 Map.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 7, 0, 0);
         assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                false, true, inspection, limited, coverage, true));
-        assertEquals(FrozenPlanAssessment.BUDGET_EXHAUSTED, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                true, true, inspection, limited, coverage, false));
+                true, inspection, limited));
         var shortage = new PureRecipePlanner.Result(false, List.of(), List.of(), Map.of());
         assertEquals(FrozenPlanAssessment.PROVEN_INFEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                true, true, inspection, shortage, coverage, false));
-        assertEquals(FrozenPlanAssessment.FEASIBLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                false, true, inspection, result, coverage, false));
+                true, inspection, shortage));
         assertEquals(FrozenPlanAssessment.SEARCH_UNAVAILABLE, CraftPlanDecisionRules.assessFrozenPlan(snapshot,
-                false, true, inspection, null, coverage, false));
+                true, inspection, null));
     }
 
     @Test
@@ -1690,8 +1669,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                 List.of(new ImmutableRecipeGraph.IngredientRef(List.of(blocked), 1),
                         new ImmutableRecipeGraph.IngredientRef(List.of(raw), 1)))) {
             var result = new PureRecipePlanner.Result(false, List.of(), demands, Map.of());
-            var decision = CraftPlanDecisionRules.assessFrozenPlan(snapshot, false, true, inspection, result,
-                    new PurePlanningCoverage.Probe(null, PurePlanningCoverage.Status.COMPLETE), false);
+            var decision = CraftPlanDecisionRules.assessFrozenPlan(snapshot, true, inspection, result);
             assertEquals(demands.size() == 1 && demands.get(0).alternatives().size() == 1
                     ? FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY : FrozenPlanAssessment.PROVEN_INFEASIBLE, decision);
         }

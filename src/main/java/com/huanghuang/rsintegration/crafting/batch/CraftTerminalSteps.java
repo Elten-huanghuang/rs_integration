@@ -46,6 +46,8 @@ import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraft.world.level.Level;
 import net.minecraft.core.RegistryAccess;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
+import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 
 import static com.huanghuang.rsintegration.crafting.support.ProductionTargetDisplay.displayProductionTarget;
 
@@ -63,6 +65,11 @@ public final class CraftTerminalSteps {
     static TerminalMode mode(Recipe<?> recipe, @Nullable ItemStack selected) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         if (handler == null) return null;
+        return terminalMode(handler, recipe, selected);
+    }
+
+    @Nullable
+    private static TerminalMode terminalMode(ModRecipeHandler handler, Recipe<?> recipe, @Nullable ItemStack selected) {
         var mode = handler.terminalMode(recipe);
         if (mode == null && selected != null && !selected.isEmpty()
                 && handler.usesFrozenTerminalPrefix(recipe) && handler.hasStructuredOutputContract(recipe)
@@ -112,26 +119,78 @@ public final class CraftTerminalSteps {
         return mode == TerminalMode.SIDE_EFFECT || mode == TerminalMode.ATTEMPTS;
     }
 
-    /** 目录没有收录的目标可作为终端；耗料仍由同一个纯图规划器处理。 */
-    static boolean canFreezeUnindexedTarget(Recipe<?> recipe, @Nullable ModType type, Level level) {
-        if (!ImmutableRecipeGraphProjector.isReady(level)) return false;
-        return canFreezeUnindexedTarget(recipe, type, level.registryAccess(),
-                ImmutableRecipeGraphProjector.capture(level).recipesById().get(recipe.getId()));
+    enum FreezeReason {
+        FROZEN_ROOT, DYNAMIC_TARGET, BOUND_SLOTS, INDEXED, CATALOG_LOADING,
+        DECLARED, UNINDEXED, NO_HANDLER, NO_EXECUTOR, UNFROZEN_SCRIPT, NO_INPUTS, NO_OUTPUT,
+        UNVERIFIED_OUTPUT_IDENTITY, DISPLAYED_VARIANT_INVALID
     }
 
-    static boolean canFreezeUnindexedTarget(Recipe<?> recipe, @Nullable ModType type, RegistryAccess registries,
-                                            @Nullable RecipeNode indexed) {
-        if (indexed != null || type == null || recipe instanceof CraftingRecipe crafting
-                && hasUnfrozenTransform(crafting, null)) return false;
+    record FreezeDecision(boolean freezable, @Nullable TerminalMode mode, FreezeReason reason) {
+        /** 这些是配方合同缺陷，不能用库存直配绕过。 */
+        boolean rejectsTargetContract() {
+            return reason == FreezeReason.UNFROZEN_SCRIPT || reason == FreezeReason.NO_INPUTS
+                    || reason == FreezeReason.NO_OUTPUT || reason == FreezeReason.UNVERIFIED_OUTPUT_IDENTITY;
+        }
+    }
+
+    static FreezeDecision freezeDecision(Recipe<?> recipe, @Nullable ModType type, Level level,
+                                         @Nullable ItemStack clicked) {
+        PlanningThreadContext.requireMainThread("判定终端配方");
+        boolean ready = ImmutableRecipeGraphProjector.isReady(level);
+        var indexed = ready ? ImmutableRecipeGraphProjector.capture(level).recipesById().get(recipe.getId()) : null;
+        return freezeDecision(recipe, type, level.registryAccess(), indexed, clicked, ready);
+    }
+
+    static FreezeDecision freezeDecision(Recipe<?> recipe, @Nullable ModType type, RegistryAccess registries,
+                                         @Nullable RecipeNode indexed, @Nullable ItemStack clicked, boolean ready) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        if (handler == null || !handler.machineSlotBindings(recipe).isEmpty()) return false;
-        if (!(recipe instanceof CraftingRecipe)
-                && !CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, type)) return false;
+        if (requiresFrozenRoot(recipe, clicked)) return new FreezeDecision(false, null, FreezeReason.FROZEN_ROOT);
+        if (DynamicTargetRecipeProvider.find(recipe) != null) return new FreezeDecision(false, null, FreezeReason.DYNAMIC_TARGET);
+        if (handler == null) return new FreezeDecision(false, null, FreezeReason.NO_HANDLER);
+        if (!handler.machineSlotBindings(recipe).isEmpty()) return new FreezeDecision(false, null, FreezeReason.BOUND_SLOTS);
+        if (recipe instanceof CraftingRecipe crafting && hasUnfrozenTransform(crafting, indexed)) {
+            return new FreezeDecision(false, null, FreezeReason.UNFROZEN_SCRIPT);
+        }
+        var mode = terminalMode(handler, recipe, clicked);
+        if (hasFrozenPrefix(recipe, mode)) return new FreezeDecision(true, mode, FreezeReason.DECLARED);
+        if (indexed != null) return new FreezeDecision(false, null, FreezeReason.INDEXED);
+        if (!ready) return new FreezeDecision(false, null, FreezeReason.CATALOG_LOADING);
+        if (type == null || !(recipe instanceof CraftingRecipe)
+                && !CraftExecutionPolicy.requiresTypedTerminalExecution(recipe, type)) {
+            return new FreezeDecision(false, null, FreezeReason.NO_EXECUTOR);
+        }
         var inputs = handler.getIngredients(recipe);
-        // 无产物、副作用或非保证产量须由处理器声明终端语义，不能从展示物品猜测。
-        return inputs != null && inputs.stream().anyMatch(spec -> !spec.isEmpty())
-                && !handler.getResultItem(recipe, registries).isEmpty()
-                && handler.hasDeterministicPrimaryOutput(recipe);
+        if (inputs == null || inputs.stream().noneMatch(spec -> !spec.isEmpty())) {
+            return new FreezeDecision(false, null, FreezeReason.NO_INPUTS);
+        }
+        if (!handler.hasDeterministicPrimaryOutput(recipe)) {
+            boolean targeted = clicked != null && !clicked.isEmpty() && handler.requiresTargetedProduction(recipe, clicked);
+            return new FreezeDecision(targeted, targeted ? TerminalMode.ACTUAL_OUTPUT : null,
+                    targeted ? FreezeReason.UNINDEXED : FreezeReason.NO_OUTPUT);
+        }
+        if (handler.hasRuntimeDependentPrimaryNbt(recipe) && handler.getPrimaryOutputNbtSourceInput(recipe) == null) {
+            var declared = handler.getResultItem(recipe, registries);
+            boolean itemOnly = !declared.isEmpty() && (clicked == null || clicked.isEmpty()
+                    || ItemStack.isSameItem(declared, clicked) && !clicked.hasTag());
+            boolean verifiedKind = itemOnly && handler.hasStructuredOutputContract(recipe)
+                    && handler.getOutputSemantics(recipe).stream().anyMatch(port -> port.isPrimary()
+                            && port.supportsDeterministicProjection() && port.dynamicIdentity());
+            return new FreezeDecision(verifiedKind, null,
+                    verifiedKind ? FreezeReason.UNINDEXED : FreezeReason.UNVERIFIED_OUTPUT_IDENTITY);
+        }
+        boolean output = !handler.getResultItem(recipe, registries).isEmpty()
+                || handler.hasStructuredOutputContract(recipe) && handler.getOutputSemantics(recipe).stream()
+                        .anyMatch(port -> port.isPrimary() && port.supportsDeterministicProjection() && !port.dynamicIdentity());
+        return new FreezeDecision(output, null, output ? FreezeReason.UNINDEXED : FreezeReason.NO_OUTPUT);
+    }
+
+    static void logFreezeRejection(Recipe<?> recipe, @Nullable ModType type, @Nullable ItemStack clicked,
+                                   FreezeDecision decision) {
+        var handler = ModRecipeHandlers.claimFor(recipe).winner();
+        RSIntegrationMod.LOGGER.warn("配方无法冻结 recipe={} handler={} modType={} cause={} indexed={} clicked={}",
+                recipe.getId(), handler == null ? "-" : handler.getClass().getName(),
+                type == null ? "-" : type.id(), decision.reason(), decision.reason() == FreezeReason.INDEXED,
+                clicked != null && !clicked.isEmpty());
     }
 
     @Nullable
@@ -456,6 +515,11 @@ public final class CraftTerminalSteps {
                 }
                 if (output.kind() == OutputKind.PRIMARY
                         && !handler.hasStructuredOutputContract(recipe)) {
+                    if (terminalStep.productionTarget() == null && !primary.isEmpty() && material != null
+                            && ItemStack.isSameItem(material.toStack(1), primary)) {
+                        material = MaterialKey.of(primary);
+                        resource = IntegrationResourceKey.item(primary);
+                    }
                     if (handler.hasDeterministicPrimaryOutput(recipe)) {
                         probability = OutputProbability.guaranteed();
                     } else {
@@ -470,6 +534,11 @@ public final class CraftTerminalSteps {
                     }
                     dynamicIdentity =
                             handler.hasRuntimeDependentPrimaryNbt(recipe);
+                    if (dynamicIdentity && material != null && resource.kind() == IntegrationResourceKey.ResourceKind.ITEM) {
+                        ItemStack itemOnly = itemOnlyDeclaration(material.toStack(1));
+                        material = MaterialKey.of(itemOnly);
+                        resource = IntegrationResourceKey.item(itemOnly);
+                    }
                 }
                 var port = new TerminalGraphComposer.TerminalOutput(
                         material,

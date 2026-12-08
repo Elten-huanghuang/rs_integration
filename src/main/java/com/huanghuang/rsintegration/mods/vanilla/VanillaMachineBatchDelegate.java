@@ -570,6 +570,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
     public boolean startPreparedOperation(ServerPlayer player,
                                          List<ItemStack> materials,
                                          ExtractionLedger sharedLedger) {
+        rejectedBeforeInput = false;
         this.player = player;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
@@ -596,10 +597,11 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             // 虚拟机器（切石机、锻造台）：材料已由执行链预留并提交，
             // 直接按材料数量一次性算出整批产物，不再等后续 tick 逐份推进。
             this.activeVirtualOperations = Math.max(1, injectedOperations);
-            ItemStack singleResult = recipe instanceof SmithingTransformRecipe smithing
-                    ? SmithingRecipeHandler.assembleTransform(smithing, materials, myLevel.registryAccess())
-                    : computeResult();
-            if (singleResult.isEmpty()) return false;
+            ItemStack singleResult = assembleVirtualResult(materials, activeVirtualOperations);
+            if (singleResult.isEmpty()) {
+                rejectedBeforeInput = true;
+                return false;
+            }
             this.pendingResult = singleResult.copy();
             stageVirtualResults(singleResult, activeVirtualOperations);
             this.craftDone = true;
@@ -975,9 +977,8 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             extracted.add(stack);
         }
 
-        if (recipe instanceof SmithingTransformRecipe smithing) {
-            this.pendingResult = SmithingRecipeHandler.assembleTransform(
-                    smithing, extracted, myLevel.registryAccess());
+        if (recipe instanceof SmithingRecipe) {
+            this.pendingResult = assembleVirtualResult(extracted, 1);
             if (this.pendingResult.isEmpty()) {
                 if (!usingSharedLedger) ledger.rollback(player);
                 return false;
@@ -998,6 +999,9 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
 
     private ItemStack computeResult() {
         try {
+            if (recipe instanceof SmithingTrimRecipe) {
+                return targetOutput == null ? ItemStack.EMPTY : targetOutput.copyWithCount(1);
+            }
             if (recipe instanceof CampfireCookingRecipe) {
                 return CampfireRecipeSupport.resolveOutput(
                         recipe, myLevel.registryAccess());
@@ -1008,6 +1012,17 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
                     recipe.getId(), e);
         }
         return ItemStack.EMPTY;
+    }
+
+    private ItemStack assembleVirtualResult(List<ItemStack> materials, int operations) {
+        if (recipe instanceof SmithingTransformRecipe smithing) {
+            return SmithingRecipeHandler.assembleTransform(smithing, materials, myLevel.registryAccess());
+        }
+        if (recipe instanceof SmithingTrimRecipe trim) {
+            return SmithingRecipeHandler.assembleSelectedTrim(trim, materials, myLevel.registryAccess(),
+                    targetOutput, operations);
+        }
+        return computeResult();
     }
 
     // ── CAMPFIRE path ──────────────────────────────────────────────

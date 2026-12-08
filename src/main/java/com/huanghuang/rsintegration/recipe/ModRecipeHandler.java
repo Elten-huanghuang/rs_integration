@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
@@ -202,10 +203,14 @@ public interface ModRecipeHandler {
         List<RecipeOutputSpec> outputs = new ArrayList<>();
         ItemStack primary = getResultItem(recipe, access);
         if (!primary.isEmpty()) {
+            boolean runtimeNbt = hasRuntimeDependentPrimaryNbt(recipe);
+            Integer nbtSource = runtimeNbt ? getPrimaryOutputNbtSourceInput(recipe) : null;
+            boolean unknownIdentity = runtimeNbt && nbtSource == null;
+            int count = primary.getCount();
             outputs.add(RecipeOutputSpec.item(
-                    MaterialKey.of(primary),
-                    primary.getCount(),
-                    OutputKind.PRIMARY
+                    MaterialKey.of(unknownIdentity ? new ItemStack(primary.getItem()) : primary),
+                    count, count, count, OutputKind.PRIMARY,
+                    OutputProbability.guaranteed(), unknownIdentity, nbtSource
             ));
         }
         for (ItemStack secondary : getSecondaryOutputs(recipe, access)) {

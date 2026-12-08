@@ -163,6 +163,11 @@ final class CraftExecutionRequestService {
                     : CraftTerminalSteps.composeEquivalentTerminalGraph(
                             cached.resolvedGraph(), terminalStep, recipeOutput,
                             player.serverLevel());
+            if (!CraftExecutionPolicy.allowsMachineDependencies()
+                    && CraftExecutionPolicy.requiresMachineDependencies(completeGraph, recipeId)) {
+                CraftChatNotifier.sendError(player, "rsi.generic.error.multiblock_auto_craft_disabled");
+                return true;
+            }
             CraftExecutionService.launchGraph(player, storageEndpoint, completeGraph,
                     recipeId, null, targetOutput, outputDestination,
                     machineSelectionMode, dim, pos, forcedRecipes, materialLocks,
@@ -283,20 +288,21 @@ final class CraftExecutionRequestService {
                 CraftChatNotifier.sendError(player, "rsi.plan.failure.planner_busy");
                 return;
             }
-            if (CraftTerminalSteps.hasUnfrozenTransform(crafting,
-                    ImmutableRecipeGraphProjector.capture(player.serverLevel()).recipesById().get(recipeId))) {
-                CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
-                return;
-            }
         }
         ModType modType = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, dim, pos);
-
-        if (OpenBoundMachineGuiPacket.isFaApplyModifier(recipe)) {
-            OpenBoundMachineGuiPacket.openSmithingForFaModifier(player, recipeId, baseItem);
+        var freezeDecision = CraftTerminalSteps.freezeDecision(recipe, modType, player.serverLevel(), targetOutput);
+        if (freezeDecision.rejectsTargetContract()) {
+            CraftTerminalSteps.logFreezeRejection(recipe, modType, targetOutput, freezeDecision);
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.target_unfreezable", recipeId.toString(),
+                    freezeDecision.reason().name());
             return;
         }
 
         var dynamicProvider = DynamicTargetRecipeProvider.find(recipe);
+        if (dynamicProvider != null && DynamicTargetRecipeProvider.needsDisplayedVariant(recipe, targetOutput, baseItem)) {
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.displayed_variant_required");
+            return;
+        }
         final DynamicTargetRecipeProvider.Target dynamicTarget;
         try {
             dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, targetOutput, player.serverLevel(), baseItem);
@@ -305,7 +311,18 @@ final class CraftExecutionRequestService {
             return;
         }
         if (dynamicProvider != null && dynamicTarget == null) {
-            CraftChatNotifier.sendError(player, "rsi.generic.error.unsupported_recipe");
+            var invalid = CraftTerminalSteps.FreezeReason.DISPLAYED_VARIANT_INVALID;
+            CraftTerminalSteps.logFreezeRejection(recipe, modType, targetOutput,
+                    new CraftTerminalSteps.FreezeDecision(false, null, invalid));
+            CraftChatNotifier.sendError(player, "rsi.plan.failure.target_unfreezable", recipeId.toString(), invalid.name());
+            return;
+        }
+        if (OpenBoundMachineGuiPacket.isFaApplyModifier(recipe)) {
+            if (dynamicTarget == null || baseItem == null || baseItem.isEmpty()) {
+                CraftChatNotifier.sendError(player, "rsi.plan.failure.displayed_variant_required");
+                return;
+            }
+            OpenBoundMachineGuiPacket.openSmithingForFaModifier(player, recipeId, baseItem);
             return;
         }
         List<IngredientSpec> specs;
@@ -454,9 +471,8 @@ final class CraftExecutionRequestService {
         }
 
         boolean frozenRoot = CraftTerminalSteps.requiresFrozenRoot(recipe, targetOutput);
-        var terminalMode = frozenRoot ? null : CraftTerminalSteps.mode(recipe, targetOutput);
-        boolean pureTerminal = !frozenRoot && (CraftTerminalSteps.hasFrozenPrefix(recipe, terminalMode)
-                || CraftTerminalSteps.canFreezeUnindexedTarget(recipe, modType, player.serverLevel()));
+        var terminalMode = freezeDecision.mode();
+        boolean pureTerminal = freezeDecision.freezable();
         if (partialPreparation) {
             if (!RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()) {
                 CraftChatNotifier.sendError(player, Component.translatable(

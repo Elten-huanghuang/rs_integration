@@ -92,7 +92,7 @@ final class ConsumerFrozenPlanning {
             // 入口只描述备料；真实机器由冻结端口或执行前置检查验证。
             var root = new RecipeNode(id, ImmutableRecipeGraphProjector.material(output, true), 1,
                     rootInputs, ModType.GENERIC.id(), id);
-            var variants = dynamic == null || !allowDependencies || !RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING.get()
+            var variants = dynamic == null || !allowDependencies || !CraftExecutionPolicy.allowsMachineDependencies()
                     ? List.<RecipeNode>of() : dynamic.candidates();
             var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(
                     allowDependencies ? base : new ImmutableRecipeGraph(Map.of()), root, variants, budget, lookup);
