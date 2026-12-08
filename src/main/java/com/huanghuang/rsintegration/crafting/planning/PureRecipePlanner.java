@@ -258,6 +258,7 @@ public final class PureRecipePlanner {
                 status = Status.UNRESOLVABLE;
             } else {
                 status = search.solve(pending) ? Status.SUCCESS
+                        : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
                         : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
             }
         } catch (SearchLimitException ignored) {
@@ -269,7 +270,8 @@ public final class PureRecipePlanner {
                 ? search.deepestFailure : (roots.isEmpty() ? null : roots.get(0));
         List<IngredientRef> missing = status == Status.SUCCESS || unresolved == null
                 || status != Status.UNRESOLVABLE
-                        && (!sources.isEmpty() || roots.stream().anyMatch(root -> root.slotBinding() != null))
+                        && (search.preferredCuts > 0 || !sources.isEmpty()
+                            || roots.stream().anyMatch(root -> root.slotBinding() != null))
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
@@ -277,7 +279,8 @@ public final class PureRecipePlanner {
             case STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT -> List.of();
         };
         PreviewTrace previewTrace = null;
-        if (buildPartialPreview && sources.isEmpty() && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT)
+        if (buildPartialPreview && sources.isEmpty()
+                && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT && search.preferredCuts == 0)
                 && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
             var diagnosticBudget = new DiagnosticBudget(search.limits.diagnosticMaxOperations());
             PartialPlanBuilder partialBuilder = new PartialPlanBuilder(
@@ -749,6 +752,7 @@ public final class PureRecipePlanner {
     private enum DemandPhase { MATCHING_STOCK, SINGLE_STOCK, COMBINED_STOCK, QUOTED_STOCK, PRODUCTION }
 
     private static final class Search {
+        private static final int PREFERRED_BRANCH_BUDGET_DIVISOR = 8;
         private final ImmutableRecipeGraph graph;
         private final Map<MaterialRef, Long> initialStock;
         private final Map<MaterialRef, Long> stock = new HashMap<>();
@@ -813,6 +817,8 @@ public final class PureRecipePlanner {
         private int expandedStates;
         private int backtracks;
         private int memoHits;
+        private SearchFrame preferredBranch;
+        private int preferredCuts;
         private IngredientRef deepestFailure;
         private int bestFailureDepth = -1;
         private int bestFailureStepCount = -1;
@@ -882,30 +888,45 @@ public final class PureRecipePlanner {
             ArrayDeque<SearchFrame> frames = new ArrayDeque<>();
             while (true) {
                 checkBudget();
-                if (pending != null) {
-                    while (!pending.isEmpty() && advancedDemands.containsKey(new QueueRef(pending))) {
-                        checkBudget();
-                        pending = pending.tail();
+                try {
+                    if (pending != null) {
+                        while (!pending.isEmpty() && advancedDemands.containsKey(new QueueRef(pending))) {
+                            checkBudget();
+                            pending = pending.tail();
+                        }
+                        chargeSearchState();
+                        if (pending.isEmpty()) return true;
+                        SearchFrame frame = new SearchFrame(pending);
+                        if (frame.key != null && failedStates.contains(frame.key)) {
+                            memoHits++;
+                        } else {
+                            frames.push(frame);
+                        }
                     }
-                    if (++expandedStates > maxSearchStates) throw new SearchLimitException();
-                    if (pending.isEmpty()) return true;
-                    SearchFrame frame = new SearchFrame(pending);
-                    if (frame.key != null && failedStates.contains(frame.key)) {
-                        memoHits++;
-                    } else {
-                        frames.push(frame);
+                    if (frames.isEmpty()) return false;
+                    SearchFrame frame = frames.peek();
+                    checkPreferredBudget();
+                    frame.rollback();
+                    indexPending(frame.rest);
+                    checkPreferredBudget();
+                    pending = frame.next();
+                    checkPreferredBudget();
+                    if (pending == null) {
+                        if (frame.key != null && frame.preferredCutMark == preferredCuts
+                                && failedStates.size() < maxMemoizedFailures) {
+                            failedStates.add(frame.key);
+                        }
+                        frames.pop();
                     }
-                }
-                if (frames.isEmpty()) return false;
-                SearchFrame frame = frames.peek();
-                frame.rollback();
-                indexPending(frame.rest);
-                pending = frame.next();
-                if (pending == null) {
-                    if (frame.key != null && failedStates.size() < maxMemoizedFailures) {
-                        failedStates.add(frame.key);
+                } catch (PreferredBranchLimit ignored) {
+                    SearchFrame abandoned = preferredBranch;
+                    preferredBranch = abandoned.enclosingPreferredBranch;
+                    preferredCuts++;
+                    while (frames.peek() != abandoned) {
+                        frames.pop().rollback();
                     }
-                    frames.pop();
+                    abandoned.skipPreferredBranch();
+                    pending = null;
                 }
             }
         }
@@ -925,7 +946,12 @@ public final class PureRecipePlanner {
             private final int stepMark = steps.size();
             private final int nodeMark = nextFlowNode;
             private final long cycleFailureMark = cycleFailures;
+            private final int preferredCutMark = preferredCuts;
             private Runnable undo;
+            private RecipeNode activePreferredRecipe;
+            private SearchFrame enclosingPreferredBranch;
+            private long preferredWorkEnd;
+            private Set<RecipeNode> skippedPreferredRecipes;
             private DemandPhase phase = DemandPhase.MATCHING_STOCK;
             private boolean completionStarted;
             private boolean aggregationAttempted;
@@ -982,6 +1008,10 @@ public final class PureRecipePlanner {
             }
 
             private void rollback() {
+                if (preferredBranch == this) {
+                    preferredBranch = enclosingPreferredBranch;
+                    activePreferredRecipe = null;
+                }
                 if (undo == null) return;
                 undo.run();
                 undo = null;
@@ -989,6 +1019,29 @@ public final class PureRecipePlanner {
                 steps.subList(stepMark, steps.size()).clear();
                 nextFlowNode = nodeMark;
                 backtracks++;
+            }
+
+            private void skipPreferredBranch() {
+                if (skippedPreferredRecipes == null) skippedPreferredRecipes = new HashSet<>();
+                skippedPreferredRecipes.add(activePreferredRecipe);
+                activePreferredRecipe = null;
+                rollback();
+            }
+
+            private void startPreferredBranch(RecipeNode candidate) {
+                if (producers.size() < 2
+                        || !candidate.recipeId().equals(preferences.preferredRecipe(wanted))) return;
+                checkPreferredBudget();
+                activePreferredRecipe = candidate;
+                enclosingPreferredBranch = preferredBranch;
+                long work = (long) expandedStates + aggregationWork;
+                long remaining = maxSearchStates - expandedStates;
+                if (enclosingPreferredBranch != null) {
+                    remaining = Math.min(remaining, enclosingPreferredBranch.preferredWorkEnd - work);
+                }
+                // 内层首选只能花掉外层剩余的一小部分，耗尽时先给内层替代配方机会。
+                preferredWorkEnd = work + Math.max(1, remaining / PREFERRED_BRANCH_BUDGET_DIVISOR);
+                preferredBranch = this;
             }
 
             private PersistentTaskQueue<Task> use(DemandTask demand,
@@ -1125,6 +1178,11 @@ public final class PureRecipePlanner {
                     while (candidateCursor < producers.size()) {
                         checkBudget();
                         RecipeNode candidate = producers.get(candidateCursor);
+                        if (skippedPreferredRecipes != null && skippedPreferredRecipes.contains(candidate)) {
+                            candidateCursor++;
+                            batchHints = null;
+                            continue;
+                        }
                         long selfConsumed = selfConsumedPerBatch(candidate, candidate.output());
                         long netGain = candidate.outputCount() - selfConsumed;
                         long batches = batchesFor(needed, selfConsumed > 0 ? netGain : candidate.outputCount());
@@ -1146,7 +1204,7 @@ public final class PureRecipePlanner {
                                 continue;
                             }
                             // 数量分支也占用搜索预算，不能在无可行输入时无限枚举大订单。
-                            if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+                            chargeSearchState();
                         } else {
                             candidateCursor++;
                         }
@@ -1195,6 +1253,7 @@ public final class PureRecipePlanner {
                         MaterialRef resolvingMaterial = wanted;
                         setResolving(resolvingMaterial, true);
                         undo = () -> setResolving(resolvingMaterial, false);
+                        startPreferredBranch(candidate);
                         return branch;
                     }
                     if (directProducer != null) {
@@ -1304,7 +1363,7 @@ public final class PureRecipePlanner {
                 List<MaterialRef> physical = matchingStock(ingredient).toList();
                 int quoteCount = quotedAlternatives.size();
                 while (quoteCursor / quoteCount < 2) {
-                    if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+                    chargeSearchState();
                     boolean useReservedStock = quoteCursor / quoteCount != 0;
                     int first = quoteCursor++ % quoteCount;
                     int mark = sourceBudget.mark();
@@ -1550,6 +1609,7 @@ public final class PureRecipePlanner {
                     aggregationAttempted = true;
                 }
                 if (prepared == null) return null;
+                checkPreferredBudget();
                 DeterministicRecipePlanner.Plan segment = prepared.plan();
                 if (segment == null) return scheduleSegment(prepared, demands, continuation, !routeWorkCharged);
                 if (!routeWorkCharged) expandedStates += segment.expandedStates();
@@ -1705,7 +1765,15 @@ public final class PureRecipePlanner {
 
         private void chargeCoProductWork() {
             checkBudget();
-            if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+            chargeSearchState();
+        }
+
+        private boolean tryChargeCoProductIndexWork() {
+            checkBudget();
+            // 摘要计算可能处在队列索引更新中，先保留未知条目，等索引更新结束再中止分支。
+            if (preferredBudgetExhausted()) return false;
+            chargeSearchState();
+            return true;
         }
 
         /** 只缓存本请求固定图和路线约束下的结构关联；未知闭包仍走原探测。 */
@@ -1725,21 +1793,21 @@ public final class PureRecipePlanner {
                 for (int i = 0; i < input.alternatives().size(); i++) {
                     MaterialRef material = input.alternatives().get(i);
                     NbtMatchMode mode = input.modeAt(i);
-                    chargeCoProductWork();
+                    if (!tryChargeCoProductIndexWork()) return null;
                     if (++work > 1024) { complete = false; break outer; }
                     if (!visited.add(new CandidateLookup(material, mode))
                             || preferences.isNoRecipe(material)) continue;
                     for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, mode))) {
-                        chargeCoProductWork();
+                        if (!tryChargeCoProductIndexWork()) return null;
                         if (++work > 1024) { complete = false; break outer; }
                         if (preferences.excludes(recipe.recipeId())) continue;
                         for (MaterialRef output : recipe.guaranteedOutputs().keySet()) {
-                            chargeCoProductWork();
+                            if (!tryChargeCoProductIndexWork()) return null;
                             if (++work > 1024) { complete = false; break outer; }
                             if (!output.equals(recipe.output())) outputs.add(output);
                         }
                         for (IngredientRef dependency : normalizedInputs(recipe)) {
-                            chargeCoProductWork();
+                            if (!tryChargeCoProductIndexWork()) return null;
                             if (++work > 1024) { complete = false; break outer; }
                             pending.add(dependency);
                         }
@@ -1759,8 +1827,12 @@ public final class PureRecipePlanner {
             if (coProductIndexReady) return;
             coProductIndexReady = true;
             for (PersistentTaskQueue<Task> position : pendingPositions.values()) {
-                chargeCoProductWork();
-                if (!advancedDemands.containsKey(new QueueRef(position))) indexCoProductDemand(position, 1);
+                boolean budgetAvailable = tryChargeCoProductIndexWork();
+                if (!(position.head() instanceof DemandTask) || advancedDemands.containsKey(new QueueRef(position))) {
+                    continue;
+                }
+                if (budgetAvailable) indexCoProductDemand(position, 1);
+                else unindexedCoProductDemands.put(position.size(), position);
             }
         }
 
@@ -1843,10 +1915,10 @@ public final class PureRecipePlanner {
                     NbtMatchMode mode = input.modeAt(i);
                     if (!visited.add(new CandidateLookup(material, mode))
                             || preferences.isNoRecipe(material)) continue;
-                    if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+                    chargeSearchState();
                     for (RecipeNode recipe : preferForcedCandidate(material, candidates(material, mode))) {
                         checkBudget();
-                        if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+                        chargeSearchState();
                         if (preferences.excludes(recipe.recipeId())) continue;
                         for (MaterialRef output : recipe.guaranteedOutputs().keySet()) {
                             if (!output.equals(recipe.output()) && matchesIngredient(output, blocked)) return true;
@@ -2837,14 +2909,17 @@ public final class PureRecipePlanner {
         /** 所有聚合探测共用现有状态上限；用完交回搜索，保留原搜索的判定额度。 */
         private void checkAggregationBudget() {
             checkBudget();
-            if (aggregationWork >= maxSearchStates) throw new DeterministicRecipePlanner.ProbeLimitReached();
+            if (aggregationWork >= maxSearchStates || preferredBudgetExhausted()) {
+                throw new DeterministicRecipePlanner.ProbeLimitReached();
+            }
             aggregationWork++;
         }
 
         /** 请求级探测最多使用总额度的一半，且不挤占普通搜索剩余的一半；失败工作照常计费。 */
         private void checkRouteProbeBudget() {
             checkBudget();
-            if (routeProbeWork >= maxSearchStates / 2 || expandedStates >= maxSearchStates / 2) {
+            if (routeProbeWork >= maxSearchStates / 2 || expandedStates >= maxSearchStates / 2
+                    || preferredBudgetExhausted()) {
                 throw new DeterministicRecipePlanner.ProbeLimitReached();
             }
             routeProbeWork++;
@@ -2853,7 +2928,20 @@ public final class PureRecipePlanner {
 
         private void chargeSlotWork() {
             checkBudget();
+            chargeSearchState();
+        }
+
+        private void chargeSearchState() {
+            checkPreferredBudget();
             if (++expandedStates > maxSearchStates) throw new SearchLimitException();
+        }
+
+        private boolean preferredBudgetExhausted() {
+            return preferredBranch != null && (long) expandedStates + aggregationWork >= preferredBranch.preferredWorkEnd;
+        }
+
+        private void checkPreferredBudget() {
+            if (preferredBudgetExhausted()) throw new PreferredBranchLimit();
         }
 
         private void checkBudget() {
@@ -3672,6 +3760,10 @@ public final class PureRecipePlanner {
         private SearchLimitException() {
             super(null, null, false, false);
         }
+    }
+
+    private static final class PreferredBranchLimit extends RuntimeException {
+        private PreferredBranchLimit() { super(null, null, false, false); }
     }
 
     private static final class TimeLimitException extends RuntimeException {

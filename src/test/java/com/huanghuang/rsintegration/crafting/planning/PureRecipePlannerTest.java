@@ -764,6 +764,122 @@ class PureRecipePlannerTest extends BootstrapTest {
     }
 
     @Test
+    void savedExpensiveRecipeYieldsToSeededDuplicationAndRollsBackStock() {
+        var fixture = preferredSearchFixture(1, 96);
+
+        var result = fixture.resolve(Map.of(), Set.of());
+
+        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.fallback().recipeId(), 1)), result.steps());
+        assertEquals(Map.of(fixture.target(), 1L, fixture.raw(), 1L), result.remaining());
+        assertTrue(result.backtracks() > 0, result.toString());
+        assertTrue(result.materialFlow().events().stream()
+                .filter(PureRecipePlanner.Production.class::isInstance)
+                .map(PureRecipePlanner.Production.class::cast)
+                .allMatch(event -> event.recipe().recipeId().equals(fixture.fallback().recipeId())));
+        assertTrue(result.expandedStates() <= 128);
+    }
+
+    @Test
+    void savedRecipeStillWinsWhenItCanBeCompletedWithinItsBudget() {
+        var fixture = preferredSearchFixture(1, 0);
+
+        var result = fixture.resolve(Map.of(), Set.of());
+
+        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.preferred().recipeId(), 1)), result.steps());
+    }
+
+    @Test
+    void nestedSavedRecipeYieldsWithoutAbandoningTheOuterSavedRecipe() {
+        var fixture = preferredSearchFixture(1, 96);
+        var product = material("preferred_search_product");
+        // 精确栈身份需求绕开聚合，直接验证两层通用搜索各自的回退点。
+        var nestedDemand = new IngredientRef(List.of(fixture.target()), 3, NbtMatchMode.STACK_IDENTITY);
+        var root = new IngredientRef(List.of(product), 1, NbtMatchMode.STACK_IDENTITY);
+        var preferred = recipe("preferred_search_parent", product, 1, nestedDemand);
+        var fallback = recipe("preferred_search_parent_fallback", product, 1, ingredient(fixture.gel(), 1));
+        var recipes = new HashMap<>(fixture.graph().recipesByOutput());
+        recipes.put(product, List.of(fallback, preferred));
+        var preferences = new PlanningPreferences(Map.of(
+                product.itemId().toString(), new RecipeChoice.Normal(preferred.recipeId()),
+                fixture.target().itemId().toString(), new RecipeChoice.Normal(fixture.preferred().recipeId())),
+                Map.of(), Set.of());
+
+        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recipes),
+                Map.of(fixture.target(), 1, fixture.raw(), 1, fixture.gel(), 1), List.of(root),
+                256, 1024, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), preferences);
+
+        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.fallback().recipeId(), 1),
+                new PureRecipePlanner.PlannedStep(preferred.recipeId(), 1)), result.steps());
+        assertEquals(Map.of(fixture.target(), 1L, fixture.raw(), 1L), result.remaining());
+    }
+
+    @Test
+    void explicitlySelectedExpensiveRecipeDoesNotYieldToSeededDuplication() {
+        var fixture = preferredSearchFixture(1, 96);
+
+        var result = fixture.resolve(Map.of(fixture.target().itemId(), fixture.preferred().recipeId()), Set.of());
+
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
+        assertTrue(result.steps().isEmpty());
+    }
+
+    @Test
+    void savedExpensiveRecipeCannotFallBackToAnExcludedRecipe() {
+        var fixture = preferredSearchFixture(1, 96);
+
+        var result = fixture.resolve(Map.of(), Set.of(fixture.fallback().recipeId()));
+
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
+        assertTrue(result.steps().isEmpty());
+    }
+
+    @Test
+    void exhaustedSavedRouteWithNoSuccessfulAlternativeIsNotAProvenShortage() {
+        var fixture = preferredSearchFixture(2, 96);
+
+        var result = fixture.resolve(Map.of(), Set.of());
+
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
+        assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, result.feasibility());
+        assertEquals(PureRecipePlanner.FailureReason.NONE, result.failureReason());
+        assertTrue(result.missing().isEmpty());
+        assertTrue(result.expandedStates() <= 128, result.toString());
+    }
+
+    private static PreferredSearchFixture preferredSearchFixture(int gelPerCopy, int chainLength) {
+        var target = material("preferred_search_target");
+        var gel = material("preferred_search_gel");
+        var raw = material("preferred_search_raw");
+        Map<MaterialRef, List<RecipeNode>> recipes = new HashMap<>();
+        MaterialRef previous = raw;
+        for (int index = 0; index < chainLength; index++) {
+            var intermediate = material("preferred_search_intermediate_" + index);
+            recipes.put(intermediate, List.of(recipe("preferred_search_chain_" + index,
+                    intermediate, 1, ingredient(previous, 1))));
+            previous = intermediate;
+        }
+        var preferred = recipe("preferred_search_from_scratch", target, 3, ingredient(gel, 1), ingredient(previous, 1));
+        var fallback = recipe("preferred_search_copy", target, 4, ingredient(gel, gelPerCopy), ingredient(target, 1));
+        recipes.put(target, List.of(fallback, preferred));
+        return new PreferredSearchFixture(target, raw, gel, preferred, fallback, new ImmutableRecipeGraph(recipes));
+    }
+
+    private record PreferredSearchFixture(MaterialRef target, MaterialRef raw, MaterialRef gel, RecipeNode preferred,
+                                          RecipeNode fallback, ImmutableRecipeGraph graph) {
+        private PureRecipePlanner.Result resolve(Map<ResourceLocation, ResourceLocation> forced,
+                                                 Set<ResourceLocation> excluded) {
+            var preferences = new PlanningPreferences(
+                    Map.of(target.itemId().toString(), new RecipeChoice.Normal(preferred.recipeId())),
+                    Map.of(), excluded);
+            return PureRecipePlanner.resolve(graph, Map.of(target, 1, raw, 1, gel, 1), List.of(ingredient(target, 3)),
+                    256, 128, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), forced, preferences);
+        }
+    }
+
+    @Test
     void excludedRecipeKeepsAlternativeAvailableToThePlanner() {
         MaterialRef target = material("excluded_target");
         MaterialRef input = material("excluded_input");
