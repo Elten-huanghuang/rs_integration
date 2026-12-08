@@ -282,7 +282,7 @@ final class CraftPureExecutionPlanner {
         graph = ImmutableRecipeGraphProjector.captureDynamicTarget(graph, root, List.of(), budget, lookup);
         var scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(
                 player, graph, recipe.getId(), inferMode, preview);
-        budget.checkpoint();
+        budget.checkpointTraversal();
         return withLockedDependencies(player, scoped, recipe.getId(), locks);
     }
 
@@ -453,11 +453,11 @@ final class CraftPureExecutionPlanner {
                 graph, root, variants, budget, stockDependencyLookup(player, available, budget, preview));
         var capture = CraftPlanningApplicationService.bindingCapture(player, scoped, false, recipe.getId(), preview);
         capture.advance(() -> {
-            budget.checkpoint();
+            budget.checkpointTraversal();
             return true;
         });
         var filtered = capture.result();
-        budget.checkpoint();
+        budget.checkpointTraversal();
         return filtered;
     }
 

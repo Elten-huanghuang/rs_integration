@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Nested;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -360,6 +363,46 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         var missing = PureRecipePlanner.resolve(graph, Map.of(upstream, 1), roots, 10);
         assertFalse(missing.feasible());
         assertTrue(missing.missing().stream().anyMatch(input -> input.alternatives().contains(food)));
+    }
+
+    @Test
+    void fixedTerminalCanKeepWideStaticDependenciesWithoutSpendingDynamicMatchBudget() {
+        var output = new MaterialRef(ResourceLocation.parse("test:terminal_result"), "");
+        var component = new MaterialRef(ResourceLocation.parse("test:terminal_component"), "");
+        var raw = new MaterialRef(ResourceLocation.parse("test:raw"), "");
+        var root = new RecipeNode(ResourceLocation.parse("test:terminal"), output, 1, List.of(any(component)));
+        var family = IntStream.range(0, 600)
+                .mapToObj(i -> new MaterialRef(ResourceLocation.parse("test:family_" + i), "")).toList();
+        var broadInput = new IngredientRef(family, 1, NbtMatchMode.ANY);
+        var direct = new RecipeNode(ResourceLocation.parse("test:make_component"), component, 1, List.of(any(raw)));
+        var producers = Stream.concat(Stream.of(direct), IntStream.range(0, 40)
+                .mapToObj(i -> new RecipeNode(ResourceLocation.parse("test:other_" + i),
+                        component, 1, List.of(broadInput)))).toList();
+        var catalog = new ImmutableRecipeGraph(Map.of(component, producers));
+
+        try {
+            ImmutableRecipeGraphProjector.publishCompiled(null, 1L, catalog, 0L);
+            var frozen = ImmutableRecipeGraphProjector.captureDynamicTarget(
+                    catalog, root, List.of(), new DynamicTargetRecipeProvider.CaptureBudget(() -> 0L));
+            assertEquals(producers.size(), frozen.recipesByOutput().get(component).size());
+            var result = PureRecipePlanner.resolve(frozen, Map.of(raw, 1), root.inputs(), 10);
+            assertTrue(result.feasible());
+        } finally {
+            ImmutableRecipeGraphProjector.clearCache();
+        }
+    }
+
+    @Test
+    void graphTraversalStillStopsAtTheDeadlineAndDynamicSearchStillHasAWorkLimit() {
+        var time = new AtomicLong();
+        var budget = new DynamicTargetRecipeProvider.CaptureBudget(time::get);
+        for (int i = 0; i < 20_000; i++) budget.checkpoint();
+        budget.checkpointTraversal();
+        var scanLimit = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpoint);
+        assertTrue(scanLimit.getMessage().contains("扫描工作量"));
+        time.set(100_000_000L);
+        var deadline = assertThrows(DynamicTargetRecipeProvider.FreezeLimit.class, budget::checkpointTraversal);
+        assertTrue(deadline.getMessage().contains("主线程耗时"));
     }
 
     @Test

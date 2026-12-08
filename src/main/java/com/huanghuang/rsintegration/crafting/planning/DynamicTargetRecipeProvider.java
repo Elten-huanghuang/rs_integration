@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Function;
 
@@ -56,16 +57,39 @@ public interface DynamicTargetRecipeProvider {
 
     /** 限制一次主线程投影及其绑定扫描；超限时整份局部图作废。 */
     final class CaptureBudget {
-        private final long started = System.nanoTime();
-        private final long deadline = started + TimeUnit.MILLISECONDS.toNanos(100);
+        private final LongSupplier nanoTime;
+        private final long started;
         private final int maxNodes = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_MAX_STEPS);
         private int visited;
+        private int traversed;
         private int capturedNodes;
+
+        public CaptureBudget() {
+            this(System::nanoTime);
+        }
+
+        CaptureBudget(LongSupplier nanoTime) {
+            this.nanoTime = nanoTime;
+            this.started = nanoTime.getAsLong();
+        }
 
         public void checkpoint() {
             PlanningThreadContext.throwIfCancelled();
             if (++visited > 20_000) throw limit("扫描工作量");
-            if (System.nanoTime() - deadline >= 0) throw limit("主线程耗时");
+            checkTime();
+        }
+
+        /** 已冻结图的值遍历与绑定过滤共用时间预算，不占用动态候选扫描额度。 */
+        public void checkpointTraversal() {
+            PlanningThreadContext.throwIfCancelled();
+            traversed++;
+            checkTime();
+        }
+
+        private void checkTime() {
+            if (nanoTime.getAsLong() - started >= TimeUnit.MILLISECONDS.toNanos(100)) {
+                throw limit("主线程耗时");
+            }
         }
 
         public void captureNode() {
@@ -74,8 +98,9 @@ public interface DynamicTargetRecipeProvider {
         }
 
         private FreezeLimit limit(String reason) {
-            return new FreezeLimit(reason + "，检查=" + visited + "，冻结节点=" + capturedNodes
-                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            return new FreezeLimit(reason + "，动态检查=" + visited + "，遍历与绑定检查=" + traversed
+                    + "，冻结节点=" + capturedNodes
+                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(nanoTime.getAsLong() - started));
         }
     }
 

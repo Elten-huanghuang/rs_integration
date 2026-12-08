@@ -436,7 +436,7 @@ public final class ImmutableRecipeGraphProjector {
             @Nullable Function<ResourceLocation, List<RecipeNode>> captureProducers) {
         PlanningThreadContext.requireMainThread("动态目标投影");
         return PlanningLookupCache.run(() -> restrictToDependencies(
-                graph, root.recipeId(), null, root, variants, budget::checkpoint, captureProducers));
+                graph, root.recipeId(), null, root, variants, budget::checkpointTraversal, captureProducers));
     }
 
     /** 只在遍历请求所需的材料时询问主线程目录；冻结节点可以继续引入自己的前驱。 */
