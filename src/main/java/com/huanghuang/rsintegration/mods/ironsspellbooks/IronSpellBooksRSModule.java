@@ -79,6 +79,6 @@ public final class IronSpellBooksRSModule implements IModIntegration {
 
     public static void registerCatalog(VirtualRecipeCatalogs registry) {
         registry.register("iron spell catalog", 30, IronSpellBooksRecipeCatalog::openCatalog,
-                IronSpellBooksRecipeCatalog::invalidate, IronSpellBooksRecipeCatalog::hasRuntimeDrift);
+                IronSpellBooksRecipeCatalog::invalidate, IronSpellBooksRecipeCatalog::openRuntimeDriftProbe);
     }
 }

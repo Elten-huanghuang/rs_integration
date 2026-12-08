@@ -936,8 +936,6 @@ public final class RSIntegrationMod {
                         CraftChatNotifier.sendInfo(sp, "rsi.fluid_recovery.claimed", claimed);
                     }
                 });
-                sp.server.execute(() -> RecipeIndex
-                        .refreshDynamicRuntimeIfNeeded(sp.server.overworld()));
             }
         });
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> {

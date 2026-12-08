@@ -72,8 +72,10 @@ public final class RecipeIndex {
     private static long buildEpoch;
     private static BuildSession activeBuild;
     static final long TICK_BUDGET_NANOS = 8_000_000L;
+    private static final long DRIFT_BUDGET_NANOS = 2_000_000L;
     private static final AtomicBoolean BUILD_IN_FLIGHT = new AtomicBoolean();
-    private static volatile long lastDriftCheckTick = Long.MIN_VALUE;
+    private static long lastDriftCheckTick = Long.MIN_VALUE;
+    @Nullable private static VirtualRecipeCatalogs.DriftScan driftScan;
     private static final ExecutorService WARMUP_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "RSI-RecipeCatalog");
         thread.setDaemon(true);
@@ -99,32 +101,28 @@ public final class RecipeIndex {
         return BUILD_IN_FLIGHT.get();
     }
 
-    /** 法术配置晚于索引同步并改变墨水映射时，触发重建。 */
-    public static void refreshDynamicRuntimeIfNeeded(Level level) {
-        requireServerLevel(level);
-        if (!VirtualRecipeCatalogs.server().hasDriftChecks()) return;
-        // 配置同步可能让正在构建的版本失效。后续 tick 重试，warmUp 保证不会并发启动。
-        if (!isReady(level)) {
-            if (!generationBuildFailed()) warmUp(level);
-            return;
-        }
-        long tick = level.getGameTime();
-        if (!driftCheckDue(tick, lastDriftCheckTick)) return;
-        lastDriftCheckTick = tick;
+    /** 已有索引时才分片检查运行时变化，检查期间索引继续可用。 */
+    private static void tickRuntimeDrift(Level level) {
         long started = System.nanoTime();
-        try {
-            // 指纹读取第三方法术和注册表，必须留在服务端线程。
-            if (VirtualRecipeCatalogs.server().hasRuntimeDrift()) {
-                CraftPlanningRevision.bump();
-                invalidate();
-                warmUp(level);
-            }
-        } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.warn(
-                    "[RecipeCatalog] Iron spell drift check failed; retaining current recipe generation", failure);
-        } finally {
-            logSlowUnit("spell runtime drift", System.nanoTime() - started);
+        if (driftScan == null) {
+            long tick = level.getGameTime();
+            if (!driftCheckDue(tick, lastDriftCheckTick)) return;
+            lastDriftCheckTick = tick;
+            driftScan = VirtualRecipeCatalogs.server().openDriftScan();
         }
+        if (driftScan == null) return;
+
+        // 读取第三方注册表和配方规则的工作留在主线程，耗尽预算后下个 tick 再继续。
+        boolean completed = driftScan.advance(() -> System.nanoTime() - started >= DRIFT_BUDGET_NANOS);
+        logSlowUnit("runtime drift check", System.nanoTime() - started);
+        if (!completed) return;
+
+        String changedSource = driftScan.changedSource();
+        driftScan = null;
+        if (changedSource == null || !isReady(level)) return;
+        RSIntegrationMod.LOGGER.info("[RecipeCatalog] scheduling rebuild: runtime data changed for {}", changedSource);
+        CraftPlanningRevision.bump();
+        invalidate();
     }
 
     static boolean driftCheckDue(long tick, long previousTick) {
@@ -149,6 +147,11 @@ public final class RecipeIndex {
         if (!BUILD_IN_FLIGHT.compareAndSet(false, true)) return;
         try {
             activeBuild = new BuildSession(level, buildEpoch);
+            PublishedGeneration previous = generation;
+            if (previous != null && previous.revision != activeBuild.revision) {
+                RSIntegrationMod.LOGGER.info("[RecipeCatalog] rebuilding after planning revision changed: {} -> {}",
+                        previous.revision, activeBuild.revision);
+            }
             generationBuildFailed = false;
         } catch (RuntimeException | LinkageError failure) {
             BUILD_IN_FLIGHT.set(false);
@@ -191,6 +194,11 @@ public final class RecipeIndex {
             session = null;
         }
         if (session == null) {
+            if (isReady(level)) {
+                tickRuntimeDrift(level);
+                return;
+            }
+            driftScan = null;
             warmUp(level);
             session = activeBuild;
         }
@@ -887,6 +895,7 @@ public final class RecipeIndex {
         buildEpoch++;
         generation = null;
         discardBuild();
+        driftScan = null;
         lastDriftCheckTick = Long.MIN_VALUE;
         generationBuildFailed = false;
         VirtualRecipeCatalogs.server().invalidate();

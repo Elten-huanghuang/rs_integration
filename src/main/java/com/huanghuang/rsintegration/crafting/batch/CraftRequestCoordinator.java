@@ -245,8 +245,6 @@ public final class CraftRequestCoordinator {
     public static void tickWarmUpRequests(MinecraftServer server) {
         PlanningProgressServer.tick(server, (player, generation) -> failPreview(player, generation,
                 Component.translatable("rsi.plan.failure.finalizing_timeout")));
-        // 动态配方变化只在服务端 tick 检查，避免首次请求在网络线程同步重建索引。
-        RecipeIndex.refreshDynamicRuntimeIfNeeded(server.overworld());
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredWarmUp(System.nanoTime()));
         expireCatalogRequest(server, CraftRequestQueues.pollExpiredExecution(System.nanoTime()));
         if (warmUpReady(server.overworld())) {

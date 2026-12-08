@@ -62,19 +62,28 @@ public final class VirtualRecipeCatalogs {
         boolean advance(BooleanSupplier shouldYield);
     }
 
+    public enum DriftResult { PENDING, UNCHANGED, CHANGED }
+
+    @FunctionalInterface
+    public interface DriftProbe {
+        DriftResult advance(BooleanSupplier shouldYield);
+    }
+
     @FunctionalInterface
     public interface Resolver {
         @Nullable Recipe<?> resolve(Level level, ResourceLocation id);
     }
 
-    private record Source(String id, int order, Start start, Runnable invalidate, @Nullable BooleanSupplier drift) {}
+    private record Source(String id, int order, Start start, Runnable invalidate,
+                          @Nullable Supplier<DriftProbe> drift) {}
     private record Published(RecipeManager manager, long revision, Map<ResourceLocation, Recipe<?>> byId) {}
 
     public void register(String id, int order, Start start) {
         register(id, order, start, () -> {}, null);
     }
 
-    public void register(String id, int order, Start start, Runnable invalidate, @Nullable BooleanSupplier drift) {
+    public void register(String id, int order, Start start, Runnable invalidate,
+                         @Nullable Supplier<DriftProbe> drift) {
         if (sources.putIfAbsent(id, new Source(id, order, start, invalidate, drift)) != null) {
             throw new IllegalStateException("配方目录重复注册：" + id);
         }
@@ -109,19 +118,10 @@ public final class VirtualRecipeCatalogs {
         return null;
     }
 
-    public boolean hasDriftChecks() {
-        return sources.values().stream().anyMatch(source -> source.drift() != null);
-    }
-
-    public boolean hasRuntimeDrift() {
-        for (Source source : sources.values()) {
-            try {
-                if (source.drift() != null && source.drift().getAsBoolean()) return true;
-            } catch (RuntimeException | LinkageError failure) {
-                logFailure(source.id(), failure);
-            }
-        }
-        return false;
+    @Nullable
+    public DriftScan openDriftScan() {
+        var candidates = sources.values().stream().filter(source -> source.drift() != null).toList();
+        return candidates.isEmpty() ? null : new DriftScan(candidates.iterator());
     }
 
     public synchronized void invalidate() {
@@ -160,6 +160,44 @@ public final class VirtualRecipeCatalogs {
 
     private static void logFailure(String source, Throwable failure) {
         LOGGER.warn("[RecipeCatalog] 来源 {} 不可用，继续处理其他目录", source, failure);
+    }
+
+    public static final class DriftScan {
+        private final Iterator<Source> remaining;
+        private Source source;
+        private DriftProbe probe;
+        @Nullable private String changedSource;
+
+        private DriftScan(Iterator<Source> remaining) {
+            this.remaining = remaining;
+        }
+
+        /** 返回是否已完成检查；未完成时保留当前来源的进度。 */
+        public boolean advance(BooleanSupplier shouldYield) {
+            while (changedSource == null && (source != null || remaining.hasNext())) {
+                if (shouldYield.getAsBoolean()) return false;
+                if (source == null) source = remaining.next();
+                try {
+                    if (probe == null) {
+                        probe = source.drift().get();
+                        if (shouldYield.getAsBoolean()) return false;
+                    }
+                    DriftResult result = probe.advance(shouldYield);
+                    if (result == DriftResult.PENDING) return false;
+                    if (result == DriftResult.CHANGED) changedSource = source.id();
+                } catch (RuntimeException | LinkageError failure) {
+                    LOGGER.warn("[RecipeCatalog] 无法检查来源 {} 的运行时变化，保留现有目录", source.id(), failure);
+                }
+                source = null;
+                probe = null;
+            }
+            return true;
+        }
+
+        @Nullable
+        public String changedSource() {
+            return changedSource;
+        }
     }
 
     public final class CollectionSession {

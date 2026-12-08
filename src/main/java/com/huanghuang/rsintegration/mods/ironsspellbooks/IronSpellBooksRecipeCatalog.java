@@ -3,6 +3,8 @@ package com.huanghuang.rsintegration.mods.ironsspellbooks;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftProbe;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftResult;
 import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
@@ -200,10 +202,25 @@ public final class IronSpellBooksRecipeCatalog {
         }
     }
 
-    /** 检测动态目录构建后才生效的法术配置变更。 */
-    public static boolean hasRuntimeDrift() {
-        Catalog cached = catalog;
-        return cached != null && cached.runtimeFingerprint() != runtimeFingerprint();
+    /** 分片检查动态目录构建后才生效的法术配置变更。 */
+    static DriftProbe openRuntimeDriftProbe() {
+        Catalog baseline = catalog;
+        if (baseline == null) return shouldYield -> DriftResult.UNCHANGED;
+
+        var diagnostics = new IronSpellCatalogDiagnostics();
+        var steps = new CatalogBuildSteps();
+        List<AbstractSpell> spells = new ArrayList<>();
+        List<InkItem> inks = new ArrayList<>();
+        long[] hash = new long[1];
+        steps.then(() -> collectEnabledSpells(steps, diagnostics, spells));
+        steps.then(() -> collectInks(steps, diagnostics, inks));
+        steps.then(() -> scheduleFingerprint(steps, diagnostics, spells, inks, value -> hash[0] = value));
+        return shouldYield -> {
+            boolean done = steps.advance(() -> catalog != baseline || shouldYield.getAsBoolean());
+            if (catalog != baseline) return DriftResult.UNCHANGED;
+            if (!done) return DriftResult.PENDING;
+            return baseline.runtimeFingerprint() == hash[0] ? DriftResult.UNCHANGED : DriftResult.CHANGED;
+        };
     }
 
     private static Catalog catalog() {
@@ -264,12 +281,13 @@ public final class IronSpellBooksRecipeCatalog {
         final Map<OutputKey, IronSpellBooksRecipe> byOutput = new HashMap<>();
         final Map<ResourceLocation, List<ItemStack>> focuses = new LinkedHashMap<>();
         final Set<SchoolType> scannedSchools = Collections.newSetFromMap(new IdentityHashMap<>());
-        final List<AbstractSpell> spells = enabledSpells(diagnostics);
-        final List<InkItem> inks = diagnostics.read("inks", "registry", 0,
-                IronSpellBooksRecipeCatalog::findInks).orElse(List.of());
+        final List<AbstractSpell> spells = new ArrayList<>();
+        final List<InkItem> inks = new ArrayList<>();
         long fingerprint;
 
         SpellBuild() {
+            steps.then(() -> collectEnabledSpells(steps, diagnostics, spells));
+            steps.then(() -> collectInks(steps, diagnostics, inks));
             steps.then(() -> steps.each(spells.iterator(), this::findFocuses));
             steps.then(() -> steps.each(spells.iterator(),
                     spell -> addScrollForgeRecipes(recipes, focuses, spell, inks, diagnostics)));
@@ -452,28 +470,24 @@ public final class IronSpellBooksRecipeCatalog {
                 : CompoundIngredient.of(alternatives);
     }
 
-    private static List<InkItem> findInks() {
-        List<InkItem> result = new ArrayList<>();
-        for (var item : ForgeRegistries.ITEMS.getValues()) {
-            if (item instanceof InkItem ink) result.add(ink);
-        }
-        return result;
+    private static void collectInks(CatalogBuildSteps steps, IronSpellCatalogDiagnostics diagnostics,
+                                    List<InkItem> inks) {
+        var items = diagnostics.read("inks", "registry", 0,
+                () -> ForgeRegistries.ITEMS.getValues().iterator()).orElse(null);
+        if (items != null) steps.each(items, item -> {
+            if (item instanceof InkItem ink) inks.add(ink);
+        });
     }
 
-    private static long runtimeFingerprint() {
-        IronSpellCatalogDiagnostics diagnostics = new IronSpellCatalogDiagnostics();
-        CatalogBuildSteps steps = new CatalogBuildSteps();
-        long[] hash = new long[1];
-        scheduleFingerprint(steps, diagnostics, enabledSpells(diagnostics),
-                diagnostics.read("inks", "registry", 0, IronSpellBooksRecipeCatalog::findInks).orElse(List.of()),
-                value -> hash[0] = value);
-        steps.advance(() -> false);
-        return hash[0];
-    }
-
-    private static List<AbstractSpell> enabledSpells(IronSpellCatalogDiagnostics diagnostics) {
-        return diagnostics.read("spell_registry", "registry", 0,
-                () -> List.copyOf(SpellRegistry.getEnabledSpells())).orElse(List.of());
+    private static void collectEnabledSpells(CatalogBuildSteps steps, IronSpellCatalogDiagnostics diagnostics,
+                                             List<AbstractSpell> spells) {
+        var registered = diagnostics.read("spell_registry", "registry", 0,
+                () -> SpellRegistry.REGISTRY.get().getValues().iterator()).orElse(null);
+        if (registered != null) steps.each(registered, spell -> {
+            if (diagnostics.read("spell_enabled", spellLabel(spell), 0, spell::isEnabled).orElse(false)) {
+                spells.add(spell);
+            }
+        });
     }
 
     private static String spellLabel(AbstractSpell spell) {
@@ -499,37 +513,44 @@ public final class IronSpellBooksRecipeCatalog {
     private static void scheduleFingerprint(CatalogBuildSteps steps, IronSpellCatalogDiagnostics diagnostics,
                                             List<AbstractSpell> enabled, List<InkItem> registeredInks,
                                             LongConsumer complete) {
-        List<AbstractSpell> spells = new ArrayList<>(enabled);
-        spells.sort(Comparator.comparing(IronSpellBooksRecipeCatalog::spellLabel));
-        List<InkItem> inks = new ArrayList<>(registeredInks);
-        inks.sort(Comparator.comparing(ink -> {
-            ResourceLocation id = ForgeRegistries.ITEMS.getKey(ink);
-            return id == null ? "" : id.toString();
-        }));
+        record NamedSpell(String id, AbstractSpell spell) {}
+        record NamedInk(String id, InkItem ink) {}
+        List<NamedSpell> spells = new ArrayList<>(enabled.size());
+        List<NamedInk> inks = new ArrayList<>(registeredInks.size());
         long[] hash = {0xcbf29ce484222325L};
         steps.afterCurrent(() -> complete.accept(hash[0]));
-        steps.each(spells.iterator(), spell -> {
-            String label = spellLabel(spell);
-            hash[0] = fingerprint(hash[0], label);
-            hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_crafting", label, 0,
-                    () -> spell.allowCrafting() ? 1 : 0);
-            int[] range = spellRange(spell, diagnostics);
-            hash[0] = fingerprint(hash[0], range == null ? "invalid_range" : "valid_range");
-            if (range == null) return;
-            hash[0] = fingerprint(hash[0], range[0]);
-            hash[0] = fingerprint(hash[0], range[1]);
-            steps.each(inks.iterator(), ink -> {
-                ResourceLocation inkId = ForgeRegistries.ITEMS.getKey(ink);
-                hash[0] = fingerprint(hash[0], inkId == null ? "" : inkId.toString());
-                hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_ink", label, 0,
-                        () -> spell.getMinLevelForRarity(ink.getRarity()));
-            });
-            steps.each(LongStream.rangeClosed(range[0], range[1]).iterator(), index -> {
-                int level = index.intValue();
-                hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_rarity", label, level,
-                        () -> spell.getRarity(level).getValue());
+        steps.afterCurrent(() -> {
+            // 第三方方法按项读取，排序只比较已采集的字符串。
+            spells.sort(Comparator.comparing(NamedSpell::id));
+            inks.sort(Comparator.comparing(NamedInk::id));
+            steps.each(spells.iterator(), named -> {
+                AbstractSpell spell = named.spell();
+                String label = named.id();
+                hash[0] = fingerprint(hash[0], label);
+                hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_crafting", label, 0,
+                        () -> spell.allowCrafting() ? 1 : 0);
+                int[] range = spellRange(spell, diagnostics);
+                hash[0] = fingerprint(hash[0], range == null ? "invalid_range" : "valid_range");
+                if (range == null) return;
+                hash[0] = fingerprint(hash[0], range[0]);
+                hash[0] = fingerprint(hash[0], range[1]);
+                steps.each(inks.iterator(), namedInk -> {
+                    hash[0] = fingerprint(hash[0], namedInk.id());
+                    hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_ink", label, 0,
+                            () -> spell.getMinLevelForRarity(namedInk.ink().getRarity()));
+                });
+                steps.each(LongStream.rangeClosed(range[0], range[1]).iterator(), index -> {
+                    int level = index.intValue();
+                    hash[0] = fingerprintProbe(hash[0], diagnostics, "fingerprint_rarity", label, level,
+                            () -> spell.getRarity(level).getValue());
+                });
             });
         });
+        steps.each(registeredInks.iterator(), ink -> {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(ink);
+            inks.add(new NamedInk(id == null ? "" : id.toString(), ink));
+        });
+        steps.each(enabled.iterator(), spell -> spells.add(new NamedSpell(spellLabel(spell), spell)));
     }
 
     static long fingerprintProbe(long hash, IronSpellCatalogDiagnostics diagnostics,
