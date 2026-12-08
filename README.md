@@ -16,9 +16,9 @@
 
 RS Integration (RSI) connects **Refined Storage** and **Beyond Dimensions** to modded machines: choose a recipe, preview its dependencies, and let RSI supply materials and run supported machines.
 
-**Current version: 1.6.0.1 · Minecraft 1.20.1 · Forge 47+**
+**Project version: 1.6.3 · Minecraft 1.20.1 · Forge 47+**
 
-1.6.0.1 adds selectable material sources and quick theme switching, with further improvements to large crafting plans. [Release notes (Chinese)](docs/announcements/RELEASE_NOTES_1.6.0.1.md).
+1.6.3 brings the recipe output picker in line with crafting plans, adds custom background templates, and unifies crafting previews and execution. [Release notes (Chinese)](docs/announcements/RELEASE_NOTES_1.6.3.md).
 
 ## Requirements
 

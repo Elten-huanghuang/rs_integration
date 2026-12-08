@@ -16,9 +16,9 @@
 
 RS Integration（RSI）把 **Refined Storage**、**Beyond Dimensions** 与模组机器连接起来：选择配方、预览依赖，再由 RSI 供料并操作支持的机器。
 
-**当前版本：1.6.0.1 · Minecraft 1.20.1 · Forge 47+**
+**项目版本：1.6.3 · Minecraft 1.20.1 · Forge 47+**
 
-1.6.0.1 新增材料来源多选和主题快捷切换，并继续优化大型合成计划。[查看更新公告](docs/announcements/RELEASE_NOTES_1.6.0.1.md)。
+1.6.3 统一成品选择器与合成计划的界面风格，新增自定义背景模板，并统一合成预览和实际执行的规划逻辑。[查看更新公告](docs/announcements/RELEASE_NOTES_1.6.3.md)。
 
 ## 运行要求
 
