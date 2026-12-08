@@ -53,7 +53,7 @@ public final class EndCraftingRecipeHandler implements ModRecipeHandler {
 
     @Override
     public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        if (!(recipe instanceof EndCraftingRecipe)) return false;
+        if (!(recipe instanceof EndCraftingRecipe) || !ModRecipeHandler.super.supportsBackgroundPlanning(recipe)) return false;
         List<IngredientSpec> specs = getIngredients(recipe);
         // 多选项的子集匹配已可按值冻结；逐槽确认语义完整，避免整条链无谓回退。
         return specs != null && specs.stream().anyMatch(spec -> !spec.isEmpty())

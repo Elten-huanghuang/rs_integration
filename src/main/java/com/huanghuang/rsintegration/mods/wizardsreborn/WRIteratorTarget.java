@@ -24,7 +24,20 @@ final class WRIteratorTarget {
 
     static void register() {
         DynamicTargetRecipeProvider.register(recipe -> recipe.getClass().getName().endsWith("ArcaneIteratorRecipe")
-                && WRRecipeHandler.firstIteratorLevel(recipe) > 0, (recipe, output, level, base) -> WRIteratorTarget.freeze(recipe, output, level));
+                        && WRRecipeHandler.firstIteratorLevel(recipe) > 0,
+                (recipe, output, level, base) -> WRIteratorTarget.freeze(recipe, output, level),
+                (recipe, registries, shown, carried) -> displayVariants(recipe));
+    }
+
+    private static List<DynamicTargetRecipeProvider.Variant> displayVariants(Recipe<?> recipe) {
+        int first = WRRecipeHandler.firstIteratorLevel(recipe);
+        int max = WRRecipeHandler.maximumIteratorLevel(recipe);
+        if (max > 64) throw new DynamicTargetRecipeProvider.FreezeLimit();
+        var variants = new ArrayList<DynamicTargetRecipeProvider.Variant>();
+        for (int level = first; level > 0 && level <= max; level++) {
+            variants.add(new DynamicTargetRecipeProvider.Variant(WRRecipeHandler.buildEnchantedBookOutput(recipe, level)));
+        }
+        return List.copyOf(variants);
     }
 
     @Nullable

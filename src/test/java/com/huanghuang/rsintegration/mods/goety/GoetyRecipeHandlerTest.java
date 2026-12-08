@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjec
 import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -116,8 +117,11 @@ class GoetyRecipeHandlerTest extends BootstrapTest {
                 new ResourceLocation("goeticlegacy", "ordinary_ritual")));
 
         GoetyRecipeHandler handler = GoetyRecipeHandler.ritual();
-        assertFalse(handler.indexPrimaryOutput(new StubRecipe(
-                new ResourceLocation("goeticlegacy", "substitute_ritual_magic"))));
+        var substitute = new StubRecipe(new ResourceLocation("goeticlegacy", "substitute_ritual_magic"));
+        assertFalse(handler.indexPrimaryOutput(substitute));
+        assertEquals(TerminalMode.ATTEMPTS, handler.terminalMode(substitute));
+        assertTrue(handler.getResultItem(substitute, RegistryAccess.EMPTY).isEmpty());
+        assertTrue(handler.getDeclaredOutputs(substitute, RegistryAccess.EMPTY).isEmpty());
         assertTrue(handler.indexPrimaryOutput(new StubRecipe(
                 new ResourceLocation("goeticlegacy", "ordinary_ritual"))));
     }

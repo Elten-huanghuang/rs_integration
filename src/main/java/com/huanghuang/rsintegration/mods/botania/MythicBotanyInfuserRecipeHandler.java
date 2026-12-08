@@ -15,7 +15,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Optional, classloader-safe recipe projection for MythicBotany's Mana Infuser. */
+/** 不直接链接 MythicBotany 字节码的魔力注魔配方处理器。 */
 final class MythicBotanyInfuserRecipeHandler implements ModRecipeHandler {
     static final ResourceLocation SERIALIZER_ID = new ResourceLocation("mythicbotany", "infuser");
     private static final String RECIPE_CLASS = "mythicbotany.infuser.InfuserRecipe";
@@ -29,6 +29,12 @@ final class MythicBotanyInfuserRecipeHandler implements ModRecipeHandler {
     public boolean canHandle(@Nonnull Recipe<?> recipe) {
         ResourceLocation serializerId = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
         return isInfuserSerializerId(serializerId) || isInfuserRecipeClass(recipe.getClass());
+    }
+
+    @Override
+    public boolean cacheByRecipeClass() {
+        // 包装类相同的配方可以使用不同的序列化器。
+        return false;
     }
 
     static boolean isInfuserSerializerId(@Nullable ResourceLocation serializerId) {

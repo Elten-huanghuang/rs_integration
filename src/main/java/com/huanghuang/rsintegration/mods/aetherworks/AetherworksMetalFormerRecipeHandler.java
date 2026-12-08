@@ -57,7 +57,8 @@ public final class AetherworksMetalFormerRecipeHandler implements ModRecipeHandl
     }
 
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return recipe instanceof MetalFormerRecipe
+        return recipe instanceof IMetalFormerRecipe
+                && !getResultItem(recipe, RegistryAccess.EMPTY).isEmpty()
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }
 

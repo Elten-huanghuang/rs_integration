@@ -88,7 +88,6 @@ public final class EmbersStampingRecipeHandler implements ModRecipeHandler {
         // getOutput 与展示都调用 getResultItem，并非运行时随机选择标签成员。
         // 目录采集时只冻结实际选定的产物，不能把整个标签当成多个可产物。
         return recipe instanceof StampingRecipe
-                && recipe.getClass() == StampingRecipe.class
                 && !getResultItem(recipe, RegistryAccess.EMPTY).isEmpty()
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }

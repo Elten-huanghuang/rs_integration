@@ -34,6 +34,11 @@ public final class TlmAltarRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
     public TerminalMode terminalMode(Recipe<?> recipe) {
         return getResultItem(recipe, RegistryAccess.EMPTY).isEmpty() ? TerminalMode.SIDE_EFFECT : null;
     }

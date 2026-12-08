@@ -42,7 +42,13 @@ public final class ArsDynamicApparatusRecipe {
 
     static void registerTargets() {
         DynamicTargetRecipeProvider.register(ArsDynamicApparatusRecipe::isSupported,
-                (recipe, output, level, base) -> ArsDynamicApparatusRecipe.freezeTarget(recipe, output, level));
+                (recipe, output, level, base) -> ArsDynamicApparatusRecipe.freezeTarget(recipe, output, level),
+                (recipe, registries, shown, carried) -> {
+                    ItemStack canonical = canonicalEnchantmentOutput(recipe);
+                    if (!canonical.isEmpty()) return List.of(new DynamicTargetRecipeProvider.Variant(canonical));
+                    return shown.stream().map(output -> validatedOutput(recipe, output)).filter(stack -> !stack.isEmpty())
+                            .map(DynamicTargetRecipeProvider.Variant::new).toList();
+                });
     }
 
     @Nullable

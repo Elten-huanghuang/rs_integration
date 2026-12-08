@@ -5,7 +5,6 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.rekindled.embers.recipe.BoilingRecipe;
 import com.rekindled.embers.recipe.IBoilingRecipe;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -34,7 +33,7 @@ public final class EmbersBoilingRecipeHandler implements ModRecipeHandler {
         return input == null ? null : List.of(input);
     }
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return recipe instanceof BoilingRecipe
+        return recipe instanceof IBoilingRecipe boiling && !boiling.getDisplayOutput().isEmpty()
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }
     @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) {

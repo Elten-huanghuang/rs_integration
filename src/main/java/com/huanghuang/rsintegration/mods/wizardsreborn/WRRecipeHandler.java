@@ -47,15 +47,10 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
-        // 香炉只产生区域效果，本集成没有香炉执行器。
-        if (recipe.getClass().getSimpleName().equals("CenserRecipe")) return false;
+        // 香炉没有执行器；结晶仪式是迭代器配方引用的数据，不能独立投料。
+        String kind = recipe.getClass().getSimpleName();
+        if (kind.equals("CenserRecipe") || kind.equals("CrystalRitualRecipe")) return false;
         return isArcaneWorkbenchRecipeId(recipe) || super.canHandle(recipe);
-    }
-
-    @Override
-    public TerminalMode terminalMode(Recipe<?> recipe) {
-        // 迭代器安装仪式；仪式本身不会交付物品。
-        return recipe.getClass().getSimpleName().equals("CrystalRitualRecipe") ? TerminalMode.SIDE_EFFECT : null;
     }
 
     /** 用配方 ID 识别被脚本包装的奥术工作台配方。 */
@@ -73,13 +68,20 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         // 固定产物可用作递归供给；逐级附魔和继承 NBT 的结晶仍依赖实物。
         return recipe.getClass().getName().endsWith("ArcaneWorkbenchRecipe")
                 || isArcaneWorkbenchRecipeId(recipe)
+                || recipe.getClass().getSimpleName().equals("CrystalInfusionRecipe")
                 || hasStaticCrystallizerOutput(recipe)
                 || hasStaticIteratorOutput(recipe);
     }
 
     @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
-        return isCrystallizer(recipe) && !hasStaticCrystallizerOutput(recipe);
+        return isCrystallizer(recipe) && !hasStaticCrystallizerOutput(recipe)
+                || recipe.getClass().getName().endsWith("ArcaneIteratorRecipe") && !hasStaticIteratorOutput(recipe);
+    }
+
+    @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
     }
 
     private static boolean hasStaticCrystallizerOutput(Recipe<?> recipe) {
@@ -103,6 +105,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         try {
             return !invokeBool(recipe, "hasEnchantment")
                     && !invokeBool(recipe, "hasArcaneEnchantment")
+                    && !invokeBool(recipe, "hasCrystalRitual")
                     && !scanOutputField(recipe).isEmpty();
         } catch (Exception failure) {
             return false;
@@ -291,7 +294,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
         return 0;
     }
 
-    private static int maximumIteratorLevel(Recipe<?> recipe) {
+    static int maximumIteratorLevel(Recipe<?> recipe) {
         try {
             if (invokeBool(recipe, "hasEnchantment") && invoke(recipe, "getEnchantment") instanceof Enchantment e) {
                 return e.getMaxLevel();

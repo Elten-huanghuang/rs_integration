@@ -7,7 +7,6 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.rekindled.embers.recipe.FluidIngredient;
 import com.rekindled.embers.recipe.IMixingRecipe;
-import com.rekindled.embers.recipe.MixingRecipe;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -41,7 +40,7 @@ public final class EmbersMixingRecipeHandler implements ModRecipeHandler {
         return List.copyOf(specs);
     }
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        return recipe instanceof MixingRecipe
+        return recipe instanceof IMixingRecipe mixing && !mixing.getDisplayOutput().isEmpty()
                 && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
     }
     @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) {

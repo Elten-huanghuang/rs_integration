@@ -104,8 +104,13 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
     }
 
     @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
+    }
+
+    @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
-        // 原生先复制刀，再把药水转换成涂层写入；结果同时取决于两件实物。
+        // 暴露的产物模板不能证明刀和药水涉及的标签只来自单一材料槽。
         return SPECIAL_RECIPE_CLASS.equals(recipe.getClass().getName());
     }
 

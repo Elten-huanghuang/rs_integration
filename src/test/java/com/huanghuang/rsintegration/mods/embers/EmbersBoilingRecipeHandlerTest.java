@@ -6,6 +6,8 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.rekindled.embers.recipe.BoilingRecipe;
 import com.rekindled.embers.recipe.FluidHandlerContext;
 import com.rekindled.embers.recipe.FluidIngredient;
+import com.rekindled.embers.recipe.IBoilingRecipe;
+import com.rekindled.embers.recipe.IMixingRecipe;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.util.List;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -71,6 +74,24 @@ class EmbersBoilingRecipeHandlerTest extends BootstrapTest {
                 input, new FluidStack(Fluids.LAVA, 5));
         assertNull(handler.getIngredients(recipe));
         assertFalse(handler.supportsIntermediateProjection(recipe));
+    }
+
+    @Test
+    void interfaceRecipesNeedBothFixedMaterialAndANonemptyResult() {
+        var boiling = mock(IBoilingRecipe.class);
+        var mixing = mock(IMixingRecipe.class);
+        var displayOutput = new FluidStack(Fluids.LAVA, 500);
+        when(boiling.getDisplayInput()).thenReturn(input(100));
+        when(mixing.getDisplayInputFluids()).thenReturn(new ArrayList<>(List.of(input(100))));
+        when(boiling.getDisplayOutput()).thenReturn(displayOutput, FluidStack.EMPTY);
+        when(mixing.getDisplayOutput()).thenReturn(displayOutput, FluidStack.EMPTY);
+        try (var tokens = tokens()) {
+            var mixer = new EmbersMixingRecipeHandler();
+            assertTrue(handler.supportsIntermediateProjection(boiling));
+            assertTrue(mixer.supportsIntermediateProjection(mixing));
+            assertFalse(handler.supportsIntermediateProjection(boiling));
+            assertFalse(mixer.supportsIntermediateProjection(mixing));
+        }
     }
 
     static FluidIngredient input(int amount) {

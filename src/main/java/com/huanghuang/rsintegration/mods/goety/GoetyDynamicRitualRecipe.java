@@ -31,7 +31,20 @@ public final class GoetyDynamicRitualRecipe {
 
     static void registerTargets() {
         DynamicTargetRecipeProvider.register(GoetyDynamicRitualRecipe::isSupported,
-                (recipe, output, level, base) -> GoetyDynamicRitualRecipe.freezeTarget(recipe, output, level));
+                (recipe, output, level, base) -> GoetyDynamicRitualRecipe.freezeTarget(recipe, output, level),
+                (recipe, registries, shown, carried) -> displayVariants(recipe));
+    }
+
+    private static List<DynamicTargetRecipeProvider.Variant> displayVariants(Recipe<?> recipe) {
+        Enchantment enchantment = enchantment(recipe);
+        if (enchantment == null) return List.of();
+        int max = enchantment.getMaxLevel();
+        if (max > 64) throw new DynamicTargetRecipeProvider.FreezeLimit();
+        var variants = new ArrayList<DynamicTargetRecipeProvider.Variant>();
+        for (int level = 1; level <= max; level++) {
+            variants.add(new DynamicTargetRecipeProvider.Variant(buildOutput(enchantment, level)));
+        }
+        return List.copyOf(variants);
     }
 
     @Nullable

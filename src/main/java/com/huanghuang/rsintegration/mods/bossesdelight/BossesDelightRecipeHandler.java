@@ -62,8 +62,13 @@ public final class BossesDelightRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
-        return recipe != null && RECIPE_CLASS.equals(recipe.getClass().getName())
-                && !recipe.isSpecial();
+        return recipe != null && RECIPE_CLASS.equals(recipe.getClass().getName());
+    }
+
+    @Override public boolean cacheByRecipeClass() { return false; }
+
+    @Override public boolean indexPrimaryOutput(Recipe<?> recipe) {
+        return SoulCookingPotBatchDelegate.isSupportedRecipe(recipe);
     }
 
     @Override
@@ -79,7 +84,7 @@ public final class BossesDelightRecipeHandler extends AbstractRecipeHandler {
     @Nullable
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
-        if (!canHandle(recipe)) return null;
+        if (!SoulCookingPotBatchDelegate.isSupportedRecipe(recipe)) return null;
         List<IngredientSpec> inputs = new ArrayList<>();
         for (Ingredient ingredient : recipe.getIngredients()) {
             if (!ingredient.isEmpty()) inputs.add(new IngredientSpec(ingredient, 1));

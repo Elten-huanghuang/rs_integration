@@ -126,6 +126,11 @@ public final class GoetyRecipeHandler extends AbstractRecipeHandler {
                 .orElse(false);
     }
 
+    @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe) || isRuntimeTransformedSubstituteRecipe(recipe);
+    }
+
     static boolean isCraftItemRitual(Object ritual) {
         return ritual != null
                 && ritual.getClass().getName().endsWith("CraftItemRitual");

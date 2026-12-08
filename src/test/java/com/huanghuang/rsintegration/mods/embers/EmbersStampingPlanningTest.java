@@ -38,7 +38,7 @@ class EmbersStampingPlanningTest extends BootstrapTest {
     private StampingRecipe recipe(int count) {
         return new StampingRecipe(new ResourceLocation("embers:stamping/ingots/lead"),
                 Ingredient.of(Items.BRICK), Ingredient.EMPTY,
-                FluidIngredient.of(Fluids.WATER, 90), new StampingRecipe.TagAmount(LEAD, count));
+                FluidIngredient.of(Fluids.WATER, 90), new StampingRecipe.TagAmount(LEAD, count)) {};
     }
 
     @Test

@@ -117,8 +117,13 @@ final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
 
     @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
-        // 光辉装置升级在实物上写入升级标记，不是原封不动地继承输入标签。
+        // 实际成品由原生菜单组装；展示模板不能证明从某个槽位完整复制标签。
         return !essenceSmoker;
+    }
+
+    @Override
+    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
+        return hasRuntimeDependentPrimaryNbt(recipe);
     }
 
     private static Object invoke(Object target, String name) {

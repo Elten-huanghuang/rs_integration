@@ -34,6 +34,9 @@ public final class IronSpellBooksRecipeHandler implements ModRecipeHandler {
     @Override public boolean supportsTargetedProduction(Recipe<?> recipe) {
         return recipe instanceof IronSpellBooksRecipe ironRecipe && ironRecipe.isScrollRecycling();
     }
+    @Override public TerminalMode terminalMode(Recipe<?> recipe) {
+        return supportsTargetedProduction(recipe) ? TerminalMode.ACTUAL_OUTPUT : null;
+    }
     @Override public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         return recipe.getResultItem(access).copy();
     }
