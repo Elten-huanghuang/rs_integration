@@ -6,7 +6,9 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -106,6 +108,13 @@ public final class CrockPotRecipeHandler extends AbstractRecipeHandler {
     @Override
     public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
         return hasCategoryConstraints(recipe);
+    }
+
+    @Nullable
+    @Override
+    public List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe, List<ScaledIngredientSpec> lockedItems,
+                                                  int operations) {
+        return hasCategoryConstraints(recipe) ? CrockPotCategoryPlanning.freezeTerminalInputs(recipe, lockedItems) : null;
     }
 
     /**

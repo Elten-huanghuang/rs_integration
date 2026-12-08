@@ -867,6 +867,7 @@ public final class CraftPlanningApplicationService {
         try {
             dynamicTarget = dynamicProvider == null ? null : dynamicProvider.freeze(recipe, clickedOutput, player.serverLevel(), baseItem);
         } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+            RSIntegrationMod.LOGGER.warn("[RSI-plan] 目标变体冻结超限 recipe={} detail={}", recipeId, limit.getMessage());
             sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
             return;
@@ -1188,6 +1189,7 @@ public final class CraftPlanningApplicationService {
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNER_BUSY));
                 return;
             } catch (DynamicTargetRecipeProvider.FreezeLimit limit) {
+                RSIntegrationMod.LOGGER.warn("[RSI-plan] 请求依赖冻结超限 recipe={} detail={}", recipeId, limit.getMessage());
                 sink.error(PlanOutcome.RUNTIME_UNAVAILABLE,
                         IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
                 return;

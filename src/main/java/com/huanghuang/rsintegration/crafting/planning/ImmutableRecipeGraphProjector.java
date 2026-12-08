@@ -474,6 +474,7 @@ public final class ImmutableRecipeGraphProjector {
         List<IngredientRef> targetInputs = new ArrayList<>(captureInputs(target, captureInputs, replacements));
         for (RecipeNode variant : variants) targetInputs.addAll(variant.inputs());
         for (IngredientRef input : targetInputs) {
+            if (!input.recursive()) continue;
             for (MaterialRef alternative : input.alternatives()) {
                 if (dynamicRoot != null) checkpoint.run();
                 ResourceLookup key = ResourceLookup.of(alternative);
@@ -499,9 +500,11 @@ public final class ImmutableRecipeGraphProjector {
             for (RecipeNode producer : producers) {
                 if (producer.output().kind() != resource.kind()
                         || !producer.output().resourceId().equals(resource.id())
+                        || dynamicRoot != null && producer.recipeId().equals(targetRecipeId)
                         || !visitedVariants.add(producer)) continue;
                 visitedRecipes.add(producer.recipeId());
                 for (IngredientRef input : captureInputs(producer, captureInputs, replacements)) {
+                    if (!input.recursive()) continue;
                     for (MaterialRef alternative : input.alternatives()) {
                         if (dynamicRoot != null) checkpoint.run();
                         ResourceLookup key = ResourceLookup.of(alternative);
@@ -568,10 +571,11 @@ public final class ImmutableRecipeGraphProjector {
     private static List<IngredientRef> captureInputs(
             RecipeNode recipe, @Nullable Function<RecipeNode, List<IngredientRef>> capture,
             Map<ContextInputKey, List<IngredientRef>> replacements) {
+        if (capture == null) return recipe.inputs();
         var key = new ContextInputKey(recipe);
         var existing = replacements.get(key);
         if (existing != null) return existing;
-        List<IngredientRef> inputs = capture == null ? null : capture.apply(recipe);
+        List<IngredientRef> inputs = capture.apply(recipe);
         if (inputs == null || inputs.equals(recipe.inputs())) return recipe.inputs();
         inputs = List.copyOf(inputs);
         replacements.put(key, inputs);

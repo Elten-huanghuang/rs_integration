@@ -5,8 +5,10 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.CaptureBudget;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
@@ -16,6 +18,8 @@ import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFuelPolicy.Candidate;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sihenzhang.crockpot.base.FoodCategory;
+import com.sihenzhang.crockpot.base.FoodValues;
+import com.sihenzhang.crockpot.recipe.FoodValuesDefinition;
 import com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe;
 import com.sihenzhang.crockpot.recipe.cooking.requirement.RequirementCategoryMin;
 import com.sihenzhang.crockpot.recipe.cooking.requirement.RequirementMustContainIngredient;
@@ -31,8 +35,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Nested;
 
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +51,38 @@ import static org.mockito.Mockito.when;
 class CrockPotFuelPolicyTest extends BootstrapTest {
     @Nested
     class CategoryInputs {
+        @Test
+        void missingSweetenerDoesNotEnumerateEveryPairFromALargePantry() {
+            var candidates = new ArrayList<CrockPotFoodValues.Candidate>();
+            var remaining = new HashMap<MaterialKey, Integer>();
+            for (int i = 0; i < 300; i++) {
+                var key = new MaterialKey(Items.APPLE, "{pantry:" + i + "}");
+                candidates.add(new CrockPotFoodValues.Candidate(key,
+                        CrockPotTestFixtures.value(FoodCategory.FRUIT, 1F), false));
+                remaining.put(key, 2);
+            }
+            var attempts = new AtomicInteger();
+            var checks = new AtomicInteger();
+            CrockPotFoodValues.findFillers(new float[CrockPotRecipeHandler.CAT_COUNT],
+                    CrockPotTestFixtures.value(FoodCategory.SWEETENER, 2F), CrockPotTestFixtures.noMaximums(),
+                    2, candidates, remaining, pair -> { attempts.incrementAndGet(); return true; },
+                    () -> assertTrue(checks.incrementAndGet() <= 1_000), true);
+            assertEquals(0, attempts.get());
+        }
+
+        @Test
+        void foodCatalogKeepsDirectItemsAndFallsBackForCustomMatchers() {
+            var item = new FoodValuesDefinition(ResourceLocation.parse("test:sugar"),
+                    Set.of(ResourceLocation.parse("minecraft:sugar")), FoodValues.create(), true);
+            var tag = new FoodValuesDefinition(ResourceLocation.parse("test:logs"),
+                    Set.of(ResourceLocation.parse("minecraft:logs")), FoodValues.create(), false);
+            var custom = new FoodValuesDefinition(ResourceLocation.parse("test:custom"),
+                    Set.of(), FoodValues.create(), true) {};
+            assertTrue(CrockPotFoodValues.cataloguedItems(List.of(item, tag), () -> {}).contains(Items.SUGAR));
+            assertFalse(CrockPotFoodValues.cataloguedItems(List.of(item, tag), () -> {}).contains(Items.DIAMOND));
+            assertNull(CrockPotFoodValues.cataloguedItems(List.of(item, custom), () -> {}));
+        }
+
         @Test
         void twoFixedIngredientsAndACategoryFreezeAllFourSlots() {
             var recipe = CrockPotTestFixtures.recipe(
@@ -66,6 +105,11 @@ class CrockPotFuelPolicyTest extends BootstrapTest {
                 assertEquals(1, CrockPotTestFixtures.count(specs, Items.CARROT));
                 assertEquals(0, CrockPotTestFixtures.count(specs, Items.BEEF));
                 assertTrue(CrockPotTestFixtures.matches(recipe, specs, level));
+                var ports = handler.freezeTerminalInputs(recipe,
+                        specs.stream().map(spec -> ScaledIngredientSpec.of(spec, 2L * spec.count())).toList(), 2);
+                assertNotNull(ports);
+                assertEquals(List.of(true, true, false), ports.stream().map(IngredientRef::recursive).toList());
+                assertEquals(List.of(2L, 2L, 4L), ports.stream().map(IngredientRef::count).toList());
                 assertNull(CrockPotCategoryPlanning.ingredients(CrockPotCategoryPlanning.capture(
                         recipe, null, Map.of(apple, 1L, stick, 2L), level, 4)));
             }
@@ -103,6 +147,9 @@ class CrockPotFuelPolicyTest extends BootstrapTest {
                                 && items.stream().anyMatch(stack -> stack.is(Items.BEEF)), new CaptureBudget());
                 assertEquals(1, candidates.size());
                 assertEquals(4, candidates.get(0).inputs().stream().mapToLong(IngredientRef::count).sum());
+                assertTrue(candidates.get(0).inputs().get(0).recursive(), "缺少的固定材料仍可补产");
+                assertTrue(candidates.get(0).inputs().stream().skip(2).noneMatch(IngredientRef::recursive),
+                        "已按库存选定的补位食材不递归展开");
                 assertTrue(CrockPotCategoryPlanning.freezeDependency(entry, context, new ItemStack(Items.COOKED_COD),
                         items -> false, new CaptureBudget()).isEmpty());
                 var graph = ImmutableRecipeGraphProjector.captureRequestDependencies(

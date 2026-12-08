@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -55,25 +56,36 @@ public interface DynamicTargetRecipeProvider {
 
     /** 限制一次主线程投影及其绑定扫描；超限时整份局部图作废。 */
     final class CaptureBudget {
-        private final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
+        private final long started = System.nanoTime();
+        private final long deadline = started + TimeUnit.MILLISECONDS.toNanos(100);
         private final int maxNodes = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_MAX_STEPS);
         private int visited;
         private int capturedNodes;
 
         public void checkpoint() {
             PlanningThreadContext.throwIfCancelled();
-            if (++visited > 20_000 || System.nanoTime() - deadline >= 0) throw new FreezeLimit();
+            if (++visited > 20_000) throw limit("扫描工作量");
+            if (System.nanoTime() - deadline >= 0) throw limit("主线程耗时");
         }
 
         public void captureNode() {
             checkpoint();
-            if (++capturedNodes > maxNodes) throw new FreezeLimit();
+            if (++capturedNodes > maxNodes) throw limit("冻结节点数");
+        }
+
+        private FreezeLimit limit(String reason) {
+            return new FreezeLimit(reason + "，检查=" + visited + "，冻结节点=" + capturedNodes
+                    + "，耗时毫秒=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         }
     }
 
     final class FreezeLimit extends RuntimeException {
         public FreezeLimit() {
-            super(null, null, false, false);
+            this("配方特化上限");
+        }
+
+        private FreezeLimit(String reason) {
+            super(reason, null, false, false);
         }
     }
 
@@ -152,12 +164,18 @@ public interface DynamicTargetRecipeProvider {
             for (var entry : index.getOrDefault(item, List.of())) {
                 for (var registered : providers) {
                     if (registered.supports().test(entry.recipe())) {
-                        budget.checkpoint();
-                        for (var node : registered.provider().freeze(entry, player, stock, budget)) {
-                            if (node.output().itemId().equals(id)) {
-                                budget.captureNode();
-                                nodes.add(node);
+                        try {
+                            budget.checkpoint();
+                            for (var node : registered.provider().freeze(entry, player, stock, budget)) {
+                                if (node.output().itemId().equals(id)) {
+                                    budget.captureNode();
+                                    nodes.add(node);
+                                }
                             }
+                        } catch (FreezeLimit limit) {
+                            RSIntegrationMod.LOGGER.warn("[RSI-plan] 前置配方冻结超限 recipe={} output={} detail={}",
+                                    entry.recipe().getId(), id, limit.getMessage());
+                            throw limit;
                         }
                         break;
                     }

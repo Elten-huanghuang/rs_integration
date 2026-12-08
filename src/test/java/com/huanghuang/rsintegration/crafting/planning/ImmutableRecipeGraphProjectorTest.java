@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -337,6 +338,28 @@ class ImmutableRecipeGraphProjectorTest extends BootstrapTest {
         assertEquals("smithing", projected.modTypeId());
         assertEquals(recipeTypeId, projected.recipeTypeId());
         assertEquals(NbtMatchMode.ANY, projected.inputs().get(0).nbtMatchMode());
+    }
+
+    @Test
+    void stockOnlyPortsDoNotAskForDynamicProducersButKeepTheirDemand() {
+        var output = new MaterialRef(ResourceLocation.parse("test:meal"), "");
+        var food = new MaterialRef(ResourceLocation.parse("test:reserved_food"), "");
+        var required = new MaterialRef(ResourceLocation.parse("test:fixed_input"), "");
+        var upstream = new MaterialRef(ResourceLocation.parse("test:upstream"), "");
+        var recipeId = ResourceLocation.parse("test:pot");
+        var root = new RecipeNode(recipeId, output, 1, List.of(any(food).withPolicy(false, null), any(required)));
+        var producer = new RecipeNode(ResourceLocation.parse("test:producer"), required, 1, List.of(any(upstream)));
+        var graph = ImmutableRecipeGraphProjector.captureDynamicTarget(new ImmutableRecipeGraph(Map.of()), root,
+                List.of(), new DynamicTargetRecipeProvider.CaptureBudget(), id -> {
+                    assertNotEquals(food.itemId(), id);
+                    return id.equals(required.itemId()) ? List.of(producer) : List.of();
+                });
+
+        var roots = graph.recipesById().get(recipeId).inputs();
+        assertTrue(PureRecipePlanner.resolve(graph, Map.of(food, 1, upstream, 1), roots, 10).feasible());
+        var missing = PureRecipePlanner.resolve(graph, Map.of(upstream, 1), roots, 10);
+        assertFalse(missing.feasible());
+        assertTrue(missing.missing().stream().anyMatch(input -> input.alternatives().contains(food)));
     }
 
     @Test

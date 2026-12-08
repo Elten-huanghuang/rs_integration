@@ -3,11 +3,13 @@ package com.huanghuang.rsintegration.mods.crockpot;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.CaptureBudget;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFoodValues.Candidate;
@@ -17,7 +19,9 @@ import com.sihenzhang.crockpot.recipe.CrockPotRecipes;
 import com.sihenzhang.crockpot.recipe.FoodValuesDefinition;
 import com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
@@ -92,16 +96,21 @@ public final class CrockPotCategoryPlanning {
                 || target.hasTag() && !ItemStack.isSameItemSameTags(target, output))) return null;
 
         Ingredient preferred = CrockPotRecipeHandler.resolveFillerIngredient();
+        var foodItems = CrockPotFoodValues.cataloguedItems(level, checkpoint);
         Map<MaterialKey, Integer> stock = new LinkedHashMap<>();
+        Map<Item, List<MaterialKey>> stockByItem = new HashMap<>();
         Map<MaterialKey, float[]> values = new HashMap<>();
         List<Candidate> candidates = new ArrayList<>();
         for (var entry : available.entrySet()) {
             checkpoint.run();
             if (entry.getValue() == null || entry.getValue().longValue() <= 0) continue;
-            ItemStack stack = entry.getKey().toStack();
-            if (stack.isEmpty()) continue;
-            MaterialKey key = MaterialKey.of(stack);
+            var stackKey = entry.getKey();
+            if (stackKey.item() == Items.AIR) continue;
+            MaterialKey key = new MaterialKey(stackKey.item(), stackKey.tag());
             stock.put(key, (int) Math.min(Integer.MAX_VALUE, entry.getValue().longValue()));
+            stockByItem.computeIfAbsent(key.item(), ignored -> new ArrayList<>()).add(key);
+            if (foodItems != null && !foodItems.contains(key.item())) continue;
+            ItemStack stack = key.toStack(1);
             var foodValues = captureValues(key, stack, level, values);
             if (foodValues != null) candidates.add(new Candidate(key, foodValues,
                     preferred != null && IngredientMatcher.test(preferred, stack)));
@@ -113,16 +122,25 @@ public final class CrockPotCategoryPlanning {
                 if (spec.isEmpty()) continue;
                 // 自定义材料谓词可能依赖模组状态，匹配也须留在捕获阶段。
                 var options = new LinkedHashSet<MaterialKey>();
-                for (var key : stock.keySet()) {
-                    checkpoint.run();
-                    if (IngredientMatcher.test(spec.ingredient(), key.toStack(1))) options.add(key);
+                var displayed = spec.ingredient().getItems();
+                if (spec.ingredient().getClass() == Ingredient.class) {
+                    // 原版 Ingredient 只按物品匹配；实际库存仍保留每个精确标签身份。
+                    for (var option : displayed) {
+                        checkpoint.run();
+                        options.addAll(stockByItem.getOrDefault(option.getItem(), List.of()));
+                    }
+                } else {
+                    for (var key : stock.keySet()) {
+                        checkpoint.run();
+                        if (IngredientMatcher.test(spec.ingredient(), key.toStack(1))) options.add(key);
+                    }
                 }
-                for (ItemStack option : spec.ingredient().getItems()) {
+                for (ItemStack option : displayed) {
                     checkpoint.run();
                     if (option.isEmpty() || !IngredientMatcher.test(spec.ingredient(), option)) continue;
                     var key = MaterialKey.of(option);
                     options.add(key);
-                    captureValues(key, option, level, values);
+                    if (foodItems == null || foodItems.contains(key.item())) captureValues(key, option, level, values);
                 }
                 fixed.add(new Fixed(spec, List.copyOf(options)));
             }
@@ -152,9 +170,39 @@ public final class CrockPotCategoryPlanning {
 
     static List<RecipeNode> freezeDependency(RecipeIndex.Entry entry, Context context, ItemStack output,
                                              Predicate<List<ItemStack>> nativeMatch, CaptureBudget budget) {
-        return solve(context, nativeMatch, budget::checkpoint, true).stream().map(plan -> ImmutableRecipeGraphProjector.projectRecipe(
-                entry.recipe(), output, plan.ingredients(), entry.modType().id(), entry.recipeTypeId()))
-                .filter(Objects::nonNull).toList();
+        return solve(context, nativeMatch, budget::checkpoint, true).stream().map(plan -> {
+            var node = ImmutableRecipeGraphProjector.projectRecipe(
+                    entry.recipe(), output, plan.ingredients(), entry.modType().id(), entry.recipeTypeId());
+            if (node == null) return null;
+            return node.withOutputAndInputs(node.output(), reserveFillers(node.inputs(), plan.fixed().size()));
+        }).filter(Objects::nonNull).toList();
+    }
+
+    @Nullable
+    static List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe, List<ScaledIngredientSpec> specs) {
+        // 选好的配料总是先放固定原料。分支长度不同时，只把确定为补位的末尾端口限制为现货。
+        int fixed = CrockPotRecipeHandler.expandRequirements(recipe).stream()
+                .mapToInt(term -> (int) term.fixed().stream().filter(spec -> !spec.isEmpty()).count())
+                .max().orElse(-1);
+        if (fixed < 0) return null;
+        var inputs = new ArrayList<IngredientRef>();
+        for (var spec : specs) {
+            if (spec.isEmpty()) continue;
+            var port = ImmutableRecipeGraphProjector.projectIngredient(spec);
+            if (port == null) return null;
+            inputs.add(port);
+        }
+        return reserveFillers(inputs, fixed);
+    }
+
+    private static List<IngredientRef> reserveFillers(List<IngredientRef> inputs, int fixed) {
+        var result = new ArrayList<>(inputs);
+        // 固定材料可以补产；补位由本次库存选定，只分配实物，不继续查询生产配方。
+        for (int i = fixed; i < result.size(); i++) {
+            var port = result.get(i);
+            result.set(i, port.withPolicy(false, port.slotBinding()));
+        }
+        return List.copyOf(result);
     }
 
     /** 与发料共用原生校验：最高优先级中只允许选中项有正权重。 */
