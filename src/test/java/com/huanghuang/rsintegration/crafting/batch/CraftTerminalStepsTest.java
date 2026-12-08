@@ -19,6 +19,10 @@ import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
+import com.huanghuang.rsintegration.mods.aetherworks.AetherworksRecipeHandler;
+import com.huanghuang.rsintegration.mods.crockpot.BirdcageEggRecipe;
+import com.huanghuang.rsintegration.mods.crockpot.ParrotFeedingRecipeHandler;
+import com.huanghuang.rsintegration.mods.wishingfountain.WishingFountainRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
@@ -122,6 +126,42 @@ class CraftTerminalStepsTest extends BootstrapTest {
     @Nested
     class TerminalsWithoutGuaranteedOutput {
         @Test
+        void birdcageEggWeatherAndRandomAnvilDoNotPromiseAnOutput() {
+            var bird = mock(BirdcageEggRecipe.class);
+            when(bird.getId()).thenReturn(ResourceLocation.parse("test:bird_egg"));
+            when(bird.getResultItem(RegistryAccess.EMPTY)).thenReturn(new ItemStack(Items.EGG));
+            when(bird.ingredient()).thenReturn(Ingredient.of(Items.PAPER));
+            var cases = Map.<Recipe<?>, ModRecipeHandler>of(bird, new ParrotFeedingRecipeHandler(),
+                    new WeatherRecipe(), new WishingFountainRecipeHandler(),
+                    new RandomAnvilRecipe(), new AetherworksRecipeHandler());
+            try (var registry = mockStatic(ModRecipeHandlers.class)) {
+                cases.forEach((recipe, handler) -> {
+                    registry.when(() -> ModRecipeHandlers.claimFor(recipe))
+                            .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                    var decision = CraftTerminalSteps.freezeDecision(recipe, ModType.GENERIC, RegistryAccess.EMPTY,
+                            null, null, true);
+                    assertTrue(decision.freezable());
+                    var mode = recipe instanceof RandomAnvilRecipe ? ModRecipeHandler.TerminalMode.ATTEMPTS
+                            : ModRecipeHandler.TerminalMode.SIDE_EFFECT;
+                    assertEquals(mode, decision.mode());
+                    if (mode == ModRecipeHandler.TerminalMode.SIDE_EFFECT) assertFalse(handler.indexPrimaryOutput(recipe));
+                    var output = handler.getResultItem(recipe, RegistryAccess.EMPTY);
+                    var level = mock(Level.class);
+                    var manager = mock(RecipeManager.class);
+                    var id = recipe.getId();
+                    when(level.getRecipeManager()).thenReturn(manager);
+                    when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+                    doReturn(Optional.of(recipe)).when(manager).byKey(id);
+                    var prefix = new CraftPlanGraph(1, List.of(), List.of(), List.of(rootDemand(Items.PAPER)), List.of(), List.of());
+                    var step = CraftTerminalSteps.selectedTerminalStep(id, ModType.GENERIC, false, 3, mode, output);
+                    var terminal = CraftTerminalSteps.composeEquivalentTerminalGraph(prefix, step, output, level).nodes().get(0);
+                    assertEquals(3, terminal.executions());
+                    assertTrue(terminal.outputs().isEmpty());
+                });
+            }
+        }
+
+        @Test
         void preserveTheRequestedOperationCountWithoutCreatingOutputPorts() {
             for (var mode : List.of(ModRecipeHandler.TerminalMode.ATTEMPTS, ModRecipeHandler.TerminalMode.SIDE_EFFECT)) {
                 var id = ResourceLocation.parse("test:terminal_" + mode.ordinal());
@@ -149,6 +189,22 @@ class CraftTerminalStepsTest extends BootstrapTest {
                 assertNull(ExecutionEquivalence.projectFlatSteps(graph).get(0).productionTarget());
             }
         }
+    }
+
+    public static final class WeatherRecipe extends ShapelessRecipe {
+        WeatherRecipe() {
+            super(ResourceLocation.parse("test:weather"), "", CraftingBookCategory.MISC, ItemStack.EMPTY,
+                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
+        }
+        public String getMapType() { return "weather"; }
+    }
+
+    public static final class RandomAnvilRecipe extends ShapelessRecipe {
+        RandomAnvilRecipe() {
+            super(ResourceLocation.parse("test:random_anvil"), "", CraftingBookCategory.MISC, ItemStack.EMPTY,
+                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
+        }
+        public List<ItemStack> getAllResults() { return List.of(new ItemStack(Items.DIAMOND), new ItemStack(Items.EMERALD)); }
     }
 
     @Nested

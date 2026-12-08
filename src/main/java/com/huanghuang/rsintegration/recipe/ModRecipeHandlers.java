@@ -93,6 +93,11 @@ public final class ModRecipeHandlers {
         AMBIGUOUS_CLAIMS_LOGGED.clear();
     }
 
+    /** 提供不可修改的已注册处理器快照，供同包契约检查使用。 */
+    static List<ModRecipeHandler> registeredHandlers() {
+        return List.copyOf(HANDLERS);
+    }
+
     private ModRecipeHandlers() {}
 
     // ── dispatch ──────────────────────────────────────────────────
