@@ -18,6 +18,7 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import mezz.jei.api.recipe.vanilla.IJeiAnvilRecipe;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -45,6 +47,31 @@ import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class ModsJeiConsolidatedTest {
+    @Nested
+    class RecipeButtonPlacementTest {
+        @Test
+        void usesCurrentRecipeOriginBeforeCachedTransferBounds() {
+            var recipe = new Rect2i(100, 120, 70, 30);
+            var declared = new Rect2i(55, 9, 10, 12);
+            var cached = new Rect2i(10, 20, 10, 12);
+            var area = JeiRecipeButtonPlacement.resolveTransferArea(recipe, declared, cached);
+            assertEquals(155, area.getX());
+            assertEquals(129, area.getY());
+            assertEquals(10, area.getWidth());
+            assertEquals(12, area.getHeight());
+            assertEquals(10, JeiRecipeButtonPlacement.resolveTransferArea(recipe, null, cached).getX());
+            assertEquals(169, JeiRecipeButtonPlacement.resolveTransferArea(recipe, null, null).getX());
+        }
+
+        @Test
+        void keepsTheWholeButtonPairOnScreenAndFallsBackAboveTheTransferButton() {
+            assertArrayEquals(new int[]{76, 22}, JeiRecipeButtonPlacement.place(
+                    new Rect2i(95, 10, 10, 10), 22, 10, 100, 80));
+            assertArrayEquals(new int[]{76, 58}, JeiRecipeButtonPlacement.place(
+                    new Rect2i(95, 70, 10, 10), 22, 10, 100, 80));
+        }
+    }
+
     @Nested
     class FluidContainerJeiRuntimeTest {
         @Test

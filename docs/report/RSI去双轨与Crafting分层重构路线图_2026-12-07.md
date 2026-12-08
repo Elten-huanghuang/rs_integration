@@ -883,6 +883,37 @@ flowchart TD
 
 **实机复验清单**：在另机的当前「创造之心」存档复验足量库存下完整预览、确认、执行和耗时；真实客户端联机验证计划、进度及监控收包；由玩家在发布专服运行旧消费者命令，记录检查、提交、过期、取消及诊断；回放 WR 真机单级投料、连续升级和退款、Biomancy 确认后换机或占槽、备用燃料、D8 独立副产物实际交付、Apoth 完成回调和第三方锻造实际扣料；在固定整合包回放铁魔法、铜锅及混合磨损工具等此前人工项。
 
+### 收官结构抛光记录（2026-12-08）
+
+以配方漏投影回归验收提交 `8aaf7e8d` 为基线。以下三笔按顺序落在本地 `master`。第三笔是本记录所在的提交，可用 `git log -1 --format=%h -- <此报告路径>` 查看提交号。
+
+| 提交 | 交付物 |
+| --- | --- |
+| `4c92c72c` 重构合成共享值与配方入口，收紧包环守卫 | 将内部 `OutputKind` 下沉至 `crafting/model`，将 `VirtualExchangeRecipe` 下沉至 `crafting/recipe`，同时移除字节码扫描发现的其余回边；`plan` 顶层与 `recipe` 脱离大环。 |
+| `c0ce1f13` 通过配方阶段门禁注册历史阶段兼容 | 核心使用默认放行的阶段门禁，由 History Stages 在模组装配时注册；六处调用保留原有拒绝与提示行为。 |
+| 本提交：拆薄 JEI 配方布局混入并记录收官验收 | 布局与命中、绘制与提示、点击分发、状态协调及 JEI 兼容细节移至 `mods/jei/client`。保留五个注入的目标、位置、签名与取消行为，配置及客户端归属不变。 |
+
+| 指标 | 基线 | 收官 |
+| --- | ---: | ---: |
+| `crafting` 字节码非平凡 SCC 分量 / 包 / 环边 | 1 / 15 / 66 | 1 / 13 / 51 |
+| `LEGACY_MOD_LINKS` 引用对数 | 87 | 81 |
+| `RecipeGuiLayoutsMixin.java` 物理行数 | 2,066 | 52 |
+
+编译字节码确认减少 15 条环边，无新增环边；`crafting/model` 对其他 `crafting` 包的依赖仍为零。公开 `api/`、网络包 ID 和编解码、语言键、Mixin 配置均无变更，退役求解器未回流。字节码守卫同时检查新 JEI 协作者的端别。验收使用独立源码快照，未包含共享工作区同期的铜锅、投影及相关测试改动。
+
+- 定向回归 56/56，覆盖虚拟兑换、阶段锁拒绝及原提示键、JEI 按钮布局和点击命中、全部架构守卫（`build/polish-03-targeted.log`）。
+- `gradlew.bat fastTest check --offline --console=plain` 通过：快测 274 项；全量登记 4,295 项，4,288 项通过、7 项跳过、0 失败；含 `compileApismokeJava` 与全部架构守卫（`build/polish-fast-check.log`）。
+- `gradlew.bat runGameTestServer --offline -x downloadAssets -x extractNatives --console=plain`：17/17（`build/polish-gametest.log`）。
+- `gradlew.bat jarJar verifyReleaseJar --offline` 通过（`build/polish-release.log`）；两套专服实际加载的 `rs_integration-1.6.2.jar` SHA-256 均为 `b23959ae9f7de488828c43b1e8647b282f74cfc383e6a0ccc5c3d38cf9bdb7ac`。
+- `gradlew.bat -PrunMalumNativeTests=true compileBenchmarkJava --offline --console=plain` 通过，临时复制的 Lodestone 已清理（`build/polish-benchmark.log`）。
+
+| Forge 1.20.1-47.4.13 物理专服组合 | 到达 `Done` | 目录发布：物品 / 条目 / 纯配方 | 停服 |
+| --- | ---: | ---: | --- |
+| 单 RSI | 2.882 秒 | 794 / 1,434 / 1,407 | 保存并以 0 退出 |
+| RSI + Refined Storage 1.12.4 | 2.736 秒 | 1,106 / 1,819 / 1,790 | 注册 RS 后端，保存并以 0 退出 |
+
+专服日志见 `build/polish-physical-rsi.log` 和 `build/polish-physical-rsi-rs.log`。测试用超平坦配置缺少地层设置并回退；单 RSI 仍有两条既有共振容器战利品表解析错误。两项均未阻断启动、目录发布或停服。JEI 渲染和悬停提示未在真实客户端手测。
+
 ## 第五阶段：纯图漏斗盲区根治（2026-12-08）
 
 旧轨删除后，搜索索引和纯图之间的差异暴露出来：记录可在浏览器找到，不代表它具有可以交给后台求解的输入及产物合同。此前目标未入图会被当成“不支持”，某些其他未入图配方还会连带拒绝一条已有解或已有确定缺料的计划。

@@ -227,7 +227,7 @@ public final class AltarCraftButtons {
     ) {}
 
     public record ButtonBounds(int x, int y, int width, int height) {
-        boolean contains(double mouseX, double mouseY) {
+        public boolean contains(double mouseX, double mouseY) {
             return mouseX >= x && mouseX < x + width
                     && mouseY >= y && mouseY < y + height;
         }

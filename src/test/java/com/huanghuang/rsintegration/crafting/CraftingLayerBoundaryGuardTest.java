@@ -393,6 +393,25 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     @Test
+    void jeiLayoutCollaboratorsAreOnlyReachableFromTheClientMixin() {
+        String client = PROJECT_PATH + "mods/jei/client/";
+        String mixin = PROJECT_PATH + "mixin/jei/RecipeGuiLayoutsMixin";
+        Set<String> layoutTypes = bytecode.keySet().stream().filter(name -> name.startsWith(client + "JeiRecipe")
+                || name.startsWith(client + "JeiForbiddenRitualIdentity")).collect(Collectors.toSet());
+        var layoutMixin = bytecode.get(mixin);
+        assertTrue(layoutMixin != null && layoutTypes.contains(client + "JeiRecipeLayoutButtons")
+                        && layoutMixin.links().contains(client + "JeiRecipeLayoutButtons"),
+                "必须从 JEI 客户端混入使用按钮协作者");
+        var violations = new ArrayList<String>();
+        bytecode.forEach((name, type) -> {
+            if (name.equals(mixin) || layoutTypes.contains(name)) return;
+            type.links().stream().filter(layoutTypes::contains)
+                    .forEach(ref -> violations.add(new Link(name, ref).toString()));
+        });
+        assertNone(violations.stream().sorted().toList(), "JEI 布局协作者不得被其他入口加载");
+    }
+
+    @Test
     void workbenchExecutionStaysInsideTheRuntime() {
         String executor = CRAFTING_BINARY + "FlatCraftExecutor";
         Set<String> local = Set.of(executor, CRAFTING_BINARY + "AsyncCraftChain",
