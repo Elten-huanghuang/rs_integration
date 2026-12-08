@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
+import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
+
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;

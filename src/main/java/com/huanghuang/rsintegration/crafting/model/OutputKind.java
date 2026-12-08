@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting.graph;
+package com.huanghuang.rsintegration.crafting.model;
 
 public enum OutputKind {
     PRIMARY,

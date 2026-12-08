@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
@@ -254,9 +253,25 @@ public final class SelfAmplifyingRecipePolicy {
                 && isSelfInput(spec.ingredient(), output);
     }
 
-    /** 与规划端共用精确材料谓词，不能把标签中的同类候选误当成复制种子。 */
+    /**
+     * 只有输入标签的全部可选物都是该输出时，才视为自消耗。
+     * 例如 forge:seeds 同时包含 magebloom_crop 和普通种子，
+     * seed -> magebloom_crop 不是净收益为零的循环。
+     */
     public static boolean isSelfInput(Ingredient ingredient, ItemStack output) {
-        return RecipeIngredients.consumesOutput(ingredient, output);
+        if (ingredient == null || ingredient.isEmpty()
+                || output == null || output.isEmpty()) return false;
+        if (!IngredientMatcher.hasCompleteItemList(ingredient)) {
+            return IngredientMatcher.test(ingredient, output);
+        }
+        int candidates = 0;
+        for (ItemStack template : ingredient.getItems()) {
+            if (template.isEmpty()) continue;
+            candidates++;
+            if (template.getItem() != output.getItem()) return false;
+        }
+        // 仅同物品的候选需要继续核验流体或 NBT；不同物品不可能形成必然自消耗。
+        return candidates > 0 && IngredientMatcher.test(ingredient, output);
     }
 
     private static long selfConsumed(List<IngredientRef> inputs, MaterialRef output) {

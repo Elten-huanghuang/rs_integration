@@ -9,7 +9,7 @@ import java.util.Collection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
+import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.reflection.probes.FarmingForBlockheadsReflection;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.Reflect;

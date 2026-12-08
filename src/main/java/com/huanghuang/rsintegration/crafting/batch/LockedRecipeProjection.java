@@ -6,7 +6,6 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -64,7 +63,7 @@ final class LockedRecipeProjection {
                                                             Map<String, ItemStack> locks) {
         if (locks.keySet().stream().noneMatch(key -> key.startsWith(id + "#"))) return Map.of();
         Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), id);
-        var declared = recipe == null ? null : RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe);
+        var declared = recipe == null ? null : CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe);
         if (declared == null) throw new UnsupportedInput();
         Map<Integer, IngredientRef> ports = new HashMap<>();
         int port = 0;

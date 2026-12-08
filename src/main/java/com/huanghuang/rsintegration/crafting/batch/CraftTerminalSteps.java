@@ -22,7 +22,7 @@ import com.huanghuang.rsintegration.crafting.graph.BatchedTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraphCompactor;
 import com.huanghuang.rsintegration.crafting.graph.CraftNodeMergePolicy;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;

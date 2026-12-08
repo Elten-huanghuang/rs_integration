@@ -1,4 +1,4 @@
-package com.huanghuang.rsintegration.crafting.batch;
+package com.huanghuang.rsintegration.crafting.recipe;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.core.RegistryAccess;

@@ -22,6 +22,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -39,6 +40,25 @@ public final class CraftIngredientPlanMath {
         return specs == null || specs.isEmpty()
                 ? RecipeIngredients.extractCraftingIngredientSpecs(recipe)
                 : specs;
+    }
+
+    /**
+     * 提取允许进入递归合成图的材料。运行时工具仍由代理单独预留，避免缺失时
+     * 被通用规划器当成普通材料自动制作。
+     */
+    @Nullable
+    static List<IngredientSpec> extractSingleOperationRecursiveIngredientSpecs(
+            Object recipe) {
+        List<IngredientSpec> ingredients = RecipeIngredients.extractIngredientSpecs(recipe);
+        if (!(recipe instanceof Recipe<?> typedRecipe)) return ingredients;
+        var handler = ModRecipeHandlers.claimFor(typedRecipe).winner();
+        if (handler == null || ingredients == null) return ingredients;
+        return handler.getRecursiveScaledIngredients(typedRecipe, ingredients.stream()
+                        .map(spec -> ScaledIngredientSpec.of(spec, spec.count()))
+                        .toList()).stream()
+                .map(spec -> new IngredientSpec(spec.ingredient(),
+                        SaturatingLongMath.clampToInt(spec.count()), spec.consumption()))
+                .toList();
     }
 
     static List<ScaledIngredientSpec> scaleIngredientSpecs(

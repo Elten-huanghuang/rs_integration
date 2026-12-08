@@ -344,10 +344,10 @@ final class ExternalRecipeProjection {
         };
     }
 
-    static com.huanghuang.rsintegration.crafting.graph.OutputKind kind(
+    static com.huanghuang.rsintegration.crafting.model.OutputKind kind(
             OutputDeclaration output
     ) {
-        return com.huanghuang.rsintegration.crafting.graph.OutputKind.valueOf(
+        return com.huanghuang.rsintegration.crafting.model.OutputKind.valueOf(
                 output.outputKind().name());
     }
 

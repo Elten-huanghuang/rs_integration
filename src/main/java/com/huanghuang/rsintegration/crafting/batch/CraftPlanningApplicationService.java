@@ -232,7 +232,7 @@ public final class CraftPlanningApplicationService {
                                     player.serverLevel(), node.recipeId());
                             if (recipe == null) return null;
                             List<IngredientSpec> declared =
-                                    RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe);
+                                    CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe);
                             if (declared == null || declared.isEmpty()) return null;
                             List<IngredientSpec> current =
                                     RecipeIngredients.applyPlanningIngredientContext(

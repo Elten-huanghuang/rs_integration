@@ -71,8 +71,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static com.huanghuang.rsintegration.crafting.graph.OutputKind.PRIMARY;
-import static com.huanghuang.rsintegration.crafting.graph.OutputKind.SECONDARY;
+import static com.huanghuang.rsintegration.crafting.model.OutputKind.PRIMARY;
+import static com.huanghuang.rsintegration.crafting.model.OutputKind.SECONDARY;
 
 class AsyncProbabilitySettlementTest extends BootstrapTest {
     @BeforeAll

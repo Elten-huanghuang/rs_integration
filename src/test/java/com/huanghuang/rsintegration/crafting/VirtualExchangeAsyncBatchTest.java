@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.VirtualExchangeRecipe;
+import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;

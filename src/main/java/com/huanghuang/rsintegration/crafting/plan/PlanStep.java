@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.support.RuntimeStackIdentity;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import net.minecraft.resources.ResourceLocation;
@@ -164,7 +164,7 @@ public record PlanStep(
         if (role == DemandRole.CATALYST
                 || role == DemandRole.FUEL
                 || role == DemandRole.DURABILITY) return count;
-        if (isSelfAmplifying() && MaterialMatcher.equivalentRuntimeFragment(inputs.get(index), output)) {
+        if (isSelfAmplifying() && RuntimeStackIdentity.equivalentFragments(inputs.get(index), output)) {
             return count;
         }
         return SaturatingLongMath.multiply(count, Math.max(1L, executions));
@@ -178,7 +178,7 @@ public record PlanStep(
                     || role == DemandRole.FUEL
                     || role == DemandRole.DURABILITY) continue;
             ItemStack input = inputs.get(i);
-            if (MaterialMatcher.equivalentRuntimeFragment(input, output)) selfConsumed += input.getCount();
+            if (RuntimeStackIdentity.equivalentFragments(input, output)) selfConsumed += input.getCount();
         }
         return selfConsumed > 0L && output.getCount() > selfConsumed;
     }

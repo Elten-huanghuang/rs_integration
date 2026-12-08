@@ -55,21 +55,19 @@ class CraftingLayerBoundaryGuardTest {
     // 每行记录一个包到同一强连通分量内其他包的现有边；点号代表 crafting 根包。
     // graph 同时含图描述和运行时，自身包名不代表层级；共享协议不得链接批处理或服务端投影。
     private static final String CYCLIC_PACKAGE_EDGES = """
-            .: batch graph loadbalancer planning progress recipe
+            .: batch graph loadbalancer planning progress
             availability: . planning
-            batch: . availability fluid graph monitor plan plan.server planning progress recipe
+            batch: . availability fluid graph monitor plan.server planning progress
             client: plan.client progress
-            fluid: . planning recipe
+            fluid: . planning
             graph: . batch
             loadbalancer: . batch graph progress
             monitor: . batch plan.client progress
-            plan: . graph
-            plan.client: . batch client plan planning progress tree
-            plan.server: . batch plan planning
-            planning: . graph plan recipe
-            progress: . batch client graph monitor plan plan.client planning
-            recipe: . batch
-            tree: . batch fluid plan plan.client recipe
+            plan.client: . batch client planning progress tree
+            plan.server: . batch planning
+            planning: . graph
+            progress: . batch client graph monitor plan.client planning
+            tree: . batch fluid plan.client
             """;
 
     // 注释和字符串不构成 Java 类型依赖。普通、静态、通配导入和源码内全限定名共用扫描。

@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.support.RuntimeStackIdentity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -148,7 +149,7 @@ public final class MaterialMatcher {
      * different metadata must remain separate so their state is not lost.
      */
     public static boolean equivalentRuntimeFragment(ItemStack first, ItemStack second) {
-        return sameRuntimeFragment(first, second) && sameRuntimeFragment(second, first);
+        return RuntimeStackIdentity.equivalentFragments(first, second);
     }
 
     /** Capture accepts exact NBT when specified and otherwise conservatively accepts the same item. */

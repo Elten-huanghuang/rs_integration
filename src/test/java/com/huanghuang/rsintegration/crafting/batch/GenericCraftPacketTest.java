@@ -34,7 +34,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
-import com.huanghuang.rsintegration.crafting.graph.OutputKind;
+import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
 import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
@@ -205,7 +205,8 @@ class GenericCraftPacketTest extends BootstrapTest {
              var recipes = mockStatic(CraftRecipeResolver.class);
              var bindings = mockStatic(CraftMachineBindingSupport.class);
              var policy = mockStatic(CraftExecutionPolicy.class);
-             var materials = mockStatic(RecipeIngredients.class)) {
+             var materials = mockStatic(RecipeIngredients.class);
+             var recursiveInputs = mockStatic(CraftIngredientPlanMath.class, CALLS_REAL_METHODS)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             recipes.when(() -> CraftRecipeResolver.resolve(level, recipeId)).thenReturn(recipe);
             bindings.when(() -> CraftMachineBindingSupport.isRecipeAvailableForPlanning(player, recipe))
@@ -216,7 +217,7 @@ class GenericCraftPacketTest extends BootstrapTest {
                     ModType.byId(ModIds.ID_EMBERS_ALCHEMY))).thenReturn(true);
             policy.when(() -> CraftExecutionPolicy.requiresBoundMachine(
                     recipe, ModType.byId(ModIds.ID_EMBERS_ALCHEMY))).thenReturn(true);
-            materials.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
+            recursiveInputs.when(() -> CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.of(input));
             materials.when(() -> RecipeIngredients.applyPlanningIngredientContext(
                     recipe, player, List.of(input), false)).thenReturn(List.of(input, catalyst));
@@ -1049,10 +1050,10 @@ class GenericCraftPacketTest extends BootstrapTest {
         when(player.serverLevel()).thenReturn(level);
         try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
              var recipes = mockStatic(CraftRecipeResolver.class);
-             var ingredients = mockStatic(RecipeIngredients.class, CALLS_REAL_METHODS)) {
+             var recursiveInputs = mockStatic(CraftIngredientPlanMath.class, CALLS_REAL_METHODS)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             recipes.when(() -> CraftRecipeResolver.resolve(level, id)).thenReturn(recipe);
-            ingredients.when(() -> RecipeIngredients.extractSingleOperationRecursiveIngredientSpecs(recipe))
+            recursiveInputs.when(() -> CraftIngredientPlanMath.extractSingleOperationRecursiveIngredientSpecs(recipe))
                     .thenReturn(List.of(new IngredientSpec(choices, 4)));
             var frozen = LockedRecipeProjection.freeze(player, shared, id, false, lock);
             var locked = frozen.recipesById().get(id).inputs().get(0);
