@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
@@ -46,7 +46,7 @@ public final class RecipeAvailabilityChecker {
     public static MaterialAvailability check(ServerPlayer player, RecipeAvailabilityKey key) {
         Recipe<?> recipe = CraftRecipeResolver.resolve(player.serverLevel(), key.recipeId());
         if (recipe == null) return MaterialAvailability.UNKNOWN;
-        if (HistoryStagesCompat.isRecipeLocked(recipe, player)) return MaterialAvailability.UNKNOWN;
+        if (RecipeStageGate.isRecipeLocked(recipe, player)) return MaterialAvailability.UNKNOWN;
         ModType type = CraftMachineBindingSupport.resolveExecutionModType(player, recipe, key.dimension(), key.machinePos());
         var dimension = ResourceKey.create(Registries.DIMENSION, key.dimension());
         var machineLevel = player.server.getLevel(dimension);

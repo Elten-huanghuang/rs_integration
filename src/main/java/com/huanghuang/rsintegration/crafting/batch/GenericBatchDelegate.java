@@ -11,7 +11,7 @@ import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
 import java.util.Arrays;
 import java.util.stream.Collectors;
@@ -79,7 +79,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;
         }
-        if (HistoryStagesCompat.isRecipeLocked(found, player)) {
+        if (RecipeStageGate.isRecipeLocked(found, player)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_stage_missing");
             return false;
         }

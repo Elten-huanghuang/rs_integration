@@ -76,7 +76,7 @@ import com.huanghuang.rsintegration.mods.forbidden.FaRitualWrapper;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.mods.goety.GoetyInitialMaterials;
 import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.mods.immortalersdelight.EnchantalCoolerBatchDelegate;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladePlanning;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
@@ -812,7 +812,7 @@ public final class CraftPlanningApplicationService {
                             recipeId.toString()));
             return;
         }
-        if (HistoryStagesCompat.isRecipeLocked(recipe, player)) {
+        if (RecipeStageGate.isRecipeLocked(recipe, player)) {
             sink.error(PlanOutcome.NO_RECIPE,
                     IntegrationDiagnostic.error(IntegrationDiagnosticCode.RECIPE_STAGE_MISSING));
             return;

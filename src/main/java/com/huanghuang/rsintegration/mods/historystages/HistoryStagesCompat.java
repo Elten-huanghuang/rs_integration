@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.historystages;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +24,12 @@ public final class HistoryStagesCompat {
     private static volatile boolean unavailable;
 
     private HistoryStagesCompat() {}
+
+    public static void registerRecipeGate() {
+        if (ModList.get().isLoaded(ModIds.HISTORY_STAGES)) {
+            RecipeStageGate.register(HistoryStagesCompat::isRecipeLocked);
+        }
+    }
 
     public static boolean hasRecipeLocks() {
         return bridge() != null;

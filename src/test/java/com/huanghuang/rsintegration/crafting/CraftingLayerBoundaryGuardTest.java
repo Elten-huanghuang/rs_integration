@@ -95,7 +95,7 @@ class CraftingLayerBoundaryGuardTest {
             > ExtractionLedger.java
             goety.GoetySoulTotemCrafting
             > FlatCraftExecutor.java
-            historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler
+            slashblade.SlashBladeRecipeHandler
             > IngredientMatcher.java
             ironsspellbooks.IronSpellBooksRecipeCatalog
             slashblade.SlashBladeRecipeHandler
@@ -117,7 +117,7 @@ class CraftingLayerBoundaryGuardTest {
             crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
             crockpot.CrockPotRecipeHandler
             farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate
-            goety.GoetyRecipeHandler historystages.HistoryStagesCompat
+            goety.GoetyRecipeHandler
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
             > batch/CraftMachineBindingSupport.java
             farmersdelight.MinersDelightCopperPotSupport
@@ -130,20 +130,18 @@ class CraftingLayerBoundaryGuardTest {
             farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
             farmingforblockheads.MarketRecipeWrapper forbidden.FaRitualWrapper
             goety.GoetyInitialMaterials goety.GoetyRecipeHandler
-            historystages.HistoryStagesCompat immortalersdelight.EnchantalCoolerBatchDelegate
+            immortalersdelight.EnchantalCoolerBatchDelegate
             slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
             summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
             > batch/CraftPreviewSteps.java
             slashblade.SlashBladePlanning
             > batch/GenericBatchDelegate.java
-            goety.GoetySoulTotemCrafting historystages.HistoryStagesCompat slashblade.SlashBladeRecipeHandler
+            goety.GoetySoulTotemCrafting slashblade.SlashBladeRecipeHandler
             vanilla.SmithingRecipeHandler
-            > batch/HandlerVirtualExchangeBatchDelegate.java
-            historystages.HistoryStagesCompat
             > batch/RecipeAvailabilityChecker.java
             crockpot.CrockPotRecipeHandler
             farmersdelight.MinersDelightCopperPotSupport
-            goety.GoetyMaterialAvailability goety.GoetyRecipeHandler historystages.HistoryStagesCompat
+            goety.GoetyMaterialAvailability goety.GoetyRecipeHandler
             vanilla.SmithingRecipeHandler
             > fluid/FluidContainerCatalog.java
             ironsspellbooks.InkBottleFluidHandler

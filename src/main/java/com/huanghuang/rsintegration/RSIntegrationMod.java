@@ -45,6 +45,7 @@ import com.huanghuang.rsintegration.magic.MagicStorageBackends;
 import com.huanghuang.rsintegration.magic.route.AuthorityPolicy;
 import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;
 import com.huanghuang.rsintegration.mods.goety.GoetyRSModule;
+import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
 import com.huanghuang.rsintegration.mods.immortalersdelight.ImmortalersDelightRSModule;
 import com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnacesRSModule;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRSModule;
@@ -581,6 +582,7 @@ public final class RSIntegrationMod {
                 RSIntegrationConfig.magicResourcePinnedBackend()));
         ExternalItemProgressBridge.initialize();
         EnigmaticLegacyPlanning.register();
+        HistoryStagesCompat.registerRecipeGate();
         for (ModuleEntry entry : MODULES) {
             if (!entry.configFlag().get()) continue;
             IModIntegration module = entry.supplier().get();

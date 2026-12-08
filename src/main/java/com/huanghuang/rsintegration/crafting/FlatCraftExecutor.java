@@ -10,7 +10,7 @@ import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
 
 import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -105,7 +105,7 @@ final class FlatCraftExecutor {
             return new ExecutionResult(Status.FAILURE, CraftFailureCode.CONTRACT_INCOMPATIBLE,
                     "workbench recipe unavailable " + stepId);
         }
-        if (HistoryStagesCompat.isRecipeLocked(recipe, online)) {
+        if (RecipeStageGate.isRecipeLocked(recipe, online)) {
             CraftChatNotifier.sendError(online, "rsi.generic.error.recipe_stage_missing");
             RSIntegrationMod.LOGGER.debug(log.format("  step {} blocked by History Stages"), stepId);
             return new ExecutionResult(Status.FAILURE, CraftFailureCode.START_REJECTED,

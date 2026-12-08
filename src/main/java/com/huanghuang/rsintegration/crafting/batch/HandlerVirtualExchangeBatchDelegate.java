@@ -8,7 +8,7 @@ import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -54,7 +54,7 @@ public final class HandlerVirtualExchangeBatchDelegate extends VirtualExchangeBa
             CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_not_found", recipeId.toString());
             return false;
         }
-        if (HistoryStagesCompat.isRecipeLocked(found, player)) {
+        if (RecipeStageGate.isRecipeLocked(found, player)) {
             CraftChatNotifier.sendError(player, "rsi.generic.error.recipe_stage_missing");
             return false;
         }

@@ -4,7 +4,8 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import java.util.stream.IntStream;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BulkOperationMaterials;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
@@ -21,6 +22,7 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BucketItem;
@@ -47,7 +49,6 @@ import static org.mockito.Mockito.*;
 
 class FluidContainerExecutionTest extends BootstrapTest {
     private MockedStatic<FluidUtil> fluidUtil;
-    private MockedStatic<HistoryStagesCompat> stages;
 
     @BeforeAll static void initializeModLogger() throws ClassNotFoundException {
         FMLJavaModLoadingContext context = mock(FMLJavaModLoadingContext.class);
@@ -59,7 +60,6 @@ class FluidContainerExecutionTest extends BootstrapTest {
     }
 
     @BeforeEach void supplyBucketCapabilities() {
-        stages = mockStatic(HistoryStagesCompat.class);
         // 单元测试没有 Forge 字节码转换器，能力查询边界使用真实桶实现。
         fluidUtil = mockStatic(FluidUtil.class, CALLS_REAL_METHODS);
         fluidUtil.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenAnswer(call -> {
@@ -71,7 +71,28 @@ class FluidContainerExecutionTest extends BootstrapTest {
 
     @AfterEach void releaseBucketCapabilities() {
         fluidUtil.close();
-        stages.close();
+    }
+
+    @Test void stageGateRejectsLockedRecipeWithExistingTranslationAndAllowsOtherPlayers() {
+        FluidContainerRecipe recipe = FluidContainerCatalogTest.waterFill();
+        ServerPlayer lockedPlayer = player();
+        ServerPlayer otherPlayer = player();
+        RecipeManager recipes = mock(RecipeManager.class);
+        doReturn(Optional.of(recipe)).when(recipes).byKey(recipe.getId());
+        when(lockedPlayer.serverLevel().getRecipeManager()).thenReturn(recipes);
+        when(otherPlayer.serverLevel().getRecipeManager()).thenReturn(recipes);
+
+        assertTrue(new GenericBatchDelegate().validateAndInit(lockedPlayer, recipe.getId(), null, BlockPos.ZERO));
+        RecipeStageGate.register((candidate, player) -> candidate == recipe && player == lockedPlayer);
+        try (var errors = CraftChatNotifier.captureErrors()) {
+            assertFalse(new GenericBatchDelegate().validateAndInit(lockedPlayer, recipe.getId(), null, BlockPos.ZERO));
+            assertNotNull(errors.firstError());
+            var message = assertInstanceOf(TranslatableContents.class, errors.firstError().getContents());
+            assertEquals("rsi.generic.error.recipe_stage_missing", message.getKey());
+            assertTrue(new GenericBatchDelegate().validateAndInit(otherPlayer, recipe.getId(), null, BlockPos.ZERO));
+        } finally {
+            RecipeStageGate.register((candidate, player) -> false);
+        }
     }
 
     @Test void capabilityValidationAcceptsRealVanillaBucketHandlers() {

@@ -35,7 +35,7 @@ import com.huanghuang.rsintegration.mods.goety.GoetyBatchDelegate;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.mods.goety.GoetyRecipeHandler;
-import com.huanghuang.rsintegration.mods.historystages.HistoryStagesCompat;
+import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.mods.summoningrituals.SummoningRitualAltarBatchDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
 import com.huanghuang.rsintegration.ModType;
@@ -274,7 +274,7 @@ final class CraftExecutionRequestService {
                     "rsi.plan.failure.recipe_excluded"));
             return;
         }
-        if (HistoryStagesCompat.isRecipeLocked(recipe, player)) {
+        if (RecipeStageGate.isRecipeLocked(recipe, player)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_stage_missing"));
             return;
         }
