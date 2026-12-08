@@ -14,8 +14,12 @@ import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -30,6 +34,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class OutputReceptionLifecycleTest extends BootstrapTest {
+    @Test
+    void machineFailureCarriesLocalizedReasonAndTechnicalDetail() {
+        var delegate = mock(IBatchDelegate.class);
+        var machine = mock(MachineOperation.class);
+        var level = mock(ServerLevel.class);
+        when(delegate.machineOperation()).thenReturn(machine);
+        when(delegate.outputSource()).thenReturn(OperationOutputSource.single(player -> ItemStack.EMPTY, null));
+        var failed = new MachineOperation.CraftObservation(MachineOperation.CraftPhase.FAILED, "机器停滞", 3);
+        when(machine.observe(level)).thenReturn(failed);
+        when(delegate.craftFailureMessage(failed)).thenReturn(Component.translatable("test.machine.stalled"));
+
+        try (var session = TaskOutputReception.open()) {
+            var observation = new OperationLifecycle(delegate, session).poll(level);
+            var decoded = CraftFailureUserReason.extract(observation.detail());
+            var message = assertInstanceOf(TranslatableContents.class, decoded.userReason().getContents());
+            assertEquals("test.machine.stalled", message.getKey());
+            assertEquals("机器停滞", decoded.rawTechnicalDetail());
+            assertEquals(MachineOperation.CraftPhase.FAILED, observation.phase());
+            assertEquals(3, observation.completedWork());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void startCreatesPrivateHoldingWithoutANativeNetworkAndKeepsActualOutput(boolean accepted) {

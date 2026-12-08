@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -55,7 +56,12 @@ public final class OperationLifecycle {
         MachineOperation machine = prepared.machineOperation();
         machine.advance(level);
         source().transferSignalled();
-        return machine.observe(level);
+        var observation = machine.observe(level);
+        if (observation.phase() != MachineOperation.CraftPhase.FAILED) return observation;
+        var message = prepared.craftFailureMessage(observation);
+        if (message == null) return observation;
+        String detail = CraftFailureUserReason.encodePreserving(message, observation.detail());
+        return new MachineOperation.CraftObservation(observation.phase(), detail, observation.completedWork());
     }
 
     public MachineOperation.CraftObservation poll(ServerLevel level) {

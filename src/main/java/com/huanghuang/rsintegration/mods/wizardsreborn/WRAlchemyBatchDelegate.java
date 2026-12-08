@@ -352,12 +352,24 @@ public final class WRAlchemyBatchDelegate extends AbstractBatchDelegate {
         }
         if (isMachineCraftFinished(level, be)) return doneObservation();
         long progress = progress();
-        if (lastProgress != progress) { lastProgress = progress; lastProgressTick = level.getGameTime(); }
-        if (level.getGameTime() - lastProgressTick >= 200) {
+        long tick = level.getGameTime();
+        if (lastProgress != progress) { lastProgress = progress; lastProgressTick = tick; }
+        if (tick - lastProgressTick >= 200) {
             failure = Component.translatable("rsi.wr.alchemy.error.stalled");
-            return failObservation("炼金加工停滞，请检查蒸汽和秘蕴供应");
+            return failObservation("炼金加工停滞，请检查蒸汽和秘蕴供应；" + describeExecutionState());
         }
-        return workingObservation();
+        return workingObservation(Math.max(0L, progress));
+    }
+
+    @Override public String describeExecutionState() {
+        if (!structureValid()) return "炼金结构不可用";
+        var tank = outputTank();
+        return "加工中=" + running()
+                + "，蒸汽已投入=" + WRAlchemyAccess.field(machine, "steamIsCraft") + "/" + WRAlchemyAccess.number(recipe, "getSteam")
+                + "，秘蕴已投入=" + WRAlchemyAccess.field(machine, "wissenIsCraft") + "/" + WRAlchemyAccess.number(recipe, "getWissen")
+                + "，锅炉蒸汽=" + WRAlchemyAccess.number(boiler, "getSteam")
+                + "，锅炉秘蕴=" + WRAlchemyAccess.number(boiler, "getWissen")
+                + "，产物罐=" + tank.getFluidInTank(0).getAmount() + "/" + tank.getTankCapacity(0);
     }
 
     @Override public Component craftFailureMessage(CraftObservation observation) { return failure; }
