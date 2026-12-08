@@ -23,18 +23,21 @@ final class RecipeProducerIndex {
     private final Map<ResourceLocation, List<RecipeNode>> byItem;
     private final Map<ResourceLocation, List<MaterialRef>> additionalOutputs;
     private final Map<ResourceLocation, List<RecipeNode>> coProductProducers;
+    private final Set<ResourceLocation> transitionOutputs;
 
     private RecipeProducerIndex(Map<ResourceLocation, List<RecipeNode>> byItem,
                                 Map<ResourceLocation, List<MaterialRef>> additionalOutputs,
                                 Map<ResourceLocation, List<RecipeNode>> coProductProducers,
                                 Map<ResourceLocation, List<InputRef>> dependents,
-                                List<RecipeNode> inputFree, boolean uncertainOutputs) {
+                                List<RecipeNode> inputFree, boolean uncertainOutputs,
+                                Set<ResourceLocation> transitionOutputs) {
         this.byItem = Map.copyOf(byItem);
         this.additionalOutputs = Map.copyOf(additionalOutputs);
         this.coProductProducers = Map.copyOf(coProductProducers);
         this.dependents = Map.copyOf(dependents);
         this.inputFree = List.copyOf(inputFree);
         this.uncertainOutputs = uncertainOutputs;
+        this.transitionOutputs = Set.copyOf(transitionOutputs);
         byItem.values().forEach(nodes::addAll);
     }
 
@@ -47,6 +50,7 @@ final class RecipeProducerIndex {
         Map<ResourceLocation, Set<MaterialRef>> variants = new HashMap<>();
         Map<ResourceLocation, List<RecipeNode>> coProducts = new HashMap<>();
         Map<ResourceLocation, List<InputRef>> dependents = new HashMap<>();
+        Set<ResourceLocation> transitionOutputs = new LinkedHashSet<>();
         List<RecipeNode> inputFree = new ArrayList<>();
         boolean uncertainOutputs = false;
         long edges = 0;
@@ -57,10 +61,18 @@ final class RecipeProducerIndex {
                 if (node.inputs().isEmpty()) inputFree.add(node);
                 if (node.outputNbtCopy() != null) uncertainOutputs = true;
                 for (int port = 0; port < node.inputs().size(); port++) {
+                    var input = node.inputs().get(port);
+                    if (input.transition() instanceof FrozenInputTransition.Replace replace
+                            && replace.replacement() != null) {
+                        transitionOutputs.add(replace.replacement().material().resourceId());
+                    }
                     Set<ResourceLocation> items = new LinkedHashSet<>();
-                    for (MaterialRef alternative : node.inputs().get(port).alternatives()) {
+                    for (MaterialRef alternative : input.alternatives()) {
                         budgetCheck.run();
                         if (alternative.runtimeNbt() || alternative.constrainedNbt()) uncertainOutputs = true;
+                        if (input.transition() instanceof FrozenInputTransition.Wear) {
+                            transitionOutputs.add(alternative.resourceId());
+                        }
                         if (items.add(alternative.itemId())) {
                             dependents.computeIfAbsent(alternative.itemId(), ignored -> new ArrayList<>())
                                     .add(new InputRef(node, port));
@@ -89,7 +101,8 @@ final class RecipeProducerIndex {
         coProducts.replaceAll((ignored, nodes) -> List.copyOf(nodes));
         dependents.replaceAll((ignored, refs) -> List.copyOf(refs));
         PlanningLookupCache.recordProducerIndexBuild(edges);
-        return new RecipeProducerIndex(byItem, additionalOutputs, coProducts, dependents, inputFree, uncertainOutputs);
+        return new RecipeProducerIndex(byItem, additionalOutputs, coProducts, dependents, inputFree,
+                uncertainOutputs, transitionOutputs);
     }
 
     List<RecipeNode> producers(ResourceLocation itemId) {
@@ -103,6 +116,8 @@ final class RecipeProducerIndex {
     List<InputRef> dependents(ResourceLocation itemId) { return dependents.getOrDefault(itemId, List.of()); }
     List<RecipeNode> inputFree() { return inputFree; }
     boolean uncertainOutputs() { return uncertainOutputs; }
+    boolean hasTransitionOutput(ResourceLocation id) { return transitionOutputs.contains(id); }
+    Set<ResourceLocation> transitionOutputs() { return transitionOutputs; }
     boolean contains(RecipeNode node) { return nodes.contains(node); }
 
     List<MaterialRef> outputs(ImmutableRecipeGraph graph, ResourceLocation recipeId) {

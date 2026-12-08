@@ -48,9 +48,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** 将成功搜索的材料事件转成执行图，不重新搜索配方或重选 NBT 变体。 */
 public final class PurePlanGraphAdapter {
@@ -94,20 +96,52 @@ public final class PurePlanGraphAdapter {
         if (!result.feasible() || result.materialFlow() == null) {
             throw new IllegalArgumentException("Pure plan has no successful material flow");
         }
+        Builder builder = initialStock(available, result.materialFlow().excludedInitialOutput());
+        for (PureRecipePlanner.FlowEvent event : result.materialFlow().events()) {
+            if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
+            else builder.produce((PureRecipePlanner.Production) event);
+        }
+        return builder;
+    }
+
+    /** 只重放已完成的生产和已分配的根。尚处于搜索栈中的消费者不形成缺口或扣料。 */
+    @Nullable
+    public static CraftPlanGraph toDraftInputGraph(
+            PureRecipePlanner.Result result, Map<StackKey, ? extends Number> available) {
+        if (result.status() != PureRecipePlanner.Status.SEARCH_LIMIT || result.draftFlow() == null) return null;
+        var draft = result.draftFlow();
+        Set<Integer> completed = new HashSet<>();
+        for (var event : draft.events()) {
+            PlanningThreadContext.throwIfCancelled();
+            if (event instanceof PureRecipePlanner.Production production) {
+                if (production.batches() > Integer.MAX_VALUE) return null;
+                completed.add(production.node());
+            }
+        }
+        var builder = initialStock(available, null);
+        for (var event : draft.events()) {
+            PlanningThreadContext.throwIfCancelled();
+            if (event instanceof PureRecipePlanner.MaterialUse use) {
+                if (use.consumer() < 0 || completed.contains(use.consumer())) builder.consume(use);
+            } else {
+                builder.produce((PureRecipePlanner.Production) event);
+            }
+        }
+        return builder.finishDraft(draft.roots());
+    }
+
+    private static Builder initialStock(Map<StackKey, ? extends Number> available,
+                                        @Nullable MaterialRef excludedOutput) {
         Builder builder = new Builder();
         available.forEach((key, count) -> {
             if (count != null && count.longValue() > 0L) {
                 MaterialRef material = ImmutableRecipeGraphProjector.material(key.toStack(), true);
                 MaterialKey identity = new MaterialKey(key.item(), key.tag());
-                if (material.equals(result.materialFlow().excludedInitialOutput())) return;
+                if (material.equals(excludedOutput)) return;
                 builder.publish(material, identity, new MaterialSource.InitialPool(identity),
                         count.longValue());
             }
         });
-        for (PureRecipePlanner.FlowEvent event : result.materialFlow().events()) {
-            if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
-            else builder.produce((PureRecipePlanner.Production) event);
-        }
         return builder;
     }
 
@@ -421,6 +455,20 @@ public final class PurePlanGraphAdapter {
                 }
                 roots.add(new RootDemand(executionIngredient(demand, supply), quantity, 0L,
                         supply.get(0).material().toStack(1), supply, demand.role(), demand.slotBinding()));
+            }
+            return graph(roots);
+        }
+
+        private CraftPlanGraph finishDraft(List<IngredientRef> demands) {
+            List<RootDemand> roots = new ArrayList<>();
+            for (int index = 0; index < demands.size(); index++) {
+                IngredientRef demand = demands.get(index);
+                var supply = rootSupply.getOrDefault(index, List.of());
+                var display = supply.isEmpty() ? stack(demand.alternatives().get(0))
+                        : supply.get(0).material().toStack(1);
+                roots.add(new RootDemand(supply.isEmpty() ? Ingredient.of(display)
+                        : executionIngredient(demand, supply), demand.count(), supply.isEmpty() ? demand.count() : 0,
+                        display, supply, demand.role(), demand.slotBinding()));
             }
             return graph(roots);
         }

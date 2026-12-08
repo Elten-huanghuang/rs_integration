@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.common.collect.ForwardingMap;
 import com.huanghuang.rsintegration.config.CraftingPlanningConfig;
@@ -128,7 +129,8 @@ public final class AsyncPurePlanningService {
                         maxSearchStates, maxMemoizedFailures, timeoutMs), serverExecutor,
                 current -> PlanningStateValidator.sameState(snapshot, current),
                 (current, result) -> commit.accept(new RoutedPlan(current, routing,
-                        result.inspection(), result.plan(), result.forcedRecipesProjected(), result.coverage())),
+                        result.inspection(), result.plan(), result.forcedRecipesProjected(), result.coverage(),
+                        result.boundedPreview())),
                 rollback);
     }
 
@@ -212,7 +214,15 @@ public final class AsyncPurePlanningService {
                     snapshot.forcedRecipes(), snapshot.preferences(), routing.catalystOutputs(), routing.catalystRecipes(),
                     SUPPLY_PROOF_WORK, Math.min(session.deadlineNanos(), start + SUPPLY_PROOF_NANOS));
         }
-        var result = new RoutedPlan(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage);
+        CraftPlanGraph boundedPreview = null;
+        if (!snapshot.extensionPlanning() && plan != null && plan.draftFlow() != null) {
+            try {
+                boundedPreview = PurePlanGraphAdapter.toDraftInputGraph(plan, snapshot.searchAvailability());
+            } catch (IllegalArgumentException | IllegalStateException invalidDraft) {
+                LOGGER.debug("[RSI-plan] Cannot project bounded search draft for {}", snapshot.recipeId(), invalidDraft);
+            }
+        }
+        var result = new RoutedPlan(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage, boundedPreview);
         return new MeasuredRoute(result, inspectionNanos + (System.nanoTime() - coverageStarted), searchNanos);
     }
 
@@ -525,7 +535,14 @@ public final class AsyncPurePlanningService {
                              PureDemandTreeInspector.Result inspection,
                              @Nullable PureRecipePlanner.Result plan,
                              boolean forcedRecipesProjected,
-                             PurePlanningCoverage.Probe coverage) {}
+                             PurePlanningCoverage.Probe coverage,
+                             @Nullable CraftPlanGraph boundedPreview) {
+        public RoutedPlan(PlanningSnapshot snapshot, RouteInputs routing, PureDemandTreeInspector.Result inspection,
+                          @Nullable PureRecipePlanner.Result plan, boolean forcedRecipesProjected,
+                          PurePlanningCoverage.Probe coverage) {
+            this(snapshot, routing, inspection, plan, forcedRecipesProjected, coverage, null);
+        }
+    }
 
     private record RoutedKey(PlanningKey planning, RouteInputs routing,
                               List<Map.Entry<ImmutableRecipeGraph.MaterialRef, Long>> availabilityOrder) {}

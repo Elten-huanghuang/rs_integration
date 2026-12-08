@@ -157,7 +157,7 @@ final class FrozenMaterialPlanning {
                 : PurePlanGraphAdapter.toInputGraph(accepted, available, secured);
         var result = missingRoots(replay, specs, quantities);
         var draft = plan.previewTrace() == null || searchable.size() != roots.size()
-                ? null : PlanGraphProjection.fromPureDraft(plan, usable, searchable);
+                ? null : PlanGraphProjection.fromPureDraft(plan, usable);
         budget.checkRevision(revision);
         return new Plan(result, plan.feasible() ? null : plan, draft == null ? PlanGraphProjection.from(result) : draft);
     }

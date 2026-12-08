@@ -99,6 +99,33 @@ class RoutedPlanningTest extends BootstrapTest {
     }
 
     @Test
+    void boundedSearchCarriesAReplayedDraftAcrossTheWorkerHandoff() {
+        var raw = new MaterialRef(ResourceLocation.parse("minecraft:raw_iron"), "");
+        var stick = new MaterialRef(ResourceLocation.parse("minecraft:stick"), "");
+        var paper = new MaterialRef(ResourceLocation.parse("minecraft:paper"), "");
+        var log = new MaterialRef(ResourceLocation.parse("minecraft:oak_log"), "");
+        var smelt = new RecipeNode(id("draft_smelt"), IRON, 1, List.of(new IngredientRef(List.of(raw), 1)));
+        var cut = new RecipeNode(id("draft_cut"), stick, 1,
+                List.of(new IngredientRef(List.of(log), 1), new IngredientRef(List.of(paper), 1)));
+        var target = new RecipeNode(TARGET, RESULT, 1,
+                List.of(new IngredientRef(List.of(IRON), 1), new IngredientRef(List.of(stick), 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(IRON, List.of(smelt), stick, List.of(cut), RESULT, List.of(target)));
+        var stock = Map.of(new StackKey(Items.RAW_IRON, null), 1L, new StackKey(Items.OAK_LOG, null), 1L,
+                new StackKey(Items.PAPER, null), 1L);
+        var snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, TARGET, stock, Map.of(), graph,
+                "network", "binding", false);
+        var routed = PlanningThreadContext.runInBackground(() -> AsyncPurePlanningService.computeRouted(
+                snapshot, routing(snapshot, Set.of(), 512), 1, 20, 5, 0, 5_000));
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, routed.plan().status());
+        assertNull(routed.plan().materialFlow());
+        assertNotNull(routed.boundedPreview());
+        assertEquals(List.of(smelt.recipeId()), routed.boundedPreview().nodes().stream()
+                .map(node -> node.recipeId()).toList());
+        assertEquals(1, routed.boundedPreview().rootDemands().stream()
+                .filter(root -> root.allocations().isEmpty()).count());
+    }
+
+    @Test
     void combinedJobMatchesSeparateInspectorAndPlanner() {
         PlanningSnapshot snapshot = snapshot(1, false, false);
         var routing = routing(snapshot, Set.of(), 512);

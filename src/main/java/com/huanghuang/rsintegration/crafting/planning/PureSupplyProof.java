@@ -10,8 +10,10 @@ import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +31,207 @@ public final class PureSupplyProof {
     private record Path(Port port, boolean reliesOnSelection, @Nullable Path parent) {}
     private record Source(@Nullable RecipeNode recipe, boolean reliesOnSelection, boolean uncertain) {
         private static final Source UNKNOWN = new Source(null, false, true);
+    }
+
+    /** 先检查整单是否有无法满足的端口，避免每次回溯都重新走到同一个缺口。 */
+    @Nullable
+    static IngredientRef findMissingRoot(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            List<IngredientRef> roots, int work, Runnable check) {
+        if (roots.isEmpty()) return null;
+        var proof = new RootProof(graph, stock, work, check);
+        try {
+            proof.indexStock();
+            for (IngredientRef root : roots) {
+                var missing = proof.shortage(root, 0);
+                if (missing != null) return missing;
+            }
+            return proof.findUnseeded(roots);
+        } catch (Limit ignored) {
+            // 超出局部探测额度时，保留原来的搜索与状态判定。
+        }
+        return null;
+    }
+
+    private static final class RootProof {
+        private static final int MAX_DEPTH = 64;
+        private final ImmutableRecipeGraph graph;
+        private final Runnable check;
+        private int remaining;
+        private final Map<ResourceLocation, List<MaterialRef>> inventory = new HashMap<>();
+        private final Map<MaterialRef, Long> stock;
+        private final Map<IngredientRef, IngredientRef> proven = new HashMap<>();
+        private final Set<IngredientRef> examined = new HashSet<>();
+        private final Set<RecipeNode> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final Set<RecipeNode> possible = Collections.newSetFromMap(new IdentityHashMap<>());
+        private RecipeProducerIndex producers;
+
+        private RootProof(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock, int work, Runnable check) {
+            this.graph = graph;
+            this.stock = stock;
+            this.check = check;
+            remaining = work;
+        }
+
+        private void indexStock() {
+            for (var entry : stock.entrySet()) {
+                tick();
+                if (entry.getValue() <= 0L) continue;
+                var material = entry.getKey();
+                inventory.computeIfAbsent(material.resourceId(), ignored -> new ArrayList<>()).add(material);
+            }
+        }
+
+        @Nullable
+        private IngredientRef findUnseeded(List<IngredientRef> roots) {
+            if (producers == null) return null;
+            // 按物品族放宽 NBT、数量和槽位；只有完整传播仍够不到的端口才能证明无种子。
+            var reachable = new HashSet<ResourceLocation>();
+            var pending = new ArrayDeque<ResourceLocation>();
+            for (var resource : inventory.keySet()) {
+                tick();
+                if (reachable.add(resource)) pending.addLast(resource);
+            }
+            for (var resource : producers.transitionOutputs()) {
+                tick();
+                if (reachable.add(resource)) pending.addLast(resource);
+            }
+            var unresolved = new ArrayList<IngredientRef>();
+            var rootFamilies = new HashMap<ResourceLocation, List<IngredientRef>>();
+            for (var root : roots) {
+                tick();
+                if (hasReachableFamily(root, reachable)) continue;
+                unresolved.add(root);
+                for (var material : root.alternatives()) {
+                    tick();
+                    rootFamilies.computeIfAbsent(material.resourceId(), ignored -> new ArrayList<>()).add(root);
+                }
+            }
+            if (unresolved.isEmpty()) return null;
+
+            for (var recipe : producers.inputFree()) unlock(recipe, reachable, pending);
+            var ports = new IdentityHashMap<RecipeNode, int[]>();
+            var reachedRoots = new HashSet<IngredientRef>();
+            while (!pending.isEmpty()) {
+                tick();
+                var resource = pending.removeFirst();
+                for (var root : rootFamilies.getOrDefault(resource, List.of())) {
+                    tick();
+                    reachedRoots.add(root);
+                }
+                if (reachedRoots.size() == unresolved.size()) return null;
+                for (var ref : producers.dependents(resource)) {
+                    tick();
+                    int[] state = ports.computeIfAbsent(ref.recipe(),
+                            recipe -> new int[recipe.inputs().size() + 1]);
+                    if (state[ref.port() + 1] == 0) {
+                        state[ref.port() + 1] = 1;
+                        if (++state[0] == state.length - 1) unlock(ref.recipe(), reachable, pending);
+                    }
+                }
+            }
+            for (var root : unresolved) {
+                if (!reachedRoots.contains(root)) return root;
+            }
+            return null;
+        }
+
+        private boolean hasReachableFamily(IngredientRef root, Set<ResourceLocation> reachable) {
+            for (var material : root.alternatives()) {
+                tick();
+                if (reachable.contains(material.resourceId())) return true;
+            }
+            return false;
+        }
+
+        private void unlock(RecipeNode recipe, Set<ResourceLocation> reachable, ArrayDeque<ResourceLocation> pending) {
+            tick();
+            for (var material : recipe.guaranteedOutputs().keySet()) {
+                tick();
+                if (reachable.add(material.resourceId())) pending.addLast(material.resourceId());
+            }
+        }
+
+        private void tick() {
+            check.run();
+            if (--remaining < 0) throw Limit.INSTANCE;
+        }
+
+        @Nullable
+        private IngredientRef shortage(IngredientRef demand, int depth) {
+            tick();
+            if (depth >= MAX_DEPTH) return null;
+            if (!examined.add(demand)) return proven.get(demand);
+            long left = demand.count();
+            var counted = new HashSet<MaterialRef>();
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                tick();
+                var wanted = demand.alternatives().get(i);
+                for (var variant : inventory.getOrDefault(wanted.resourceId(), List.of())) {
+                    tick();
+                    if (possibleSupply(variant, wanted, demand.modeAt(i)) && counted.add(variant)) {
+                        long count = stock.get(variant);
+                        if (count >= left) return null;
+                        left -= count;
+                    }
+                }
+            }
+
+            if (producers == null) producers = PlanningLookupCache.producerIndex(graph, this::tick);
+            IngredientRef common = null;
+            int blocked = 0;
+            for (int i = 0; i < demand.alternatives().size(); i++) {
+                tick();
+                var wanted = demand.alternatives().get(i);
+                var mode = demand.modeAt(i);
+                if (producers.hasTransitionOutput(wanted.resourceId())) return null;
+                // 允许所有图内配方和副产物参与供给上界；忽略配方锁、槽位及库存竞争。
+                for (var bucket : List.of(producers.producers(wanted.resourceId()),
+                        producers.coProductProducers(wanted.resourceId()))) {
+                    for (var recipe : bucket) {
+                        tick();
+                        boolean matches = false;
+                        boolean dynamic = recipe.dynamicIdentityTargetable() || recipe.outputNbtCopy() != null
+                                || recipe.output().runtimeNbt() || recipe.output().constrainedNbt()
+                                || "smithing".equals(recipe.modTypeId());
+                        for (var output : recipe.guaranteedOutputs().keySet()) {
+                            tick();
+                            if (output.kind() == wanted.kind() && output.resourceId().equals(wanted.resourceId())
+                                    && (dynamic || possibleSupply(output, wanted, mode))) {
+                                matches = true;
+                                break;
+                            }
+                        }
+                        if (!matches) continue;
+                        if (dynamic) return null;
+                        if (possible.contains(recipe) || !visiting.add(recipe)) return null;
+                        IngredientRef witness = null;
+                        try {
+                            for (var input : recipe.inputs()) {
+                                witness = shortage(input, depth + 1);
+                                if (witness != null) break;
+                            }
+                        } finally {
+                            visiting.remove(recipe);
+                        }
+                        if (witness == null) {
+                            possible.add(recipe);
+                            return null;
+                        }
+                        if (blocked++ == 0) common = witness;
+                        else if (!witness.equals(common)) common = demand;
+                    }
+                }
+            }
+            // 没有统一的下游缺口时，仅报告必经端口本身。
+            IngredientRef missing = common == null || demand.alternatives().size() != 1 ? demand : common;
+            proven.put(demand, missing);
+            return missing;
+        }
+
+        private static boolean possibleSupply(MaterialRef supply, MaterialRef wanted, NbtMatchMode mode) {
+            return supply.kind() == wanted.kind() && (wanted.runtimeNbt() || wanted.constrainedNbt()
+                    || possible(supply, wanted, mode));
+        }
     }
 
     static PurePlanningCoverage.Probe check(PurePlanningCoverage.Probe coverage, ImmutableRecipeGraph graph,

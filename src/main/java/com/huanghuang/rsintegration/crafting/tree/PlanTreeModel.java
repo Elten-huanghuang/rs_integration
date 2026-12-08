@@ -251,6 +251,27 @@ public final class PlanTreeModel {
             pending.hints = List.of(Component.translatable("rsi.plan.workspace.pending_root"));
             root.children.add(pending);
         }
+        if (plan.outcome().incomplete()) {
+            // 子配方可能已完成、但尚未结算其父配方；以独立分支展示，不算作目标供料。
+            Set<Integer> intermediate = new HashSet<>();
+            for (var edge : graph.edges()) {
+                if (!edge.source().initial()) intermediate.add(edge.source().producerNodeId());
+            }
+            for (var producer : graph.nodes()) {
+                if (expandedProducers.contains(producer.nodeId()) || intermediate.contains(producer.nodeId())
+                        || producer.outputs().isEmpty()) continue;
+                var output = producer.outputs().get(0);
+                var source = new PlanGraphView.SourceView(false, producer.nodeId(), output.portIndex());
+                PlanTreeNode branch = buildGraphReference(source, output.display(), output.quantity(),
+                        DemandRole.CONSUMED, 1, index, path, expandedProducers, plan, budget);
+                if (branch == null) {
+                    root.viewTruncated = true;
+                    break;
+                }
+                branch.hints = List.of(Component.translatable("rsi.plan.workspace.unassigned_draft_branch"));
+                root.children.add(branch);
+            }
+        }
         mergeEquivalentProducedChildren(root, index);
         collapseRepeatedStages(root, index);
         rebaseDepths(root, 0);

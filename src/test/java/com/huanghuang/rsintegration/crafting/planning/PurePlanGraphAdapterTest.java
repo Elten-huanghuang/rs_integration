@@ -27,6 +27,8 @@ import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
 import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
@@ -125,6 +127,65 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
         assertEquals(gaps, PlanMaterialBill.draftGaps(draft));
         assertFalse(draft.canConfirmExecution());
         assertTrue(MissingMaterialBookmarkList.textEntries(draft).isEmpty());
+    }
+
+    @Test
+    void searchLimitKeepsVerifiedBranchesVisibleWithoutInventingMissingMaterials() {
+        var raw = new ItemStack(Items.RAW_IRON);
+        var log = new ItemStack(Items.OAK_LOG);
+        var ready = new ItemStack(Items.IRON_INGOT);
+        var unfinished = new ItemStack(Items.STICK);
+        var target = new ItemStack(Items.DIAMOND);
+        var smelt = recipe("draft_smelt", ready, 1, demand(Items.RAW_IRON, 1));
+        var cut = recipe("draft_cut", unfinished, 1, demand(Items.OAK_LOG, 1), demand(Items.PAPER, 1));
+        var availability = Map.of(StackKey.of(raw, true), 1L, StackKey.of(log, true), 1L,
+                StackKey.of(new ItemStack(Items.PAPER), true), 1L);
+        var roots = List.of(demand(Items.IRON_INGOT, 1), demand(Items.STICK, 1));
+        var result = PureRecipePlanner.resolve(graph(smelt, cut),
+                ImmutableRecipeGraphProjector.projectAvailability(availability), roots, 20, 5, 0);
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status());
+        assertNull(result.materialFlow());
+        var draft = PurePlanGraphAdapter.toDraftInputGraph(result, availability);
+        assertNotNull(draft);
+        var view = PlanGraphProjection.fromBoundedSearch(draft);
+        assertEquals(1, view.nodes().size());
+        assertEquals(smelt.recipeId(), view.nodes().get(0).recipeId());
+        assertTrue(view.roots().get(1).pending());
+        var response = PlanResponse.incomplete(id("terminal"), target, 1, null, null, null, null,
+                null, view, availability, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 42)).plan();
+        assertEquals(PlanOutcome.BUDGET_EXHAUSTED, decoded.outcome());
+        assertFalse(decoded.canConfirmExecution());
+        assertTrue(PlanMaterialBill.draftGaps(decoded).isEmpty());
+        assertEquals(Map.of(IngredientKey.of(unfinished), 1L), PlanMaterialBill.pendingRoots(decoded));
+        assertEquals(Set.of(IngredientKey.of(raw)), decoded.materials().keySet());
+        var tree = PlanTreeModel.from(decoded);
+        assertNotNull(tree.findByKey(IngredientKey.of(raw)));
+        assertTrue(tree.findByKey(IngredientKey.of(unfinished)).pendingRoot);
+    }
+
+    @Test
+    void completedIntermediateStillRendersWhenNoRootHasBeenAllocated() {
+        var raw = new ItemStack(Items.RAW_IRON);
+        var ready = new ItemStack(Items.IRON_INGOT);
+        var target = new ItemStack(Items.DIAMOND);
+        var smelt = recipe("draft_intermediate", ready, 1, demand(Items.RAW_IRON, 1));
+        var availability = Map.of(StackKey.of(raw, true), 1L);
+        var flow = new MaterialFlow(List.of(demand(Items.STICK, 1), demand(Items.PAPER, 1)),
+                List.of(new MaterialUse(0, 0, demand(Items.RAW_IRON, 1), Map.of(material(raw), 1L)),
+                        new Production(0, smelt, 1, material(ready), null)));
+        var result = new PureRecipePlanner.Result(PureRecipePlanner.Feasibility.UNKNOWN, List.of(), List.of(),
+                Map.of(), List.of(), PureRecipePlanner.Status.SEARCH_LIMIT, 6, 0, 0,
+                PureRecipePlanner.FailureReason.NONE, null, null, null, flow);
+        var view = PlanGraphProjection.fromBoundedSearch(PurePlanGraphAdapter.toDraftInputGraph(result, availability));
+        assertTrue(view.roots().stream().allMatch(root -> root.pending()));
+        var response = PlanResponse.incomplete(id("terminal"), target, 1, null, null, null, null,
+                null, view, availability, IntegrationDiagnostic.error(IntegrationDiagnosticCode.COMPLEXITY_LIMIT));
+        var tree = PlanTreeModel.from(response);
+        assertNotNull(tree.findByKey(IngredientKey.of(ready)));
+        assertNotNull(tree.findByKey(IngredientKey.of(raw)));
+        assertTrue(PlanMaterialBill.draftGaps(response).isEmpty());
+        assertFalse(response.canConfirmExecution());
     }
 
     @Test

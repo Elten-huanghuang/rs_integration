@@ -18,7 +18,6 @@ import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.RootView;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.SourceView;
 import com.huanghuang.rsintegration.crafting.plan.PlanGraphView.UnresolvedView;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
@@ -48,6 +47,15 @@ public final class PlanGraphProjection {
             roots.add(pendingRoot(spec.ingredient(), spec.count(), spec.role()));
         }
         return new PlanGraphView(CraftPlanGraph.CURRENT_VERSION, List.of(), List.of(), roots, List.of(), List.of());
+    }
+
+    /** 搜索预算用完时，只展示能够重放的分配，剩余根为待规划。 */
+    public static PlanGraphView fromBoundedSearch(CraftPlanGraph draft) {
+        var view = from(draft);
+        var roots = view.roots().stream().map(root -> root.allocations().isEmpty()
+                ? new RootView(root.display(), root.quantity(), 0L, List.of(), root.roleOrdinal()) : root).toList();
+        return new PlanGraphView(view.version(), view.nodes(), view.edges(), roots,
+                view.unresolved(), view.topologicalOrder(), view.magicCosts());
     }
 
     /**
@@ -132,10 +140,21 @@ public final class PlanGraphProjection {
 
     /** 失败轨迹只生成展示协议，不能传给执行或账本。 */
     @Nullable
-    static PlanGraphView fromPureDraft(PureRecipePlanner.Result plan, ImmutableRecipeGraph graph,
-                                       List<IngredientRef> requested) {
+    static PlanGraphView fromPureDraft(PureRecipePlanner.Result plan, ImmutableRecipeGraph graph) {
         var trace = plan.previewTrace();
-        if (trace.roots() == null || trace.inputs().size() != plan.steps().size()) return null;
+        if (plan.feasible() || trace == null || trace.roots() == null || trace.rootSpecs().isEmpty()
+                || trace.inputs().size() != plan.steps().size()) return null;
+        try {
+            return projectPureDraft(plan, graph, trace);
+        } catch (IllegalArgumentException mismatch) {
+            // 失效的展示物品或图约束不影响原缺料判定，保留平面卡片。
+            return null;
+        }
+    }
+
+    @Nullable
+    private static PlanGraphView projectPureDraft(PureRecipePlanner.Result plan, ImmutableRecipeGraph graph,
+                                                  PureRecipePlanner.PreviewTrace trace) {
         var nodes = new ArrayList<NodeView>();
         var edges = new ArrayList<EdgeView>();
         var unresolved = new ArrayList<UnresolvedView>();
@@ -145,7 +164,9 @@ public final class PlanGraphProjection {
             var node = graph.recipesById().get(step.recipeId());
             if (node == null || step.batches() > Integer.MAX_VALUE) return null;
             var material = step.demandedOutput() == null ? node.output() : step.demandedOutput();
+            if (node.hasInputTransitions() || node.hasSlotBindings()) return null;
             var output = PurePlanGraphAdapter.displayStack(material);
+            if (material.isItem()) output.setCount(SaturatingLongMath.clampToInt(node.outputCount()));
             var inputs = new ArrayList<InputView>();
             for (var input : trace.inputs().get(i)) {
                 var item = PurePlanGraphAdapter.displayStack(input.material());
@@ -163,6 +184,7 @@ public final class PlanGraphProjection {
             var outputPorts = new HashMap<MaterialRef, Integer>();
             outputs.add(new OutputView(0, output, count, OutputKind.PRIMARY.ordinal()));
             outputPorts.put(material, 0);
+            outputPorts.put(node.output(), 0);
             for (var side : node.guaranteedOutputs().entrySet()) {
                 if (side.getKey().equals(node.output()) || outputPorts.containsKey(side.getKey())) continue;
                 int index = outputs.size();
@@ -176,14 +198,15 @@ public final class PlanGraphProjection {
         }
         var roots = new ArrayList<RootView>();
         int cursor = 0;
-        for (var root : PurePlanGraphAdapter.normalizedRoots(requested)) {
+        for (var root : trace.rootSpecs()) {
             long remaining = root.count();
             long missing = 0;
             var allocations = new ArrayList<RootEdgeView>();
             var display = PurePlanGraphAdapter.displayStack(root.alternatives().get(0));
-            while (remaining > 0 && cursor < trace.roots().size()) {
+            while (remaining > 0) {
+                if (cursor == trace.roots().size()) return null;
                 var part = trace.roots().get(cursor++);
-                if (part.quantity() > remaining) return null;
+                if (part.quantity() > remaining || part.role() != root.role()) return null;
                 remaining -= part.quantity();
                 if (part.shortage()) missing += part.quantity();
                 else {
@@ -193,7 +216,7 @@ public final class PlanGraphProjection {
                             PurePlanGraphAdapter.displayStack(part.material()), part.quantity()));
                 }
             }
-            roots.add(new RootView(display, root.count(), missing + remaining, allocations, root.role().ordinal()));
+            roots.add(new RootView(display, root.count(), missing, allocations, root.role().ordinal()));
         }
         if (cursor != trace.roots().size()) return null;
         return new PlanGraphView(CraftPlanGraph.CURRENT_VERSION, nodes, edges, roots, unresolved,

@@ -3,23 +3,79 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MissingPlanPreviewStepsTest extends BootstrapTest {
+    @Test
+    void missingPreviewSurvivesTheWireAndBuildsANonExecutableDependencyTree() {
+        var gold = new MaterialRef(ResourceLocation.parse("minecraft:gold_ingot"), "");
+        var compass = new MaterialRef(ResourceLocation.parse("minecraft:compass"), "");
+        var redstone = new MaterialRef(ResourceLocation.parse("minecraft:redstone"), "");
+        var coal = new MaterialRef(ResourceLocation.parse("minecraft:coal"), "");
+        var assemble = new RecipeNode(id("preview_assemble"), compass, 2,
+                List.of(new IngredientRef(List.of(gold), 1), new IngredientRef(List.of(coal), 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(compass, List.of(assemble)));
+        var result = PureRecipePlanner.resolve(graph, Map.of(redstone, 1L, coal, 1L),
+                List.of(new IngredientRef(List.of(compass), 1), new IngredientRef(List.of(redstone), 1)), 64);
+
+        var draft = PlanGraphProjection.fromPureDraft(result, graph);
+        assertNotNull(draft);
+        assertEquals(1, draft.nodes().size());
+        assertEquals(2, draft.nodes().get(0).primaryOutput().getCount());
+        assertEquals(1, draft.unresolved().size());
+        assertEquals(1, draft.roots().get(0).allocations().size());
+        assertEquals(1, draft.edges().size());
+        assertThrows(IllegalArgumentException.class, () -> PurePlanGraphAdapter.toOutputGraph(result, Map.of()));
+
+        var target = new ItemStack(Items.DIAMOND);
+        var terminal = new PlanStep(id("preview_target"), target, 1, List.of());
+        var response = new PlanResponse(false, "", target, List.of(terminal), Map.of(), List.of("gold_ingot"),
+                terminal.recipeId().toString(), null, null, 0, 0, 0, List.of(), 1, null, null, null,
+                0L, false, false, false, null, Set.of(), Map.of(), null, draft, false, List.of(), Map.of(),
+                null, List.of(), PlanOutcome.MISSING_INPUTS, List.of());
+        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(response, 1)).plan();
+        assertFalse(decoded.success());
+        assertFalse(decoded.canConfirmExecution());
+        assertEquals(PlanOutcome.MISSING_INPUTS, decoded.outcome());
+        assertEquals(1, decoded.standaloneSteps().size());
+        assertEquals(2, decoded.steps().size());
+        var tree = PlanTreeModel.from(decoded);
+        var producer = tree.findByKey(IngredientKey.of(new ItemStack(Items.COMPASS)));
+        var shortage = tree.findByKey(IngredientKey.of(new ItemStack(Items.GOLD_INGOT)));
+        assertNotNull(producer);
+        assertNotNull(shortage);
+        assertTrue(producer.children.contains(shortage));
+        assertEquals(1L, shortage.unresolved);
+    }
+
     @Test
     void keepsThePlannedUnbreakableStateForThePhysicalSmithingDelegate() {
         MaterialRef output = new MaterialRef(new ResourceLocation("minecraft:stone_sword"), "");

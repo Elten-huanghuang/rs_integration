@@ -15,20 +15,27 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityDispatcher;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.common.capabilities.ICapabilitySerializable;
 import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.ForgeRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,9 +55,12 @@ import static org.mockito.Mockito.*;
 
 /** 使用生产编解码器完整往返预览与确认，覆盖普通 NBT 和服务端能力数据。 */
 class ConfirmedPreviewTransportTest extends BootstrapTest {
+    private static Item defaultChargeCharm;
+
     @BeforeAll
     static void initialize() {
         GenericCraftPacketTest.loadServerConfig();
+        defaultChargeCharm = registerDefaultChargeCharm();
     }
 
     static Stream<Arguments> targetVariants() throws Exception {
@@ -102,6 +112,58 @@ class ConfirmedPreviewTransportTest extends BootstrapTest {
                     displayed.getOrCreateTag().putString("type", "inFire"));
             assertTrue(fixture.confirm(confirmation).rejected());
             assertNotNull(fixture.cache.peekForRequest(fixture.key, 10));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void inspectingAnUntaggedCharmCanInitializeItsDefaultChargeWithoutInvalidatingConfirmation(boolean clicked) {
+        ItemStack target = new ItemStack(defaultChargeCharm);
+        assertNull(target.getTag());
+        ResourceLocation recipe = ResourceLocation.parse("ars_additions:apparatus/undying_charm");
+        try (Fixture fixture = new Fixture(target, clicked, recipe)) {
+            var uninspected = fixture.roundTrip();
+            assertNull(uninspected.targetOutput().getTag());
+
+            var changed = fixture.roundTrip(displayed ->
+                    displayed.getOrCreateTag().putInt("charges", 2));
+            assertTrue(fixture.confirm(changed).rejected());
+            assertNotNull(fixture.cache.peekForRequest(fixture.key, 10));
+
+            var inspected = fixture.roundTrip(displayed -> {
+                assertNull(displayed.getTag());
+                // 和 Curios 的提示事件一样，查询能力会触发 Forge 的延迟初始化。
+                displayed.getCapability(ForgeCapabilities.ITEM_HANDLER);
+                assertEquals(1, displayed.getTag().getInt("charges"));
+            });
+            assertEquals(1, inspected.targetOutput().getTag().getInt("charges"));
+            fixture.assertAccepted(inspected);
+            assertSame(target, CraftConfirmationTarget.executionTarget(fixture.plan));
+            assertNull(target.getTag(), "确认不能改写服务端缓存的目标");
+        }
+    }
+
+    private static Item registerDefaultChargeCharm() {
+        var forgeItems = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
+        var items = (MappedRegistry<Item>) BuiltInRegistries.ITEM;
+        boolean locked = forgeItems.isLocked();
+        forgeItems.unfreeze();
+        items.unfreeze();
+        try {
+            Item item = new Item(new Item.Properties().stacksTo(1)) {
+                @Override
+                public ICapabilityProvider initCapabilities(ItemStack stack, CompoundTag nbt) {
+                    // 还原不死护符在首次初始化能力时补默认充能的行为。
+                    CompoundTag tag = stack.getOrCreateTag();
+                    if (!tag.contains("charges")) tag.putInt("charges", 1);
+                    return null;
+                }
+            };
+            forgeItems.register(ResourceLocation.parse("ars_additions:undying_charm"), item);
+            return item;
+        } finally {
+            items.freeze();
+            if (locked) forgeItems.freeze();
         }
     }
 

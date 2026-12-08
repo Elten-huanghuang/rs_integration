@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.mods.malum.MalumRSModule;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
@@ -207,17 +208,26 @@ public final class PackPlanningReplay {
         boolean all = scenario.equals("all");
         Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
         Map<String, Set<String>> unprojectedOutputs = new HashMap<>();
+        List<RecipeNode> voidFavorRecipes = new ArrayList<>();
+        Set<String> unprojectedVoidFavorOutputs = new HashSet<>();
         int skipped = 0;
         for (var entry : raw.entrySet()) {
+            String type = text(entry.getValue().get("type"));
+            boolean voidFavor = VOID_FAVOR.equals(type);
             RecipeNode node = project(entry.getKey(), entry.getValue());
             if (node == null) {
                 skipped++;
                 String output = entry.getKey().equals("avaritia:eternal_singularity")
                         ? entry.getKey() : item(output(entry.getValue()));
-                if (output.matches(ITEM_ID)) unprojectedOutputs.computeIfAbsent(output, ignored -> new HashSet<>())
-                        .add(text(entry.getValue().get("type")));
+                if (output.matches(ITEM_ID)) {
+                    if (voidFavor) unprojectedVoidFavorOutputs.add(output);
+                    else unprojectedOutputs.computeIfAbsent(output, ignored -> new HashSet<>()).add(type);
+                }
+            } else if (voidFavor) {
+                voidFavorRecipes.add(node);
+            } else {
+                recipes.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
             }
-            else recipes.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
         }
         boolean cauldronBrewing = savedCauldronBrewing(root);
         if (cauldronBrewing) addStrengthBrews(recipes);
@@ -238,16 +248,35 @@ public final class PackPlanningReplay {
         if (forced.values().stream().anyMatch(id -> !graph.recipesById().containsKey(id))) {
             throw new IllegalStateException("指定的整合包路线未完整投影：" + forced);
         }
-        var incomplete = unprojectedOutputs.keySet().stream().map(ResourceLocation::parse)
-                .collect(Collectors.toSet());
-        var forcedGraph = ForcedRecipeGraphProjector.apply(graph, forced);
-        var coverage = PurePlanningCoverage.unprojectedDependency(
-                forcedGraph == null ? graph : forcedGraph, targetId, incomplete, forced,
-                PlanningPreferences.empty(), Long.MAX_VALUE);
-        var uncovered = coverage.uncovered() == null ? "-" : coverage.uncovered().itemId().toString();
-        System.out.printf("offline_projection coverage=%s uncovered=%s omittedTypes=%s%n",
-                coverage.status(), uncovered, unprojectedOutputs.getOrDefault(uncovered, Set.of()));
-        if (all) solveCase("saved_disks", graph, target, stock, forced, unprojectedOutputs);
+        // 磁盘库存不能证明哪块共鸣磁盘对发起请求的玩家生效，因此用同一库存对照两种权限。
+        Map<MaterialRef, List<RecipeNode>> abilityRecipes = new LinkedHashMap<>(recipes);
+        for (RecipeNode node : voidFavorRecipes) {
+            var candidates = new ArrayList<>(abilityRecipes.getOrDefault(node.output(), List.of()));
+            candidates.add(node);
+            abilityRecipes.put(node.output(), candidates);
+        }
+        var abilityGraph = ImmutableRecipeGraphProjector.restrictToDependencies(
+                new ImmutableRecipeGraph(abilityRecipes), targetId);
+        Map<String, Set<String>> abilityUnprojectedOutputs = new HashMap<>(unprojectedOutputs);
+        for (String output : unprojectedVoidFavorOutputs) {
+            var types = new HashSet<>(unprojectedOutputs.getOrDefault(output, Set.of()));
+            types.add(VOID_FAVOR);
+            abilityUnprojectedOutputs.put(output, types);
+        }
+        long virtualRecipes = abilityGraph.recipesById().values().stream()
+                .filter(node -> VOID_FAVOR.equals(node.recipeTypeId().toString())).count();
+        System.out.println("hypothetical_void_favor_recipes=" + virtualRecipes);
+        var abilityForcedGraph = ForcedRecipeGraphProjector.apply(abilityGraph, forced);
+        if (!scenario.equals("fixed_restock")) {
+            logCoverage("saved_disks", false, ForcedRecipeGraphProjector.apply(graph, forced),
+                    targetId, forced, unprojectedOutputs);
+            solveCase("saved_disks", graph, target, stock, forced, unprojectedOutputs);
+            logCoverage("saved_disks_void_favor_enabled", true, abilityForcedGraph,
+                    targetId, forced, abilityUnprojectedOutputs);
+            logVoidSupply("saved_disks_void_favor_enabled", abilityForcedGraph, stock);
+            solveCase("saved_disks_void_favor_enabled", abilityGraph, target, stock, forced, abilityUnprojectedOutputs);
+            if (!all) return;
+        }
         Map<MaterialRef, Long> frontier = new HashMap<>();
         graph.recipesById().values().forEach(node -> node.inputs().forEach(input ->
                 input.alternatives().forEach(item -> {
@@ -281,35 +310,16 @@ public final class PackPlanningReplay {
         System.out.println("assumed_direct_drops=" + directDrops);
         System.out.println("gathered_resource_keys=" + (gathered.size() - frontier.size()));
         if (all) solveCase("synthetic_gathered", graph, target, gathered, forced, unprojectedOutputs);
-        Map<MaterialRef, List<RecipeNode>> abilityRecipes = new LinkedHashMap<>(recipes);
-        for (var entry : raw.entrySet()) {
-            if (!VOID_FAVOR.equals(text(entry.getValue().get("type")))) continue;
-            RecipeNode node = project(entry.getKey(), entry.getValue(), true);
-            if (node != null) {
-                var candidates = new ArrayList<>(abilityRecipes.getOrDefault(node.output(), List.of()));
-                candidates.add(node);
-                abilityRecipes.put(node.output(), candidates);
-            }
-        }
-        var abilityGraph = ImmutableRecipeGraphProjector.restrictToDependencies(
-                new ImmutableRecipeGraph(abilityRecipes), targetId);
-        if (scenario.equals("saved_disks")) {
-            solveCase("saved_disks", graph, target, stock, forced, unprojectedOutputs);
-            return;
-        }
         if (all) inspectMissingMaterialRoutes(graph, abilityGraph, target, stock, forced);
         if (cauldronBrewing && all) verifyFireShardSupply(abilityGraph);
         // 使用同一组物资，只将现在可以规划的虚空交易产物从假设供料中移除。
         Map<MaterialRef, Long> abilityStock = new HashMap<>(gathered);
-        int virtualRecipes = 0;
         for (RecipeNode node : abilityGraph.recipesById().values()) {
             if (VOID_FAVOR.equals(node.recipeTypeId().toString())) {
                 abilityStock.remove(node.output());
-                virtualRecipes++;
             }
         }
-        System.out.println("hypothetical_void_favor_recipes=" + virtualRecipes);
-        if (all) solveCase("synthetic_gathered_with_void_favor", abilityGraph, target, abilityStock, forced, unprojectedOutputs);
+        if (all) solveCase("synthetic_gathered_with_void_favor", abilityGraph, target, abilityStock, forced, abilityUnprojectedOutputs);
         // Malum 的末影人和烈焰人灵魂数据允许这三种灵魂直接采集。
         Map<MaterialRef, Long> spiritStock = new HashMap<>(abilityStock);
         List<String> spiritDrops = List.of("malum:eldritch_spirit", "malum:arcane_spirit", "malum:infernal_spirit");
@@ -317,7 +327,7 @@ public final class PackPlanningReplay {
             spiritStock.putIfAbsent(material(id), 1_000_000_000_000L);
         }
         System.out.println("assumed_spirit_drops=" + spiritDrops);
-        if (all) solveCase("synthetic_gathered_with_spirits", abilityGraph, target, spiritStock, forced, unprojectedOutputs);
+        if (all) solveCase("synthetic_gathered_with_spirits", abilityGraph, target, spiritStock, forced, abilityUnprojectedOutputs);
         Map<MaterialRef, Long> expandedGathered = new HashMap<>(spiritStock);
         // 成熟马铃薯、凋灵骷髅和下界矿脉都有外部获取来源，即使整合包同时注册了生产路线。
         List<String> additionalDrops = List.of(
@@ -326,7 +336,7 @@ public final class PackPlanningReplay {
             expandedGathered.putIfAbsent(material(id), 1_000_000_000_000L);
         }
         System.out.println("assumed_additional_drops=" + additionalDrops);
-        if (all) solveCase("synthetic_expanded_gathered", abilityGraph, target, expandedGathered, forced, unprojectedOutputs);
+        if (all) solveCase("synthetic_expanded_gathered", abilityGraph, target, expandedGathered, forced, abilityUnprojectedOutputs);
         Map<MaterialRef, Long> farmStock = new HashMap<>(expandedGathered);
         // 农夫乐事作物的方块掉落表、原版采集和酿造材料；余烬精华来自火焰首领或要塞守卫。
         // 灵魂取自 Malum 的鸡、牛和蜘蛛数据，假设已使用能收魂的装备。
@@ -337,8 +347,8 @@ public final class PackPlanningReplay {
         harvest.forEach(id -> farmStock.putIfAbsent(material(id), 1_000_000_000_000L));
         System.out.println("assumed_harvest_and_spirits=" + harvest);
         if (all) {
-            solveCase("synthetic_farm_and_spirits", abilityGraph, target, farmStock, forced, unprojectedOutputs);
-            verifySupplyChanges(abilityGraph, target, farmStock, forced, unprojectedOutputs);
+            solveCase("synthetic_farm_and_spirits", abilityGraph, target, farmStock, forced, abilityUnprojectedOutputs);
+            verifySupplyChanges(abilityGraph, target, farmStock, forced, abilityUnprojectedOutputs);
         }
         if (scenario.equals("fixed_restock")) {
             var fixed = new HashMap<>(farmStock);
@@ -357,15 +367,14 @@ public final class PackPlanningReplay {
                     Map.entry("wizards_reborn:natural_calx_block", 1), Map.entry("youkaishomecoming:pod_crate", 1),
                     Map.entry("youkaishomecoming:redbean_bag", 1), Map.entry("youkaishomecoming:tea_leaf_bag", 1)
             ).forEach((id, quantity) -> fixed.merge(material(id), quantity.longValue(), Math::addExact));
-            logVoidSupply("fixed_restock", forcedGraph, fixed);
-            solveCase("fixed_restock", abilityGraph, target, fixed, forced, unprojectedOutputs);
+            logCoverage("fixed_restock", true, abilityForcedGraph, targetId, forced, abilityUnprojectedOutputs);
+            logVoidSupply("fixed_restock", abilityForcedGraph, fixed);
+            solveCase("fixed_restock", abilityGraph, target, fixed, forced, abilityUnprojectedOutputs);
             return;
         }
-        // 同一份磁盘库存对照虚空交易权限，并补入有限的掉落物重放。
-        solveCase("saved_disks_void_favor_enabled", abilityGraph, target, stock, forced, unprojectedOutputs);
         Map<MaterialRef, Long> restocked = new HashMap<>(stock);
         restocked.merge(material("alexscaves:pewen_branch"), 18L, Long::sum);
-        solveCase("saved_disks_pewen_restock", abilityGraph, target, restocked, forced, unprojectedOutputs);
+        solveCase("saved_disks_pewen_restock", abilityGraph, target, restocked, forced, abilityUnprojectedOutputs);
         solveBranches("isolated_frontier", graph, target, frontier, forced);
         solveBranches("isolated_gathered_with_void_favor", abilityGraph, target, abilityStock, forced);
         solveBranches("isolated_gathered_with_spirits", abilityGraph, target, spiritStock, forced);
@@ -464,6 +473,19 @@ public final class PackPlanningReplay {
         return branch;
     }
 
+    private static void logCoverage(String label, boolean voidFavor, ImmutableRecipeGraph graph,
+                                    ResourceLocation targetId, Map<ResourceLocation, ResourceLocation> forced,
+                                    Map<String, Set<String>> unprojectedOutputs) {
+        var incomplete = unprojectedOutputs.keySet().stream().map(ResourceLocation::parse)
+                .collect(Collectors.toSet());
+        var coverage = PurePlanningCoverage.unprojectedDependency(
+                graph, targetId, incomplete, forced, PlanningPreferences.empty(), Long.MAX_VALUE);
+        var uncovered = coverage.uncovered() == null ? "-" : coverage.uncovered().itemId().toString();
+        System.out.printf("offline_projection scenario=%s void_favor=%s coverage=%s uncovered=%s omittedTypes=%s%n",
+                label, voidFavor ? "assumed_enabled" : "assumed_disabled", coverage.status(),
+                uncovered, unprojectedOutputs.getOrDefault(uncovered, Set.of()));
+    }
+
     private static void logVoidSupply(String label, ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock) {
         for (var id : List.of("thaumcraft:void_metal_ingot", "thaumcraft:void_seed")) {
             var wanted = material(id);
@@ -496,16 +518,19 @@ public final class PackPlanningReplay {
         }).toList();
         long operations = result.steps().stream().mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
         long uniqueRecipes = result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).distinct().count();
-        System.out.printf("%s status=%s steps=%d uniqueRecipes=%d operations=%d missing=%d states=%d backtracks=%d ms=%d examples=%s%n",
-                label, result.status(), result.steps().size(), uniqueRecipes, operations, result.missing().size(),
+        var draft = result.draftFlow();
+        long draftSteps = draft == null ? 0 : draft.events().stream()
+                .filter(event -> event instanceof PureRecipePlanner.Production).count();
+        long draftRoots = draft == null ? 0 : draft.events().stream()
+                .filter(event -> event instanceof PureRecipePlanner.MaterialUse use && use.consumer() < 0)
+                .map(event -> ((PureRecipePlanner.MaterialUse) event).port()).distinct().count();
+        System.out.printf("%s status=%s steps=%d draftSteps=%d draftRoots=%d uniqueRecipes=%d operations=%d missing=%d states=%d backtracks=%d ms=%d examples=%s%n",
+                label, result.status(), result.steps().size(), draftSteps, draftRoots, uniqueRecipes,
+                operations, result.missing().size(),
                 result.expandedStates(), result.backtracks(), (System.nanoTime() - start) / 1_000_000L, missing);
     }
 
     private RecipeNode project(String id, JsonObject recipe) {
-        return project(id, recipe, false);
-    }
-
-    private RecipeNode project(String id, JsonObject recipe, boolean assumeVoidFavor) {
         String type = text(recipe.get("type"));
         String output = item(output(recipe));
         if (!output.matches(ITEM_ID) || !id.matches(ITEM_ID) || !type.matches(ITEM_ID)
@@ -517,8 +542,12 @@ public final class PackPlanningReplay {
                 && recipe.get("durabilityCost") instanceof JsonPrimitive cost
                 && cost.isNumber() && cost.getAsDouble() == 0;
         if (SPIRIT_FOCUSING.equals(type) && !reusableFocusing) return null;
+        boolean voidFavor = VOID_FAVOR.equals(type);
         List<JsonElement> slots = new ArrayList<>();
-        if (recipe.get("pattern") instanceof JsonArray pattern && recipe.get("key") instanceof JsonObject keys) {
+        if (voidFavor) {
+            if (!recipe.has("input")) return null;
+            slots.add(recipe.get("input"));
+        } else if (recipe.get("pattern") instanceof JsonArray pattern && recipe.get("key") instanceof JsonObject keys) {
             for (JsonElement line : pattern) {
                 for (char key : text(line).toCharArray()) {
                     if (key != ' ' && (key != '_' || keys.has("_"))) slots.add(keys.get(String.valueOf(key)));
@@ -550,15 +579,14 @@ public final class PackPlanningReplay {
             slots.add(reagent);
             pedestals.forEach(slots::add);
         } else if (recipe.get("input") != null
-                && (Set.of("botania:mana_infusion", "ars_nouveau:imbuement").contains(type)
-                    || assumeVoidFavor && type.equals(VOID_FAVOR))) {
+                && Set.of("botania:mana_infusion", "ars_nouveau:imbuement").contains(type)) {
             slots.add(recipe.get("input"));
         } else return null;
-        if (recipe.has("activation_item")) slots.add(recipe.get("activation_item"));
+        if (!voidFavor && recipe.has("activation_item")) slots.add(recipe.get("activation_item"));
         var inputs = new ArrayList<IngredientRef>();
         for (JsonElement slot : slots) {
             var alternatives = alternatives(slot, Set.of());
-            if (type.equals(VOID_FAVOR)) {
+            if (voidFavor) {
                 MaterialRef result = material(output, output(recipe));
                 alternatives = alternatives.stream().filter(item -> !item.equals(result)).toList();
             }
@@ -567,7 +595,7 @@ public final class PackPlanningReplay {
                     ? NbtMatchMode.EXACT : NbtMatchMode.ANY;
             DemandRole role = reusableFocusing && slot == recipe.get("input")
                     ? DemandRole.CATALYST : DemandRole.CONSUMED;
-            inputs.add(new IngredientRef(alternatives, count(slot), mode, role));
+            inputs.add(new IngredientRef(alternatives, voidFavor ? 1 : count(slot), mode, role));
         }
         if (type.equals("ars_nouveau:imbuement") && recipe.get("pedestalItems") instanceof JsonArray pedestals) {
             for (JsonElement pedestal : pedestals) {
@@ -582,7 +610,8 @@ public final class PackPlanningReplay {
         long outputCount = type.equals("ars_nouveau:imbuement") && output(recipe).isJsonPrimitive()
                 ? count(recipe) : count(output(recipe));
         return new RecipeNode(ResourceLocation.parse(id), material(output, output(recipe)), outputCount,
-                inputs, type.substring(0, type.indexOf(':')), ResourceLocation.parse(type));
+                inputs, voidFavor ? MalumRSModule.VOID_FAVOR_TYPE_ID : type.substring(0, type.indexOf(':')),
+                ResourceLocation.parse(type));
     }
 
     private boolean hasSupportedConditions(JsonObject recipe) {

@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -141,7 +142,7 @@ class PureRecipePlannerTest extends BootstrapTest {
         constructor.setAccessible(true);
         Object search = constructor.newInstance(new ImmutableRecipeGraph(Map.of()), Map.of(), 100, 10000, 256,
                 Long.MAX_VALUE, (LongSupplier) System::nanoTime, Set.of(), Map.of(),
-                PlanningPreferences.empty(), PurePlannerLimits.load(), false, true);
+                PlanningPreferences.empty(), PurePlannerLimits.load(), false, true, false);
         Class<?> completionType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses())
                 .filter(type -> type.getSimpleName().equals("CompleteRecipeTask")).findFirst().orElseThrow();
         var completion = completionType.getDeclaredConstructors()[0];
@@ -1514,6 +1515,104 @@ class PureRecipePlannerTest extends BootstrapTest {
 
         assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(), result.toString());
         assertEquals(List.of(ingredient(missing, 1)), result.missing());
+    }
+
+    @Test
+    void requiredLaterRootDoesNotRevisitEarlierStockChoices() {
+        var part = material("later_part");
+        var component = material("later_component");
+        var missing = material("later_missing");
+        List<IngredientRef> roots = new ArrayList<>();
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int slot = 0; slot < 16; slot++) {
+            var first = material("earlier_" + slot + "_a");
+            var second = material("earlier_" + slot + "_b");
+            roots.add(new IngredientRef(List.of(first, second), 1));
+            stock.put(first, 1L);
+            stock.put(second, 1L);
+        }
+        roots.add(ingredient(part, 1));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                part, List.of(recipe("later_part", part, 1, ingredient(component, 1))),
+                component, List.of(recipe("later_component", component, 1, ingredient(missing, 1)))));
+
+        var shortage = PureRecipePlanner.resolve(graph, stock, roots, 64, 512, 0);
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, shortage.status());
+        assertEquals(List.of(ingredient(missing, 1)), shortage.missing());
+        assertNotNull(shortage.previewTrace());
+        assertEquals(2, shortage.steps().size());
+        assertTrue(shortage.expandedStates() < 32);
+        assertEquals(0, shortage.backtracks());
+
+        stock.put(missing, 1L);
+        var restocked = PureRecipePlanner.resolve(graph, stock, roots, 64, 512, 0);
+        assertTrue(restocked.feasible(), restocked.toString());
+        assertEquals(2, restocked.steps().size());
+    }
+
+    @Test
+    void unseededConversionAndCopyDoNotHideALaterRootShortage() {
+        var base = material("seed_base");
+        var seed = material("seed_catalyst");
+        var ingot = material("seed_ingot");
+        var block = material("seed_block");
+        var coProduct = material("seed_coproduct");
+        var locked = material("seed_missing");
+        var a = material("seed_a");
+        var b = material("seed_b");
+        var copy = recipe("seed_copy", seed, 4, ingredient(seed, 1), ingredient(base, 1));
+        var synthesize = recipe("seed_from_missing", seed, 1, ingredient(locked, 1));
+        var makeIngot = recipe("seed_make_ingot", ingot, 1, ingredient(seed, 2));
+        var pack = recipe("seed_pack", block, 1, ingredient(ingot, 9));
+        var unpack = recipe("seed_unpack", ingot, 9, ingredient(block, 1));
+        var graph = new ImmutableRecipeGraph(Map.of(seed, List.of(copy, synthesize),
+                ingot, List.of(unpack, makeIngot), block, List.of(pack)));
+        var roots = List.of(new IngredientRef(List.of(a, b), 1), ingredient(ingot, 2), ingredient(seed, 1));
+        var stock = Map.of(base, 4L, a, 1L, b, 1L);
+
+        var result = PureRecipePlanner.resolve(graph, stock, roots, 64, 1024, 0);
+
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, result.failureReason());
+        assertEquals(0, result.expandedStates());
+        assertEquals(0, result.backtracks());
+        assertNotNull(result.previewTrace());
+        assertEquals(roots, result.previewTrace().rootSpecs());
+
+        var seeded = new HashMap<>(stock);
+        seeded.put(seed, 1L);
+        var available = PureRecipePlanner.resolve(graph, seeded, roots, 64, 1024, 0);
+        assertTrue(available.feasible(), available.toString());
+        assertTrue(available.steps().stream().anyMatch(step -> step.recipeId().equals(copy.recipeId())));
+
+        var byProductSource = recipe("seed_source", coProduct, 1, ingredient(base, 1))
+                .withAdditionalGuaranteedOutputs(Map.of(seed, 1L));
+        var buckets = new HashMap<>(graph.recipesByOutput());
+        buckets.put(coProduct, List.of(byProductSource));
+        var coProductGraph = new ImmutableRecipeGraph(buckets);
+        var rootsWithCoProduct = new ArrayList<>(roots);
+        rootsWithCoProduct.add(0, ingredient(coProduct, 1));
+        assertNull(PureSupplyProof.findMissingRoot(
+                coProductGraph, stock, rootsWithCoProduct, 1024, () -> {}));
+    }
+
+    @Test
+    void rootSupplyProofAllowsGuaranteedAndTransitionOutputsFromAnotherRoot() {
+        var source = material("root_supply_source");
+        var product = material("root_supply_product");
+        var byproduct = material("root_supply_byproduct");
+        var remainder = new MaterialRef(id("root_supply_remainder"), "{state:1}");
+        var input = ingredient(source, 1).withTransition(
+                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(remainder, 1)),
+                DemandRole.CONSUMED);
+        var producer = new RecipeNode(id("root_supply_producer"), product, 1, List.of(input),
+                "crafting", id("crafting"), List.of(), false, false,
+                Map.of(product, 1L, byproduct, 1L));
+        var graph = new ImmutableRecipeGraph(Map.of(product, List.of(producer)));
+        var roots = List.of(ingredient(product, 1), ingredient(byproduct, 1), ingredient(remainder, 1));
+        var result = PureRecipePlanner.resolve(graph, Map.of(source, 1L), roots, 64, 512);
+
+        assertTrue(result.feasible(), result.toString());
+        assertEquals(1, result.steps().size());
     }
 
     @Test

@@ -221,7 +221,9 @@ public final class PureRecipePlanner {
         }
         Search search = new Search(graph, preciseAvailable, maxSteps, maxSearchStates,
                 sources.isEmpty() ? maxMemoizedFailures : 0, deadlineNanos, nanoTime, activeRootOutputs,
-                forcedRecipes, preferences, PurePlannerLimits.load(), wholeOrderStockRanking, directStockFirst);
+                forcedRecipes, preferences, PurePlannerLimits.load(), wholeOrderStockRanking, directStockFirst,
+                buildPartialPreview && normalizedRoots.size() > 1
+                        && normalizedRoots.stream().noneMatch(root -> root.slotBinding() != null));
         List<Task> rootTasks = new ArrayList<>(normalizedRoots.size());
         for (int index = 0; index < normalizedRoots.size(); index++) {
             rootTasks.add(new DemandTask(normalizedRoots.get(index), -1, index));
@@ -229,6 +231,7 @@ public final class PureRecipePlanner {
         rootTasks.sort(Comparator.comparing(task -> ((DemandTask) task).ingredient().role() == DemandRole.CATALYST));
         PersistentTaskQueue<Task> pending = PersistentTaskQueue.from(rootTasks);
         Status status;
+        IngredientRef provenMissing = null;
         try {
             if (sources.isEmpty()) {
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
@@ -245,8 +248,18 @@ public final class PureRecipePlanner {
                         Status.SUCCESS, aggregated.expandedStates(), 0, 0, FailureReason.NONE,
                         new MaterialFlow(normalizedRoots, aggregated.flow()));
             }
-            status = search.solve(pending) ? Status.SUCCESS
-                    : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
+            provenMissing = sources.isEmpty() && normalizedRoots.size() > 1
+                    ? PureSupplyProof.findMissingRoot(graph, search.initialStock, normalizedRoots,
+                            Math.min(maxSearchStates, search.limits.diagnosticMaxOperations()), search::checkBudget)
+                    : null;
+            if (provenMissing != null) {
+                search.deepestFailure = provenMissing;
+                search.sawMissingInputFailure = true;
+                status = Status.UNRESOLVABLE;
+            } else {
+                status = search.solve(pending) ? Status.SUCCESS
+                        : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
+            }
         } catch (SearchLimitException ignored) {
             status = Status.SEARCH_LIMIT;
         } catch (TimeLimitException ignored) {
@@ -266,17 +279,18 @@ public final class PureRecipePlanner {
         PreviewTrace previewTrace = null;
         if (buildPartialPreview && sources.isEmpty() && (status == Status.UNRESOLVABLE || status == Status.TIME_LIMIT)
                 && !roots.isEmpty() && roots.stream().noneMatch(root -> root.slotBinding() != null)) {
+            var diagnosticBudget = new DiagnosticBudget(search.limits.diagnosticMaxOperations());
             PartialPlanBuilder partialBuilder = new PartialPlanBuilder(
                     graph, preciseAvailable, maxSteps, activeRootOutputs,
                     status == Status.UNRESOLVABLE
-                            ? search::checkBudget
-                            : new DiagnosticBudget(search.limits.diagnosticMaxOperations()),
+                            ? () -> { search.checkBudget(); diagnosticBudget.run(); }
+                            : diagnosticBudget,
                     forcedRecipes, preferences, search.limits);
             try {
                 PartialTrace partial = partialBuilder.build(normalizedRoots);
                 if (!partial.missing().isEmpty()
                         && (partialBuilder.usedRestockBoundary || partial.steps().size() >= resultSteps.size())) {
-                    missing = partial.missing();
+                    missing = previewMissing(partial.missing(), provenMissing);
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
                 }
@@ -285,7 +299,7 @@ public final class PureRecipePlanner {
             } catch (DiagnosticLimitException ignored) {
                 PartialTrace partial = partialBuilder.snapshot();
                 if (!partial.missing().isEmpty()) {
-                    missing = partial.missing();
+                    missing = previewMissing(partial.missing(), provenMissing);
                     resultSteps = partial.steps();
                     previewTrace = partial.trace();
                 }
@@ -299,14 +313,25 @@ public final class PureRecipePlanner {
                         : search.deepestFailureReason
                 : FailureReason.NONE;
         CycleTrace cycleTrace = failureReason == FailureReason.CYCLE ? search.deepestCycleTrace : null;
+        MaterialFlow draft = status == Status.SEARCH_LIMIT && search.captureDraft
+                ? search.draftFlow(normalizedRoots) : null;
         return new Result(Feasibility.from(status), resultSteps, missing, resultStock,
                 aggregateMagicCosts(graph, resultSteps), status,
                 search.expandedStates, search.backtracks, search.memoHits,
                 failureReason, status == Status.SUCCESS
-                        ? new MaterialFlow(normalizedRoots, search.flow) : null, previewTrace, cycleTrace);
+                        ? new MaterialFlow(normalizedRoots, search.flow) : null, previewTrace, cycleTrace, draft);
     }
 
     public enum Status { SUCCESS, UNRESOLVABLE, STEP_LIMIT, SEARCH_LIMIT, TIME_LIMIT }
+
+    private static List<IngredientRef> previewMissing(List<IngredientRef> shortages, @Nullable IngredientRef proven) {
+        if (proven == null || shortages.stream()
+                .anyMatch(shortage -> shortage.alternatives().equals(proven.alternatives())
+                        && shortage.role() == proven.role())) return shortages;
+        var missing = new ArrayList<>(shortages);
+        missing.add(proven);
+        return List.copyOf(missing);
+    }
 
     public enum Feasibility {
         FEASIBLE,
@@ -400,7 +425,16 @@ public final class PureRecipePlanner {
                          List<MagicResourceCost> magicCosts,
                          Status status, int expandedStates, int backtracks, int memoHits,
                          FailureReason failureReason, @Nullable MaterialFlow materialFlow,
-                         @Nullable PreviewTrace previewTrace, @Nullable CycleTrace cycleTrace) {
+                         @Nullable PreviewTrace previewTrace, @Nullable CycleTrace cycleTrace,
+                         @Nullable MaterialFlow draftFlow) {
+        public Result(Feasibility feasibility, List<PlannedStep> steps,
+                      List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
+                      List<MagicResourceCost> magicCosts, Status status, int expandedStates, int backtracks,
+                      int memoHits, FailureReason failureReason, @Nullable MaterialFlow materialFlow,
+                      @Nullable PreviewTrace previewTrace, @Nullable CycleTrace cycleTrace) {
+            this(feasibility, steps, missing, remaining, magicCosts, status, expandedStates, backtracks,
+                    memoHits, failureReason, materialFlow, previewTrace, cycleTrace, null);
+        }
         public Result(Feasibility feasibility, List<PlannedStep> steps,
                       List<IngredientRef> missing, Map<MaterialRef, Long> remaining,
                       List<MagicResourceCost> magicCosts, Status status, int expandedStates, int backtracks,
@@ -455,7 +489,7 @@ public final class PureRecipePlanner {
         }
 
         Result withFreshOutputTarget(MaterialRef material) {
-            if (materialFlow == null) return this;
+            if (materialFlow == null) return withOutputTarget();
             return new Result(feasibility, steps, missing, remaining, magicCosts, status,
                     expandedStates, backtracks, memoHits, failureReason,
                     new MaterialFlow(materialFlow.roots(), materialFlow.events(), true, false, material),
@@ -463,11 +497,16 @@ public final class PureRecipePlanner {
         }
 
         private Result withOutputTarget(boolean additionalOutput) {
+            if (draftFlow != null) {
+                // 产物导向的草稿没有可与终端输入对齐的槽位。
+                return new Result(feasibility, steps, missing, remaining, magicCosts, status,
+                        expandedStates, backtracks, memoHits, failureReason, materialFlow, previewTrace, cycleTrace);
+            }
             if (previewTrace != null && previewTrace.roots() != null) {
                 // 这里的根是最终产物，不是终端配方的输入。保留各步骤自己的证据。
                 return new Result(feasibility, steps, missing, remaining, magicCosts, status,
                         expandedStates, backtracks, memoHits, failureReason, materialFlow,
-                        new PreviewTrace(previewTrace.inputs(), null), cycleTrace);
+                        new PreviewTrace(previewTrace.inputs(), null, List.of()), cycleTrace);
             }
             if (materialFlow == null || materialFlow.outputTarget()
                     && materialFlow.additionalOutput() == additionalOutput) return this;
@@ -744,6 +783,8 @@ public final class PureRecipePlanner {
         private int matchingItemIndexUnits;
         private final List<PlannedStep> steps = new ArrayList<>();
         private final List<FlowEvent> flow = new ArrayList<>();
+        private final boolean captureDraft;
+        private List<FlowEvent> bestDraft = List.of();
         private int nextFlowNode;
         private final Set<MaterialRef> resolving = new HashSet<>();
         private final Set<MaterialRef> activeRootOutputs;
@@ -801,11 +842,12 @@ public final class PureRecipePlanner {
                        Set<MaterialRef> activeRootOutputs,
                        Map<ResourceLocation, ResourceLocation> forcedRecipes,
                        PlanningPreferences preferences, PurePlannerLimits limits, boolean wholeOrderStockRanking,
-                       boolean directStockFirst) {
+                       boolean directStockFirst, boolean captureDraft) {
             this.graph = graph;
             this.limits = limits;
             this.wholeOrderStockRanking = wholeOrderStockRanking;
             this.directStockFirst = directStockFirst;
+            this.captureDraft = captureDraft;
             available.forEach((material, count) -> {
                 if (count != null && count > 0) {
                     stock.put(material, count);
@@ -866,6 +908,12 @@ public final class PureRecipePlanner {
                     frames.pop();
                 }
             }
+        }
+
+        @Nullable
+        private MaterialFlow draftFlow(List<IngredientRef> roots) {
+            List<FlowEvent> events = flow.size() >= bestDraft.size() ? flow : bestDraft;
+            return events.isEmpty() ? null : new MaterialFlow(roots, events);
         }
 
         private final class SearchFrame {
@@ -1836,6 +1884,7 @@ public final class PureRecipePlanner {
             indexPending(pending);
             int partialSize = steps.size() + pendingRecipeCount;
             if (depth == bestFailureDepth && partialSize <= bestFailureStepCount) return;
+            if (captureDraft && flow.size() > bestDraft.size()) bestDraft = List.copyOf(flow);
             List<PlannedStep> partial = new ArrayList<>(steps);
             for (Task task : pending) {
                 if (task instanceof CompleteRecipeTask completion) {
@@ -2920,7 +2969,7 @@ public final class PureRecipePlanner {
                 finishedRoots++;
             }
             return new PartialTrace(List.copyOf(steps), List.copyOf(missing.values()),
-                    new PreviewTrace(inputs, rootDemands));
+                    new PreviewTrace(inputs, rootDemands, roots));
         }
 
         private PartialTrace snapshot() {
@@ -2929,7 +2978,7 @@ public final class PureRecipePlanner {
                 recordBoundary(roots.get(i), roots.get(i).count(), boundaries);
             }
             return new PartialTrace(List.copyOf(steps), List.copyOf(missing.values()),
-                    new PreviewTrace(inputs, boundaries));
+                    new PreviewTrace(inputs, boundaries, List.of()));
         }
 
         private boolean expand(IngredientRef ingredient, List<PreviewDemand> demands) {
@@ -3332,10 +3381,12 @@ public final class PureRecipePlanner {
         }
     }
 
-    public record PreviewTrace(List<List<PreviewDemand>> inputs, @Nullable List<PreviewDemand> roots) {
+    public record PreviewTrace(List<List<PreviewDemand>> inputs, @Nullable List<PreviewDemand> roots,
+                               List<IngredientRef> rootSpecs) {
         public PreviewTrace {
             inputs = inputs.stream().map(List::copyOf).toList();
             roots = roots == null ? null : List.copyOf(roots);
+            rootSpecs = List.copyOf(rootSpecs);
         }
     }
 

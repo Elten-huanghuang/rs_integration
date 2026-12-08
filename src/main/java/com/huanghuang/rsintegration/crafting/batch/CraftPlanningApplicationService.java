@@ -1515,6 +1515,7 @@ public final class CraftPlanningApplicationService {
         }
         boolean timedOutMissingRoute = !pureTerminal && dynamicTarget == null && !pureSlotTarget && !extensionPlanning
                 && materialLocks.isEmpty() && assessment == FrozenPlanAssessment.BUDGET_EXHAUSTED
+                && precomputedPlan.status() != PureRecipePlanner.Status.SEARCH_LIMIT
                 && CraftPlanDecisionRules.canOpenBoundedMissingPlan(precomputedPlan, demandTree);
         if (assessment == FrozenPlanAssessment.BUDGET_EXHAUSTED
                 && !timedOutMissingRoute) {
@@ -1525,8 +1526,12 @@ public final class CraftPlanningApplicationService {
                     precomputedPlan.expandedStates(),
                     precomputedPlan.backtracks(), precomputedPlan.memoHits());
             // 未证明可行性时，诊断轨迹不能当作缺料清单。
+            CraftPlanGraph draft = matchesRoutedSnapshot && materialLocks.isEmpty()
+                    ? routedPlan.boundedPreview() : null;
             sink.incomplete(PlanResponse.incomplete(recipeId, planTargetOutput, repeatCount, dim, pos,
-                    baseItem, clickedOutput, planStorageReference, PlanGraphProjection.pendingRoots(recipeSpecs), available,
+                    baseItem, clickedOutput, planStorageReference,
+                    draft == null ? PlanGraphProjection.pendingRoots(recipeSpecs)
+                            : PlanGraphProjection.fromBoundedSearch(draft), available,
                     CraftFailureMessages.purePreviewDiagnostic(precomputedPlan)));
             return;
         }
@@ -1679,6 +1684,9 @@ public final class CraftPlanningApplicationService {
         List<PlanStep> steps = new ArrayList<>();
         Map<Integer, Integer> templateIndices = new LinkedHashMap<>();
         var trace = usedPurePlan && planGraph == null ? precomputedPlan.previewTrace() : null;
+        var missingGraphView = trace != null && !timedOutMissingRoute
+                && precomputedPlan.failureReason() == PureRecipePlanner.FailureReason.MISSING_INPUTS
+                ? PlanGraphProjection.fromPureDraft(precomputedPlan, planningSnapshot.recipeGraph()) : null;
         Map<Integer, Integer> traceCards = new LinkedHashMap<>();
         List<CraftPreviewSteps.PreviewStep> mergedSteps = trace != null
                 ? CraftPreviewSteps.tracedSteps(precomputedPlan.steps(), resolutionSteps)
@@ -2039,8 +2047,7 @@ public final class CraftPlanningApplicationService {
         steps = CraftPreviewSteps.linkSlashBladeInputs(steps,
                 id -> CraftRecipeResolver.resolve(player.serverLevel(), id), player.serverLevel().registryAccess());
         if (trace != null) {
-            PurePlanGraphAdapter.attachPreviewTrace(steps, trace, traceCards,
-                    !terminalEmbedded ? terminalIndex : -1);
+            PurePlanGraphAdapter.attachPreviewTrace(steps, trace, traceCards, !terminalEmbedded ? terminalIndex : -1);
         }
 
         // 计算材料需求必须另取库存副本；展示过程已扣减原副本，复用会让标签材料退回任意候选。
@@ -2119,8 +2126,12 @@ public final class CraftPlanningApplicationService {
                         : PlanGraphProjection.from(displayGraph, reuseTypedEstimates
                         ? completedPure.parallelPlans() : parallelEstimates.estimate(displayGraph)))
                         .withNodePresentations(nodeTemplates)
-                : null;
-        if (planGraphView != null) {
+                : missingGraphView;
+        if (missingGraphView != null) {
+            for (var entry : traceCards.entrySet()) nodeTemplates.put(entry.getKey(), steps.get(entry.getValue()));
+            planGraphView = planGraphView.withNodePresentations(nodeTemplates);
+        }
+        if (displayGraph != null) {
             planGraphView = CraftDisplayMaterials.attachMaterialRecipeOptions(
                     planGraphView, recipeIndex, player.serverLevel().registryAccess(),
                     (candidate, type) -> CraftMachineBindingSupport.isRecipeAvailableForPlanning(
@@ -2184,16 +2195,16 @@ public final class CraftPlanningApplicationService {
             }
             blockingPrerequisiteFailure |= check.blocked();
         }
-        // 只有旧材料账单读取额外燃料需求；图和直配账单以各自的分配为准。
-        if (planGraphView == null && !directTerminalPlan && ModIds.CROCKPOT.equals(recipeModTypeId)
+        // 缺料草稿不是可靠的材料分配，继续使用诊断账单和额外燃料需求。
+        if (displayGraph == null && !directTerminalPlan && ModIds.CROCKPOT.equals(recipeModTypeId)
                 && ModList.get().isLoaded(ModIds.CROCKPOT)) {
             CrockPotFuelPolicy.addPreviewMaterials(available, itemSource, neededCounts,
                     RecipeConsumption.estimatedFuelBurnUnits(recipe, repeatCount));
         }
         PlanMaterialSummary.Result materialBill = PlanMaterialSummary.summarize(
                 neededCounts, itemSource, itemAvailable, available, planTargetOutput,
-                steps, repeatCount, planGraphView, !missing.isEmpty(),
-                usedPurePlan && planGraphView == null
+                steps, repeatCount, missingGraphView == null ? planGraphView : null, !missing.isEmpty(),
+                usedPurePlan && displayGraph == null
                         ? PurePlanGraphAdapter.previewShortages(precomputedPlan, available) : Map.of());
         Map<IngredientKey, PlanResponse.Availability> materials = directTerminalPlan
                 ? new LinkedHashMap<>(directMaterialView(directPreviewAllocation, available))
@@ -2349,9 +2360,12 @@ public final class CraftPlanningApplicationService {
 
         // 单层配方没有 CraftPlanGraph，但仍要让递归树显示会并行到几台机器、
         // 每台分多少、需要多少燃料/催化剂/耐久工具。
-        List<PlanStep> displaySteps = steps.subList(firstStandalone, steps.size()).stream()
-                .map(step -> step.withParallelPlan(parallelEstimates.estimateStep(step)))
-                .toList();
+        List<PlanStep> displaySteps = new ArrayList<>();
+        for (int i = missingGraphView != null ? terminalIndex : firstStandalone; i < steps.size(); i++) {
+            PlanStep step = steps.get(i);
+            if (missingGraphView != null) step = step.withTraceInputs(null);
+            displaySteps.add(step.withParallelPlan(parallelEstimates.estimateStep(step)));
+        }
 
         PlanResponseDraft responseDraft = new PlanResponseDraft(
                 feasible,
