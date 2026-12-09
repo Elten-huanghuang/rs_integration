@@ -50,6 +50,7 @@ import com.huanghuang.rsintegration.machine.client.MachineFavoritesClient;
 import com.huanghuang.rsintegration.util.ModIds;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.registration.IAdvancedRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
@@ -102,15 +103,16 @@ public final class RSJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(@NotNull IJeiRuntime jeiRuntime) {
         cachedRuntime = jeiRuntime;
-        stopFluidContainerRuntime();
-        fluidContainerRuntime = new FluidContainerJeiRuntime(jeiRuntime.getRecipeManager());
-        MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
+        if (fluidContainerRuntime != null) {
+            fluidContainerRuntime.start(jeiRuntime.getRecipeManager());
+            MinecraftForge.EVENT_BUS.register(fluidContainerRuntime);
+        }
         jeiRuntime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK,
                 List.of(new ItemStack(ModItems.ALCHEMIST_INK_FLUID.get()),
                         new ItemStack(ModItems.HUANG_LOVE_DOLL.get())));
         unifiedDiskRemoved = false;
         refreshUnifiedDiskVisibility();
-        TetraWorkbenchMaterialState.refreshForJei();
+        if (ModList.get().isLoaded(ModIds.TETRA)) TetraWorkbenchMaterialState.refreshForJei();
         TetraWorkbenchJeiFilterRefreshRegistry.refresh();
         VillagerTradeLockClient
                 .onRuntimeAvailable();
@@ -163,7 +165,15 @@ public final class RSJeiPlugin implements IModPlugin {
     private void stopFluidContainerRuntime() {
         if (fluidContainerRuntime == null) return;
         MinecraftForge.EVENT_BUS.unregister(fluidContainerRuntime);
+        fluidContainerRuntime.stop();
         fluidContainerRuntime = null;
+    }
+
+    @Override
+    public void registerAdvanced(IAdvancedRegistration registration) {
+        stopFluidContainerRuntime();
+        fluidContainerRuntime = new FluidContainerJeiRuntime(registration.getJeiHelpers().getIngredientManager());
+        registration.addTypedRecipeManagerPlugin(FluidContainerRecipeCategory.TYPE, fluidContainerRuntime);
     }
 
     @Override

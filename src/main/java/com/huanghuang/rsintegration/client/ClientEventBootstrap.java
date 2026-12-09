@@ -5,12 +5,14 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.client.recipe.JeiCraftingPlanContext;
 import com.huanghuang.rsintegration.client.recipe.JeiNetworkItemCache;
 import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressClientEvents;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressKeybind;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressOverlay;
 import com.huanghuang.rsintegration.crafting.progress.client.CraftPacketClientHandlers;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalogSyncPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestMissingBookmarkPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.client.FtbQuestMissingBookmarkClient;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorMaterialsPacket;
@@ -23,6 +25,7 @@ import com.huanghuang.rsintegration.machine.client.MachineHubPage;
 import com.huanghuang.rsintegration.mods.aetherworks.client.AetherworksClientSetup;
 import com.huanghuang.rsintegration.mods.distantworlds.client.DistantWorldsClientSetup;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
+import com.huanghuang.rsintegration.mods.tetra.client.TetraWorkbenchMaterialState;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -51,6 +54,10 @@ public final class ClientEventBootstrap {
 
     public static void registerClientSetup() {
         CraftPacketClientHandlers.bind();
+        CraftClientPacketBridge.bind(FluidContainerCatalogSyncPacket.class, FluidContainerClientCatalog::acceptSnapshot);
+        if (ModList.get().isLoaded(ModIds.TETRA)) {
+            MinecraftForge.EVENT_BUS.register(TetraWorkbenchMaterialState.class);
+        }
         FluidTokenRenderer.bindForgeIcons();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftClientPacketBridge.bind(RsMonitorMaterialsPacket.class, RsMonitorClient::accept);
@@ -83,7 +90,6 @@ public final class ClientEventBootstrap {
         RSIntegrationMod.modBus().addListener(AetherworksClientSetup::onRegisterOverlays);
         RSIntegrationMod.modBus().addListener(DistantWorldsClientSetup::onRegisterOverlays);
         CraftProgressKeybind.register();
-
         MinecraftForge.EVENT_BUS.register(CraftProgressOverlay.class);
         MinecraftForge.EVENT_BUS.register(CraftFailureClientCommands.class);
         MinecraftForge.EVENT_BUS.register(DiskTooltipBackground.class);
@@ -121,6 +127,7 @@ public final class ClientEventBootstrap {
     }
 
     private static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        FluidContainerClientCatalog.clear();
         UnifiedDiskVisibility.disconnect();
         RecipeAvailabilityClient.clear();
         JeiNetworkItemCache.INSTANCE.clear();

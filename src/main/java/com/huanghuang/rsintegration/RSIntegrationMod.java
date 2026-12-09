@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalogSyncPacket;
 import com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapRecipeResolver;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeOutputIdentity;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
@@ -866,6 +867,7 @@ public final class RSIntegrationMod {
                     player -> MachineNetworkHandler.sendCurrentState(player, true));
         }
         CraftExecutionService.installRuntimePorts();
+        FluidContainerCatalogSyncPacket.register();
         BatchCraftNetworkHandler.register();
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             CraftingStationModePacket.register();
@@ -974,6 +976,9 @@ public final class RSIntegrationMod {
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent e) -> {
             if (e.phase == TickEvent.Phase.END) {
                 RecipeIndex.tickWarmUp(e.getServer().overworld());
+                if (RecipeIndex.isReady(e.getServer().overworld())) {
+                    FluidContainerCatalog.publishStagedServerCatalog(e.getServer().overworld());
+                }
                 RSIIntegrationServices.tick(
                         e.getServer().overworld());
                 ExternalOperationRecoveryService.tick(

@@ -15,6 +15,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
@@ -54,11 +55,16 @@ public final class FluidContainerCatalog {
     private static final Logger LOGGER = LogUtils.getLogger();
     // 每个 manager 独占一份完整目录；弱键释放时，其 ID 子表也一并释放。
     private static final Map<RecipeManager, PublishedCatalog> CATALOGS = new WeakHashMap<>();
+    private static PublishedCatalog clientCatalog;
+    private static RecipeManager clientManager;
+    // RecipeIndex 当前代际发布前最多暂存一份候选目录。
+    private static final Map<RecipeManager, StagedCatalog> STAGED = new WeakHashMap<>();
     // 无 manager 的同步兼容入口独立持有定义，生命周期截至 invalidate。
     private static final Map<ResourceLocation, FluidContainerRecipe> COMPATIBILITY_BY_ID = new LinkedHashMap<>();
 
     private record PublishedCatalog(List<FluidContainerRecipe> recipes,
                                     Map<ResourceLocation, FluidContainerRecipe> byId) {}
+    private record StagedCatalog(long revision, PublishedCatalog catalog) {}
 
     private static final Map<RecipeManager, IncrementalIndex> PENDING = new WeakHashMap<>();
     private static long epoch;
@@ -98,11 +104,6 @@ public final class FluidContainerCatalog {
         return build;
     }
 
-    public static IncrementalIndex incrementalClientIndex(Level level) {
-        if (!level.isClientSide()) throw new IllegalArgumentException("Expected a client level");
-        return incrementalIndex(level, Map.of(), Set.of(), Map.of(), () -> true);
-    }
-
     /** 同步完整定义列表的兼容入口；增量会话只调用 stage，完成前不走此入口。 */
     static synchronized void publish(List<FluidContainerRecipe> definitions, Map<Item, List<RecipeIndex.Entry>> index,
             Set<ResourceLocation> seen,
@@ -128,8 +129,52 @@ public final class FluidContainerCatalog {
 
     @Nullable
     public static synchronized List<FluidContainerRecipe> publishedRecipes(@Nullable Level level) {
-        PublishedCatalog ready = level == null ? null : CATALOGS.get(level.getRecipeManager());
+        if (level == null) return null;
+        PublishedCatalog ready = level.isClientSide() ? clientCatalog(level)
+                : CATALOGS.get(level.getRecipeManager());
         return ready == null ? null : ready.recipes();
+    }
+
+    @Nullable
+    public static synchronized List<FluidContainerRecipe> integratedRecipes(MinecraftServer server) {
+        PublishedCatalog catalog = CATALOGS.get(server.getRecipeManager());
+        return catalog == null ? null : catalog.recipes();
+    }
+
+    @Nullable
+    public static synchronized FluidContainerRecipe integratedRecipe(MinecraftServer server, ResourceLocation id) {
+        PublishedCatalog catalog = CATALOGS.get(server.getRecipeManager());
+        return catalog == null ? null : catalog.byId().get(id);
+    }
+
+    @Nullable
+    private static PublishedCatalog clientCatalog(Level level) {
+        return clientManager == level.getRecipeManager() ? clientCatalog : null;
+    }
+
+    /** 安装服务端同步到客户端的只读目录；客户端不重新探测容器能力。 */
+    public static synchronized void publishSyncedClientRecipes(Level level,
+                                                                List<FluidContainerRecipe> recipes) {
+        if (!level.isClientSide()) throw new IllegalArgumentException("Expected a client level");
+        Map<ResourceLocation, FluidContainerRecipe> byId = new LinkedHashMap<>();
+        for (FluidContainerRecipe recipe : recipes) {
+            FluidContainerRecipe previous = byId.putIfAbsent(recipe.getId(), recipe);
+            if (previous != null) {
+                throw new IllegalArgumentException("重复的流体容器配方 ID：" + recipe.getId());
+            }
+        }
+        clientManager = level.getRecipeManager();
+        clientCatalog = new PublishedCatalog(List.copyOf(recipes), Collections.unmodifiableMap(byId));
+    }
+
+    public static synchronized void invalidateClientRecipes(Level level) {
+        if (!level.isClientSide()) throw new IllegalArgumentException("Expected a client level");
+        if (clientManager == level.getRecipeManager()) clearClientRecipes();
+    }
+
+    public static synchronized void clearClientRecipes() {
+        clientManager = null;
+        clientCatalog = null;
     }
 
     public static synchronized List<FluidContainerRecipe> allRecipes(Level level) {
@@ -164,19 +209,29 @@ public final class FluidContainerCatalog {
         epoch++;
         COMPATIBILITY_BY_ID.clear();
         CATALOGS.clear();
+        STAGED.clear();
         PENDING.clear();
     }
 
-    public static synchronized void invalidateClientRecipes(Level level) {
-        if (!level.isClientSide()) throw new IllegalArgumentException("Expected a client level");
+    /** RecipeIndex 整代发布后，再公开并同步此代完整的服务端流体目录。 */
+    public static synchronized void publishStagedServerCatalog(Level level) {
+        if (level.isClientSide()) throw new IllegalArgumentException("Expected a server level");
         RecipeManager manager = level.getRecipeManager();
-        CATALOGS.remove(manager);
-        IncrementalIndex pending = PENDING.get(manager);
-        if (pending != null) pending.cancel();
+        StagedCatalog staged = STAGED.remove(manager);
+        if (staged == null || staged.revision() != CraftPlanningRevision.current()) return;
+        CATALOGS.put(manager, staged.catalog());
+        LOGGER.info("[FluidContainerCatalog] ready recipes={}", staged.catalog().recipes().size());
+        if (level.getServer() != null) {
+            FluidContainerCatalogSyncPacket.broadcast(level.getServer(), staged.catalog().recipes());
+        }
     }
 
     public static synchronized FluidContainerRecipe resolve(Level level, ResourceLocation id) {
         if (!"rs_integration".equals(id.getNamespace()) || !id.getPath().startsWith("fluid_container/")) return null;
+        if (level != null && level.isClientSide()) {
+            PublishedCatalog catalog = clientCatalog(level);
+            return catalog == null ? null : catalog.byId().get(id);
+        }
         PublishedCatalog local = level == null ? null : CATALOGS.get(level.getRecipeManager());
         if (local != null) {
             FluidContainerRecipe recipe = local.byId().get(id);
@@ -347,6 +402,14 @@ public final class FluidContainerCatalog {
             synchronized (FluidContainerCatalog.class) {
                 if (!published) cancelled = true;
                 if (PENDING.get(manager) == this) PENDING.remove(manager);
+            }
+        }
+
+        private void stageForGeneration() {
+            synchronized (FluidContainerCatalog.class) {
+                if (phase == 8 && isCurrent() && completed != null) {
+                    STAGED.put(manager, new StagedCatalog(revision, completed));
+                }
             }
         }
 
@@ -593,7 +656,12 @@ public final class FluidContainerCatalog {
             // 服务端索引由目录注册表统一发布，不占用客户端/兼容目录的 PENDING 槽。
             var build = new IncrementalIndex(capture.level(), capture.knownIndex(), capture.entries(),
                     capture.seen(), capture.projected(), capture.current());
-            return build::advance;
+            if (registry != VirtualRecipeCatalogs.server()) return build::advance;
+            return shouldYield -> {
+                if (!build.advance(shouldYield)) return false;
+                build.stageForGeneration();
+                return true;
+            };
         }, FluidContainerCatalog::invalidate, null);
     }
 }

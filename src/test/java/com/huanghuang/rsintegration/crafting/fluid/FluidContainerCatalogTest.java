@@ -13,12 +13,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.core.NonNullList;
+import net.minecraft.network.FriendlyByteBuf;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BucketItem;
@@ -40,12 +42,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.mockito.MockedStatic;
+import io.netty.buffer.Unpooled;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -59,6 +63,49 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 
 class FluidContainerCatalogTest extends BootstrapTest {
+    @Test
+    void catalogSyncPacketRoundTripsContainerAndFluidData() {
+        FluidContainerRecipe recipe = waterFill();
+        var packet = FluidContainerCatalogSyncPacket.snapshot(
+                UUID.randomUUID(), 0, 1, List.of(recipe));
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class)))
+                    .thenAnswer(call -> token(call.getArgument(0)));
+            FluidContainerCatalogSyncPacket.encode(packet, buffer);
+            var decoded = FluidContainerCatalogSyncPacket.decode(buffer);
+
+            assertEquals(packet.transferId(), decoded.transferId());
+            assertEquals(recipe.getId(), decoded.recipes().get(0).getId());
+            assertEquals(recipe.filling(), decoded.recipes().get(0).filling());
+            assertTrue(ItemStack.isSameItemSameTags(
+                    recipe.emptyContainer(), decoded.recipes().get(0).emptyContainer()));
+            assertTrue(ItemStack.isSameItemSameTags(
+                    recipe.filledContainer(), decoded.recipes().get(0).filledContainer()));
+            assertTrue(recipe.fluid().isFluidEqual(decoded.recipes().get(0).fluid()));
+            assertEquals(recipe.fluid().getAmount(), decoded.recipes().get(0).fluid().getAmount());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void syncedClientCatalogResolvesServerGeneratedDefinitions() {
+        ClientLevel level = mock(ClientLevel.class);
+        RecipeManager manager = mock(RecipeManager.class);
+        when(level.getRecipeManager()).thenReturn(manager);
+        when(level.isClientSide()).thenReturn(true);
+        FluidContainerRecipe recipe = waterFill();
+        try {
+            FluidContainerCatalog.publishSyncedClientRecipes(level, List.of(recipe));
+
+            assertSame(recipe, FluidContainerCatalog.resolve(level, recipe.getId()));
+            assertSame(recipe, FluidContainerCatalog.publishedRecipes(level).get(0));
+        } finally {
+            FluidContainerCatalog.invalidateClientRecipes(level);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void interleavedManagersKeepBothPublishedCatalogsResolvable(boolean reverseOrder) {

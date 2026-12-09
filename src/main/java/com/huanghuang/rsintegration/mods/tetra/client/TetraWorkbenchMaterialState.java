@@ -18,10 +18,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Array;
@@ -36,7 +34,6 @@ import java.util.Map;
 import java.util.Set;
 
 /** Mirrors Tetra's current workbench material candidates into JEI as item stacks. */
-@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class TetraWorkbenchMaterialState {
     private static final String WORKBENCH_MENU =
             "se.mickelus.tetra.blocks.workbench.WorkbenchContainer";
@@ -56,7 +53,6 @@ public final class TetraWorkbenchMaterialState {
     private static String lastPreviewFailure;
     private static int lastDataHash;
     private static long candidateVersion;
-    private static boolean tickLogged;
     private static boolean controlPressArmed = true;
     private static String lastJeiPreviewKey;
     private static String lastJeiPreviewContext;
@@ -67,12 +63,7 @@ public final class TetraWorkbenchMaterialState {
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
-        if (!tickLogged) {
-            tickLogged = true;
-            RSIntegrationMod.LOGGER.info("[RSI-Tetra] Client workbench material polling started");
-        }
-        refresh(Minecraft.getInstance());
+        if (event.phase == TickEvent.Phase.END) refresh(Minecraft.getInstance());
     }
 
     public static void afterWorkbenchRender(Object screen) {

@@ -8,13 +8,18 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.api.network.grid.IGrid;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotView;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
+import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.forge.ForgeTypes;
+import mezz.jei.api.ingredients.IIngredientHelper;
+import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.recipe.IRecipeManager;
+import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import mezz.jei.api.recipe.vanilla.IJeiAnvilRecipe;
@@ -22,12 +27,15 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,7 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -73,41 +84,44 @@ class ModsJeiConsolidatedTest {
     }
 
     @Nested
-    class FluidContainerJeiRuntimeTest {
+    class FluidContainerJeiRuntimeTest extends BootstrapTest {
         @Test
-        void registersInBatchesAndRestoresExistingIdsAfterReload() {
+        void replacesTheCurrentSnapshotAndReleasesRemovedRecipes() {
             IRecipeManager manager = mock(IRecipeManager.class);
-            var runtime = new FluidContainerJeiRuntime(manager);
-            long revision = FluidContainerJeiRuntime.completedRevision();
-            var type = FluidContainerRecipeCategory.TYPE;
-            List<FluidContainerRecipe> initial = new ArrayList<>();
-            for (int i = 0; i < 33; i++) initial.add(recipe("test_" + i));
+            IIngredientManager ingredients = mock(IIngredientManager.class);
+            IIngredientHelper<ItemStack> items = mock();
+            IIngredientHelper<FluidStack> fluids = mock();
+            when(ingredients.getIngredientHelper(VanillaTypes.ITEM_STACK)).thenReturn(items);
+            when(ingredients.getIngredientHelper(ForgeTypes.FLUID_STACK)).thenReturn(fluids);
+            when(items.getUniqueId(any(ItemStack.class), eq(UidContext.Recipe)))
+                    .thenAnswer(call -> call.<ItemStack>getArgument(0).getDescriptionId());
+            when(fluids.getUniqueId(any(FluidStack.class), eq(UidContext.Recipe))).thenReturn("water");
+            var runtime = new FluidContainerJeiRuntime(ingredients);
+            runtime.start(manager);
+            ITypedIngredient<ItemStack> glass = mock();
+            when(glass.getItemStack()).thenReturn(Optional.of(new ItemStack(Items.GLASS_BOTTLE)));
+            when(glass.getIngredient(ForgeTypes.FLUID_STACK)).thenReturn(Optional.empty());
+            var old = recipe(Items.GLASS_BOTTLE);
+            var current = recipe(Items.BUCKET);
 
-            runtime.update(null);
-            verifyNoMoreInteractions(manager);
-            runtime.update(initial);
-            verify(manager).addRecipes(type, initial.subList(0, 32));
-            assertEquals(revision, FluidContainerJeiRuntime.completedRevision());
-            verifyNoMoreInteractions(manager);
-            runtime.update(initial);
-            verify(manager).addRecipes(type, initial.subList(32, 33));
-            runtime.update(initial);
-            verifyNoMoreInteractions(manager);
-            assertEquals(revision + 1, FluidContainerJeiRuntime.completedRevision());
-
-            runtime.update(null);
-            verify(manager).hideRecipes(type, initial);
-            var newRecipe = recipe("new");
-            runtime.update(List.of(recipe("test_32"), newRecipe));
-            verify(manager).addRecipes(type, List.of(newRecipe));
-            verify(manager).unhideRecipes(type, List.of(initial.get(32)));
-            assertEquals(revision + 2, FluidContainerJeiRuntime.completedRevision());
+            runtime.update(List.of(old));
+            assertEquals(List.of(old), runtime.getRecipesForOutput(glass));
+            runtime.update(List.of(current));
+            assertEquals(List.of(current), runtime.getAllRecipes());
+            assertTrue(runtime.getRecipesForOutput(glass).isEmpty());
+            runtime.stop();
+            assertTrue(runtime.getAllRecipes().isEmpty());
+            verify(manager, times(3)).hideRecipeCategory(FluidContainerRecipeCategory.TYPE);
+            verify(manager, times(2)).unhideRecipeCategory(FluidContainerRecipeCategory.TYPE);
             verifyNoMoreInteractions(manager);
         }
 
-        private static FluidContainerRecipe recipe(String id) {
+        private static FluidContainerRecipe recipe(Item empty) {
             FluidContainerRecipe recipe = mock(FluidContainerRecipe.class);
-            when(recipe.getId()).thenReturn(new ResourceLocation("rs_integration", "fluid_container/" + id));
+            when(recipe.emptyContainer()).thenReturn(new ItemStack(empty));
+            when(recipe.filledContainer()).thenReturn(new ItemStack(Items.WATER_BUCKET));
+            when(recipe.fluid()).thenReturn(new FluidStack(Fluids.WATER, 250));
+            when(recipe.output()).thenReturn(new ItemStack(Items.PAPER));
             return recipe;
         }
     }
