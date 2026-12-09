@@ -232,6 +232,37 @@ public final class PurePlanGraphAdapter {
         return new FrozenInputAlternatives(List.of(branches));
     }
 
+    private static List<FrozenOutput> guaranteedOutputs(PureRecipePlanner.Production production) {
+        // 保持选中产物为首端口，再按冻结配方的顺序声明其余产物。
+        var declared = production.recipe().guaranteedOutputs();
+        Long selected = declared.get(production.output());
+        if (declared.size() == 1 && selected != null) {
+            return List.of(freezeOutput(production.output(), selected));
+        }
+        Map<MaterialRef, Long> produced = new LinkedHashMap<>();
+        produced.put(production.output(), production.recipe().outputCount());
+        produced.putAll(declared);
+        List<FrozenOutput> frozen = new ArrayList<>(produced.size());
+        produced.forEach((ref, count) -> frozen.add(freezeOutput(ref, count)));
+        return List.copyOf(frozen);
+    }
+
+    private static FrozenOutput freezeOutput(MaterialRef ref, long perBatch) {
+        ItemStack display = stack(ref);
+        IntegrationResourceKey resource = FluidTokenItem.resource(display);
+        return new FrozenOutput(ref, MaterialKey.of(display), perBatch,
+                resource == null ? IntegrationResourceKey.item(display) : resource);
+    }
+
+    private record FrozenOutput(MaterialRef ref, MaterialKey material, long perBatch, IntegrationResourceKey resource) {
+        OutputDeclaration declare(NodeId node, int port, int executions) {
+            long count = Math.multiplyExact(perBatch, executions);
+            return new OutputDeclaration(new OutputPortId(node, port), material, count,
+                    port == 0 ? OutputKind.PRIMARY : OutputKind.SECONDARY,
+                    count, count, OutputProbability.guaranteed(), ref.runtimeNbt() || ref.constrainedNbt(), null, resource);
+        }
+    }
+
     private static final class FrozenInputAlternatives extends CompoundIngredient {
         private FrozenInputAlternatives(List<Ingredient> children) {
             super(children);
@@ -318,10 +349,12 @@ public final class PurePlanGraphAdapter {
             List<Map.Entry<Integer, PendingInput>> ordered = recorded == null ? List.of()
                     : recorded.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList();
             long remaining = production.batches();
+            if (remaining <= 0L) return;
+            var produced = guaranteedOutputs(production);
             boolean first = true;
             while (remaining > 0L) {
                 int executions = (int) Math.min(Integer.MAX_VALUE, remaining);
-                produceChunk(production, ordered, executions, first);
+                produceChunk(production, ordered, produced, executions, first);
                 first = false;
                 remaining -= executions;
             }
@@ -329,6 +362,7 @@ public final class PurePlanGraphAdapter {
 
         private void produceChunk(PureRecipePlanner.Production production,
                                   List<Map.Entry<Integer, PendingInput>> recorded,
+                                  List<FrozenOutput> produced,
                                   int executions, boolean first) {
             NodeId node = new NodeId(nextNode++);
             List<InputDemand> demands = new ArrayList<>();
@@ -356,23 +390,12 @@ public final class PurePlanGraphAdapter {
                 if (catalyst) borrowed.put(port, supply);
             }
             List<OutputDeclaration> outputs = new ArrayList<>();
-            // 选中的产物置于首端口；其他保证产物来自同一个加工节点，成本只记一次。
-            Map<MaterialRef, Long> produced = new LinkedHashMap<>();
-            produced.put(production.output(), production.recipe().outputCount());
-            produced.putAll(production.recipe().guaranteedOutputs());
-            produced.forEach((ref, amount) -> {
-                ItemStack display = stack(ref);
-                MaterialKey material = MaterialKey.of(display);
-                long count = Math.multiplyExact(amount, executions);
-                IntegrationResourceKey resource = FluidTokenItem.resource(display);
-                if (resource == null) resource = IntegrationResourceKey.item(display);
-                OutputPortId output = new OutputPortId(node, outputs.size());
-                outputs.add(new OutputDeclaration(output, material, count,
-                        outputs.isEmpty() ? OutputKind.PRIMARY : OutputKind.SECONDARY,
-                        count, count, OutputProbability.guaranteed(),
-                        ref.runtimeNbt() || ref.constrainedNbt(), null, resource));
-                publish(ref, material, new MaterialSource.ProducerOutput(output), count);
-            });
+            for (FrozenOutput output : produced) {
+                var declaration = output.declare(node, outputs.size(), executions);
+                outputs.add(declaration);
+                publish(output.ref(), output.material(), new MaterialSource.ProducerOutput(declaration.id()),
+                        declaration.quantity());
+            }
             production.inputReturns().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
                 var remainder = entry.getValue();
                 MaterialKey material = MaterialKey.of(stack(remainder.material()));
