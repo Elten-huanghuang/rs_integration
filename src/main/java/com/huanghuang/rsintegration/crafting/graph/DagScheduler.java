@@ -90,11 +90,21 @@ public final class DagScheduler {
     public List<NodeId> nodeOrder() { return Collections.unmodifiableList(order); }
 
     private void register(CraftPlanGraph graph) {
+        // 校验已经确认所有端口均有效。先按消费者归并重复的材料边，再按拓扑顺序登记反向边。
+        for (MaterialAllocation allocation : graph.allocations()) {
+            if (allocation.source() instanceof MaterialSource.ProducerOutput source) {
+                dependencies.computeIfAbsent(allocation.consumer().nodeId(), ignored -> new HashSet<>())
+                        .add(source.outputPort().nodeId());
+            }
+        }
+        for (CraftNode node : graph.nodes()) {
+            if (node.physicalRun() != null && node.physicalRun().previous() != null) {
+                dependencies.computeIfAbsent(node.id(), ignored -> new HashSet<>()).add(node.physicalRun().previous());
+            }
+        }
         order.addAll(graph.topologicalOrder());
-        var nodes = graph.nodesById();
         for (NodeId nodeId : graph.topologicalOrder()) {
-            Set<NodeId> nodeDependencies = new HashSet<>(graph.dependenciesOf(nodeId, nodes.get(nodeId).physicalRun()));
-            dependencies.put(nodeId, nodeDependencies);
+            Set<NodeId> nodeDependencies = dependencies.getOrDefault(nodeId, Set.of());
             states.put(nodeId, nodeDependencies.isEmpty() ? NodeState.READY : NodeState.BLOCKED);
             if (nodeDependencies.isEmpty()) ready.add(nodeId);
             for (NodeId dependency : nodeDependencies) {
