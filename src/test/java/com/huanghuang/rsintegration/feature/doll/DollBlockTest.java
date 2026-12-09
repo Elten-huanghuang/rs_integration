@@ -3,15 +3,21 @@ package com.huanghuang.rsintegration.feature.doll;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.advancements.Advancement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -26,8 +32,10 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+import net.minecraftforge.registries.ObjectHolderRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -61,7 +69,7 @@ class DollBlockTest extends BootstrapTest {
         try {
             unfreezeBuiltIn(BuiltInRegistries.BLOCK);
             unfreezeBuiltIn(BuiltInRegistries.ITEM);
-            ResourceLocation id = new ResourceLocation("rs_integration", "huang_love_doll");
+            ResourceLocation id = ModItems.HUANG_LOVE_DOLL.getId();
             if (blocks.containsKey(id)) {
                 dollBlock = (DollBlock) blocks.getValue(id);
             } else {
@@ -150,6 +158,27 @@ class DollBlockTest extends BootstrapTest {
     @Test
     void dollBlockItemUsesCuriosInsteadOfOccupyingVanillaHelmetSlot() {
         assertFalse(dollItem instanceof Equipable, "头部佩戴改为 Curios 可选饰品，不占用原版头盔槽");
+    }
+
+    @Test
+    void skipLifeAwardsOneDollOnlyOnce() {
+        ObjectHolderRegistry.applyObjectHolders(ForgeRegistries.Keys.ITEMS.location()::equals);
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        player.connection = Mockito.mock(ServerGamePacketListenerImpl.class);
+        Inventory inventory = new Inventory(player);
+        Mockito.when(player.getInventory()).thenReturn(inventory);
+        Mockito.when(player.getPersistentData()).thenReturn(new CompoundTag());
+        Advancement other = Advancement.Builder.advancement()
+                .build(ResourceLocation.fromNamespaceAndPath("rs_integration", "other"));
+        Advancement skipLife = Advancement.Builder.advancement()
+                .build(ResourceLocation.fromNamespaceAndPath("rs_integration", "skip_life"));
+
+        RecursiveCraftAdvancement.onAdvancementEarned(new AdvancementEarnEvent(player, other));
+        assertTrue(inventory.isEmpty());
+
+        RecursiveCraftAdvancement.onAdvancementEarned(new AdvancementEarnEvent(player, skipLife));
+        RecursiveCraftAdvancement.onAdvancementEarned(new AdvancementEarnEvent(player, skipLife));
+        assertEquals(1, inventory.countItem(dollItem));
     }
 
     @Test

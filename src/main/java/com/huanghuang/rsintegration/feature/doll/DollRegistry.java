@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.level.block.Block;
@@ -43,5 +44,8 @@ public final class DollRegistry {
         BLOCKS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         SOUNDS.register(modBus);
+        if (CuriosAccess.isPresent()) {
+            DollCurioItem.register(modBus);
+        }
     }
 }
