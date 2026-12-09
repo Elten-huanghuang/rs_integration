@@ -37,6 +37,7 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.wrappers.FluidBucketWrapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -50,6 +51,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -63,6 +66,53 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 
 class FluidContainerCatalogTest extends BootstrapTest {
+    @Test
+    void diskCacheRestoresExactContainersAndRejectsChangedSamples(@TempDir Path directory) throws Exception {
+        var file = directory.resolve("fluid-container-catalog.bin");
+        var recipe = waterFill();
+        var empty = recipe.emptyContainer();
+        empty.getOrCreateTag().putString("container", "test");
+        var fluid = recipe.fluid();
+        fluid.getOrCreateTag().putInt("purity", 3);
+        var exact = new FluidContainerRecipe(recipe.getId(), true, empty, recipe.filledContainer(), fluid, token(fluid));
+        var cold = new FluidContainerDiskCache(file, () -> new byte[32]);
+        assertNotNull(cold.loading().get(5, TimeUnit.SECONDS));
+        cold.add(empty);
+        cold.add(fluid);
+        var miss = cold.match();
+        assertNotNull(miss);
+        assertNull(miss.payload());
+        var encoder = new FluidContainerDiskCache.Encoder(1);
+        encoder.add(exact);
+        assertEquals(Boolean.TRUE, FluidContainerDiskCache.write(miss, encoder).get(5, TimeUnit.SECONDS));
+
+        var warm = new FluidContainerDiskCache(file, () -> new byte[32]);
+        assertNotNull(warm.loading().get(5, TimeUnit.SECONDS));
+        warm.add(empty.copyWithCount(32));
+        warm.add(fluid);
+        var hit = warm.match();
+        assertNotNull(hit.payload());
+        try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS)) {
+            tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call -> token(call.getArgument(0)));
+            var decoder = new FluidContainerDiskCache.Decoder(hit.payload());
+            assertFalse(decoder.advance());
+            assertTrue(decoder.advance());
+            var restored = decoder.recipes().get(0);
+            assertEquals(exact.getId(), restored.getId());
+            assertTrue(ItemStack.isSameItemSameTags(exact.emptyContainer(), restored.emptyContainer()));
+            assertTrue(ItemStack.isSameItemSameTags(exact.filledContainer(), restored.filledContainer()));
+            assertTrue(exact.fluid().isFluidEqual(restored.fluid()));
+            assertEquals(fluid.getAmount(), restored.specs().get(1).count());
+        }
+
+        var changed = new FluidContainerDiskCache(file, () -> new byte[32]);
+        assertNotNull(changed.loading().get(5, TimeUnit.SECONDS));
+        empty.getOrCreateTag().putString("container", "changed");
+        changed.add(empty);
+        changed.add(fluid);
+        assertNull(changed.match().payload());
+    }
+
     @Test
     void catalogSyncPacketRoundTripsContainerAndFluidData() {
         FluidContainerRecipe recipe = waterFill();

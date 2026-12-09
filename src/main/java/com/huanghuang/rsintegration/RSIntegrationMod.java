@@ -978,6 +978,8 @@ public final class RSIntegrationMod {
                 RecipeIndex.tickWarmUp(e.getServer().overworld());
                 if (RecipeIndex.isReady(e.getServer().overworld())) {
                     FluidContainerCatalog.publishStagedServerCatalog(e.getServer().overworld());
+                } else if (RecipeIndex.generationBuildFailed()) {
+                    FluidContainerCatalog.discardStagedServerCatalog();
                 }
                 RSIIntegrationServices.tick(
                         e.getServer().overworld());

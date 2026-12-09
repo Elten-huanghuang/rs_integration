@@ -151,11 +151,18 @@ public final class ModRecipeHandlers {
         return null;
     }
 
+    /** 只有固定的内置处理器允许复用磁盘上的静态配方投影。 */
+    public static boolean usesStaticVanillaHandler(Recipe<?> recipe) {
+        var winner = claimFor(recipe).winner();
+        return winner instanceof GenericRecipeHandler || winner instanceof VanillaMachineRecipeHandler;
+    }
+
     /** Clear recipe-result caches. Called on /reload so new recipes take effect. */
     public static void clearResultCaches() {
         GLOBAL_RESULT_CACHE.clear();
         CLIENT_UNSAFE_RESULT_LOGGED.clear();
         CLAIM_CACHE.clear();
+        AMBIGUOUS_CLAIMS_LOGGED.clear();
         RecipeResultMethodSafety.clear();
     }
 

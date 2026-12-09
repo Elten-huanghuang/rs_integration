@@ -16,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
@@ -64,7 +65,9 @@ public final class FluidContainerCatalog {
 
     private record PublishedCatalog(List<FluidContainerRecipe> recipes,
                                     Map<ResourceLocation, FluidContainerRecipe> byId) {}
-    private record StagedCatalog(long revision, PublishedCatalog catalog) {}
+    private record StagedCatalog(long revision, PublishedCatalog catalog,
+                                 @Nullable FluidContainerDiskCache.Match cacheMatch,
+                                 @Nullable FluidContainerDiskCache.Encoder encoder) {}
 
     private static final Map<RecipeManager, IncrementalIndex> PENDING = new WeakHashMap<>();
     private static long epoch;
@@ -220,10 +223,15 @@ public final class FluidContainerCatalog {
         StagedCatalog staged = STAGED.remove(manager);
         if (staged == null || staged.revision() != CraftPlanningRevision.current()) return;
         CATALOGS.put(manager, staged.catalog());
+        if (staged.encoder() != null) FluidContainerDiskCache.write(staged.cacheMatch(), staged.encoder());
         LOGGER.info("[FluidContainerCatalog] ready recipes={}", staged.catalog().recipes().size());
         if (level.getServer() != null) {
             FluidContainerCatalogSyncPacket.broadcast(level.getServer(), staged.catalog().recipes());
         }
+    }
+
+    public static synchronized void discardStagedServerCatalog() {
+        STAGED.clear();
     }
 
     public static synchronized FluidContainerRecipe resolve(Level level, ResourceLocation id) {
@@ -244,6 +252,7 @@ public final class FluidContainerCatalog {
 
     /** 所有真实配方和能力访问都在创建会话的主线程执行，每个循环单元前检查截止时间。 */
     public static final class IncrementalIndex {
+        private static final int COMPLETE = 9;
         private final Level level;
         private final RecipeManager manager;
         private final long generation = epoch;
@@ -266,6 +275,10 @@ public final class FluidContainerCatalog {
         private Iterator<FluidContainerRecipe> staged;
         private RecipeSamples reading;
         private Discovery discovery;
+        private FluidContainerDiskCache cache;
+        private FluidContainerDiskCache.Match cacheMatch;
+        private FluidContainerDiskCache.Decoder decoder;
+        private FluidContainerDiskCache.Encoder encoder;
         private List<FluidContainerRecipe> definitions;
         private PublishedCatalog completed;
         private int phase;
@@ -275,6 +288,7 @@ public final class FluidContainerCatalog {
         private long advances;
         private long computeNanos;
         private long maxAdvanceNanos;
+        private boolean cacheHit;
 
         private IncrementalIndex(Level level, Map<Item, List<RecipeIndex.Entry>> knownIndex,
                 Map<Item, List<RecipeIndex.Entry>> index,
@@ -300,10 +314,10 @@ public final class FluidContainerCatalog {
         public boolean advance(BooleanSupplier shouldYield) {
             checkThread();
             if (!isCurrent()) { cancel(); return false; }
-            if (phase == 8) return true;
+            if (phase == COMPLETE) return true;
             long started = System.nanoTime();
             try {
-                while (phase != 8 && !shouldYield.getAsBoolean()) {
+                while (phase != COMPLETE && !shouldYield.getAsBoolean()) {
                     if (!isCurrent()) { cancel(); return false; }
                     long unitStart = System.nanoTime();
                     int activePhase = phase;
@@ -312,7 +326,7 @@ public final class FluidContainerCatalog {
                             System.nanoTime() - unitStart, "<catalog>", "container",
                             FluidContainerCatalog.class, samples.size(), byId.size());
                 }
-                return phase == 8;
+                return phase == COMPLETE;
             } finally {
                 long elapsed = System.nanoTime() - started;
                 advances++;
@@ -357,25 +371,89 @@ public final class FluidContainerCatalog {
                     if (inspected.add(recipe.getId()) && !(recipe instanceof FluidContainerRecipe)) reading = new RecipeSamples(recipe);
                 }
                 case 4 -> {
-                    if (sampleCursor == samples.size()) { phase++; return; }
-                    ItemStack sample = samples.get(sampleCursor++);
-                    if (FluidTokenItem.isToken(sample)) fluids.add(FluidTokenItem.fluid(sample));
+                    if (sampleCursor < samples.size()) {
+                        ItemStack sample = samples.get(sampleCursor++);
+                        if (FluidTokenItem.isToken(sample)) fluids.add(FluidTokenItem.fluid(sample));
+                        if (cache != null) {
+                            try {
+                                cache.add(sample);
+                            } catch (RuntimeException | LinkageError unavailable) {
+                                cache = null;
+                            }
+                        }
+                    } else {
+                        sampleCursor = 0;
+                        phase++;
+                    }
                 }
                 case 5 -> {
+                    if (cache != null && sampleCursor < fluids.size()) {
+                        try {
+                            cache.add(fluids.get(sampleCursor++));
+                        } catch (RuntimeException | LinkageError unavailable) {
+                            cache = null;
+                        }
+                        return;
+                    }
+                    if (cache != null) {
+                        cacheMatch = cache.match();
+                        cache = null;
+                        if (cacheMatch != null && cacheMatch.payload() != null) {
+                            try {
+                                decoder = new FluidContainerDiskCache.Decoder(cacheMatch.payload());
+                            } catch (RuntimeException | LinkageError invalid) {
+                                LOGGER.debug("[FluidContainerCatalog] 无法读取缓存", invalid);
+                            }
+                        }
+                    }
+                    phase++;
+                }
+                case 6 -> {
+                    if (decoder != null) {
+                        try {
+                            if (!decoder.advance()) return;
+                            definitions = decoder.recipes();
+                            staged = definitions.iterator();
+                            decoder = null;
+                            cacheMatch = null;
+                            cacheHit = true;
+                            phase++;
+                            return;
+                        } catch (RuntimeException | LinkageError invalid) {
+                            LOGGER.debug("[FluidContainerCatalog] 无法恢复缓存，重新探测", invalid);
+                            decoder = null;
+                        }
+                    }
                     if (discovery == null) discovery = new Discovery(samples, fluids, FluidContainerCatalog::handler, FluidTokenItem::token);
                     if (discovery.advance(shouldYield)) {
                         definitions = discovery.result();
                         staged = definitions.iterator();
+                        discovery = null;
+                        if (cacheMatch != null) {
+                            try {
+                                encoder = new FluidContainerDiskCache.Encoder(definitions.size());
+                            } catch (RuntimeException tooLarge) {
+                                cacheMatch = null;
+                            }
+                        }
                         phase++;
                     }
                 }
-                case 6 -> {
+                case 7 -> {
                     if (!staged.hasNext()) { phase++; return; }
                     FluidContainerRecipe recipe = staged.next();
                     byId.put(recipe.getId(), recipe);
                     if (!level.isClientSide()) stage(recipe, index, seen, projected);
+                    if (encoder != null) {
+                        try {
+                            encoder.add(recipe);
+                        } catch (RuntimeException | LinkageError unavailable) {
+                            encoder = null;
+                            cacheMatch = null;
+                        }
+                    }
                 }
-                case 7 -> {
+                case 8 -> {
                     // 所有容器均由本会话独占；冻结视图不再整表复制，发布时只替换引用。
                     completed = new PublishedCatalog(definitions, Collections.unmodifiableMap(byId));
                     phase++;
@@ -388,7 +466,7 @@ public final class FluidContainerCatalog {
             checkThread();
             synchronized (FluidContainerCatalog.class) {
                 if (published) return isCurrent() && CATALOGS.get(manager) == completed;
-                if (phase != 8 || !isCurrent() || PENDING.get(manager) != this) return false;
+                if (phase != COMPLETE || !isCurrent() || PENDING.get(manager) != this) return false;
                 CATALOGS.put(manager, completed);
                 PENDING.remove(manager);
                 published = true;
@@ -407,8 +485,10 @@ public final class FluidContainerCatalog {
 
         private void stageForGeneration() {
             synchronized (FluidContainerCatalog.class) {
-                if (phase == 8 && isCurrent() && completed != null) {
-                    STAGED.put(manager, new StagedCatalog(revision, completed));
+                if (phase == COMPLETE && isCurrent() && completed != null) {
+                    STAGED.put(manager, new StagedCatalog(revision, completed, cacheMatch, encoder));
+                    LOGGER.info("[FluidContainerCatalog] prepared recipes={} cacheHit={} computeMs={} maxAdvanceMs={}",
+                            definitions.size(), cacheHit, computeNanos / 1_000_000.0, maxAdvanceNanos / 1_000_000.0);
                 }
             }
         }
@@ -450,6 +530,7 @@ public final class FluidContainerCatalog {
                         default -> throw new IllegalStateException();
                     }
                 } catch (RuntimeException | LinkageError error) {
+                    cache = null;
                     LOGGER.debug("无法读取液体容器候选配方 {}", recipe.getId(), error);
                     return true;
                 }
@@ -657,6 +738,13 @@ public final class FluidContainerCatalog {
             var build = new IncrementalIndex(capture.level(), capture.knownIndex(), capture.entries(),
                     capture.seen(), capture.projected(), capture.current());
             if (registry != VirtualRecipeCatalogs.server()) return build::advance;
+            if (capture.level() instanceof ServerLevel level) {
+                try {
+                    build.cache = FluidContainerDiskCache.open(level.getServer());
+                } catch (RuntimeException | LinkageError unavailable) {
+                    LOGGER.debug("[FluidContainerCatalog] 无法打开缓存", unavailable);
+                }
+            }
             return shouldYield -> {
                 if (!build.advance(shouldYield)) return false;
                 build.stageForGeneration();

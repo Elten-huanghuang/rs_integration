@@ -2,6 +2,8 @@ package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.recipe.catalog.CatalogCacheFile;
+import com.huanghuang.rsintegration.recipe.catalog.NativeRecipeCatalogCache;
 import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
@@ -42,8 +44,10 @@ import net.minecraftforge.fml.ModList;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -76,11 +80,12 @@ public final class RecipeIndex {
     private static final AtomicBoolean BUILD_IN_FLIGHT = new AtomicBoolean();
     private static long lastDriftCheckTick = Long.MIN_VALUE;
     @Nullable private static VirtualRecipeCatalogs.DriftScan driftScan;
-    private static final ExecutorService WARMUP_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "RSI-RecipeCatalog");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final ThreadPoolExecutor WARMUP_EXECUTOR = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), task -> {
+                var thread = new Thread(task, "RSI-RecipeCatalog");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private RecipeIndex() {}
 
@@ -147,6 +152,7 @@ public final class RecipeIndex {
         if (!BUILD_IN_FLIGHT.compareAndSet(false, true)) return;
         try {
             activeBuild = new BuildSession(level, buildEpoch);
+            activeBuild.openDiskCache();
             PublishedGeneration previous = generation;
             if (previous != null && previous.revision != activeBuild.revision) {
                 RSIntegrationMod.LOGGER.info("[RecipeCatalog] rebuilding after planning revision changed: {} -> {}",
@@ -208,9 +214,13 @@ public final class RecipeIndex {
                 if (!session.advance(System.nanoTime() + TICK_BUDGET_NANOS)) return;
                 // 数据所有权交给后台后，服务端线程不再修改这些私有容器。
                 BuildInput input = session.input();
-                session.finalized = CompletableFuture.supplyAsync(
-                        () -> PlanningThreadContext.runInBackground(() -> finalizeBuild(input)),
-                        WARMUP_EXECUTOR);
+                try {
+                    session.finalized = CompletableFuture.supplyAsync(
+                            () -> PlanningThreadContext.runInBackground(() -> finalizeBuild(input)), WARMUP_EXECUTOR);
+                } catch (RejectedExecutionException busy) {
+                    // 取消旧代后，它正在执行的任务可正常收尾；新代下个 tick 重试，不排队。
+                    return;
+                }
             }
             if (!session.finalized.isDone()) return;
             BuildResult result = session.finalized.getNow(null);
@@ -317,6 +327,10 @@ public final class RecipeIndex {
         Diagnostics.stopTimer("RecipeIndex.build", session.diagTimer);
         Diagnostics.record(Diagnostics.Category.INDEX_BUILD,
                 result.index.size() + " items, " + session.seen.size() + " entries");
+        if (session.diskCache != null) {
+            session.diskCache.finish();
+            session.diskCache = null;
+        }
         session.captureOverruns.report(RSIntegrationMod.LOGGER);
         RSIntegrationMod.LOGGER.info(
                 "[RecipeCatalog] generation ready: {} items, {} entries, {} pure recipes, {}ms elapsed, "
@@ -416,6 +430,7 @@ public final class RecipeIndex {
         Iterator<Entry> scrollEntries = Collections.emptyIterator();
         Iterator<Item> outputItems = Collections.emptyIterator();
         CompletableFuture<BuildResult> finalized;
+        @Nullable NativeRecipeCatalogCache diskCache;
 
         BuildSession(Level level, long epoch) {
             this(level, epoch, VirtualRecipeCatalogs.server());
@@ -434,6 +449,14 @@ public final class RecipeIndex {
             recipes = captured.iterator();
             captureNanos = System.nanoTime() - started;
             captureOverruns.record("recipe collection", captureNanos);
+        }
+
+        void openDiskCache() {
+            try {
+                diskCache = NativeRecipeCatalogCache.open(level.getServer());
+            } catch (RuntimeException | LinkageError unavailable) {
+                RSIntegrationMod.LOGGER.debug("[RecipeCatalog] 无法打开缓存", unavailable);
+            }
         }
 
         boolean isCurrent() {
@@ -465,8 +488,18 @@ public final class RecipeIndex {
                             ResourceLocation id = recipe.getId();
                             unit = String.valueOf(id);
                             var nativeType = recipe.getType();
+                            var key = diskCache == null || seen.contains(id) || RecursiveRecipePolicy.isExcluded(recipe)
+                                    ? null : diskCache.key(recipe, level.registryAccess());
+                            if (key != null) {
+                                var restored = diskCache.restore(key, recipe);
+                                if (restored != null) {
+                                    seen.add(id);
+                                    addIndexedEntries(index, projected, restored.entries(), restored.nodes());
+                                    break;
+                                }
+                            }
                             IndexOutcome outcome = indexRecipe(level, index, seen, projected,
-                                    catalystOutputs, catalystRecipes, catalystRoutes, timing, recipe);
+                                    catalystOutputs, catalystRecipes, catalystRoutes, timing, recipe, diskCache, key);
                             long recipeElapsed = System.nanoTime() - unitStarted;
                             timing.recordRecipe(id, recipeElapsed);
                             RecipeIndexDiagnostics.record("recipe_index", recipeElapsed,
@@ -546,7 +579,8 @@ public final class RecipeIndex {
                                             Set<ResourceLocation> catalystOutputIds,
                                             Set<ResourceLocation> catalystRecipeIds,
                                             Map<Item, List<ReusableCatalystRoute>> catalystRoutes,
-                                            BuildTiming timing, Recipe<?> recipe) {
+                                            BuildTiming timing, Recipe<?> recipe, @Nullable NativeRecipeCatalogCache cache,
+                                            @Nullable NativeRecipeCatalogCache.Key key) {
         if (!seen.add(recipe.getId())) return IndexOutcome.DUPLICATE;
         if (RecursiveRecipePolicy.isExcluded(recipe)) return IndexOutcome.EXCLUDED;
 
@@ -652,15 +686,24 @@ public final class RecipeIndex {
             }
         }
         // 在第三方处理器全部返回后一次写入，坏配方不会留下半条目录记录。
-        entries.forEach(value -> target.computeIfAbsent(value.getKey(), key -> new ArrayList<>()).add(value.getValue()));
-        nodes.forEach(node -> projected.computeIfAbsent(node.output(), key -> new ArrayList<>()).add(node));
+        addIndexedEntries(target, projected, entries, nodes);
         if (catalyst != null) {
             ResourceLocation outputId = ForgeRegistries.ITEMS.getKey(result.getItem());
             if (outputId != null) catalystOutputIds.add(outputId);
             catalystRecipeIds.add(recipe.getId());
-            catalystRoutes.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(catalyst);
+            catalystRoutes.computeIfAbsent(result.getItem(), item -> new ArrayList<>()).add(catalyst);
+        } else if (cache != null && key != null) {
+            cache.remember(key, entries, nodes);
         }
         return IndexOutcome.INDEXED;
+    }
+
+    private static void addIndexedEntries(Map<Item, List<Entry>> target,
+                                          Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
+                                          List<Map.Entry<Item, Entry>> entries,
+                                          List<ImmutableRecipeGraph.RecipeNode> nodes) {
+        entries.forEach(value -> target.computeIfAbsent(value.getKey(), key -> new ArrayList<>()).add(value.getValue()));
+        nodes.forEach(node -> projected.computeIfAbsent(node.output(), key -> new ArrayList<>()).add(node));
     }
 
     /** 目录已验证为确定性交易的虚拟配方，使用与原生配方相同的图投影及类型守卫。 */
@@ -893,11 +936,14 @@ public final class RecipeIndex {
     /** 使缓存索引失效，例如在配方重载时调用。 */
     public static synchronized void invalidate() {
         buildEpoch++;
+        CatalogCacheFile.invalidate();
         generation = null;
         discardBuild();
         driftScan = null;
         lastDriftCheckTick = Long.MIN_VALUE;
         generationBuildFailed = false;
+        RecipeIngredients.clearIngredientCache();
+        ModRecipeHandlers.clearResultCaches();
         VirtualRecipeCatalogs.server().invalidate();
         RecipeIndexDiagnostics.reset();
         ImmutableRecipeGraphProjector.clearCache();

@@ -28,6 +28,7 @@ __pycache__/
 # Minecraft
 run/
 logs/
+/rsi/cache/
 
 # 本地依赖默认忽略，只显式跟踪构建所需的 JAR 和许可文件。
 /libs/
