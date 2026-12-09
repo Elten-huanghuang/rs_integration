@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
@@ -325,6 +326,93 @@ class MaterialBrokerTest extends BootstrapTest {
         assertNotNull(second);
         assertEquals(0, broker.available(source, diamond));
         assertEquals((long) Integer.MAX_VALUE * 2L, broker.heldBy(new NodeId(0)));
+    }
+
+    @Test
+    void initialRangePreservesOldFifoFragmentsDuringContentionReleaseAndRefund() {
+        var material = MaterialKey.of(new ItemStack(Items.STICK));
+        var source = new MaterialSource.InitialPool(material);
+        var producer = new MaterialSource.ProducerOutput(new OutputPortId(new NodeId(10), 0));
+        var compact = new MaterialBroker();
+        var expanded = new MaterialBroker();
+        long width = Integer.MAX_VALUE;
+        assertEquals(expanded.publish(source, material, width),
+                compact.publish(source, material, width + 1L));
+        expanded.publish(source, material, 1);
+        for (var broker : List.of(compact, expanded)) {
+            assertEquals(2, broker.publish(producer, material, 3));
+            assertEquals(3, broker.availabilityRevision());
+            assertEquals(Set.of(source, producer), Set.copyOf(drainSources(broker)));
+
+            var head = broker.reserve(new NodeId(0), List.of(new MaterialBroker.Request(source, material, width - 1)));
+            var crossBoundary = List.of(new MaterialBroker.Request(source, material, 2));
+            var tail = broker.reserve(new NodeId(1), crossBoundary);
+            assertNotNull(head);
+            assertNotNull(tail);
+            assertEquals(List.of(1, 1), broker.checkout(tail).initialStacks().stream().map(ItemStack::getCount).toList());
+            assertFalse(broker.canReserve(crossBoundary));
+            assertNull(broker.reserve(new NodeId(2), crossBoundary));
+            assertEquals(crossBoundary, broker.monitorShortages(crossBoundary, 4));
+            assertEquals(width + 1L, broker.outstandingInitialMaterials().get(material));
+
+            broker.releaseUnusedReservedFragments(tail, List.of(new ItemStack(Items.STICK)), List.of());
+            assertEquals(1, broker.heldBy(new NodeId(1)));
+            broker.commit(tail);
+            broker.refund(tail);
+            assertThrows(IllegalStateException.class, () -> broker.refund(tail));
+            assertEquals(5, broker.availabilityRevision());
+            assertEquals(List.of(1, 1), broker.drainAvailable(source, material, 2)
+                    .stream().map(ItemStack::getCount).toList());
+            broker.commit(head);
+            broker.settle(head);
+            assertEquals(0, broker.outstanding(source, material));
+            assertEquals(List.of(3), broker.drainAvailableProducerAssets().stream().map(ItemStack::getCount).toList());
+        }
+    }
+
+    @Test
+    void initialRangeCountsLongQuantitiesWithAtomicShortageChecks() {
+        var material = MaterialKey.of(new ItemStack(Items.STICK));
+        var source = new MaterialSource.InitialPool(material);
+        var broker = new MaterialBroker();
+        long quantity = Long.MAX_VALUE;
+        broker.publish(source, material, quantity);
+        long width = Integer.MAX_VALUE;
+        assertEquals((quantity - 1) / width + 1L, broker.availabilityRevision());
+        assertEquals(quantity, broker.totalAvailable());
+        var first = new MaterialBroker.Request(source, material, quantity);
+        var second = new MaterialBroker.Request(source, material, 7);
+        assertFalse(broker.canReserve(List.of(first, second)));
+        assertNull(broker.reserve(new NodeId(0), List.of(first, second)));
+        assertEquals(List.of(second), broker.monitorShortages(List.of(first, second), 1));
+        assertTrue(broker.canReserve(List.of(first)));
+        var reserve = broker.reserve(new NodeId(1), List.of(new MaterialBroker.Request(source, material, width + 1)));
+        assertNotNull(reserve);
+        assertEquals(List.of(Integer.MAX_VALUE, 1),
+                broker.checkout(reserve).initialStacks().stream().map(ItemStack::getCount).toList());
+        broker.release(reserve);
+        assertEquals(quantity, broker.outstanding(source, material));
+        assertMonitor(broker, 0L, quantity);
+    }
+
+    @Test
+    void taggedAndExtendedInitialSharesKeepTemplateAndSourceIdentity() {
+        var stack = new ItemStack(Items.STICK);
+        stack.getOrCreateTag().putInt("variant", 12);
+        var material = MaterialKey.of(stack);
+        var source = new MaterialSource.InitialPool(material);
+        var extension = new MaterialSource.InitialPool(material, ResourceLocation.parse("test:provider"));
+        var broker = new MaterialBroker();
+        long quantity = Integer.MAX_VALUE + 1L;
+        broker.publish(source, material, quantity);
+        broker.publish(extension, material, quantity);
+        var reservation = broker.reserve(new NodeId(1), List.of(new MaterialBroker.Request(extension, material, quantity)));
+        assertNotNull(reservation);
+        var fragments = broker.checkout(reservation).fragments();
+        assertEquals(List.of(extension, extension), fragments.stream().map(MaterialBroker.Fragment::source).toList());
+        assertEquals(List.of(Integer.MAX_VALUE, 1), fragments.stream().map(fragment -> fragment.stack().getCount()).toList());
+        assertEquals(List.of(12, 12), fragments.stream().map(fragment -> fragment.stack().getTag().getInt("variant")).toList());
+        assertEquals(quantity, broker.available(source, material));
     }
 
     @Test
