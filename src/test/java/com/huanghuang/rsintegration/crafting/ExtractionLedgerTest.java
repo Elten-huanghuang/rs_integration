@@ -1,6 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -12,35 +15,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Characterization tests for {@link ExtractionLedger}'s terminal-state guards
- * and reservation-token bookkeeping — the network/player-independent core of
- * the stage-0 "idempotent terminal guard" exit condition.
- *
- * <p><b>Scope limit:</b> this is a layer-1 test (no {@link
- * com.huanghuang.rsintegration.testutil.BootstrapTest}). It exercises only
- * paths that do NOT reach {@code transition()} — which touches {@code
- * RSIntegrationMod.LOGGER}, whose {@code FMLJavaModLoadingContext} static init
- * fails without a Forge runtime. It also avoids {@code reserve*()}, whose entry
- * creation requires a live {@code ServerPlayer} and an {@code INetwork} (the RS
- * API is {@code compileOnly} and absent at test runtime). The physical
- * refund/commit conservation paths (invariant 7) are therefore out of reach
- * here and must be covered by the real-Forge end-to-end suite.</p>
- */
-class ExtractionLedgerTest {
+/** 覆盖不依赖存储后端的账本状态、预留令牌与回收匹配逻辑。 */
+class ExtractionLedgerTest extends BootstrapTest {
 
     @Test
     void recoveredRefundsAreLimitedByExactPhysicalQuantityAndNbt() {
-        ItemStack first = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3);
-        ItemStack tagged = new ItemStack(net.minecraft.world.item.Items.DIAMOND, 2);
-        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        ItemStack first = new ItemStack(Items.IRON_INGOT, 3);
+        ItemStack tagged = new ItemStack(Items.DIAMOND, 2);
+        CompoundTag tag = new CompoundTag();
         tag.putInt("owner", 7);
         tagged.setTag(tag);
 
         List<ItemStack> matched = ExtractionLedger.matchRecoveredRefunds(
                 List.of(first, tagged),
-                List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2),
-                        new ItemStack(net.minecraft.world.item.Items.DIAMOND, 2)));
+                List.of(new ItemStack(Items.IRON_INGOT, 2),
+                        new ItemStack(Items.DIAMOND, 2)));
 
         assertEquals(2, matched.get(0).getCount());
         assertTrue(matched.get(1).isEmpty());
@@ -55,6 +44,19 @@ class ExtractionLedgerTest {
 
         assertEquals(2, matched.get(0).getCount());
         assertEquals(1, matched.get(1).getCount());
+    }
+
+    @Test
+    void refundsLeaveAnUnmatchedEarlierStackAvailableForLaterFragments() {
+        var gold = new ItemStack(Items.GOLD_INGOT, 2);
+        var iron = new ItemStack(Items.IRON_INGOT, 4);
+        var recovered = List.of(gold, iron);
+        var matched = ExtractionLedger.matchRecoveredRefunds(
+                List.of(iron.copyWithCount(3), gold, iron.copyWithCount(3), gold), recovered);
+
+        assertEquals(List.of(3, 2, 1, 0), matched.stream().map(ItemStack::getCount).toList());
+        assertEquals(2, gold.getCount());
+        assertEquals(4, iron.getCount());
     }
 
     @Test

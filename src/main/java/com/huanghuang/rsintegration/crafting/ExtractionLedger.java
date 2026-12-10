@@ -645,6 +645,22 @@ public final class ExtractionLedger implements AutoCloseable {
                     network.available(), inventory);
             return false;
         }
+        if (total > 0L && network.snapshotReadable() && network.available() >= total
+                && sources.isEmpty() && storageEndpoint != null && materialAccount == null
+                && !hasPreferredResonanceReservations() && !template.isEmpty()) {
+            requireState(State.IDLE, State.RESERVING);
+            if (state == State.IDLE) transition(State.RESERVING);
+            StackKey pendingKey = StackKey.of(template, true);
+            // 各片属于同一份材料需求，用同一个配料对象让提交复验核对总量。
+            Ingredient ingredient = Ingredient.of(template.copyWithCount(1));
+            // 已扣除当前预留量；这里没有实物操作或外部来源回调，提交前仍重新核对。
+            for (long remaining = total; remaining > 0L; ) {
+                int part = (int) Math.min(Integer.MAX_VALUE, remaining);
+                recordExactNetworkReservation(template, part, storageEndpoint, false, pendingKey, ingredient);
+                remaining -= part;
+            }
+            return true;
+        }
         while (nativeCount > 0) {
             int part = (int) Math.min(Integer.MAX_VALUE, nativeCount);
             boolean reserved = network.snapshotReadable()
@@ -732,7 +748,12 @@ public final class ExtractionLedger implements AutoCloseable {
         if (available < count) {
             return ItemStack.EMPTY;
         }
-        Ingredient ingredient = Ingredient.of(template.copyWithCount(1));
+        return recordExactNetworkReservation(template, count, endpoint, strict, pendingKey,
+                Ingredient.of(template.copyWithCount(1)));
+    }
+
+    private ItemStack recordExactNetworkReservation(ItemStack template, int count, CraftStorageEndpoint endpoint,
+                                                    boolean strict, StackKey pendingKey, Ingredient ingredient) {
         ItemStack reserved = template.copyWithCount(count);
         pendingNet.merge(pendingKey, (long) count, ExtractionLedger::saturatedAdd);
         Entry entry = new Entry(Source.NETWORK, ingredient, reserved, null, null, null, endpoint, true);
@@ -1065,7 +1086,8 @@ public final class ExtractionLedger implements AutoCloseable {
                         entry.altarDim, entry.altarPos, entry.sourceEndpoint));
                 extractingEntry = null;
                 boolean wrongSlotIdentity = entry.strictSlotIdentity && result.kind() == StorageOperationResult.Kind.EXTRACT
-                        && result.extractedStacks().stream().anyMatch(stack -> !matchesIdentity(entry.template, stack, true));
+                        && result.extractedStacks().stream()
+                        .anyMatch(stack -> !matchesIdentity(entry.template, stack, true));
                 if (result.kind() != StorageOperationResult.Kind.EXTRACT
                         || !result.complete() || result.mode() != StorageOperationMode.PERFORM
                         || result.transferredAmount().orElse(-1L) != entry.count || wrongSlotIdentity) {
@@ -1182,6 +1204,7 @@ public final class ExtractionLedger implements AutoCloseable {
                     long available = 0L;
                     for (var item : match.items()) {
                         available = saturatedAdd(available, item.amount());
+                        if (available >= ingEntry.getValue()) break;
                     }
                     if (available < ingEntry.getValue()) {
                         LOGGER.warn(
@@ -1335,9 +1358,9 @@ public final class ExtractionLedger implements AutoCloseable {
 
     /** Lightweight record for extracted items during commit rollback. */
     private record ExtractRecord(int entryId, Source source, StorageOperationResult result,
-                                  @Nullable ResourceKey<Level> altarDim,
-                                  @Nullable BlockPos altarPos,
-                                  @Nullable CraftStorageEndpoint sourceEndpoint) {}
+                                 @Nullable ResourceKey<Level> altarDim,
+                                 @Nullable BlockPos altarPos,
+                                 @Nullable CraftStorageEndpoint sourceEndpoint) {}
 
     /** 未提交时释放预留；已提交时退回账本仍持有的实物。 */
     public void rollback(@Nullable ServerPlayer player) {
@@ -2575,13 +2598,15 @@ public final class ExtractionLedger implements AutoCloseable {
             }
         }
         List<ItemStack> refundable = new ArrayList<>(committed.size());
+        int firstLive = 0;
         for (ItemStack expected : committed) {
             int remaining = expected == null ? 0 : expected.getCount();
             int matched = 0;
-            for (ItemStack stack : pool) {
-                if (remaining <= 0) break;
-                if (stack.isEmpty() || expected == null
-                        || !MaterialMatcher.sameRuntimeFragment(expected, stack)) continue;
+            // 回收池只扣不增；已耗尽的前缀不可能再匹配，但保留尚未耗尽的匹配顺序。
+            while (firstLive < pool.size() && pool.get(firstLive).isEmpty()) firstLive++;
+            for (int i = firstLive; remaining > 0 && i < pool.size(); i++) {
+                ItemStack stack = pool.get(i);
+                if (stack.isEmpty() || !MaterialMatcher.sameRuntimeFragment(expected, stack)) continue;
                 int take = Math.min(remaining, stack.getCount());
                 stack.shrink(take);
                 remaining -= take;

@@ -210,12 +210,54 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
         assertEquals(required, account.count(IRON));
         assertEquals(2L, stock.get(IRON));
         assertEquals(3L, stock.get(GOLD));
+        var key = StorageItemKey.fromItemStack(BACKEND, IRON.toStack(1));
+        var order = inOrder(session);
+        order.verify(session).extractExact(player, key, Integer.MAX_VALUE, false);
+        order.verify(session).extractExact(player, key, 17L, false);
 
         account.close();
         account.close();
         assertEquals(required + 2L, stock.get(IRON));
         assertEquals(3L, stock.get(GOLD));
         assertEquals(0L, account.count(IRON));
+    }
+
+    @Test
+    void partialLastChunkRestoresAllConfirmedStock() {
+        long required = (long) Integer.MAX_VALUE + 17L;
+        stock.put(IRON, required + 2L);
+        stock.put(GOLD, 3L);
+        doAnswer(call -> {
+            stock.compute(IRON, (key, count) -> count - 5L);
+            return StorageOperationResult.extracted(StorageOperationMode.PERFORM, 17L, List.of(IRON.toStack(5)));
+        }).when(session).extractExact(eq(player), eq(StorageItemKey.fromItemStack(BACKEND, IRON.toStack(1))),
+                eq(17L), eq(false));
+        var account = account();
+
+        assertFalse(acquire(account, IRON, required));
+        assertFalse(account.uncertain());
+        assertEquals(0L, account.count(IRON));
+        account.close();
+        account.close();
+        assertEquals(required + 2L, stock.get(IRON));
+        assertEquals(3L, stock.get(GOLD));
+    }
+
+    @Test
+    void changedSnapshotMustCoverTheSumOfPlannedNetworkChunksBeforeExtraction() {
+        long required = (long) Integer.MAX_VALUE + 17L;
+        stock.put(IRON, required);
+        stock.put(GOLD, 100L);
+        try (var ledger = ExtractionLedger.forAcquisition(Set.of(Items.IRON_INGOT))) {
+            ledger.setStorageEndpoint(endpoint);
+            assertTrue(ledger.reservePlannedMaterial(IRON.toStack(1), required, Map.of(), null, player));
+
+            stock.put(IRON, (long) Integer.MAX_VALUE);
+            assertFalse(ledger.commitToEndpoint(endpoint, player));
+            assertEquals(0, extractions.get());
+            assertEquals((long) Integer.MAX_VALUE, stock.get(IRON));
+            assertEquals(100L, stock.get(GOLD));
+        }
     }
 
     @Test
