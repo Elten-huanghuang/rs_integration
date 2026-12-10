@@ -347,6 +347,8 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testImplementation 'org.mockito:mockito-core:5.11.0'
     testImplementation 'io.github.llamalad7:mixinextras-common:0.4.1'
+    // 晃晃玩偶佩戴唯一性回归使用 Curios 公开接口。
+    testImplementation fg.deobf("local:curios-forge:5.14.1+1.20.1")
     localTestMod('testImplementation', 'local.compile:SlashBladeResharped-1.20.1-1.8.62:local',
             'SlashBladeResharped-1.20.1-1.8.62.jar')
     testImplementation fg.deobf('local.compile:tarotcards-1.20-1.7.0:local')
