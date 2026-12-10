@@ -22,8 +22,10 @@ import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -31,6 +33,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
@@ -40,6 +43,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraftforge.common.crafting.CraftingHelper;
 import net.minecraftforge.common.crafting.VanillaIngredientSerializer;
@@ -51,6 +55,7 @@ import net.minecraftforge.registries.ForgeRegistry;
 import net.minecraftforge.registries.IForgeRegistry;
 import net.minecraftforge.registries.RegistryObject;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -504,7 +509,8 @@ class DollBlockTest extends BootstrapTest {
         for (Class<?> type : List.of(
                 DollBlock.class, DollBlockItem.class, DollBlockEntity.class,
                 DollRegistry.class, DollLaughAnimation.class, DollDisplayStyle.class,
-                DollFlight.class, DollFlightSync.class)) {
+                DollFlight.class, DollFlightSync.class, DollWardenVision.class,
+                DollVisionUnlock.class, DollVisionSync.class)) {
             String constants = readBytecodeConstants(type);
             assertFalse(constants.contains("net/minecraft/client/"),
                     type.getSimpleName() + " 不应直接依赖客户端类");
@@ -514,6 +520,85 @@ class DollBlockTest extends BootstrapTest {
         String clientSetupConstants = readBytecodeConstants(DollClientSetup.class);
         assertFalse(clientSetupConstants.contains("top/theillusivec4/curios/"),
                 "DollClientSetup 应仅在检测 Curios 已加载后通过反射注册饰品渲染器");
+    }
+
+    @Nested
+    class WardenVision {
+
+        @Test
+        void viewConeAcceptsOnlyTargetsInFront() {
+            Vec3 eye = new Vec3(0.0D, 64.0D, 0.0D);
+            Vec3 look = new Vec3(0.0D, 0.0D, 1.0D);
+            assertTrue(DollWardenVision.isInViewCone(
+                    eye, look, new Vec3(0.0D, 64.0D, 10.0D), DollWardenVision.VIEW_DOT));
+            assertFalse(DollWardenVision.isInViewCone(
+                    eye, look, new Vec3(0.0D, 64.0D, -10.0D), DollWardenVision.VIEW_DOT),
+                    "背后的坚守者不该触发夜视");
+            assertTrue(DollWardenVision.isInViewCone(eye, look, eye, DollWardenVision.VIEW_DOT),
+                    "贴脸时直接视为可见，避免除零");
+        }
+
+        @Test
+        void awakeningRequiresWardenInRangeAndUnobstructed() {
+            Player player = Mockito.mock(Player.class);
+            Level level = Mockito.mock(Level.class);
+            Warden warden = Mockito.mock(Warden.class);
+            Mockito.when(player.level()).thenReturn(level);
+            Mockito.when(player.getBoundingBox()).thenReturn(new AABB(0, 64, 0, 1, 66, 1));
+            Mockito.when(player.getEyePosition()).thenReturn(new Vec3(0, 65, 0));
+            Mockito.when(player.getLookAngle()).thenReturn(new Vec3(0, 0, 1));
+            Mockito.when(level.getEntitiesOfClass(Mockito.eq(Warden.class), Mockito.any(), Mockito.any()))
+                    .thenReturn(List.of(warden));
+
+            Mockito.when(warden.position()).thenReturn(new Vec3(22, 65, 32));
+            Mockito.when(player.hasLineOfSight(warden)).thenReturn(true);
+            assertFalse(DollWardenVision.seesWarden(player), "搜索盒内但超过 32 格距离");
+
+            Mockito.when(warden.position()).thenReturn(new Vec3(0, 65, 32));
+            assertTrue(DollWardenVision.seesWarden(player), "距离刚好 32 格");
+
+            Mockito.when(player.hasLineOfSight(warden)).thenReturn(false);
+            assertFalse(DollWardenVision.seesWarden(player), "视线被方块阻挡");
+        }
+
+        @Test
+        void awakeningFlagPersistsInPlayerData() {
+            CompoundTag data = new CompoundTag();
+            assertFalse(DollVisionUnlock.isUnlocked(data), "默认未觉醒");
+            DollVisionUnlock.markUnlocked(data);
+            assertTrue(DollVisionUnlock.isUnlocked(data));
+            assertTrue(data.getCompound(ServerPlayer.PERSISTED_NBT_TAG)
+                    .getBoolean(DollVisionUnlock.UNLOCKED_KEY), "标记应写进持久 NBT");
+        }
+
+        @Test
+        void visionSyncCarriesBothAwakeningStates() {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var locked = new DollVisionSync.Update(false);
+                var unlocked = new DollVisionSync.Update(true);
+                DollVisionSync.encode(locked, buffer);
+                DollVisionSync.encode(unlocked, buffer);
+                assertEquals(locked, DollVisionSync.decode(buffer));
+                assertEquals(unlocked, DollVisionSync.decode(buffer));
+                assertEquals(0, buffer.readableBytes());
+            } finally {
+                buffer.release();
+            }
+        }
+
+        @Test
+        void brightnessRampsAndClamps() {
+            float rise = 0.0F;
+            for (int tick = 0; tick < 20; tick++) rise = DollWardenVision.approach(rise, true);
+            assertEquals(1.0F, rise, 1.0E-6F);
+            assertEquals(1.0F, DollWardenVision.approach(1.0F, true), "全开后不应溢出");
+
+            float fall = 1.0F;
+            for (int tick = 0; tick < 30; tick++) fall = DollWardenVision.approach(fall, false);
+            assertEquals(0.0F, fall, 1.0E-6F);
+            assertEquals(0.0F, DollWardenVision.approach(0.0F, false), "全关后不应为负");
+        }
     }
 
     private static ICurioStacksHandler curiosSlots(List<ItemStack> functional, List<ItemStack> cosmetic) {

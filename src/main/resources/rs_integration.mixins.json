@@ -206,6 +206,7 @@
     "minecraft.MerchantScreenAccessor",
     "minecraft.MerchantScreenSelectionMixin",
     "minecraft.MinecraftMixin",
+    "minecraft.LightTextureVisionMixin",
     "refinedstorage.IngredientTrackerMixin",
     "refinedstorage.GridScreenMachineTabMixin",
     "refinedstorage.CraftingMonitorScreenMixin",

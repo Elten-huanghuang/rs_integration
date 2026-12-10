@@ -17,7 +17,7 @@ import top.theillusivec4.curios.api.type.capability.ICurioItem;
 import java.util.UUID;
 
 /** Curios 已安装时，为晃晃玩偶提供头饰槽加成。 */
-final class DollCurioItem implements ICurioItem {
+public final class DollCurioItem implements ICurioItem {
     private static final String HEAD_SLOT = "head";
 
     static void register(IEventBus modBus) {
@@ -28,7 +28,7 @@ final class DollCurioItem implements ICurioItem {
         event.enqueueWork(() -> CuriosApi.registerCurio(ModItems.HUANG_LOVE_DOLL.get(), new DollCurioItem()));
     }
 
-    static boolean isWearingDoll(LivingEntity entity) {
+    public static boolean isWearingDoll(LivingEntity entity) {
         return CuriosApi.getCuriosInventory(entity).resolve()
                 .map(inventory -> inventory.getCurios().get(HEAD_SLOT))
                 .map(slot -> {

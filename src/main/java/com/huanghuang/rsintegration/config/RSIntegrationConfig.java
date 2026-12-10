@@ -440,6 +440,7 @@ public final class RSIntegrationConfig {
     //  client-only
     public static ForgeConfigSpec.BooleanValue DOLL_SHOW_WINGS;
     public static ForgeConfigSpec.BooleanValue DOLL_SHOW_ABILITY_TOOLTIP;
+    public static ForgeConfigSpec.BooleanValue DOLL_WARDEN_VISION;
     public static ForgeConfigSpec.BooleanValue ENABLE_UPDATE_CHECK;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_X;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_Y;
@@ -1582,6 +1583,10 @@ public final class RSIntegrationConfig {
                 .define("showWings", true);
         DOLL_SHOW_ABILITY_TOOLTIP = cl.comment("显示 Alt 提示及能力和进度面板。")
                 .define("showAbilityTooltip", true);
+        DOLL_WARDEN_VISION = cl.comment("佩戴晃晃玩偶并直面坚守者完成觉醒后，永久替你看清黑暗。",
+                        "觉醒只判定一次；之后戴着玩偶就一直生效，不需要继续盯着坚守者。",
+                        "只在客户端生效：不改玩家的亮度设置，也不会写进 options.txt。")
+                .define("wardenVision", true);
         cl.pop();
         CraftingUiColors.define(cl);
         cl.comment("计算任务提示；默认屏幕右侧居中，打开界面时隐藏。")

@@ -79,6 +79,10 @@ public final class DollTooltipClient {
                     Component.keybind("key.jump").withStyle(style -> style.withColor(TITLE_COLOR)))
                     .withStyle(style -> style.withColor(HINT_COLOR)));
         }
+        Component visionStatus = DollVisionClient.isUnlocked()
+                ? line("vision_awake", READY_COLOR) : line("vision_dormant", HINT_COLOR);
+        tooltip.add(Component.translatable(ABILITY + "vision", visionStatus)
+                .withStyle(style -> style.withColor(BODY_COLOR)));
     }
 
     private static Component line(String key, int color) {

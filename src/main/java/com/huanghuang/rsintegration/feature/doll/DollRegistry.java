@@ -45,6 +45,7 @@ public final class DollRegistry {
         BLOCK_ENTITIES.register(modBus);
         SOUNDS.register(modBus);
         DollFlightSync.register();
+        DollVisionSync.register();
         if (CuriosAccess.isPresent()) {
             DollCurioItem.register(modBus);
         }
