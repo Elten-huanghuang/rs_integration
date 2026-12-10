@@ -117,10 +117,7 @@ public final class ContainerTransferLogic {
             return;
         }
 
-        // A retained handle can serve the legacy transfer, but cannot authorize external consumption.
-        INetwork network = ContainerTransferProcessing.hasProcessors()
-                ? RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(player)
-                : RSIntegrationNetwork.resolveNetworkFromPlayer(player);
+        INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
@@ -194,11 +191,6 @@ public final class ContainerTransferLogic {
                                       UnaryOperator<ItemStack> insert) {
         var processors = ContainerTransferProcessing.processors();
         boolean backpack = target == Target.SOPHISTICATED_BACKPACK;
-        String unavailable = backpack ? "rsi.transfer.no_backpack" : "rsi.transfer.no_network";
-        if (target == Target.REFINED_STORAGE && !processors.isEmpty() && !canInsert.getAsBoolean()) {
-            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, unavailable);
-            return;
-        }
         Context context = new Context(player, target);
         boolean hasCrafting = hasCraftingContainer(menu);
         long totalInserted = 0;
@@ -215,11 +207,15 @@ public final class ContainerTransferLogic {
                 var plan = ContainerTransferProcessing.prepare(processors, context, input, slotIndex);
                 if (player.containerMenu != menu || !menu.stillValid(player)) break;
                 if (!stillTransferable(player, menu, slotIndex, slot, hasCrafting, input, input.getCount())) continue;
-                if (plan != null) {
-                    if (!canInsert.getAsBoolean()) {
-                        failure = unavailable;
+                if (plan != null && !canInsert.getAsBoolean()) {
+                    if (target != Target.REFINED_STORAGE) {
+                        failure = backpack ? "rsi.transfer.no_backpack" : "rsi.transfer.no_network";
                         break;
                     }
+                    // Ordinary RS insertion checks storage permission on the originally selected network.
+                    plan = null;
+                }
+                if (plan != null) {
                     ItemStack detached = plan.detach(player, slot, slotIndex, input);
                     if (detached.isEmpty()) continue;
                     CommitResult result = plan.commit(detached, slotIndex);

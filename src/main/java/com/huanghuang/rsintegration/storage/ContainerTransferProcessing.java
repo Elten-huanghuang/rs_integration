@@ -28,10 +28,6 @@ public final class ContainerTransferProcessing {
         return PROCESSORS.putIfAbsent(Objects.requireNonNull(id), Objects.requireNonNull(processor)) == null;
     }
 
-    static synchronized boolean hasProcessors() {
-        return !PROCESSORS.isEmpty();
-    }
-
     static synchronized List<Map.Entry<ResourceLocation, Processor>> processors() {
         return PROCESSORS.entrySet().stream().map(Map.Entry::copyOf).toList();
     }
