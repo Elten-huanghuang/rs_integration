@@ -14,6 +14,7 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Mater
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshotFactory;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
@@ -21,6 +22,7 @@ import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -161,6 +165,62 @@ class CraftPlanOutcomeResolverTest extends BootstrapTest {
         assertTrue(registry.candidates("unavailable", binding).blocksPreview());
         assertFalse(registry.candidates("unregistered", binding).noReadyMachine());
     }
+    @Test
+    void unboundCuttingBoardShortageIsReportedAsABindingBlockedDependency() {
+        var strippedLog = new MaterialRef(
+                ResourceLocation.parse("minecraft:stripped_oak_log"), "");
+        var strippedWood = new MaterialRef(
+                ResourceLocation.parse("minecraft:stripped_oak_wood"), "");
+        var oakLog = new MaterialRef(ResourceLocation.parse("minecraft:oak_log"), "");
+        var cuttingBoard = new RecipeNode(
+                ResourceLocation.parse("farmersdelight:cutting/oak_log"),
+                strippedLog, 1, List.of(new IngredientRef(List.of(oakLog), 1)),
+                "farmersdelight_cutting_board",
+                ResourceLocation.parse("farmersdelight:cutting"));
+        var unavailable = new RecipeNode(
+                ResourceLocation.parse("test:unavailable_cutting"),
+                strippedLog, 1, cuttingBoard.inputs(),
+                "unavailable_machine", ResourceLocation.parse("test:cutting"));
+        var vanillaCrafting = new RecipeNode(
+                ResourceLocation.parse("minecraft:stripped_oak_wood"),
+                strippedWood, 1, List.of(new IngredientRef(List.of(strippedLog), 1)),
+                "generic", ResourceLocation.parse("minecraft:crafting"));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                strippedLog, List.of(unavailable, cuttingBoard),
+                strippedWood, List.of(vanillaCrafting)));
+
+        // 没有绑定砧板时，去皮原木这唯一来源会被过滤并记为 blocked。
+        var capture = new PreviewBindingCapture(graph, node -> !node.equals(unavailable),
+                node -> node.equals(vanillaCrafting));
+        assertTrue(capture.advance(() -> true));
+        var filtered = capture.result();
+        assertTrue(filtered.blockedOutputIds().contains(strippedLog.itemId()));
+
+        var result = PureRecipePlanner.resolve(filtered.graph(), Map.of(),
+                List.of(new IngredientRef(List.of(strippedWood), 1)), 1);
+
+        assertFalse(result.feasible());
+        assertTrue(CraftPlanDecisionRules.isBindingBlockedShortage(
+                result, filtered.blockedOutputIds()));
+        var blocked = CraftPlanDecisionRules.firstBlockedMissingMaterial(
+                result.missing(), filtered.blockedOutputIds());
+        assertEquals(strippedLog, blocked);
+        assertEquals("farmersdelight_cutting_board", filtered.blockedMachines().get(blocked));
+    }
+
+    @Test
+    void bindingBlockedDependencyDiagnosticKeepsMaterialAndMachineAsStructuredArgs() {
+        var diagnostic = IntegrationDiagnostic.bindingBlockedDependency(
+                ResourceLocation.parse("minecraft:stripped_oak_log"),
+                "farmersdelight_cutting_board");
+
+        assertEquals(IntegrationDiagnosticCode.NO_BOUND_MACHINE, diagnostic.code());
+        var contents = assertInstanceOf(TranslatableContents.class,
+                diagnostic.clientMessage().getContents());
+        assertEquals("rsi.plan.failure.binding_blocked_dependency", contents.getKey());
+        assertEquals(2, contents.getArgs().length);
+    }
+
     @Test
     void readyRequiresEveryExecutionPrerequisite() {
         CraftPlanOutcomeResolver.Resolution ready = resolve(

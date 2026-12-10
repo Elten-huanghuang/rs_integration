@@ -174,6 +174,24 @@ public final class CraftPlanDecisionRules {
                 blockedOutputIds.contains(material.itemId())));
     }
 
+    @Nullable
+    static ImmutableRecipeGraph.MaterialRef firstBlockedMissingMaterial(
+            List<ImmutableRecipeGraph.IngredientRef> missing,
+            Set<ResourceLocation> blockedOutputIds) {
+        if (missing == null || missing.isEmpty() || blockedOutputIds == null
+                || blockedOutputIds.isEmpty()) {
+            return null;
+        }
+        for (ImmutableRecipeGraph.IngredientRef demand : missing) {
+            if (demand == null || demand.alternatives().isEmpty()) continue;
+            if (demand.alternatives().stream().allMatch(material ->
+                    blockedOutputIds.contains(material.itemId()))) {
+                return demand.alternatives().get(0);
+            }
+        }
+        return null;
+    }
+
     static boolean isBindingBlockedShortage(
             PureRecipePlanner.Result result,
             Set<ResourceLocation> blockedOutputIds) {

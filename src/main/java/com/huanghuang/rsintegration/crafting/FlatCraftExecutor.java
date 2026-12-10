@@ -13,6 +13,7 @@ import com.huanghuang.rsintegration.feature.ftbquests.ExternalItemProgressBridge
 import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.CraftLogContext;
 import net.minecraft.core.RegistryAccess;
@@ -112,7 +113,25 @@ final class FlatCraftExecutor {
                     "history stage blocked " + stepId);
         }
         RSIntegrationMod.LOGGER.debug(log.format("  processing step: {} x{}"), stepId, executions);
-        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
+        ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
+        ItemStack targetHint = step.syntheticOutput();
+        if (targetHint == null || targetHint.isEmpty()) {
+            targetHint = stepId.equals(context.terminalRecipe())
+                    ? context.targetOutput() : null;
+        }
+        List<IngredientSpec> targetedSpecs = handler == null
+                ? null : handler.getTargetIngredients(recipe, targetHint);
+        List<IngredientSpec> specs;
+        if (targetedSpecs != null) {
+            if (targetedSpecs.isEmpty() || targetHint == null || targetHint.isEmpty()) {
+                return new ExecutionResult(Status.FAILURE,
+                        CraftFailureCode.CONTRACT_INCOMPATIBLE,
+                        "targeted ingredient data unavailable " + stepId);
+            }
+            specs = targetedSpecs;
+        } else {
+            specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
+        }
         specs = SlashBladeRecipeHandler.requireOutput(recipe, specs, registryAccess, step.syntheticOutput());
         specs = MaterialLocks.narrowSpecs(stepId, specs, context.materialLocks());
         ItemStack terminalOutput = terminalOutputFor(stepId, recipe, registryAccess, context);
@@ -123,6 +142,20 @@ final class FlatCraftExecutor {
         }
         if (context.catalystState() != null) {
             specs = bindRecordedTransitions(specs, context.catalystState().transitionInputs());
+        }
+        if (targetedSpecs != null) {
+            for (int execution = 0; execution < executions; execution++) {
+                var prepared = TargetedCraftExecution.prepare(
+                        recipe, specs, stepId, workingInventory, online, targetHint,
+                        ingredient -> context.host().onMissing(ingredient, stepId));
+                if (prepared == null) {
+                    return ExecutionResult.failure("targeted recipe materials or output no longer match " + stepId);
+                }
+                prepared.debit(workingInventory);
+                publishOutput(prepared.output(), online, workingInventory, context);
+                publishRemainders(specs, prepared.consumed(), prepared.remainders(), workingInventory, context);
+            }
+            return ExecutionResult.success();
         }
         StableRecipeBatch.Result stableBatch = StableRecipeBatch.tryExecuteDetailed(
                 level, step, online, workingInventory, context);
@@ -136,9 +169,7 @@ final class FlatCraftExecutor {
                     stepId + ": " + stableBatch.detail());
         }
         for (int execution = 0; execution < executions; execution++) {
-            if (!executeCraftingOnce(recipe, specs, stepId, online,
-                    workingInventory,
-                    registryAccess, context)) {
+            if (!executeCraftingOnce(recipe, specs, stepId, online, workingInventory, registryAccess, context)) {
                 return ExecutionResult.failure("ingredient reservation failed for " + stepId);
             }
         }
@@ -184,7 +215,7 @@ final class FlatCraftExecutor {
                                                ResourceLocation stepId,
                                                ServerPlayer online,
                                                List<ItemStack> workingInventory,
-                                                                   RegistryAccess registryAccess,
+                                               RegistryAccess registryAccess,
                                                Context context) {
         Map<Integer, ItemStack> modifiedSlots = new HashMap<>();
         ItemStack[] consumed = new ItemStack[Math.min(specs.size(), 9)];
@@ -215,19 +246,30 @@ final class FlatCraftExecutor {
 
         ItemStack result = CraftingGridOperations.assembleCraftingOutput(recipe, consumed, online);
         if (result.isEmpty()) result = ModRecipeHandlers.tryGetResultItem(recipe, registryAccess);
+        publishOutput(result, online, workingInventory, context);
+        publishRemainders(specs, consumed, CraftingGridOperations.getRecipeRemaindersBySpec(recipe, consumed),
+                workingInventory, context);
+        return true;
+    }
+
+    private static void publishOutput(ItemStack result, ServerPlayer online,
+                                      List<ItemStack> workingInventory, Context context) {
         if (!result.isEmpty()) {
             addToInventory(workingInventory, result);
             context.host().onCrafted(result);
             ExternalItemProgressBridge.enqueueCrafted(online, result);
         }
-        List<ItemStack> remainders = CraftingGridOperations.getRecipeRemaindersBySpec(recipe, consumed);
+    }
+
+    private static void publishRemainders(List<IngredientSpec> specs, ItemStack[] consumed,
+                                          List<ItemStack> remainders, List<ItemStack> workingInventory,
+                                          Context context) {
         if (context.catalystState() != null) context.catalystState().record(specs, consumed, remainders);
         for (ItemStack remainder : remainders) {
             int remainderExecutions = IngredientMatcher.remainderExecutions(remainder, specs, 1);
             addToInventory(workingInventory, remainder.copyWithCount(
                     SaturatingLongMath.clampToInt((long) remainder.getCount() * remainderExecutions)));
         }
-        return true;
     }
 
     private static void addToInventory(List<ItemStack> inventory, ItemStack stack) {

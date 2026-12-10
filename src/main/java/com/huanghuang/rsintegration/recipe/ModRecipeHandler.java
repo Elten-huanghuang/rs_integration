@@ -109,6 +109,20 @@ public interface ModRecipeHandler {
     List<IngredientSpec> getIngredients(Recipe<?> recipe);
 
     /**
+     * 按已冻结的目标产物选择实际材料。
+     *
+     * <p>共享 {@code CustomRecipe}（例如 Quark 的台阶转方块）没有固定材料列表，
+     * 必须由目标产物反查。默认返回 {@code null} 表示材料与目标无关；返回空列表
+     * 表示该目标无法解析，执行侧必须失败而不是按空材料放行。</p>
+     */
+    @Nullable
+    default List<IngredientSpec> getTargetIngredients(
+            @Nonnull Recipe<?> recipe,
+            @Nullable ItemStack targetOutput) {
+        return null;
+    }
+
+    /**
      * 返回允许进入递归合成图的整批材料。运行时专用资源可以在这里移除，同时继续
      * 保留在 {@link #getIngredients(Recipe)} 中，供实际预留和机器执行使用。
      */

@@ -64,8 +64,15 @@ final class CraftMachineBindingSupport {
         }
         ModRecipeHandler claimed = ModRecipeHandlers.claimFor(recipe).winner();
         ModType claimedType = claimed == null ? null : claimed.modType(recipe);
-        if (claimedType == null || claimedType == ModType.GENERIC) {
+        if (claimedType == null) {
             return ModType.classifyRecipe(recipe);
+        }
+        if (claimedType == ModType.GENERIC) {
+            ModType classified = ModType.classifyRecipe(recipe);
+            // 通用处理器认领的网格配方如果没有更具体的分类，执行类型就是 generic。
+            // 返回 null 会让依赖动态目标的自定义网格配方在预览入口被当成缺少执行类型。
+            return classified == null && recipe instanceof CraftingRecipe
+                    ? ModType.GENERIC : classified;
         }
         // 原版烹饪与切石配方共用同一个处理器，只能声明家族兜底类型 vanilla_furnace；
         // 高炉、烟熏炉、营火、切石机的绑定类型各不相同，必须按配方类细分，
@@ -191,10 +198,16 @@ final class CraftMachineBindingSupport {
                                     @Nullable ModType executionType,
                                     @Nullable ResourceLocation dimension,
                                     @Nullable BlockPos position) {
-        ResourceLocation recipeTypeId = recipe.getType() == null
-                ? null : ForgeRegistries.RECIPE_TYPES.getKey(recipe.getType());
-        ResourceLocation serializerId = recipe.getSerializer() == null
-                ? null : BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+        ResourceLocation recipeTypeId = null;
+        ResourceLocation serializerId = null;
+        try {
+            recipeTypeId = recipe.getType() == null
+                    ? null : ForgeRegistries.RECIPE_TYPES.getKey(recipe.getType());
+            serializerId = recipe.getSerializer() == null
+                    ? null : BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+        } catch (RuntimeException | LinkageError ignored) {
+            // 展示包装配方可能不提供可查询的序列化器；日志不能影响绑定判定。
+        }
         RSIntegrationMod.LOGGER.warn(
                 "[RSI-Binding] rejected phase={} recipe={} class={} recipeType={} serializer={} "
                         + "modType={} craftingRecipe={} physicalMachine={} player={} dim={} pos={}",
@@ -226,6 +239,9 @@ final class CraftMachineBindingSupport {
                     stepRecipe, stepType)
                     && !hasBindingForExecutionType(
                     player, stepRecipe, stepType)) {
+                // 计划步骤缺绑定是“哪个配方/哪种机器”问题；只报 NO_BOUND_MACHINE 无法定位。
+                logBindingRejection("plan-step", player, stepRecipe, stepType,
+                        dimension, position);
                 missingExecutionBinding = true;
                 break;
             }

@@ -12,12 +12,18 @@ import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.BlastingRecipe;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import org.junit.jupiter.api.Test;
@@ -123,6 +129,28 @@ class CraftMachineBindingSupportTest extends BootstrapTest {
                     CraftMachineBindingSupport.resolveExecutionModType(
                             player, recipe, null, null)
             );
+        }
+    }
+
+    @Test
+    void genericClaimedGridRecipeWithoutClassifierUsesGenericExecutionType() {
+        ServerPlayer player = mock(ServerPlayer.class);
+        ShapelessRecipe recipe = new ShapelessRecipe(
+                new ResourceLocation("test", "generic_grid"), "",
+                CraftingBookCategory.MISC, new ItemStack(Items.STICK),
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.OAK_PLANKS)));
+        ModRecipeHandler handler = mock(ModRecipeHandler.class);
+        when(handler.modType(recipe)).thenReturn(ModType.GENERIC);
+
+        try (MockedStatic<ModRecipeHandlers> claims =
+                     mockStatic(ModRecipeHandlers.class)) {
+            claims.when(() -> ModRecipeHandlers.claimFor(recipe))
+                    .thenReturn(new ModRecipeHandlers.Claim(
+                            handler, List.of(handler)));
+
+            assertSame(ModType.GENERIC,
+                    CraftMachineBindingSupport.resolveExecutionModType(
+                            player, recipe, null, null));
         }
     }
 

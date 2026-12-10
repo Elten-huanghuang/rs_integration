@@ -26,10 +26,11 @@ final class PreviewBindingCapture {
     private final Iterator<Map.Entry<MaterialRef, List<RecipeNode>>> outputs;
     private final Map<MaterialRef, List<RecipeNode>> filtered = new LinkedHashMap<>();
     private final Set<ResourceLocation> blocked = new LinkedHashSet<>();
+    private final Map<MaterialRef, String> blockedMachines = new LinkedHashMap<>();
     private Map.Entry<MaterialRef, List<RecipeNode>> output;
     private final List<RecipeNode> usable = new ArrayList<>();
     private int nextCandidate;
-    private boolean hasRuntimeCandidate;
+    private String blockedMachine;
     private boolean changed;
 
     PreviewBindingCapture(ImmutableRecipeGraph graph, Predicate<RecipeNode> runtimeAvailable,
@@ -61,11 +62,14 @@ final class PreviewBindingCapture {
             } else {
                 changed |= usable.size() != candidates.size();
                 if (!usable.isEmpty()) filtered.put(output.getKey(), List.copyOf(usable));
-                else if (hasRuntimeCandidate) blocked.add(output.getKey().itemId());
+                else if (blockedMachine != null) {
+                    blocked.add(output.getKey().itemId());
+                    blockedMachines.put(output.getKey(), blockedMachine);
+                }
                 output = null;
                 usable.clear();
                 nextCandidate = 0;
-                hasRuntimeCandidate = false;
+                blockedMachine = null;
             }
         }
         return false;
@@ -73,14 +77,15 @@ final class PreviewBindingCapture {
 
     private void checkCandidate(RecipeNode candidate) {
         if (runtimeAvailable.test(candidate)) {
-            hasRuntimeCandidate = true;
             if (machineAvailable.test(candidate)) usable.add(candidate);
+            else if (blockedMachine == null) blockedMachine = candidate.modTypeId();
         }
     }
 
     BindingAwareGraph result() {
         if (output != null || outputs.hasNext()) throw new IllegalStateException("配方绑定采集尚未完成");
         if (!changed) return new BindingAwareGraph(graph, Set.copyOf(blocked));
-        return new BindingAwareGraph(graph.withFilteredOutputs(filtered), Set.copyOf(blocked));
+        return new BindingAwareGraph(graph.withFilteredOutputs(filtered),
+                Set.copyOf(blocked), false, Map.copyOf(blockedMachines));
     }
 }

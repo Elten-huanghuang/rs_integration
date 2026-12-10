@@ -37,7 +37,8 @@ public record PlanningSnapshot(
         @Nullable StockSnapshot capturedExtensionStock,
         boolean networkStockReadable,
         boolean extensionPlanning,
-        @Nullable FrozenTerminalPlan frozenTerminal) {
+        @Nullable FrozenTerminalPlan frozenTerminal,
+        Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines) {
 
     private static final int MAX_EXTENSION_PROBE_WORK = 4096;
 
@@ -49,7 +50,7 @@ public record PlanningSnapshot(
                             boolean mainThreadOnly, PlanningPreferences preferences, @Nullable BindingAnchor bindingAnchor) {
         this(playerId, requestGeneration, recipeRevision, recipeId, availableItems, forcedRecipes, recipeGraph,
                 networkFingerprint, bindingFingerprint, bindingBlockedOutputIds, mainThreadOnly, preferences,
-                bindingAnchor, null, true, false, null);
+                bindingAnchor, null, true, false, null, Map.of());
     }
 
     public PlanningSnapshot(UUID playerId, long requestGeneration, long recipeRevision,
@@ -96,18 +97,21 @@ public record PlanningSnapshot(
         bindingBlockedOutputIds = bindingBlockedOutputIds == null
                 ? Set.of() : Set.copyOf(bindingBlockedOutputIds);
         preferences = preferences == null ? PlanningPreferences.empty() : preferences;
-    }
-
-    public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs) {
-        return withRecipeGraph(graph, blockedOutputs, mainThreadOnly);
+        blockedMachines = Map.copyOf(blockedMachines);
     }
 
     public PlanningSnapshot withRecipeGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputs,
-                                            boolean mainThreadOnly) {
+                                            boolean mainThreadOnly,
+                                            Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines) {
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId,
                 availableItems, forcedRecipes, graph, networkFingerprint, bindingFingerprint,
                 blockedOutputs, mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
-                extensionPlanning, frozenTerminal);
+                extensionPlanning, frozenTerminal, blockedMachines);
+    }
+
+    public PlanningSnapshot withBlockedMachines(Map<ImmutableRecipeGraph.MaterialRef, String> machines) {
+        return machines.isEmpty() && blockedMachines.isEmpty() ? this
+                : withRecipeGraph(recipeGraph, bindingBlockedOutputIds, mainThreadOnly, machines);
     }
 
     public PlanningSnapshot withBindingAnchor(ResourceKey<Level> dimension, @Nullable BlockPos position) {
@@ -115,14 +119,15 @@ public record PlanningSnapshot(
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences,
                 new BindingAnchor(dimension, position == null ? null : position.immutable()),
-                capturedExtensionStock, networkStockReadable, extensionPlanning, frozenTerminal);
+                capturedExtensionStock, networkStockReadable, extensionPlanning, frozenTerminal, blockedMachines);
     }
 
     public PlanningSnapshot withNetworkStockReadable(boolean readable) {
         if (networkStockReadable == readable) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable, extensionPlanning, frozenTerminal);
+                mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, readable,
+                extensionPlanning, frozenTerminal, blockedMachines);
     }
 
     public PlanningSnapshot withExtensionStock(@Nullable StockSnapshot stock) {
@@ -133,7 +138,8 @@ public record PlanningSnapshot(
         if (capturedExtensionStock == stock && extensionPlanning == useInPlanning) return this;
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
-                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable, useInPlanning, frozenTerminal);
+                mainThreadOnly, preferences, bindingAnchor, stock, networkStockReadable,
+                useInPlanning, frozenTerminal, blockedMachines);
     }
 
     public PlanningSnapshot withFrozenTerminal(@Nullable FrozenTerminalPlan terminal) {
@@ -141,7 +147,7 @@ public record PlanningSnapshot(
         return new PlanningSnapshot(playerId, requestGeneration, recipeRevision, recipeId, availableItems,
                 forcedRecipes, recipeGraph, networkFingerprint, bindingFingerprint, bindingBlockedOutputIds,
                 mainThreadOnly, preferences, bindingAnchor, capturedExtensionStock, networkStockReadable,
-                extensionPlanning, terminal);
+                extensionPlanning, terminal, blockedMachines);
     }
 
     public Map<StackKey, Long> searchAvailability() {

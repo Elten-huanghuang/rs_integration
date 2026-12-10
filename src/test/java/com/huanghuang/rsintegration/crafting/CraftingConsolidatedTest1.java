@@ -29,29 +29,39 @@ import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.CraftLogContext;
 import com.huanghuang.rsintegration.util.PlayerUtils;
 import io.netty.buffer.Unpooled;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluids;
@@ -493,7 +503,6 @@ class CraftingConsolidatedTest1 {
 
     @Nested
     class CraftTweakerDamageTest extends BootstrapTest {
-
         @Test
         void transformDamageUsesActualDamageAmountAndDurabilityScaling() {
             InputConsumption consumption = CraftTweakerRecipeInputs
@@ -501,6 +510,165 @@ class CraftingConsolidatedTest1 {
 
             assertEquals(InputConsumption.Kind.DURABILITY, consumption.kind());
             assertEquals(5L, consumption.unitsPerOperation());
+        }
+    }
+
+    @Nested
+    class TargetedCraftingExecutionTest extends BootstrapTest {
+        private static final ResourceLocation RECIPE =
+                new ResourceLocation("test", "targeted_slab_to_block");
+
+        @Test
+        void targetOutputSelectsTheActualSlabIngredients() {
+            List<ItemStack> inventory = new ArrayList<>(List.of(
+                    new ItemStack(Items.OAK_SLAB, 2)));
+
+            FlatCraftExecutor.ExecutionResult result = execute(
+                    new SlabToBlockRecipe(), inventory);
+
+            assertEquals(FlatCraftExecutor.Status.SUCCESS, result.status());
+            assertTrue(inventory.stream().anyMatch(stack ->
+                    stack.is(Items.OAK_PLANKS) && stack.getCount() == 1));
+            assertTrue(inventory.stream().noneMatch(stack -> stack.is(Items.OAK_SLAB)));
+        }
+
+        @Test
+        void conflictingGridIsRejectedBeforeConsumption() {
+            List<ItemStack> inventory = new ArrayList<>(List.of(
+                    new ItemStack(Items.OAK_SLAB, 2)));
+
+            FlatCraftExecutor.ExecutionResult result = execute(
+                    new SlabToBlockRecipe(false, new ItemStack(Items.OAK_PLANKS)),
+                    inventory);
+
+            assertEquals(FlatCraftExecutor.Status.FAILURE, result.status());
+            assertEquals(1, inventory.size());
+            assertEquals(2, inventory.get(0).getCount());
+            assertTrue(inventory.get(0).is(Items.OAK_SLAB));
+        }
+
+        @Test
+        void emptyAssemblyIsRejectedBeforeConsumption() {
+            List<ItemStack> inventory = new ArrayList<>(List.of(
+                    new ItemStack(Items.OAK_SLAB, 2)));
+
+            FlatCraftExecutor.ExecutionResult result = execute(
+                    new SlabToBlockRecipe(true, ItemStack.EMPTY), inventory);
+
+            assertEquals(FlatCraftExecutor.Status.FAILURE, result.status());
+            assertEquals(1, inventory.size());
+            assertEquals(2, inventory.get(0).getCount());
+            assertTrue(inventory.get(0).is(Items.OAK_SLAB));
+        }
+
+        @Test
+        void mismatchedAssemblyIsRejectedBeforeConsumption() {
+            List<ItemStack> inventory = new ArrayList<>(List.of(
+                    new ItemStack(Items.OAK_SLAB, 2)));
+
+            FlatCraftExecutor.ExecutionResult result = execute(
+                    new SlabToBlockRecipe(true, new ItemStack(Items.OAK_LOG)),
+                    inventory);
+
+            assertEquals(FlatCraftExecutor.Status.FAILURE, result.status());
+            assertEquals(1, inventory.size());
+            assertEquals(2, inventory.get(0).getCount());
+            assertTrue(inventory.get(0).is(Items.OAK_SLAB));
+        }
+
+        @Test
+        void gridValidationUsesBothActuallyAllocatedStacks() {
+            ItemStack plain = new ItemStack(Items.OAK_SLAB);
+            ItemStack marked = new ItemStack(Items.OAK_SLAB);
+            marked.getOrCreateTag().putBoolean("test_marker", true);
+            List<ItemStack> inventory = new ArrayList<>(List.of(plain, marked));
+
+            FlatCraftExecutor.ExecutionResult result = execute(new SlabToBlockRecipe(), inventory);
+
+            assertEquals(FlatCraftExecutor.Status.FAILURE, result.status());
+            assertEquals(List.of(plain, marked), inventory);
+            assertEquals(1, plain.getCount());
+            assertEquals(1, marked.getCount());
+        }
+
+        private static FlatCraftExecutor.ExecutionResult execute(
+                SlabToBlockRecipe recipe, List<ItemStack> inventory) {
+            ServerLevel level = mock(ServerLevel.class);
+            RecipeManager manager = mock(RecipeManager.class);
+            when(level.getRecipeManager()).thenReturn(manager);
+            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+            when(manager.byKey(RECIPE)).thenAnswer(ignored -> Optional.of(recipe));
+
+            ServerPlayer player = mock(ServerPlayer.class);
+            when(player.serverLevel()).thenReturn(level);
+            when(player.getUUID()).thenReturn(UUID.randomUUID());
+            ResolutionStep step = new ResolutionStep(RECIPE, ModType.GENERIC,
+                    new ResourceLocation("minecraft", "crafting"), List.of(), List.of(),
+                    false, 1, null, new ItemStack(Items.OAK_PLANKS));
+
+            ModRecipeHandler handler = mock(ModRecipeHandler.class);
+            when(handler.getTargetIngredients(eq(recipe), any())).thenReturn(List.of(
+                    new IngredientSpec(Ingredient.of(Items.OAK_SLAB), 1),
+                    new IngredientSpec(Ingredient.of(Items.OAK_SLAB), 1)));
+            try (MockedStatic<ModRecipeHandlers> claims =
+                         mockStatic(ModRecipeHandlers.class)) {
+                claims.when(() -> ModRecipeHandlers.claimFor(recipe))
+                        .thenReturn(new ModRecipeHandlers.Claim(
+                                handler, List.of(handler)));
+                return FlatCraftExecutor.executeDetailed(step, player, inventory,
+                        new FlatCraftExecutor.Context(level,
+                                CraftLogContext.create(player.getUUID(), RECIPE),
+                                RECIPE, new ItemStack(Items.OAK_PLANKS),
+                                mock(FlatCraftExecutor.Host.class)));
+            }
+        }
+
+        /** 只保留两条相同台阶合成一个方块的行为，避免依赖 Quark 的第三方类。 */
+        private static final class SlabToBlockRecipe extends CustomRecipe {
+            private final boolean matchable;
+            private final ItemStack assembled;
+
+            SlabToBlockRecipe() {
+                this(true, new ItemStack(Items.OAK_PLANKS));
+            }
+
+            SlabToBlockRecipe(boolean matchable, ItemStack assembled) {
+                super(RECIPE, CraftingBookCategory.MISC);
+                this.matchable = matchable;
+                this.assembled = assembled;
+            }
+
+            @Override
+            public boolean matches(CraftingContainer container, Level level) {
+                if (!matchable) return false;
+                int slabs = 0;
+                for (int index = 0; index < container.getContainerSize(); index++) {
+                    ItemStack stack = container.getItem(index);
+                    // 测试配方检查每个槽的实际输入，避免样本和扣料取自不同堆。
+                    if (stack.hasTag()) return false;
+                    if (!stack.isEmpty()) slabs++;
+                }
+                return slabs == 2;
+            }
+
+            @Override
+            public ItemStack assemble(CraftingContainer container, RegistryAccess access) {
+                int slabs = 0;
+                for (int index = 0; index < container.getContainerSize(); index++) {
+                    if (container.getItem(index).is(Items.OAK_SLAB)) slabs++;
+                }
+                return slabs >= 2 ? assembled.copy() : ItemStack.EMPTY;
+            }
+
+            @Override
+            public boolean canCraftInDimensions(int width, int height) {
+                return width * height >= 2;
+            }
+
+            @Override
+            public RecipeSerializer<?> getSerializer() {
+                return RecipeSerializer.SHAPELESS_RECIPE;
+            }
         }
     }
 

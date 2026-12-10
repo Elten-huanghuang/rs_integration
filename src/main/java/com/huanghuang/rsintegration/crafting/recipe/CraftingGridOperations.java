@@ -12,6 +12,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
 
@@ -21,6 +22,35 @@ import java.util.List;
 /** 按实际投入或配方模板重建工作台，用于组装产物和获取余物。 */
 public final class CraftingGridOperations {
     private CraftingGridOperations() {}
+
+    /** 在同一个工作台中验证匹配（含第三方配方的冲突检查）并组装。 */
+    public static ItemStack assembleMatchingCraftingOutput(CraftingRecipe recipe,
+                                                           ItemStack[] consumed,
+                                                           Level level) {
+        var container = buildContainer(recipe, consumed, dummyMenu());
+        return recipe.matches(container, level)
+                ? recipe.assemble(container, level.registryAccess()) : ItemStack.EMPTY;
+    }
+
+    private static AbstractContainerMenu dummyMenu() {
+        return new AbstractContainerMenu(null, -1) {
+            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player p) { return false; }
+        };
+    }
+
+    private static TransientCraftingContainer buildContainer(CraftingRecipe recipe,
+                                                             ItemStack[] consumed,
+                                                             AbstractContainerMenu menu) {
+        var container = new TransientCraftingContainer(menu, 3, 3);
+        for (int i = 0; i < consumed.length && i < 9; i++) {
+            if (consumed[i] != null && !consumed[i].isEmpty()) {
+                container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i),
+                        consumed[i].copy());
+            }
+        }
+        return container;
+    }
 
     /** 按实际消耗的物品计算工作台残留物，确保耐久损耗正确生效。 */
     public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe, ItemStack[] consumed) {
@@ -34,12 +64,15 @@ public final class CraftingGridOperations {
     /** 返回与配方材料槽位一一对应的残留物列表。 */
     public static List<ItemStack> getRecipeRemaindersBySpec(
             CraftingRecipe recipe, ItemStack[] consumed) {
-        List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
-        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
-            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
-            @Override public boolean stillValid(Player p) { return false; }
-        };
-        var container = new TransientCraftingContainer(dummyMenu, 3, 3);
+        return getRecipeRemaindersBySpec(
+                recipe, consumed, RecipeIngredients.extractCraftingIngredientSpecs(recipe));
+    }
+
+    /** 动态配方没有静态材料槽，使用这次执行选出的规格计算余物。 */
+    public static List<ItemStack> getRecipeRemaindersBySpec(
+            CraftingRecipe recipe, ItemStack[] consumed, List<IngredientSpec> specs) {
+        AbstractContainerMenu menu = dummyMenu();
+        var container = new TransientCraftingContainer(menu, 3, 3);
         int slots = Math.min(specs.size(), 9);
         for (int i = 0; i < slots; i++) {
             if (i < consumed.length && consumed[i] != null && !consumed[i].isEmpty()) {
@@ -65,11 +98,8 @@ public final class CraftingGridOperations {
     /** 按配方模板物品计算残留物；有实际消耗物品时优先使用带 consumed 的重载。 */
     public static List<ItemStack> getRecipeRemainders(CraftingRecipe recipe) {
         List<IngredientSpec> specs = RecipeIngredients.extractCraftingIngredientSpecs(recipe);
-        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
-            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
-            @Override public boolean stillValid(Player p) { return false; }
-        };
-        var container = new TransientCraftingContainer(dummyMenu, 3, 3);
+        AbstractContainerMenu menu = dummyMenu();
+        var container = new TransientCraftingContainer(menu, 3, 3);
         for (int i = 0; i < Math.min(specs.size(), 9); i++) {
             Ingredient ing = specs.get(i).ingredient();
             if (!ing.isEmpty()) {
@@ -97,23 +127,13 @@ public final class CraftingGridOperations {
 
     public static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
                                                     RegistryAccess registryAccess) {
-        AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, -1) {
-            @Override public ItemStack quickMoveStack(Player p, int i) { return ItemStack.EMPTY; }
-            @Override public boolean stillValid(Player p) { return false; }
-        };
-        return assembleCraftingOutput(recipe, consumed, registryAccess, dummyMenu);
+        return assembleCraftingOutput(recipe, consumed, registryAccess, dummyMenu());
     }
 
     private static ItemStack assembleCraftingOutput(CraftingRecipe recipe, ItemStack[] consumed,
                                                      RegistryAccess registryAccess,
                                                      AbstractContainerMenu menu) {
-        var container = new TransientCraftingContainer(menu, 3, 3);
-        for (int i = 0; i < consumed.length && i < 9; i++) {
-            if (consumed[i] != null && !consumed[i].isEmpty()) {
-                container.setItem(CraftingGridLayout.craftingGridSlot(recipe, i), consumed[i].copy());
-            }
-        }
-        return recipe.assemble(container, registryAccess);
+        return recipe.assemble(buildContainer(recipe, consumed, menu), registryAccess);
     }
 
     public static boolean isCraftingRecipeAvailable(CraftingRecipe recipe,

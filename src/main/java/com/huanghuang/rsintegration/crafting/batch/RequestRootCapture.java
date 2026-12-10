@@ -173,7 +173,7 @@ final class RequestRootCapture {
         Map<MaterialRef, List<RecipeNode>> outputs = RSIntegrationConfig.ENABLE_AUTO_CRAFTING.get()
                 ? candidates : Map.of();
         var prefix = new ImmutableRecipeGraph(outputs, graph.recipesById(), true);
-        return new BindingAwareGraph(prefix, filtered.blockedOutputIds(), filtered.hasUnfrozenInputs());
+        return filtered.withGraph(prefix, filtered.hasUnfrozenInputs());
     }
 
     static final class UnresolvedPredicate extends IllegalArgumentException {

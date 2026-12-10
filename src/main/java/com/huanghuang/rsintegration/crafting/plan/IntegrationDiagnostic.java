@@ -1,8 +1,14 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 
+import com.huanghuang.rsintegration.util.SharedText;
+
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
 
@@ -17,6 +23,8 @@ public record IntegrationDiagnostic(
     private static final String DEPENDENCY_CONTEXT = "dependency_context";
     private static final String INPUT_PREDICATE_CONTEXT = "input_predicate_context";
     private static final String TARGET_CONTEXT = "target_context";
+    private static final String BINDING_BLOCKED_DEPENDENCY_CONTEXT =
+            "binding_blocked_dependency_context";
 
     public IntegrationDiagnostic {
         Objects.requireNonNull(code, "code");
@@ -48,6 +56,14 @@ public record IntegrationDiagnostic(
         return error(IntegrationDiagnosticCode.UNSUPPORTED_RECIPE, TARGET_CONTEXT, recipe.toString(), reason);
     }
 
+    /** 缺料的唯一来源需要未绑定机器时，带上原料与机器类型，避免只报笼统的 NO_BOUND_MACHINE。 */
+    public static IntegrationDiagnostic bindingBlockedDependency(
+            ResourceLocation material, @Nullable String machineTypeId) {
+        return error(IntegrationDiagnosticCode.NO_BOUND_MACHINE,
+                BINDING_BLOCKED_DEPENDENCY_CONTEXT, material.toString(),
+                machineTypeId == null ? "" : machineTypeId);
+    }
+
     /** 只能在客户端调用，避免专用服务器提前解析语言文本。 */
     public Component clientMessage() {
         if (code == IntegrationDiagnosticCode.MISSING_MATERIALS && arguments.size() == 2
@@ -66,7 +82,25 @@ public record IntegrationDiagnostic(
             }
             return Component.translatable("rsi.plan.failure.target_unfreezable", arguments.get(1), arguments.get(2));
         }
+        if (code == IntegrationDiagnosticCode.NO_BOUND_MACHINE && arguments.size() == 3
+                && BINDING_BLOCKED_DEPENDENCY_CONTEXT.equals(arguments.get(0))) {
+            Component material = itemName(arguments.get(1));
+            String machineType = arguments.get(2);
+            return machineType.isBlank()
+                    ? Component.translatable(
+                            "rsi.plan.failure.binding_blocked_dependency_unknown_machine", material)
+                    : Component.translatable("rsi.plan.failure.binding_blocked_dependency",
+                            material, SharedText.machineTypeName(machineType));
+        }
         return Component.translatable(code.translationKey(), arguments.toArray());
+    }
+
+    private static Component itemName(String itemId) {
+        ResourceLocation id = ResourceLocation.tryParse(itemId);
+        Item item = id == null ? null : BuiltInRegistries.ITEM.get(id);
+        return item == null || item == Items.AIR
+                ? Component.literal(itemId)
+                : Component.translatable(item.getDescriptionId());
     }
 
     public enum Severity {

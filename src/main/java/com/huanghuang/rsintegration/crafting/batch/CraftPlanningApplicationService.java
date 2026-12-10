@@ -191,11 +191,21 @@ public final class CraftPlanningApplicationService {
     record BindingAwareGraph(
             ImmutableRecipeGraph graph,
             Set<ResourceLocation> blockedOutputIds,
-            boolean hasUnfrozenInputs
+            boolean hasUnfrozenInputs,
+            Map<ImmutableRecipeGraph.MaterialRef, String> blockedMachines
     ) {
+        BindingAwareGraph(ImmutableRecipeGraph graph, Set<ResourceLocation> blockedOutputIds,
+                          boolean hasUnfrozenInputs) {
+            this(graph, blockedOutputIds, hasUnfrozenInputs, Map.of());
+        }
+
         BindingAwareGraph(ImmutableRecipeGraph graph,
                           Set<ResourceLocation> blockedOutputIds) {
             this(graph, blockedOutputIds, false);
+        }
+
+        BindingAwareGraph withGraph(ImmutableRecipeGraph updated, boolean unfrozenInputs) {
+            return new BindingAwareGraph(updated, blockedOutputIds, unfrozenInputs, blockedMachines);
         }
     }
 
@@ -255,8 +265,7 @@ public final class CraftPlanningApplicationService {
         BindingAwareGraph filtered = bindingAwareGraph(player, contextual, targetRecipeId, preview);
         boolean requiresTyped = unsupported.stream()
                 .anyMatch(filtered.graph().recipesById()::containsKey);
-        return new BindingAwareGraph(
-                filtered.graph(), filtered.blockedOutputIds(), requiresTyped);
+        return filtered.withGraph(filtered.graph(), requiresTyped);
     }
 
     static boolean isSnapshotActive(
@@ -628,7 +637,8 @@ public final class CraftPlanningApplicationService {
                     }
                 }, () -> {
                     var result = capture.result();
-                    completed.accept(snapshot.withRecipeGraph(result.graph(), result.blockedOutputIds()));
+                    completed.accept(snapshot.withRecipeGraph(result.graph(), result.blockedOutputIds(),
+                            snapshot.mainThreadOnly(), result.blockedMachines()));
                 }, sink);
     }
 
@@ -697,7 +707,8 @@ public final class CraftPlanningApplicationService {
                 }, () -> {
                     var result = capture.result();
                     var graph = LockedRecipeProjection.freeze(player, result.graph(), recipe.getId(), true, materialLocks);
-                    completed.accept(snapshot.withRecipeGraph(graph, result.blockedOutputIds(), result.hasUnfrozenInputs()));
+                    completed.accept(snapshot.withRecipeGraph(graph, result.blockedOutputIds(),
+                            result.hasUnfrozenInputs(), result.blockedMachines()));
                 }, sink, failure -> reportRootCaptureFailure(recipe, sink, failure));
     }
 
@@ -1252,7 +1263,8 @@ public final class CraftPlanningApplicationService {
                         bindingGraph.blockedOutputIds(),
                         bindingGraph.hasUnfrozenInputs()
                                 || !(recipe instanceof CraftingRecipe) && !backgroundProjectable,
-                        safePreferences).withBindingAnchor(planDimKey, pos)
+                        safePreferences).withBlockedMachines(bindingGraph.blockedMachines())
+                        .withBindingAnchor(planDimKey, pos)
                         .withNetworkStockReadable(physical.snapshotSuccessful()).withFrozenTerminal(machine);
             } catch (ImmutableRecipeGraphProjector.RecipeGraphUnavailableException unavailable) {
                 if (!pureTerminal && dynamicTarget == null && !slotTarget && materialLocks.isEmpty()) throw unavailable;
@@ -1538,6 +1550,19 @@ public final class CraftPlanningApplicationService {
         if (!assessment.usable() && !timedOutMissingRoute) {
             var code = CraftFailureMessages.frozenPlanDiagnostic(assessment, demandTree, precomputedPlan);
             var diagnostic = IntegrationDiagnostic.error(code);
+            if (code == IntegrationDiagnosticCode.NO_BOUND_MACHINE
+                    && assessment == FrozenPlanAssessment.BINDING_BLOCKED_DEPENDENCY) {
+                var blockedMaterial = CraftPlanDecisionRules.firstBlockedMissingMaterial(
+                        precomputedPlan.missing(), planningSnapshot.bindingBlockedOutputIds());
+                if (blockedMaterial != null) {
+                    String machineType = planningSnapshot.blockedMachines().get(blockedMaterial);
+                    RSIntegrationMod.LOGGER.warn(
+                            "[RSI-plan] binding-blocked dependency recipe={} material={} machine={}",
+                            recipeId, blockedMaterial.itemId(), machineType == null ? "-" : machineType);
+                    diagnostic = IntegrationDiagnostic.bindingBlockedDependency(
+                            blockedMaterial.itemId(), machineType);
+                }
+            }
             if (code == IntegrationDiagnosticCode.UNSUPPORTED_RECIPE) {
                 CraftPlanResultDispatcher.logUnsupported(recipeId, assessment, demandTree, routedPlan, precomputedPlan);
                 CraftTerminalSteps.logFreezeRejection(recipe, recipeModType, clickedOutput, freezeDecision);

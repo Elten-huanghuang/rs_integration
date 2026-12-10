@@ -64,6 +64,7 @@ import com.huanghuang.rsintegration.mods.touhoulittlemaid.TlmRSModule;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WizardsRebornRSModule;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.YoukaisHomecomingRSModule;
 import com.huanghuang.rsintegration.mods.wishingfountain.WishingFountainRSModule;
+import com.huanghuang.rsintegration.mods.quark.QuarkRSModule;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -349,7 +350,9 @@ public final class RSIntegrationMod {
             new ModuleEntry(ModIds.PMMO, RSIntegrationConfig.ENABLE_PMMO,
                     () -> PmmoRSModule.INSTANCE),
             new ModuleEntry(ModIds.WISHING_FOUNTAIN, RSIntegrationConfig.ENABLE_WISHING_FOUNTAIN,
-                    () -> WishingFountainRSModule.INSTANCE)
+                    () -> WishingFountainRSModule.INSTANCE),
+            new ModuleEntry(ModIds.QUARK, RSIntegrationConfig.ENABLE_QUARK,
+                    () -> QuarkRSModule.INSTANCE)
     );
 
     public RSIntegrationMod() {

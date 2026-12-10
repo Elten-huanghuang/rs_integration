@@ -241,6 +241,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_CTHULHU_CREATURES;
     public static ForgeConfigSpec.BooleanValue ENABLE_PMMO;
     public static ForgeConfigSpec.BooleanValue ENABLE_WISHING_FOUNTAIN;
+    public static ForgeConfigSpec.BooleanValue ENABLE_QUARK;
     public static ForgeConfigSpec.BooleanValue ENABLE_SRFIX;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> FTB_QUEST_CHECKMARK_BLACKLIST;
     public static ForgeConfigSpec.ConfigValue<List<? extends String>> LYCHEE_RECIPE_ALLOWLIST;
@@ -611,6 +612,10 @@ public final class RSIntegrationConfig {
                 .comment("启用许愿泉兼容",
                         "支持完整许愿泉的绑定及产物类愿望的递归合成；天气愿望仍需手动进行。")
                 .define("enableWishingFountain", true);
+        ENABLE_QUARK = c
+                .comment("启用夸克兼容",
+                        "支持台阶转方块：消耗两个相同台阶合成对应方块；台阶与原方块的映射按当前配方动态重建。")
+                .define("enableQuark", true);
         LYCHEE_RECIPE_ALLOWLIST = c
                 .comment("lychee虚拟配方白名单",
                         "填写配方 ID，只接受已内置适配的细雪、希腊火、矮人油和深层天境毒液类型；清空后关闭所有虚拟配方。")

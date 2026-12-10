@@ -252,9 +252,9 @@ final class CraftPureExecutionPlanner {
                     graph, indexed, List.of(), budget, lookup);
             var scoped = CraftPlanningApplicationService.scopedBindingAwareGraph(
                     player, selected, recipe.getId(), inferMode, preview);
-            return new CraftPlanningApplicationService.BindingAwareGraph(
+            return scoped.withGraph(
                     LockedRecipeProjection.freeze(player, scoped.graph(), recipe.getId(), false, locks),
-                    scoped.blockedOutputIds(), scoped.hasUnfrozenInputs());
+                    scoped.hasUnfrozenInputs());
         }
         var inputs = new ArrayList<ImmutableRecipeGraph.IngredientRef>();
         for (var spec : specs) {
@@ -291,8 +291,7 @@ final class CraftPureExecutionPlanner {
             frozen = new ImmutableRecipeGraph(frozen.recipesByOutput(), frozen.recipesById(),
                     frozen.coProductsByItem(), true, frozen.frozenVariants());
         }
-        return new CraftPlanningApplicationService.BindingAwareGraph(
-                frozen, scoped.blockedOutputIds(), scoped.hasUnfrozenInputs());
+        return scoped.withGraph(frozen, scoped.hasUnfrozenInputs());
     }
 
     static final class UnsupportedSlotInput extends IllegalArgumentException {}
