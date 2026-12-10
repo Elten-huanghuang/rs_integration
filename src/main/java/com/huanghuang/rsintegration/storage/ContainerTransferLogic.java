@@ -1,17 +1,18 @@
 package com.huanghuang.rsintegration.storage;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.CommitResult;
+import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Context;
+import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Target;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.InsertedStackDelta;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
-import com.huanghuang.rsintegration.storage.StorageOperationResult;
-import com.huanghuang.rsintegration.storage.StoragePermission;
-import com.huanghuang.rsintegration.storage.StorageSession;
 import com.refinedmods.refinedstorage.api.network.INetwork;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.ResultSlot;
@@ -24,13 +25,15 @@ import net.p3pp3rf1y.sophisticatedbackpacks.api.CapabilityBackpackWrapper;
 import net.p3pp3rf1y.sophisticatedbackpacks.api.IItemHandlerInteractionUpgrade;
 import net.p3pp3rf1y.sophisticatedbackpacks.upgrades.deposit.DepositUpgradeWrapper;
 import net.p3pp3rf1y.sophisticatedcore.api.IStorageWrapper;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import net.minecraft.world.entity.LivingEntity;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 public final class ContainerTransferLogic {
 
@@ -98,37 +101,10 @@ public final class ContainerTransferLogic {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
         }
-        int totalStacks = 0;
-        int totalItems = 0;
-        boolean hasCrafting = hasCraftingContainer(menu);
-        for (int slotIndex = 0; slotIndex < menu.slots.size(); slotIndex++) {
-            Slot slot = menu.slots.get(slotIndex);
-            if (!isTransferableSourceSlot(player, menu, slotIndex, slot, hasCrafting)) continue;
-            ItemStack stack = slot.getItem();
-            if (stack.isEmpty()) continue;
-            if (isBoundToBeyondDimensionsNetwork(stack, session)) continue;
-            ItemStack input = stack.copy();
-            StorageOperationResult result = session.insert(player, input, false);
-            ItemStack remainder = result.remainder().orElse(input);
-            // Keep FTB Quests (and other external progress consumers) in sync
-            // with items accepted by the backend-neutral BD path. The RS path
-            // already reports this delta through TrackedNetworkInsertion;
-            // without this call, pressing F in a container silently bypasses
-            // quest detection even though the item is stored successfully.
-            InsertedStackDelta.report(player, input, remainder);
-            int inserted = input.getCount() - remainder.getCount();
-            if (inserted <= 0) continue;
-            slot.set(remainder.isEmpty() ? ItemStack.EMPTY : remainder);
-            totalItems += inserted;
-            totalStacks++;
-        }
-        menu.broadcastChanges();
-        if (totalStacks > 0) {
-            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
-                    "rsi.transfer.success", totalItems, totalStacks);
-        } else {
-            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
-        }
+        transferSlots(player, menu, Target.BEYOND_DIMENSIONS,
+                stack -> !isBoundToBeyondDimensionsNetwork(stack, session),
+                () -> session.hasPermission(player, StoragePermission.INSERT),
+                input -> session.insert(player, input, false).remainder().orElse(input));
     }
 
     private static void transferToRS(ServerPlayer player, AbstractContainerMenu menu) {
@@ -141,7 +117,10 @@ public final class ContainerTransferLogic {
             return;
         }
 
-        INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
+        // A retained handle can serve the legacy transfer, but cannot authorize external consumption.
+        INetwork network = ContainerTransferProcessing.hasProcessors()
+                ? RSIntegrationNetwork.resolveCurrentNetworkFromPlayer(player)
+                : RSIntegrationNetwork.resolveNetworkFromPlayer(player);
         if (network == null) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
@@ -149,14 +128,13 @@ public final class ContainerTransferLogic {
 
         // When the open menu is a backpack, respect the deposit upgrade's
         // filter so blacklisted items stay in the backpack.
-        List<DepositUpgradeWrapper> depositUpgrades = null;
+        List<DepositUpgradeWrapper> depositUpgrades = new ArrayList<>();
         if (isBackpackMenu(menu)) {
             IStorageWrapper wrapper = findBackpackWrapper(player);
             if (wrapper != null) {
                 List<IItemHandlerInteractionUpgrade> wrappers =
                         wrapper.getUpgradeHandler().getWrappersThatImplement(
                                 IItemHandlerInteractionUpgrade.class);
-                depositUpgrades = new ArrayList<>();
                 for (IItemHandlerInteractionUpgrade upg : wrappers) {
                     if (upg instanceof DepositUpgradeWrapper)
                         depositUpgrades.add((DepositUpgradeWrapper) upg);
@@ -164,60 +142,29 @@ public final class ContainerTransferLogic {
             }
         }
 
-        int totalStacks = 0;
-        int totalItems = 0;
+        transferSlots(player, menu, Target.REFINED_STORAGE,
+                stack -> canTransferToRS(stack, depositUpgrades),
+                () -> canInsertIntoRS(network, player),
+                input -> TrackedNetworkInsertion.insert(network, player, input));
+    }
 
-        // Only skip result slots in crafting-type containers (workshop, crafting table).
-        // Furnace output is also a ResultSlot and should still be extractable.
-        boolean hasCrafting = hasCraftingContainer(menu);
-
-        for (int slotIndex = 0; slotIndex < menu.slots.size(); slotIndex++) {
-            Slot slot = menu.slots.get(slotIndex);
-            if (!isTransferableSourceSlot(player, menu, slotIndex, slot, hasCrafting)) continue;
-
-            ItemStack stack = slot.getItem();
-            if (stack.isEmpty()) continue;
-            if (isBoundNetworkUpgrade(stack)) continue;
-
-            // Skip items the deposit upgrade says should stay in the backpack.
-            if (depositUpgrades != null && !depositUpgrades.isEmpty()) {
-                boolean canDeposit = true;
-                for (DepositUpgradeWrapper upg : depositUpgrades) {
-                    if (!upg.getFilterLogic().matchesFilter(stack)) {
-                        canDeposit = false;
-                        break;
-                    }
-                }
-                if (!canDeposit) continue;
-            }
-
-            int count = stack.getCount();
-            ItemStack input = stack.copy();
-            ItemStack remaining = TrackedNetworkInsertion.insert(network, player, input);
-            InsertedStackDelta.report(player, input, remaining);
-
-            if (remaining.isEmpty()) {
-                slot.set(ItemStack.EMPTY);
-                totalItems += count;
-                totalStacks++;
-            } else {
-                long inserted = (long) count - remaining.getCount();
-                if (inserted > 0) {
-                    slot.set(remaining);
-                    totalItems += (int) inserted;
-                    totalStacks++;
-                }
-            }
+    private static boolean canInsertIntoRS(INetwork network, ServerPlayer player) {
+        try {
+            StorageSession session = CraftStorageEndpoints.fromResolvedNetwork(network).session();
+            return session.hasPermission(player, StoragePermission.INSERT)
+                    && RSIntegrationNetwork.hasCurrentNetworkAccess(player, session.reference());
+        } catch (RuntimeException | LinkageError e) {
+            RSIntegrationMod.LOGGER.warn("Could not open RS session for container transfer", e);
+            return false;
         }
+    }
 
-        menu.broadcastChanges();
-
-        if (totalStacks > 0) {
-            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
-                    "rsi.transfer.success", totalItems, totalStacks);
-        } else {
-            RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
+    private static boolean canTransferToRS(ItemStack stack, List<DepositUpgradeWrapper> upgrades) {
+        if (isBoundNetworkUpgrade(stack)) return false;
+        for (DepositUpgradeWrapper upgrade : upgrades) {
+            if (!upgrade.getFilterLogic().matchesFilter(stack)) return false;
         }
+        return true;
     }
 
     private static void transferToBackpack(ServerPlayer player, AbstractContainerMenu menu) {
@@ -232,54 +179,109 @@ public final class ContainerTransferLogic {
             return;
         }
 
-        int totalStacks = 0;
-        int totalItems = 0;
+        transferSlots(player, menu, Target.SOPHISTICATED_BACKPACK, stack -> true,
+                () -> findBackpack(player) == backpackHandler, input -> {
+                    ItemStack remaining = input;
+                    for (int i = 0; i < backpackHandler.getSlots() && !remaining.isEmpty(); i++) {
+                        remaining = backpackHandler.insertItem(i, remaining, false);
+                    }
+                    return remaining;
+                });
+    }
 
+    private static void transferSlots(ServerPlayer player, AbstractContainerMenu menu, Target target,
+                                      Predicate<ItemStack> acceptsSource, BooleanSupplier canInsert,
+                                      UnaryOperator<ItemStack> insert) {
+        var processors = ContainerTransferProcessing.processors();
+        boolean backpack = target == Target.SOPHISTICATED_BACKPACK;
+        String unavailable = backpack ? "rsi.transfer.no_backpack" : "rsi.transfer.no_network";
+        if (target == Target.REFINED_STORAGE && !processors.isEmpty() && !canInsert.getAsBoolean()) {
+            RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, unavailable);
+            return;
+        }
+        Context context = new Context(player, target);
         boolean hasCrafting = hasCraftingContainer(menu);
-
-        for (int slotIndex = 0; slotIndex < menu.slots.size(); slotIndex++) {
+        long totalInserted = 0;
+        long totalConsumed = 0;
+        int insertedStacks = 0;
+        String failure = null;
+        for (int slotIndex = 0; slotIndex < menu.slots.size() && player.containerMenu == menu; slotIndex++) {
             Slot slot = menu.slots.get(slotIndex);
             if (!isTransferableSourceSlot(player, menu, slotIndex, slot, hasCrafting)) continue;
-
             ItemStack stack = slot.getItem();
-            if (stack.isEmpty()) continue;
-
-            int count = stack.getCount();
-            ItemStack toMove = stack.copy();
-
-            // Remove from source BEFORE inserting into destination.
-            // This is safe even if source == destination: removal creates
-            // room, insertion fills it, and any remainder goes back.
-            slot.set(ItemStack.EMPTY);
-
-            ItemStack remaining = toMove;
-            for (int bSlot = 0; bSlot < backpackHandler.getSlots() && !remaining.isEmpty(); bSlot++) {
-                remaining = backpackHandler.insertItem(bSlot, remaining, false);
+            if (stack.isEmpty() || !acceptsSource.test(stack)) continue;
+            ItemStack input = stack.copy();
+            if (!processors.isEmpty()) {
+                var plan = ContainerTransferProcessing.prepare(processors, context, input, slotIndex);
+                if (player.containerMenu != menu || !menu.stillValid(player)) break;
+                if (!stillTransferable(player, menu, slotIndex, slot, hasCrafting, input, input.getCount())) continue;
+                if (plan != null) {
+                    if (!canInsert.getAsBoolean()) {
+                        failure = unavailable;
+                        break;
+                    }
+                    ItemStack detached = plan.detach(player, slot, slotIndex, input);
+                    if (detached.isEmpty()) continue;
+                    CommitResult result = plan.commit(detached, slotIndex);
+                    if (result == CommitResult.INDETERMINATE) {
+                        failure = "rsi.transfer.indeterminate";
+                        break;
+                    }
+                    int remainingCount = input.getCount();
+                    if (result == CommitResult.DECLINED) {
+                        ContainerTransferProcessing.restore(player, slot, detached);
+                    } else {
+                        totalConsumed += plan.count();
+                        remainingCount -= plan.count();
+                    }
+                    if (remainingCount == 0) continue;
+                    if (player.containerMenu != menu || !menu.stillValid(player)) break;
+                    if (!stillTransferable(player, menu, slotIndex, slot, hasCrafting, input, remainingCount)) continue;
+                    input = slot.getItem().copy();
+                }
             }
 
-            int inserted = count - remaining.getCount();
-            InsertedStackDelta.report(player, toMove, remaining);
-            if (remaining.isEmpty()) {
-                totalItems += count;
-                totalStacks++;
-            } else if (inserted > 0) {
-                slot.set(remaining);
-                totalItems += inserted;
-                totalStacks++;
-            } else {
-                // Nothing was inserted — put everything back
-                slot.set(toMove);
+            int inserted = insertFromSlot(player, slot, input, insert, backpack);
+            if (inserted > 0) {
+                totalInserted += inserted;
+                insertedStacks++;
             }
         }
 
         menu.broadcastChanges();
-
-        if (totalStacks > 0) {
+        if (totalConsumed > 0) {
             RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE,
-                    "rsi.transfer.backpack_success", totalItems, totalStacks);
-        } else {
+                    "rsi.transfer.processed", totalConsumed, totalInserted);
+        } else if (insertedStacks > 0) {
+            String key = backpack ? "rsi.transfer.backpack_success" : "rsi.transfer.success";
+            RsiChatNotifier.sendSuccess(player, RsiChatNotifier.Channel.STORAGE, key, totalInserted, insertedStacks);
+        } else if (failure == null) {
             RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
         }
+        if (failure != null) RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, failure);
+    }
+
+    private static boolean stillTransferable(ServerPlayer player, AbstractContainerMenu menu, int slotIndex,
+                                             Slot slot, boolean hasCrafting, ItemStack offered, int expectedCount) {
+        return slotIndex < menu.slots.size() && menu.slots.get(slotIndex) == slot
+                && isTransferableSourceSlot(player, menu, slotIndex, slot, hasCrafting)
+                && ContainerTransferProcessing.matches(slot.getItem(), offered, expectedCount);
+    }
+
+    private static int insertFromSlot(ServerPlayer player, Slot slot, ItemStack input,
+                                      UnaryOperator<ItemStack> insert, boolean backpack) {
+        // Backpacks may alias the source. Free the source slot before inserting, as in native transfer.
+        if (backpack) slot.set(ItemStack.EMPTY);
+        ItemStack remaining = insert.apply(input);
+        InsertedStackDelta.report(player, input, remaining);
+        int inserted = input.getCount() - remaining.getCount();
+        if (backpack) {
+            ItemStack rejected = inserted > 0 ? remaining : input;
+            if (!rejected.isEmpty()) ContainerTransferProcessing.restore(player, slot, rejected);
+        } else if (inserted > 0) {
+            slot.set(remaining);
+        }
+        return inserted;
     }
 
     private static IItemHandler findBackpack(ServerPlayer player) {

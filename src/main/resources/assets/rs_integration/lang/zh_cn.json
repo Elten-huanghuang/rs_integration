@@ -1053,6 +1053,8 @@
   "rsi.transfer.disabled": "§c容器转移功能已在配置中禁用",
   "rsi.transfer.success": "已转移 %s 个物品（共 %s 组）到存储网络",
   "rsi.transfer.nothing": "此容器中没有可转移的物品",
+  "rsi.transfer.processed": "扩展已消费 %s 个物品，另有 %s 个存入目标",
+  "rsi.transfer.indeterminate": "扩展消费结果不明，已停止本次转移。请查看服务端日志。",
   "rsi.transfer.mode.backpack": "传输模式: 精妙背包",
   "rsi.transfer.mode.rs": "传输模式: RS网络",
   "rsi.transfer.mode.bd": "传输模式: 超越维度",
