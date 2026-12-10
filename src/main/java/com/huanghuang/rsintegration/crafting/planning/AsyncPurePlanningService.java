@@ -195,7 +195,7 @@ public final class AsyncPurePlanningService {
         long searchStarted = System.nanoTime();
         PureRecipePlanner.Result plan = canSearch
                 ? computeInScope(snapshot, repeatCount, maxSteps, maxSearchStates,
-                        maxMemoizedFailures, session, routingGraph, projectedStock, session.deadlineNanos()) : null;
+                        maxMemoizedFailures, session, routingGraph, projectedStock, true) : null;
         long searchNanos = canSearch ? System.nanoTime() - searchStarted : 0L;
         PlanningThreadContext.throwIfCancelled();
         long coverageStarted = System.nanoTime();
@@ -245,9 +245,10 @@ public final class AsyncPurePlanningService {
         // 复验只做有界尝试，不能把一次完整搜索预算额外花在旧路线的回溯上。
         int replayStates = (int) Math.min(maxSearchStates,
                 Math.min(4096L, Math.max(64L, graph.recipesById().size() * 8L)));
+        // 失败会回到完整依赖图，旧路线无需构建缺料预览。
         var plan = computeInScope(snapshot, repeatCount, maxSteps, replayStates,
                 Math.min(maxMemoizedFailures, replayStates), session, graph,
-                routing.projectedAvailabilityFor(snapshot), session.deadlineNanos());
+                routing.projectedAvailabilityFor(snapshot), false);
         PlanningThreadContext.throwIfCancelled();
         // 缺料结果不可从缩小后的候选图发布；只接受已重新生成权威材料流的成功解。
         return plan.feasible() && plan.materialFlow() != null
@@ -279,7 +280,7 @@ public final class AsyncPurePlanningService {
                                                             int maxMemoizedFailures,
                                                             PlanningSession session) {
         return computeInScope(snapshot, repeatCount, maxSteps, maxSearchStates,
-                maxMemoizedFailures, session, null, null, session.deadlineNanos());
+                maxMemoizedFailures, session, null, null, true);
     }
 
     private static PureRecipePlanner.Result computeInScope(PlanningSnapshot snapshot, int repeatCount,
@@ -288,7 +289,7 @@ public final class AsyncPurePlanningService {
                                                             PlanningSession session,
                                                             ImmutableRecipeGraph projectedGraph,
                                                             @Nullable Map<ImmutableRecipeGraph.MaterialRef, Long> projectedStock,
-                                                            long searchDeadlineNanos) {
+                                                            boolean buildPartialPreview) {
         PlanningThreadContext.throwIfCancelled();
         setPhase(session, snapshot, PlanningSession.Phase.PREPARATION);
         Map<ImmutableRecipeGraph.MaterialRef, Long> stock =
@@ -322,11 +323,10 @@ public final class AsyncPurePlanningService {
         }
         setPhase(session, snapshot, PlanningSession.Phase.RECURSIVE_SEARCH);
         long searchStarted = System.nanoTime();
-        long deadlineNanos = Math.min(session.deadlineNanos(), searchDeadlineNanos);
         PureRecipePlanner.Result result = resolveInScope(
                 planningGraph, stock, target, repeatCount, maxSteps,
-                maxSearchStates, maxMemoizedFailures, deadlineNanos,
-                snapshot.forcedRecipes(), snapshot.preferences(), searchDeadlineNanos == session.deadlineNanos(),
+                maxSearchStates, maxMemoizedFailures, session.deadlineNanos(),
+                snapshot.forcedRecipes(), snapshot.preferences(), buildPartialPreview,
                 snapshot.planningSourceStock());
         long elapsedNanos = System.nanoTime() - searchStarted;
         PerformanceMonitor.recordPurePlanningSearch(
