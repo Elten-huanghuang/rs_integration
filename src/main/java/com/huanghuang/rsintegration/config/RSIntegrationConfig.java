@@ -264,6 +264,7 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY;
     public static ForgeConfigSpec.DoubleValue JEI_NETWORK_OVERLAY_SCALE;
     public static ForgeConfigSpec.DoubleValue JEI_CRAFTING_SHORTAGE_OVERLAY_SCALE;
+    public static ForgeConfigSpec.BooleanValue DOLL_CREATIVE_FLIGHT;
     public static ForgeConfigSpec.BooleanValue ENABLE_VILLAGER_TRADE_LOCK;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_MARQUEE_SELECTION;
     public static ForgeConfigSpec.BooleanValue ENABLE_JEI_BOOKMARK_MARQUEE_SELECTION;
@@ -436,6 +437,8 @@ public final class RSIntegrationConfig {
     public static ForgeConfigSpec.BooleanValue REQUIRE_RS_NETWORK_FOR_RECIPE_TREE;
 
     //  client-only
+    public static ForgeConfigSpec.BooleanValue DOLL_SHOW_WINGS;
+    public static ForgeConfigSpec.BooleanValue DOLL_SHOW_ABILITY_TOOLTIP;
     public static ForgeConfigSpec.BooleanValue ENABLE_UPDATE_CHECK;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_X;
     public static ForgeConfigSpec.IntValue RS_SIDE_PANEL_Y;
@@ -941,6 +944,11 @@ public final class RSIntegrationConfig {
         SERVER_CONFIG_SCHEMA_VERSION = s
                 .comment("Internal server-config schema version. Do not edit manually.")
                 .defineInRange("configSchemaVersion", 1, 1, SERVER_CONFIG_SCHEMA);
+
+        s.comment("晃晃玩偶").push("doll");
+        DOLL_CREATIVE_FLIGHT = s.comment("完成「天空即为极限」并在功能头饰栏佩戴玩偶后，允许创造飞行。")
+                .define("enableCreativeFlight", true);
+        s.pop();
 
         s.comment("模组兼容").push("integrations");
         ENABLE_VILLAGER_TRADE_LOCK = s
@@ -1563,6 +1571,13 @@ public final class RSIntegrationConfig {
         //  CLIENT
 
         ForgeConfigSpec.Builder cl = new ForgeConfigSpec.Builder();
+
+        cl.comment("晃晃玩偶").push("doll");
+        DOLL_SHOW_WINGS = cl.comment("显示已解锁玩家头饰上的小鞘翅。")
+                .define("showWings", true);
+        DOLL_SHOW_ABILITY_TOOLTIP = cl.comment("显示 Alt 提示及能力和进度面板。")
+                .define("showAbilityTooltip", true);
+        cl.pop();
         CraftingUiColors.define(cl);
         cl.comment("计算任务提示；默认屏幕右侧居中，打开界面时隐藏。")
                 .push("planningHud");

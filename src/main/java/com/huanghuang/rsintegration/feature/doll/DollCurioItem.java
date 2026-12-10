@@ -3,12 +3,13 @@ package com.huanghuang.rsintegration.feature.doll;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.huanghuang.rsintegration.ModItems;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.items.IItemHandler;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.api.type.capability.ICurioItem;
@@ -27,17 +28,46 @@ final class DollCurioItem implements ICurioItem {
         event.enqueueWork(() -> CuriosApi.registerCurio(ModItems.HUANG_LOVE_DOLL.get(), new DollCurioItem()));
     }
 
+    static boolean isWearingDoll(LivingEntity entity) {
+        return CuriosApi.getCuriosInventory(entity).resolve()
+                .map(inventory -> inventory.getCurios().get(HEAD_SLOT))
+                .map(slot -> {
+                    IItemHandler stacks = slot.getStacks();
+                    for (int index = 0; index < stacks.getSlots(); index++) {
+                        if (stacks.getStackInSlot(index).is(ModItems.HUANG_LOVE_DOLL.get())) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })
+                .orElse(false);
+    }
+
     @Override
     public boolean canEquip(SlotContext slot, ItemStack stack) {
-        if (slot.cosmetic() || !(slot.entity() instanceof Player player) || !HEAD_SLOT.equals(slot.identifier())) {
-            return true;
-        }
-        // 功能头饰槽只允许一只晃晃，避免用新增的头饰槽反复扩容。
-        return CuriosApi.getCuriosInventory(player).resolve()
-                .map(inventory -> inventory.findCurios(candidate -> candidate.is(stack.getItem())).stream()
-                        .noneMatch(equipped -> HEAD_SLOT.equals(equipped.slotContext().identifier())
-                                && equipped.slotContext().index() != slot.index()))
+        // 功能栏与外观栏共用唯一性限制，改名或换槽也不能重复佩戴。
+        return CuriosApi.getCuriosInventory(slot.entity()).resolve()
+                .map(inventory -> inventory.getCurios().entrySet().stream()
+                        .noneMatch(entry -> hasOtherDoll(slot, stack, entry.getKey(),
+                                entry.getValue().getStacks(), false)
+                                || hasOtherDoll(slot, stack, entry.getKey(),
+                                entry.getValue().getCosmeticStacks(), true)))
                 .orElse(true);
+    }
+
+    private static boolean hasOtherDoll(SlotContext target, ItemStack stack, String identifier,
+                                       IItemHandler handler, boolean cosmetic) {
+        for (int index = 0; index < handler.getSlots(); index++) {
+            // 排除当前目标槽，允许已佩戴的玩偶重新校验或在原槽替换。
+            if (identifier.equals(target.identifier()) && index == target.index()
+                    && cosmetic == target.cosmetic()) {
+                continue;
+            }
+            if (handler.getStackInSlot(index).is(stack.getItem())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

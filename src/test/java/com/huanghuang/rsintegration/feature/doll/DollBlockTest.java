@@ -7,20 +7,29 @@ import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.feature.advancement.RecursiveCraftAdvancement;
 import com.huanghuang.rsintegration.feature.doll.client.DollClientSetup;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import io.netty.buffer.Unpooled;
 import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -32,13 +41,24 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraftforge.common.crafting.CraftingHelper;
+import net.minecraftforge.common.crafting.VanillaIngredientSerializer;
+import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.event.entity.player.AdvancementEvent.AdvancementEarnEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
-import net.minecraftforge.registries.ObjectHolderRegistry;
+import net.minecraftforge.registries.IForgeRegistry;
+import net.minecraftforge.registries.RegistryObject;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import top.theillusivec4.curios.api.CuriosApi;
+import top.theillusivec4.curios.api.SlotContext;
+import top.theillusivec4.curios.api.type.capability.ICuriosItemHandler;
+import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
+import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,11 +66,11 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DollBlockTest extends BootstrapTest {
@@ -88,6 +108,10 @@ class DollBlockTest extends BootstrapTest {
             if (itemsLocked) items.freeze();
             if (blocksLocked) blocks.freeze();
         }
+        // 只更新玩偶引用，避免全局刷新触碰其他测试加载的未初始化注册表。
+        Method updateReference = RegistryObject.class.getDeclaredMethod("updateReference", IForgeRegistry.class);
+        updateReference.setAccessible(true);
+        updateReference.invoke(ModItems.HUANG_LOVE_DOLL, items);
     }
 
     @Test
@@ -130,13 +154,18 @@ class DollBlockTest extends BootstrapTest {
         assertEquals(DollDisplayStyle.BIG, DollDisplayStyle.fromRawName("大"));
         assertEquals(DollDisplayStyle.NORMAL, DollDisplayStyle.fromRawName("晃晃"));
         assertEquals(DollDisplayStyle.NORMAL, DollDisplayStyle.fromRawName(null));
+        assertEquals(DollDisplayStyle.MINI, DollDisplayStyle.fromRawName("晃晃玩偶+MiNi"));
+        assertEquals(DollDisplayStyle.BIG, DollDisplayStyle.fromRawName("晃晃玩偶【巨无霸】"));
+        assertEquals(DollDisplayStyle.UPSIDE_DOWN, DollDisplayStyle.fromRawName("Grumm 晃晃玩偶"));
+        assertEquals(DollDisplayStyle.MINI, DollDisplayStyle.fromRawName("晃晃玩偶 Big + mini"));
+        assertEquals(DollDisplayStyle.NORMAL, DollDisplayStyle.fromRawName("minimap bigger mini2 大冒险"));
 
         assertEquals(2.0F, DollDisplayStyle.BIG.scale());
         assertEquals(0.55F, DollDisplayStyle.MINI.scale());
         assertTrue(DollDisplayStyle.UPSIDE_DOWN.isUpsideDown());
 
         ItemStack namedBig = new ItemStack(dollItem);
-        namedBig.setHoverName(Component.literal("Big"));
+        namedBig.setHoverName(Component.literal("晃晃玩偶 + Big"));
         assertEquals(DollDisplayStyle.BIG, DollDisplayStyle.fromStack(namedBig));
 
         BlockEntityType<?> mockType = Mockito.mock(BlockEntityType.class);
@@ -161,8 +190,154 @@ class DollBlockTest extends BootstrapTest {
     }
 
     @Test
+    void dollCanOnlyBeEquippedOnceAcrossFunctionalAndCosmeticSlots() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        ICuriosItemHandler inventory = Mockito.mock(ICuriosItemHandler.class);
+        ItemStack doll = new ItemStack(dollItem);
+        ItemStack renamedDoll = doll.copy();
+        renamedDoll.setHoverName(Component.literal("Mini"));
+        DollCurioItem curio = new DollCurioItem();
+        Map<String, ICurioStacksHandler> functionalSlots = Map.of(
+                "head", curiosSlots(List.of(doll, ItemStack.EMPTY), List.of(ItemStack.EMPTY, ItemStack.EMPTY)),
+                "curio", curiosSlots(List.of(ItemStack.EMPTY), List.of(ItemStack.EMPTY)));
+        Map<String, ICurioStacksHandler> cosmeticSlots = Map.of(
+                "head", curiosSlots(List.of(ItemStack.EMPTY, ItemStack.EMPTY),
+                        List.of(renamedDoll, ItemStack.EMPTY)));
+
+        try (MockedStatic<CuriosApi> api = Mockito.mockStatic(CuriosApi.class)) {
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+            Mockito.when(inventory.getCurios()).thenReturn(functionalSlots);
+
+            assertTrue(curio.canEquip(new SlotContext("head", player, 0, false, true), renamedDoll),
+                    "当前功能槽应允许重新校验或替换同类玩偶");
+            assertFalse(curio.canEquip(new SlotContext("head", player, 1, false, true), renamedDoll),
+                    "不能向新增头饰栏再戴一只玩偶");
+            assertFalse(curio.canEquip(new SlotContext("curio", player, 0, false, true), renamedDoll),
+                    "不同栏位的相同索引也必须检查唯一性");
+            assertFalse(curio.canEquip(new SlotContext("head", player, 0, true, true), renamedDoll),
+                    "同一索引的功能栏与外观栏不能同时佩戴");
+
+            Mockito.when(inventory.getCurios()).thenReturn(cosmeticSlots);
+
+            assertTrue(curio.canEquip(new SlotContext("head", player, 0, true, true), doll),
+                    "当前外观槽应允许重新校验或替换同类玩偶");
+            assertFalse(curio.canEquip(new SlotContext("head", player, 1, true, true), doll),
+                    "外观栏之间也不能重复佩戴");
+            assertFalse(curio.canEquip(new SlotContext("head", player, 0, false, true), doll),
+                    "外观栏的改名玩偶也应阻止功能栏重复佩戴");
+            assertFalse(curio.canEquip(new SlotContext("curio", player, 0, true, true), doll),
+                    "外观栏的唯一性应覆盖不同栏位");
+        }
+    }
+
+    @Test
+    void unequippedDollsDoNotBlockEquippingOneDoll() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        Inventory carried = new Inventory(player);
+        carried.add(new ItemStack(dollItem, 8));
+        Mockito.when(player.getInventory()).thenReturn(carried);
+        ICuriosItemHandler inventory = Mockito.mock(ICuriosItemHandler.class);
+        Map<String, ICurioStacksHandler> slots = Map.of(
+                "head", curiosSlots(List.of(new ItemStack(Items.DIAMOND_HELMET), ItemStack.EMPTY),
+                        List.of(ItemStack.EMPTY, ItemStack.EMPTY)));
+        Mockito.when(inventory.getCurios()).thenReturn(slots);
+        DollCurioItem curio = new DollCurioItem();
+
+        try (MockedStatic<CuriosApi> api = Mockito.mockStatic(CuriosApi.class)) {
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+            assertTrue(curio.canEquip(new SlotContext("head", player, 1, false, true), new ItemStack(dollItem)));
+            assertTrue(curio.canEquip(new SlotContext("head", player, 0, true, true), new ItemStack(dollItem)));
+
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.empty());
+            assertTrue(curio.canEquip(new SlotContext("head", player, 0, false, true), new ItemStack(dollItem)));
+        }
+    }
+
+    @Test
+    void flightRequiresTheVanillaAdvancementAndAFunctionalHeadSlot() {
+        PlayerAdvancements progress = Mockito.mock(PlayerAdvancements.class);
+        Advancement elytra = Mockito.mock(Advancement.class);
+        AdvancementProgress elytraProgress = Mockito.mock(AdvancementProgress.class);
+        Mockito.when(progress.getOrStartProgress(elytra)).thenReturn(elytraProgress);
+        assertFalse(DollFlight.completed(progress, null));
+        assertFalse(DollFlight.completed(progress, elytra));
+        Mockito.when(elytraProgress.isDone()).thenReturn(true);
+        assertTrue(DollFlight.completed(progress, elytra));
+
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        ICuriosItemHandler inventory = Mockito.mock(ICuriosItemHandler.class);
+        ItemStack doll = new ItemStack(dollItem);
+        ICurioStacksHandler cosmetic = curiosSlots(List.of(ItemStack.EMPTY), List.of(doll));
+        ICurioStacksHandler equipped = curiosSlots(List.of(doll), List.of(ItemStack.EMPTY));
+        try (MockedStatic<CuriosApi> api = Mockito.mockStatic(CuriosApi.class)) {
+            api.when(() -> CuriosApi.getCuriosInventory(player)).thenReturn(LazyOptional.of(() -> inventory));
+            Mockito.when(inventory.getCurios()).thenReturn(Map.of("head", cosmetic, "curio", equipped));
+            assertFalse(DollCurioItem.isWearingDoll(player));
+            Mockito.when(inventory.getCurios()).thenReturn(Map.of("head", equipped));
+            assertTrue(DollCurioItem.isWearingDoll(player));
+        }
+    }
+
+    @Test
+    void removingTheDollRevokesOnlyItsOwnFlightGrant() {
+        ServerPlayer player = Mockito.mock(ServerPlayer.class);
+        Abilities abilities = new Abilities();
+        Mockito.when(player.getAbilities()).thenReturn(abilities);
+
+        assertTrue(DollFlight.updateGrant(player, true));
+        assertTrue(abilities.mayfly);
+        assertFalse(DollFlight.updateGrant(player, true), "权限未变化时不应重复发包");
+        abilities.flying = true;
+        assertTrue(DollFlight.updateGrant(player, false));
+        assertFalse(abilities.mayfly);
+        assertFalse(abilities.flying);
+
+        abilities.mayfly = true;
+        abilities.flying = true;
+        assertFalse(DollFlight.updateGrant(player, true));
+        assertFalse(DollFlight.updateGrant(player, false));
+        assertTrue(abilities.mayfly, "摘下玩偶不会收回玩家已有的飞行权限");
+        assertTrue(abilities.flying);
+
+        abilities.mayfly = false;
+        assertTrue(DollFlight.updateGrant(player, true));
+        Mockito.when(player.isCreative()).thenReturn(true);
+        assertFalse(DollFlight.updateGrant(player, false));
+        assertTrue(abilities.mayfly, "切换到创造模式后由原版管理飞行");
+    }
+
+    @Test
+    void respawnDoesNotTransferOwnershipOfAFlightGrant() {
+        ServerPlayer oldPlayer = Mockito.mock(ServerPlayer.class);
+        Mockito.when(oldPlayer.getAbilities()).thenReturn(new Abilities());
+        assertTrue(DollFlight.updateGrant(oldPlayer, true));
+
+        ServerPlayer newPlayer = Mockito.mock(ServerPlayer.class);
+        DollFlight.onClone(new PlayerEvent.Clone(newPlayer, oldPlayer, true));
+        assertFalse(DollFlight.updateGrant(oldPlayer, false), "旧玩家已不再持有玩偶授权");
+
+        Abilities newAbilities = new Abilities();
+        newAbilities.mayfly = true;
+        Mockito.when(newPlayer.getAbilities()).thenReturn(newAbilities);
+        assertFalse(DollFlight.updateGrant(newPlayer, false));
+        assertTrue(newAbilities.mayfly);
+    }
+
+    @Test
+    void dollFlightStateRoundTripsForTheTrackedEntity() {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var update = new DollFlightSync.Update(731, DollFlightSync.State.FLYING);
+            DollFlightSync.encode(update, buffer);
+            assertEquals(update, DollFlightSync.decode(buffer));
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     void skipLifeAwardsOneDollOnlyOnce() {
-        ObjectHolderRegistry.applyObjectHolders(ForgeRegistries.Keys.ITEMS.location()::equals);
         ServerPlayer player = Mockito.mock(ServerPlayer.class);
         player.connection = Mockito.mock(ServerGamePacketListenerImpl.class);
         Inventory inventory = new Inventory(player);
@@ -230,7 +405,7 @@ class DollBlockTest extends BootstrapTest {
     }
 
     @Test
-    void huangLoveDollAssetsSoundsCuriosAndLocalizationExistWithoutRecipe() throws IOException {
+    void huangLoveDollAssetsSoundsCuriosLocalizationAndCopyingRecipeExist() throws IOException {
         JsonObject blockstate = readJson("assets/rs_integration/blockstates/huang_love_doll.json");
         JsonArray multipart = blockstate.getAsJsonArray("multipart");
         assertNotNull(multipart);
@@ -295,15 +470,41 @@ class DollBlockTest extends BootstrapTest {
             assertNotNull(zhCn.get(key), "缺少中文故事键: " + key);
             assertNotNull(enUs.get(key), "缺少英文故事键: " + key);
         }
+        String abilityPrefix = "item.rs_integration.huang_love_doll.ability.";
+        var abilityKeys = zhCn.keySet().stream().filter(key -> key.startsWith(abilityPrefix)).sorted().toList();
+        assertFalse(abilityKeys.isEmpty());
+        assertEquals(abilityKeys, enUs.keySet().stream().filter(key -> key.startsWith(abilityPrefix)).sorted().toList());
+        try (InputStream wing = resource("assets/rs_integration/textures/block/huang_love_doll_wing.png")) {
+            assertNotNull(wing, "缺少小鞘翅贴图");
+        }
 
-        assertNull(resource("data/rs_integration/recipes/huang_love_doll.json"), "当前阶段不注册公开合成表");
+        JsonObject recipeJson = readJson("data/rs_integration/recipes/huang_love_doll.json");
+        assertEquals("minecraft:crafting_shapeless", recipeJson.get("type").getAsString());
+        if (CraftingHelper.getID(VanillaIngredientSerializer.INSTANCE) == null) {
+            CraftingHelper.register(ResourceLocation.fromNamespaceAndPath("minecraft", "item"),
+                    VanillaIngredientSerializer.INSTANCE);
+        }
+        ShapelessRecipe recipe = RecipeSerializer.SHAPELESS_RECIPE.fromJson(
+                ResourceLocation.fromNamespaceAndPath("rs_integration", "huang_love_doll"), recipeJson);
+        assertEquals(3, recipe.getIngredients().size());
+        assertTrue(recipe.getIngredients().get(0).test(new ItemStack(dollItem)),
+                "复制配方必须先持有一只晃晃玩偶");
+        assertEquals("minecraft:wool",
+                recipe.getIngredients().get(1).toJson().getAsJsonObject().get("tag").getAsString(),
+                "任意颜色羊毛均可用于复制");
+        assertTrue(recipe.getIngredients().get(2).test(new ItemStack(Items.STRING)));
+        assertTrue(recipe.canCraftInDimensions(2, 2), "背包合成格应能完成复制");
+        ItemStack result = recipe.getResultItem(RegistryAccess.EMPTY);
+        assertTrue(result.is(dollItem));
+        assertEquals(2, result.getCount(), "消耗一只玩偶后产出两只，每次净增一只");
     }
 
     @Test
     void commonDollClassesRemainDedicatedServerAndNoCuriosSafe() throws IOException {
         for (Class<?> type : List.of(
                 DollBlock.class, DollBlockItem.class, DollBlockEntity.class,
-                DollRegistry.class, DollLaughAnimation.class, DollDisplayStyle.class)) {
+                DollRegistry.class, DollLaughAnimation.class, DollDisplayStyle.class,
+                DollFlight.class, DollFlightSync.class)) {
             String constants = readBytecodeConstants(type);
             assertFalse(constants.contains("net/minecraft/client/"),
                     type.getSimpleName() + " 不应直接依赖客户端类");
@@ -313,6 +514,23 @@ class DollBlockTest extends BootstrapTest {
         String clientSetupConstants = readBytecodeConstants(DollClientSetup.class);
         assertFalse(clientSetupConstants.contains("top/theillusivec4/curios/"),
                 "DollClientSetup 应仅在检测 Curios 已加载后通过反射注册饰品渲染器");
+    }
+
+    private static ICurioStacksHandler curiosSlots(List<ItemStack> functional, List<ItemStack> cosmetic) {
+        IDynamicStackHandler stacks = Mockito.mock(IDynamicStackHandler.class);
+        IDynamicStackHandler cosmeticStacks = Mockito.mock(IDynamicStackHandler.class);
+        Mockito.when(stacks.getSlots()).thenReturn(functional.size());
+        Mockito.when(cosmeticStacks.getSlots()).thenReturn(cosmetic.size());
+        for (int index = 0; index < functional.size(); index++) {
+            Mockito.when(stacks.getStackInSlot(index)).thenReturn(functional.get(index));
+        }
+        for (int index = 0; index < cosmetic.size(); index++) {
+            Mockito.when(cosmeticStacks.getStackInSlot(index)).thenReturn(cosmetic.get(index));
+        }
+        ICurioStacksHandler handler = Mockito.mock(ICurioStacksHandler.class);
+        Mockito.when(handler.getStacks()).thenReturn(stacks);
+        Mockito.when(handler.getCosmeticStacks()).thenReturn(cosmeticStacks);
+        return handler;
     }
 
     private static String readBytecodeConstants(Class<?> type) throws IOException {

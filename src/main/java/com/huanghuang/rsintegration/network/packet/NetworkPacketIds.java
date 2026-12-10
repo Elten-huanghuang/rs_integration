@@ -159,4 +159,5 @@ public final class NetworkPacketIds {
     public static final int MONITOR_MATERIALS_RESPONSE = 177;
     public static final int RS_BULK_TRANSFER = 178;
     public static final int FLUID_CONTAINER_CATALOG_SYNC = 179;
+    public static final int DOLL_FLIGHT_STATE = 180;
 }

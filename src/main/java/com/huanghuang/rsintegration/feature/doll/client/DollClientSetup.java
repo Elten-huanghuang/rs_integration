@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.feature.doll.DollFlightSync;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.api.distmarker.Dist;
@@ -24,6 +25,8 @@ public final class DollClientSetup {
         modBus.addListener(DollClientSetup::onRegisterRenderers);
         modBus.addListener(DollClientSetup::onClientSetup);
         MinecraftForge.EVENT_BUS.register(DollTooltipClient.class);
+        MinecraftForge.EVENT_BUS.register(DollFlightClient.class);
+        DollFlightSync.bindClient(DollFlightClient::accept);
     }
 
     private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {

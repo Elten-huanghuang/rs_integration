@@ -58,6 +58,12 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
     public static void renderDoll(PoseStack poseStack, MultiBufferSource bufferSource,
                                   int packedLight, int packedOverlay,
                                   DollDisplayStyle style, DollLaughAnimation.Pose pose) {
+        renderDoll(poseStack, bufferSource, packedLight, packedOverlay, style, pose, -1F, 0F);
+    }
+
+    static void renderDoll(PoseStack poseStack, MultiBufferSource bufferSource,
+                           int packedLight, int packedOverlay, DollDisplayStyle style,
+                           DollLaughAnimation.Pose pose, float wingSpread, float age) {
         VertexConsumer consumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(SKIN_TEXTURE));
 
         poseStack.pushPose();
@@ -91,6 +97,9 @@ public final class DollBlockEntityRenderer implements BlockEntityRenderer<DollBl
         renderHead(poseStack, consumer, packedLight, packedOverlay, pose.headNodForwardDeg(), pose.headTiltZDeg());
         renderLeftArm(poseStack, consumer, packedLight, packedOverlay, pose.armPitchDeg(), pose.armInwardDeg());
         renderRightArm(poseStack, consumer, packedLight, packedOverlay, pose.armPitchDeg(), pose.armInwardDeg());
+        if (wingSpread >= 0F) {
+            DollWingRenderer.render(poseStack, bufferSource, packedLight, packedOverlay, wingSpread, age);
+        }
 
         poseStack.popPose();
         poseStack.popPose();
