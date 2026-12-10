@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 在本次纯图及其完整初始库存中寻找一条供给上界为零的必经依赖。 */
+/** 在本次纯图及其完整初始库存中证明必经依赖无供给或总量不足。 */
 public final class PureSupplyProof {
     private PureSupplyProof() {}
 
@@ -46,6 +46,19 @@ public final class PureSupplyProof {
                 if (missing != null) return missing;
             }
             return proof.findUnseeded(roots);
+        } catch (Limit ignored) {
+            // 超出局部探测额度时，保留原来的搜索与状态判定。
+        }
+        return null;
+    }
+
+    /** 首次分支失败后，用初始库存尝试证明整单数量不足，成功请求无需承担证明成本。 */
+    @Nullable
+    static IngredientRef findQuantityShortage(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            List<IngredientRef> roots, int work, Runnable check) {
+        var proof = new RootProof(graph, stock, work, check);
+        try {
+            return PureQuantitySupplyProof.findMissingRoot(proof::producerIndex, stock, roots, proof::tick);
         } catch (Limit ignored) {
             // 超出局部探测额度时，保留原来的搜索与状态判定。
         }
@@ -156,6 +169,11 @@ public final class PureSupplyProof {
             if (--remaining < 0) throw Limit.INSTANCE;
         }
 
+        private RecipeProducerIndex producerIndex() {
+            if (producers == null) producers = PlanningLookupCache.producerIndex(graph, this::tick);
+            return producers;
+        }
+
         @Nullable
         private IngredientRef shortage(IngredientRef demand, int depth) {
             tick();
@@ -176,7 +194,7 @@ public final class PureSupplyProof {
                 }
             }
 
-            if (producers == null) producers = PlanningLookupCache.producerIndex(graph, this::tick);
+            producerIndex();
             IngredientRef common = null;
             int blocked = 0;
             for (int i = 0; i < demand.alternatives().size(); i++) {

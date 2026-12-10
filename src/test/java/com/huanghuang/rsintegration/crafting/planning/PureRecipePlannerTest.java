@@ -1712,6 +1712,134 @@ class PureRecipePlannerTest extends BootstrapTest {
     }
 
     @Test
+    void seededConversionBoundaryDoesNotEnumerateEveryPartialBatch() {
+        var vertical = material("boundary_vertical");
+        var wood = material("boundary_wood");
+        var strippedLog = material("boundary_stripped_log");
+        var strippedWood = material("boundary_stripped_wood");
+        var giantLog = material("boundary_giant_log");
+        var driftwood = material("boundary_driftwood");
+        var stairs = material("boundary_stairs");
+        var cut = recipe("boundary_cut", PLANK, 4,
+                new IngredientRef(List.of(LOG, wood, strippedLog, strippedWood), 1));
+        var target = recipe("boundary_stairs", stairs, 4,
+                ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1),
+                ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                stairs, List.of(target),
+                PLANK, List.of(recipe("boundary_giant", PLANK, 64, ingredient(giantLog, 1)),
+                        recipe("boundary_revert", PLANK, 1, ingredient(vertical, 1)),
+                        cut, recipe("boundary_drift", PLANK, 4, ingredient(driftwood, 1))),
+                vertical, List.of(recipe("boundary_vertical", vertical, 3,
+                        ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1))),
+                wood, List.of(recipe("boundary_wood", wood, 3,
+                        ingredient(LOG, 1), ingredient(LOG, 1), ingredient(LOG, 1), ingredient(LOG, 1))),
+                strippedWood, List.of(recipe("boundary_stripped", strippedWood, 3,
+                        ingredient(strippedLog, 4)))));
+
+        var shortage = AsyncPurePlanningService.resolveInScope(graph, Map.of(LOG, 2246L), target,
+                1498, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, shortage.status(), shortage.toString());
+        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, shortage.failureReason());
+        assertTrue(shortage.expandedStates() <= 16, shortage.toString());
+        assertEquals(0, shortage.backtracks());
+        assertEquals(Map.of(LOG, 2246L), shortage.remaining());
+        assertEquals(List.of(cut.inputs().get(0)), shortage.missing());
+        for (int batches : List.of(1497, 1498)) {
+            long logs = (6L * batches + 3L) / 4L;
+            var available = AsyncPurePlanningService.resolveInScope(graph, Map.of(LOG, logs), target,
+                    batches, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+
+            assertTrue(available.feasible(), available.toString());
+            assertEquals(List.of(new PureRecipePlanner.PlannedStep(cut.recipeId(), logs)), available.steps());
+            assertEquals(0L, available.remaining().getOrDefault(LOG, 0L));
+            assertEquals(logs * 4L - batches * 6L, available.remaining().getOrDefault(PLANK, 0L));
+            assertNotNull(available.materialFlow());
+            long rootConsumption = available.materialFlow().events().stream()
+                    .filter(PureRecipePlanner.MaterialUse.class::isInstance)
+                    .map(PureRecipePlanner.MaterialUse.class::cast)
+                    .filter(use -> use.consumer() < 0)
+                    .mapToLong(use -> use.materials().getOrDefault(PLANK, 0L)).sum();
+            assertEquals(batches * 6L, rootConsumption);
+        }
+    }
+
+    @Test
+    void quantityProofIncludesAllProducerVariantsAndGuaranteedCoProducts() {
+        var alternate = material("quantity_alternate");
+        var side = material("quantity_side");
+        var primary = recipe("quantity_primary", PLANK, 4, ingredient(LOG, 1));
+        var unpack = recipe("quantity_unpack", PLANK, 3, ingredient(STICK, 1));
+        var pack = recipe("quantity_pack", STICK, 1, ingredient(PLANK, 3));
+        var roots = List.of(ingredient(PLANK, 9));
+        var stock = Map.of(LOG, 2L, alternate, 1L);
+        var base = new ImmutableRecipeGraph(Map.of(PLANK, List.of(primary, unpack), STICK, List.of(pack)));
+        assertEquals(roots.get(0),
+                PureSupplyProof.findQuantityShortage(base, stock, roots, 4096, () -> {}));
+
+        var extra = recipe("quantity_extra", PLANK, 1, ingredient(alternate, 1));
+        var external = new ImmutableRecipeGraph(Map.of(
+                PLANK, List.of(primary, unpack, extra), STICK, List.of(pack)));
+        assertNull(PureSupplyProof.findQuantityShortage(external, stock, roots, 4096, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(external, stock, roots, 64, 4096).feasible());
+
+        var coProduct = recipe("quantity_side", side, 1, ingredient(alternate, 1))
+                .withAdditionalGuaranteedOutputs(Map.of(PLANK, 1L));
+        var withSide = new ImmutableRecipeGraph(Map.of(
+                PLANK, List.of(primary, unpack), STICK, List.of(pack), side, List.of(coProduct)));
+        var sideRoots = List.of(ingredient(side, 1), roots.get(0));
+        assertNull(PureSupplyProof.findQuantityShortage(withSide, stock, sideRoots, 4096, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(withSide, stock, sideRoots, 64, 4096).feasible());
+    }
+
+    @Test
+    void quantityProofFallsBackForGrowthFreeProductionAndReturnedInputs() {
+        var root = ingredient(PLANK, 8);
+        var copy = recipe("quantity_copy", PLANK, 2, ingredient(PLANK, 1));
+        var growing = new ImmutableRecipeGraph(Map.of(PLANK, List.of(copy)));
+        assertNull(PureSupplyProof.findQuantityShortage(growing, Map.of(PLANK, 1L), List.of(root), 4096, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(growing, Map.of(PLANK, 1L), List.of(root), 64, 4096).feasible());
+
+        var free = recipe("quantity_free", PLANK, 1, catalyst(LOG, 1));
+        var freeGraph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(free)));
+        assertNull(PureSupplyProof.findQuantityShortage(freeGraph,
+                Map.of(LOG, 1L, PLANK, 1L), List.of(root), 4096, () -> {}));
+
+        var returnPlank = ingredient(LOG, 1).withTransition(
+                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(PLANK, 8)),
+                DemandRole.CONSUMED);
+        var returned = recipe("quantity_returned", STICK, 1, returnPlank);
+        var returnedGraph = new ImmutableRecipeGraph(Map.of(STICK, List.of(returned)));
+        var stock = Map.of(LOG, 1L, PLANK, 1L);
+        var roots = List.of(ingredient(STICK, 1), root);
+        assertNull(PureSupplyProof.findQuantityShortage(returnedGraph, stock, roots, 4096, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(returnedGraph, stock, roots, 64, 4096).feasible());
+        assertNull(PureSupplyProof.findQuantityShortage(returnedGraph, stock, List.of(returnPlank, root),
+                4096, () -> {}));
+    }
+
+    @Test
+    void quantityProofKeepsNbtOptimisticKindsSeparateAndArithmeticExact() {
+        var tagged = new MaterialRef(LOG.resourceId(), "{grade:1}");
+        var otherTag = new MaterialRef(LOG.resourceId(), "{grade:2}");
+        var fluid = MaterialRef.fluid(LOG.resourceId());
+        var cut = recipe("quantity_kind", PLANK, 4, ingredient(tagged, 1));
+        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(cut)));
+        var root = ingredient(PLANK, 9);
+        assertEquals(root, PureSupplyProof.findQuantityShortage(graph,
+                Map.of(tagged, 2L, fluid, Long.MAX_VALUE), List.of(root), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(graph,
+                Map.of(tagged, 2L, otherTag, 1L), List.of(root), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(graph,
+                Map.of(tagged, Long.MAX_VALUE), List.of(ingredient(PLANK, Long.MAX_VALUE)), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(graph,
+                Map.of(tagged, 2L), List.of(root), 1, () -> {}));
+        assertThrows(CancellationException.class, () -> PureSupplyProof.findQuantityShortage(
+                graph, Map.of(tagged, 2L), List.of(root), 4096, () -> { throw new CancellationException(); }));
+    }
+
+    @Test
     void rootSupplyProofAllowsGuaranteedAndTransitionOutputsFromAnotherRoot() {
         var source = material("root_supply_source");
         var product = material("root_supply_product");
@@ -1786,6 +1914,75 @@ class PureRecipePlannerTest extends BootstrapTest {
                 new PureRecipePlanner.PlannedStep(id("make_simple_input"), 1),
                 new PureRecipePlanner.PlannedStep(id("z_simple_route"), 1)), result.steps());
         assertEquals(0, result.backtracks());
+    }
+
+    @Test
+    void wideStockedAlternativesKeepDependencyRankingWithinTheWorkBudget() {
+        MaterialRef target = material("wide_stocked_target");
+        List<IngredientRef> inputs = new ArrayList<>();
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int group = 0; group < 4; group++) {
+            List<MaterialRef> alternatives = new ArrayList<>();
+            for (int variant = 0; variant < 32; variant++) {
+                MaterialRef material = new MaterialRef(id("wide_stocked_input_" + group),
+                        "{variant:" + variant + "}");
+                alternatives.add(material);
+                stock.put(material, 1L);
+            }
+            inputs.add(new IngredientRef(alternatives, 1L, NbtMatchMode.ANY));
+        }
+        List<RecipeNode> producers = new ArrayList<>();
+        for (int i = 0; i < 128; i++) {
+            producers.add(new RecipeNode(id("wide_stocked_" + i), target, 1L, inputs));
+        }
+        AtomicLong work = new AtomicLong();
+
+        // 用确定性预算计数防止排序恢复为逐 NBT 替代项构建完整选材索引。
+        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
+                new ImmutableRecipeGraph(Map.of(target, producers)), stock,
+                List.of(ingredient(target, 1)), 20, 65536, 8192,
+                5_000L, work::incrementAndGet);
+
+        assertTrue(result.feasible(), result.toString());
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("wide_stocked_0"), 1)), result.steps());
+        assertEquals(7, result.expandedStates());
+        assertEquals(124L, result.remaining().values().stream().mapToLong(Long::longValue).sum());
+    }
+
+    @Test
+    void dependencyRankingKeepsItemAndFluidStockSeparateForTheSameId() {
+        MaterialRef target = material("stock_kind_target");
+        MaterialRef sharedItem = material("stock_kind_shared");
+        MaterialRef sharedFluid = MaterialRef.fluid(sharedItem.resourceId());
+        MaterialRef fluidSeed = MaterialRef.fluid(id("stock_kind_seed"));
+        MaterialRef fluidIntermediate = MaterialRef.fluid(id("stock_kind_fluid_intermediate"));
+        MaterialRef stockedSeed = material("stock_kind_item_seed");
+        MaterialRef unstockedItem = material("stock_kind_intermediate");
+        RecipeNode fluidIntermediateProducer = recipe("make_stock_kind_fluid_intermediate",
+                fluidIntermediate, 1, ingredient(fluidSeed, 1));
+        RecipeNode fluidProducer = recipe("make_stock_kind_fluid", sharedFluid, 1,
+                ingredient(fluidIntermediate, 1));
+        RecipeNode itemProducer = recipe("make_stock_kind_item", unstockedItem, 1,
+                ingredient(stockedSeed, 1));
+        RecipeNode fluidRoute = recipe("a_stock_kind_fluid_route", target, 1,
+                ingredient(sharedFluid, 1));
+        RecipeNode itemRoute = recipe("z_stock_kind_item_route", target, 1,
+                ingredient(unstockedItem, 1));
+        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
+                target, List.of(fluidRoute, itemRoute),
+                fluidIntermediate, List.of(fluidIntermediateProducer),
+                sharedFluid, List.of(fluidProducer),
+                unstockedItem, List.of(itemProducer)));
+
+        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
+                Map.of(sharedItem, 1, fluidSeed, 1, stockedSeed, 1),
+                List.of(ingredient(target, 1)), 20);
+
+        assertTrue(result.feasible(), result.toString());
+        assertEquals(List.of(
+                new PureRecipePlanner.PlannedStep(itemProducer.recipeId(), 1),
+                new PureRecipePlanner.PlannedStep(itemRoute.recipeId(), 1)), result.steps());
+        assertEquals(Map.of(sharedItem, 1L, fluidSeed, 1L), result.remaining());
     }
 
     @Test

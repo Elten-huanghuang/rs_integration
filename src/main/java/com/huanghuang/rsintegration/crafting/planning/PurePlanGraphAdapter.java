@@ -35,6 +35,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
@@ -96,8 +97,9 @@ public final class PurePlanGraphAdapter {
         if (!result.feasible() || result.materialFlow() == null) {
             throw new IllegalArgumentException("Pure plan has no successful material flow");
         }
-        Builder builder = initialStock(available, result.materialFlow().excludedInitialOutput());
-        for (PureRecipePlanner.FlowEvent event : result.materialFlow().events()) {
+        var flow = result.materialFlow();
+        Builder builder = initialStock(available, flow.events(), flow.excludedInitialOutput());
+        for (PureRecipePlanner.FlowEvent event : flow.events()) {
             if (event instanceof PureRecipePlanner.MaterialUse use) builder.consume(use);
             else builder.produce((PureRecipePlanner.Production) event);
         }
@@ -118,7 +120,7 @@ public final class PurePlanGraphAdapter {
                 completed.add(production.node());
             }
         }
-        var builder = initialStock(available, null);
+        var builder = initialStock(available, draft.events(), null);
         for (var event : draft.events()) {
             PlanningThreadContext.throwIfCancelled();
             if (event instanceof PureRecipePlanner.MaterialUse use) {
@@ -131,17 +133,44 @@ public final class PurePlanGraphAdapter {
     }
 
     private static Builder initialStock(Map<StackKey, ? extends Number> available,
+                                        List<PureRecipePlanner.FlowEvent> events,
                                         @Nullable MaterialRef excludedOutput) {
         Builder builder = new Builder();
-        available.forEach((key, count) -> {
-            if (count != null && count.longValue() > 0L) {
-                MaterialRef material = ImmutableRecipeGraphProjector.material(key.toStack(), true);
-                MaterialKey identity = new MaterialKey(key.item(), key.tag());
-                if (material.equals(excludedOutput)) return;
-                builder.publish(material, identity, new MaterialSource.InitialPool(identity),
-                        count.longValue());
+        Map<StackKey, MaterialRef> usedItems = null;
+        Set<MaterialRef> used = null;
+        // 重放只按已记录的精确身份取料；库存较小时不必为了筛选先遍历轨迹。
+        if (available.size() > events.size()) {
+            used = new HashSet<>();
+            Map<StackKey, MaterialRef> itemIndex = new HashMap<>();
+            for (var event : events) {
+                if (!(event instanceof PureRecipePlanner.MaterialUse use)) continue;
+                for (var material : use.materials().keySet()) {
+                    used.add(material);
+                    if (material.isItem()) {
+                        BuiltInRegistries.ITEM.getOptional(material.itemId()).ifPresent(item ->
+                                itemIndex.putIfAbsent(new StackKey(item, material.nbt()), material));
+                    }
+                }
             }
-        });
+            usedItems = itemIndex;
+        }
+        for (var entry : available.entrySet()) {
+            var count = entry.getValue();
+            if (count == null || count.longValue() <= 0L) continue;
+            var key = entry.getKey();
+            MaterialRef material;
+            if (usedItems != null && !(key.item() instanceof FluidTokenItem)) {
+                material = usedItems.get(key);
+                if (material == null && BuiltInRegistries.ITEM.getKey(key.item()) != null) continue;
+                if (material == null) material = ImmutableRecipeGraphProjector.material(key.toStack(), true);
+            } else {
+                // 流体凭据可能以不同的序列化数量指代同一流体，仍需完整解码身份。
+                material = ImmutableRecipeGraphProjector.material(key.toStack(), true);
+            }
+            if (material.equals(excludedOutput) || used != null && !used.contains(material)) continue;
+            var identity = new MaterialKey(key.item(), key.tag());
+            builder.publish(material, identity, new MaterialSource.InitialPool(identity), count.longValue());
+        }
         return builder;
     }
 

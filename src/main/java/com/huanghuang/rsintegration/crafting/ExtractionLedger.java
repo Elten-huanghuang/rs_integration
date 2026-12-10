@@ -71,6 +71,7 @@ public final class ExtractionLedger implements AutoCloseable {
     private final MaterialSourceSelection materialSources = MaterialSourceSelection.current();
     @Nullable private RSICraftingMaterialSources.Context extensionContext;
     @Nullable private RegisteredMaterialSources.Budget extensionBudget;
+    @Nullable private RegisteredMaterialSources.ReservationHistory extensionHistory;
     private RegisteredMaterialSources.StockSnapshot extensionStock;
     static final Component QUOTE_CHANGED = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
     @Nullable private Component reservationFailure;
@@ -413,6 +414,19 @@ public final class ExtractionLedger implements AutoCloseable {
         entriesById.put(e.id, e);
     }
 
+    private void forgetEntry(Entry entry) {
+        entriesById.remove(entry.id);
+        if (extensionHistory != null && entry.extensionShare != null) {
+            extensionHistory.remove(entry.extensionShare.source(), entry.id);
+        }
+    }
+
+    private void clearEntries() {
+        entries.clear();
+        entriesById.clear();
+        extensionHistory = null;
+    }
+
     // ── reservations ─────────────────────────────────────────────
 
     /** 按物品和 NBT 精确预留，并保留来源以便退款。 */
@@ -563,7 +577,8 @@ public final class ExtractionLedger implements AutoCloseable {
         if (selected != null) setStorageEndpoint(selected);
         var network = countExactAvailableInEndpoint(selected, template, player, strict);
         int endpointAvailable = (int) Math.min(Integer.MAX_VALUE, network.available());
-        int inventoryAvailable = (int) Math.min(Integer.MAX_VALUE,
+        // 网络先取；已足量时，读取随身来源不会改变分配。
+        int inventoryAvailable = endpointAvailable >= count ? 0 : (int) Math.min(Integer.MAX_VALUE,
                 countExactAvailableInInventory(player, template, strict));
         if (!network.snapshotReadable() && inventoryAvailable < count) {
             recordNetworkReadFailure(network.detail());
@@ -611,7 +626,8 @@ public final class ExtractionLedger implements AutoCloseable {
     boolean reservePlannedMaterial(ItemStack template, long total, Map<ResourceLocation, Long> sources,
                                    @Nullable RegisteredMaterialSources.StockSnapshot expectedQuote, ServerPlayer player) {
         var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
-        long inventory = countExactAvailableInInventory(player, template);
+        long inventory = network.snapshotReadable() && network.available() >= total ? 0L
+                : countExactAvailableInInventory(player, template);
         // 网络状态未知时，只允许完全由随身库存供料且未报价的需求。
         if (!network.snapshotReadable() && (!sources.isEmpty() || inventory < total)) {
             recordNetworkReadFailure(network.detail());
@@ -655,9 +671,8 @@ public final class ExtractionLedger implements AutoCloseable {
             while (remaining > 0) {
                 int part = (int) Math.min(remaining, Integer.MAX_VALUE);
                 var share = new RegisteredMaterialSources.Share(source.getKey(), key, part);
-                var previous = entries.stream().filter(entry -> entry.extensionShare != null
-                                && entry.extensionShare.source().equals(share.source()))
-                        .map(entry -> new RSICraftingMaterialSources.Allocation(entry.template, entry.count)).toList();
+                var previous = extensionHistory == null ? List.<RSICraftingMaterialSources.Allocation>of()
+                        : extensionHistory.earlier(share.source());
                 var requested = new RSICraftingMaterialSources.Allocation(template, part);
                 var reservation = RegisteredMaterialSources.reserve(share.source(), extensionContext, requested, previous);
                 if (reservation.isEmpty()) return quoteChanged();
@@ -666,6 +681,8 @@ public final class ExtractionLedger implements AutoCloseable {
                 entry.extensionShare = share;
                 entry.extensionReservation = reservation.get();
                 recordEntry(entry);
+                if (extensionHistory == null) extensionHistory = new RegisteredMaterialSources.ReservationHistory();
+                extensionHistory.add(share.source(), entry.id, requested);
                 remaining -= part;
             }
         }
@@ -1400,7 +1417,7 @@ public final class ExtractionLedger implements AutoCloseable {
         requireState(State.COMMITTED);
         List<Entry> owned = requireOwnedEntries(token);
         entries.removeAll(owned);
-        for (Entry entry : owned) entriesById.remove(entry.id);
+        for (Entry entry : owned) forgetEntry(entry);
     }
 
     public List<ItemStack> committedStacks(ReservationToken token) {
@@ -1417,7 +1434,7 @@ public final class ExtractionLedger implements AutoCloseable {
         List<Entry> owned = requireOwnedEntries(token);
         for (Entry entry : owned) refundEntry(entry, endpoint, player);
         entries.removeAll(owned);
-        for (Entry entry : owned) entriesById.remove(entry.id);
+        for (Entry entry : owned) forgetEntry(entry);
     }
 
     /** 仅返还紧凑批量计划中已确认未派发的数量，保留在途操作的提交记录。 */
@@ -1466,8 +1483,7 @@ public final class ExtractionLedger implements AutoCloseable {
     /** Mark every remaining committed fragment as irreversibly consumed. */
     public void settleAllCommitted() {
         requireState(State.COMMITTED);
-        entries.clear();
-        entriesById.clear();
+        clearEntries();
     }
 
     public void reset() {
@@ -1477,8 +1493,7 @@ public final class ExtractionLedger implements AutoCloseable {
         extensionStock = null;
         reservationFailure = null;
         plannedMaterialShortage = null;
-        entries.clear();
-        entriesById.clear();
+        clearEntries();
         pendingNet.clear();
         pendingInv.clear();
         pendingResonance.clear();
@@ -1512,8 +1527,7 @@ public final class ExtractionLedger implements AutoCloseable {
     private void releaseReservationsOnClose() {
         releaseUncommittedAccountReservations();
         releaseRegisteredReservations();
-        entries.clear();
-        entriesById.clear();
+        clearEntries();
         pendingNet.clear();
         pendingInv.clear();
         pendingResonance.clear();
@@ -2484,7 +2498,7 @@ public final class ExtractionLedger implements AutoCloseable {
     public void cancelLastReservation() {
         if (entries.isEmpty()) return;
         Entry last = entries.remove(entries.size() - 1);
-        entriesById.remove(last.id);
+        forgetEntry(last);
         decrementPending(last);
     }
 
@@ -2548,7 +2562,7 @@ public final class ExtractionLedger implements AutoCloseable {
         }
         entries.removeAll(removed);
         for (Entry entry : removed) {
-            entriesById.remove(entry.id);
+            forgetEntry(entry);
         }
     }
 
@@ -2602,7 +2616,7 @@ public final class ExtractionLedger implements AutoCloseable {
         for (int i = entries.size() - 1; i >= 0; i--) {
             if (idsToRemove.contains(entries.get(i).id)) {
                 Entry removed = entries.remove(i);
-                entriesById.remove(removed.id);
+                forgetEntry(removed);
             }
         }
     }

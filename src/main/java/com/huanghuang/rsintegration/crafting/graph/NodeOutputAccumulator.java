@@ -49,6 +49,8 @@ public final class NodeOutputAccumulator {
             List<CollectedOutput> actualResources
     ) {
         Objects.requireNonNull(actual, "actual");
+        if (actual.isEmpty() && (actualResources == null || actualResources.isEmpty())
+                && pending.isEmpty() && pendingResources.isEmpty()) return List.of();
         for (ItemStack stack : actual) {
             if (stack != null && !stack.isEmpty()) pending.add(stack.copy());
         }

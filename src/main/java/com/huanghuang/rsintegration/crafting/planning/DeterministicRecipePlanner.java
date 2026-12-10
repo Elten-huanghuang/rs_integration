@@ -16,7 +16,9 @@ import net.minecraft.resources.ResourceLocation;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -24,7 +26,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * 聚合确定性片段、分支内已选路线及不同路线的共同供料；其余边界由通用搜索补足。
@@ -172,7 +176,7 @@ final class DeterministicRecipePlanner {
                 MaterialRef dependency = input.alternatives().get(0);
                 if (inventory.stock.getOrDefault(dependency, 0L) >= input.count()) continue;
                 long needed = input.count();
-                for (MaterialRef variant : inventory.positive.getOrDefault(dependency, Set.of())) {
+                for (MaterialRef variant : inventory.variants(dependency)) {
                     budget.tick();
                     needed -= Math.min(needed, inventory.stock.get(variant));
                     if (needed == 0L) break;
@@ -256,8 +260,8 @@ final class DeterministicRecipePlanner {
             if (stockView != null) stockView.changed(material, before, after);
         }
 
-        Set<MaterialRef> stockFamilies(Map<MaterialRef, Long> stock, Runnable checkBudget) {
-            return stockIndex(stock, checkBudget).positive.keySet();
+        boolean hasStockFamily(Map<MaterialRef, Long> stock, MaterialRef family, Runnable checkBudget) {
+            return stockIndex(stock, checkBudget).hasStock(family);
         }
 
         private StockFamilies stockIndex(Map<MaterialRef, Long> stock, Runnable checkBudget) {
@@ -270,18 +274,17 @@ final class DeterministicRecipePlanner {
         /** 只索引当前正数变体，不保存足量结论；容量至多为当前库存键数。 */
         private static final class StockFamilies {
             private final Map<MaterialRef, Long> stock;
-            private Map<MaterialRef, Set<MaterialRef>> positive;
+            private Map<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>> positive;
 
             private StockFamilies(Map<MaterialRef, Long> stock) { this.stock = stock; }
 
             private void initialize(Runnable checkBudget) {
                 if (positive == null) {
-                    Map<MaterialRef, Set<MaterialRef>> building = new HashMap<>();
+                    var building = new EnumMap<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>>(ResourceKind.class);
                     for (var entry : stock.entrySet()) {
                         checkBudget.run();
                         if (entry.getValue() != null && entry.getValue() > 0L) {
-                            building.computeIfAbsent(Evaluation.family(entry.getKey()), ignored -> new LinkedHashSet<>())
-                                    .add(entry.getKey());
+                            add(building, entry.getKey());
                         }
                     }
                     positive = building;
@@ -290,13 +293,52 @@ final class DeterministicRecipePlanner {
 
             private void changed(MaterialRef material, long before, long after) {
                 if (positive == null || (before > 0L) == (after > 0L)) return;
-                MaterialRef family = Evaluation.family(material);
                 if (after > 0L) {
-                    positive.computeIfAbsent(family, ignored -> new LinkedHashSet<>()).add(material);
+                    add(positive, material);
                 } else {
-                    Set<MaterialRef> variants = positive.get(family);
-                    variants.remove(material);
-                    if (variants.isEmpty()) positive.remove(family);
+                    var byId = positive.get(material.kind());
+                    var variants = byId.get(material.resourceId());
+                    if (variants.size() == 1) byId.remove(material.resourceId());
+                    else variants.remove(material);
+                }
+            }
+
+            private static void add(Map<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>> index,
+                                    MaterialRef material) {
+                var byId = index.computeIfAbsent(material.kind(), ignored -> new HashMap<>());
+                var variants = byId.get(material.resourceId());
+                // 单变体的族不分配哈希表；升级后直到族清空都保留可变集合。
+                if (variants == null) {
+                    byId.put(material.resourceId(), Collections.singleton(material));
+                } else {
+                    if (!(variants instanceof LinkedHashSet<?>)) {
+                        variants = new LinkedHashSet<>(variants);
+                        byId.put(material.resourceId(), variants);
+                    }
+                    variants.add(material);
+                }
+            }
+
+            private Set<MaterialRef> variants(MaterialRef family) {
+                var byId = positive.get(family.kind());
+                return byId == null ? Set.of() : byId.getOrDefault(family.resourceId(), Set.of());
+            }
+
+            private boolean hasStock(MaterialRef family) {
+                return !variants(family).isEmpty();
+            }
+
+            private int size() {
+                int size = 0;
+                for (var byId : positive.values()) size += byId.size();
+                return size;
+            }
+
+            private void forEachFamily(BiConsumer<MaterialRef, Set<MaterialRef>> action) {
+                for (var byId : positive.values()) {
+                    for (var variants : byId.values()) {
+                        action.accept(Evaluation.family(variants.iterator().next()), variants);
+                    }
                 }
             }
         }
@@ -428,10 +470,7 @@ final class DeterministicRecipePlanner {
                         .distinct().toList();
                 Program program = programs.get(key);
                 StockFamilies inventory = stockIndex(stock, checkBudget);
-                Set<MaterialRef> stockBoundaries = null;
-                if (program == null) {
-                    stockBoundaries = inventory.positive.keySet();
-                }
+                Predicate<MaterialRef> stockBoundaries = inventory::hasStock;
                 boolean changed = program == null;
                 while (true) {
                     if (program == null) program = compile(key, budget, stockBoundaries);
@@ -450,7 +489,7 @@ final class DeterministicRecipePlanner {
                             // 只隔离边界依赖闭包能够接触的联产节点；每次隔离都减少确定性节点。
                             // 这是本次评估的调度选择，不覆盖可复用的原始编译结构。
                             boundaries.addAll(evaluation.isolateCoProducts);
-                            Program isolated = compile(key, budget, program.stockLeaves(), boundaries);
+                            Program isolated = compile(key, budget, program.stockLeaves()::contains, boundaries);
                             if (isolated == null) return null;
                             evaluation = new Evaluation(isolated, stock, inventory, activeOutputs, maxSteps, budget);
                             result = evaluation.build(roots, this);
@@ -461,8 +500,9 @@ final class DeterministicRecipePlanner {
                     // 这些叶子是可重新展开的边界，绝不缓存“库存不足”的结论。
                     // 缺口下的确定性片段一次编译，避免长链每层都有少量库存时逐层重编译。
                     // 已证明足量的其他库存叶子仍保留，后续评估继续核对共享需求。
-                    stockBoundaries = new HashSet<>(program.stockLeaves());
-                    stockBoundaries.removeAll(evaluation.expandStockLeaves);
+                    var stockedLeaves = new HashSet<>(program.stockLeaves());
+                    stockedLeaves.removeAll(evaluation.expandStockLeaves);
+                    stockBoundaries = stockedLeaves::contains;
                     program = null;
                     changed = true;
                 }
@@ -643,12 +683,12 @@ final class DeterministicRecipePlanner {
         }
 
         @Nullable
-        private Program compile(List<MaterialRef> roots, Budget budget, Set<MaterialRef> stockBoundaries) {
+        private Program compile(List<MaterialRef> roots, Budget budget, Predicate<MaterialRef> stockBoundaries) {
             return compile(roots, budget, stockBoundaries, Set.of());
         }
 
         @Nullable
-        private Program compile(List<MaterialRef> roots, Budget budget, Set<MaterialRef> stockBoundaries,
+        private Program compile(List<MaterialRef> roots, Budget budget, Predicate<MaterialRef> stockBoundaries,
                                 Set<MaterialRef> coProductBoundaries) {
             compilationCount++;
             Map<MaterialRef, Node> nodes = new HashMap<>();
@@ -718,8 +758,8 @@ final class DeterministicRecipePlanner {
         }
 
         private Definition definition(MaterialRef material, Budget budget,
-                                      Set<MaterialRef> stockBoundaries, Set<MaterialRef> stockLeaves) {
-            if (stockBoundaries.contains(material)) {
+                                      Predicate<MaterialRef> stockBoundaries, Set<MaterialRef> stockLeaves) {
+            if (stockBoundaries.test(material)) {
                 stockLeaves.add(material);
                 return new Definition(material, null, List.of());
             }
@@ -802,26 +842,31 @@ final class DeterministicRecipePlanner {
             this.maxSteps = Math.max(1, maxSteps);
             this.budget = budget;
             // 编译后缀只读取相关族；成员索引跨后缀复用，数量始终从当前库存取得。
-            Set<MaterialRef> candidates = program.nodes().size() < inventory.positive.size()
-                    ? program.nodes().keySet() : inventory.positive.keySet();
-            for (MaterialRef family : candidates) {
-                Set<MaterialRef> stocked = inventory.positive.getOrDefault(family, Set.of());
-                if (!program.nodes().containsKey(family) || stocked.isEmpty()) {
-                    budget.checkBudget.run();
-                    continue;
+            if (program.nodes().size() < inventory.size()) {
+                for (MaterialRef family : program.nodes().keySet()) {
+                    collectStock(family, inventory.variants(family));
                 }
-                for (MaterialRef material : stocked) {
-                    budget.checkBudget.run();
-                    long amount = initial.getOrDefault(material, 0L);
-                    if (amount <= 0L) continue;
-                    variants.computeIfAbsent(family, ignored -> new ArrayList<>()).add(material);
-                    familyStock.merge(family, amount, Math::addExact);
-                }
+            } else {
+                inventory.forEachFamily((family, stocked) -> {
+                    if (program.nodes().containsKey(family)) collectStock(family, stocked);
+                    else budget.checkBudget.run();
+                });
             }
             // 先使用带标签库存，给同物品的精确无标签需求留下唯一可用的库存。
             variants.values().forEach(items -> items.sort(Comparator
                     .comparing((MaterialRef material) -> material.nbt().isEmpty())
                     .thenComparing(MaterialRef::nbt)));
+        }
+
+        private void collectStock(MaterialRef family, Set<MaterialRef> stocked) {
+            if (stocked.isEmpty()) budget.checkBudget.run();
+            for (MaterialRef material : stocked) {
+                budget.checkBudget.run();
+                long amount = initial.getOrDefault(material, 0L);
+                if (amount <= 0L) continue;
+                variants.computeIfAbsent(family, ignored -> new ArrayList<>()).add(material);
+                familyStock.merge(family, amount, Math::addExact);
+            }
         }
 
         @Nullable
@@ -985,6 +1030,7 @@ final class DeterministicRecipePlanner {
         }
 
         private static MaterialRef family(MaterialRef material) {
+            if (material.nbt().isEmpty() && !material.runtimeNbt() && !material.constrainedNbt()) return material;
             return new MaterialRef(material.kind(), material.resourceId(), "", false, false);
         }
 

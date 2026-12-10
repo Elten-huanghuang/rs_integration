@@ -37,6 +37,27 @@ public final class RegisteredMaterialSources {
     record Stock(ResourceLocation source, StackKey key, Pool pool, BigInteger cost, long limit) {}
     public record Share(ResourceLocation source, StackKey key, long count) {}
 
+    /** 只为扩展来源保留有序历史；回调可以长期持有以前的快照。 */
+    static final class ReservationHistory {
+        private final Map<ResourceLocation, Map<Integer, Allocation>> bySource = new HashMap<>();
+
+        void add(ResourceLocation source, int entryId, Allocation allocation) {
+            bySource.computeIfAbsent(source, ignored -> new LinkedHashMap<>()).put(entryId, allocation);
+        }
+
+        void remove(ResourceLocation source, int entryId) {
+            var allocations = bySource.get(source);
+            if (allocations == null) return;
+            allocations.remove(entryId);
+            if (allocations.isEmpty()) bySource.remove(source);
+        }
+
+        List<Allocation> earlier(ResourceLocation source) {
+            var allocations = bySource.get(source);
+            return allocations == null ? List.of() : List.copyOf(allocations.values());
+        }
+    }
+
     public static synchronized boolean register(ResourceLocation id, RSIPlanExtensions.Source toggle, Source source) {
         return SOURCES.putIfAbsent(Objects.requireNonNull(id),
                 new Registration(Objects.requireNonNull(toggle), Objects.requireNonNull(source))) == null;

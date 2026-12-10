@@ -519,22 +519,21 @@ public final class PureDemandTreeInspector {
                     .allMatch(material -> reusableCatalystOutputIds.contains(material.itemId()));
         }
 
-        /** 库存可按检查点回滚，物品键和分组保持不可变。 */
+        /** 库存数量可按检查点回滚；分组保留已经见过的变体。 */
         private static final class Ledger {
             private record Change(MaterialRef material, long previousCount) {}
             private record Mark(int stockChanges) {}
 
             private final Map<MaterialRef, Long> stock = new HashMap<>();
             private final Map<ResourceLocation, List<MaterialRef>> byItem = new HashMap<>();
-            private final Map<MaterialRef, Long> orderPositions = new HashMap<>();
-            private final List<MaterialRef> order = new ArrayList<>();
+            private final Set<MaterialRef> initialOrder;
+            private Map<MaterialRef, Integer> orderPositions;
             private final List<Change> changes = new ArrayList<>();
             private Ledger(Map<MaterialRef, Long> available) {
+                initialOrder = available.keySet();
+                // longCounts 已按顺序冻结此次探测的正库存；只修改本账本的数量。
                 available.forEach((material, count) -> {
-                    if (material == null || count == null || count <= 0) return;
                     stock.put(material, count);
-                    orderPositions.put(material, (long) order.size());
-                    order.add(material);
                     byItem.computeIfAbsent(material.itemId(), ignored -> new ArrayList<>()).add(material);
                 });
             }
@@ -559,24 +558,37 @@ public final class PureDemandTreeInspector {
             }
 
             private Iterable<MaterialRef> matching(IngredientRef ingredient) {
+                if (ingredient.alternatives().size() == 1) {
+                    return byItem(ingredient.alternatives().get(0).itemId()).stream()
+                            .filter(material -> ImmutableRecipeGraphProjector.matchesIngredient(material, ingredient))
+                            .toList();
+                }
                 LinkedHashSet<MaterialRef> candidates = new LinkedHashSet<>();
                 for (MaterialRef alternative : ingredient.alternatives()) {
                     candidates.addAll(byItem.getOrDefault(alternative.itemId(), List.of()));
                 }
                 candidates.removeIf(material -> !ImmutableRecipeGraphProjector.matchesIngredient(
                         material, ingredient));
+                if (candidates.size() <= 1) return candidates;
+                Map<MaterialRef, Integer> positions = orderPositions();
                 return candidates.stream()
-                        .sorted(Comparator.comparingLong(material ->
-                                orderPositions.getOrDefault(material, Long.MAX_VALUE)))
+                        .sorted(Comparator.comparingInt(material ->
+                                positions.getOrDefault(material, Integer.MAX_VALUE)))
                         .toList();
+            }
+
+            private Map<MaterialRef, Integer> orderPositions() {
+                if (orderPositions == null) {
+                    // 跨桶时才需要全局顺序。后来产出的变体仍排在初始库存之后。
+                    var positions = new HashMap<MaterialRef, Integer>();
+                    for (MaterialRef material : initialOrder) positions.put(material, positions.size());
+                    orderPositions = positions;
+                }
+                return orderPositions;
             }
 
             private List<MaterialRef> byItem(ResourceLocation itemId) {
                 return byItem.getOrDefault(itemId, List.of());
-            }
-
-            private List<MaterialRef> order() {
-                return order;
             }
 
             private void set(MaterialRef material, long count) {
@@ -587,11 +599,9 @@ public final class PureDemandTreeInspector {
                     stock.remove(material);
                 } else {
                     stock.put(material, count);
-                    if (!order.contains(material)) {
-                        order.add(material);
-                        byItem.computeIfAbsent(material.itemId(), ignored -> new ArrayList<>())
-                                .add(material);
-                    }
+                    List<MaterialRef> variants = byItem.computeIfAbsent(material.itemId(),
+                            ignored -> new ArrayList<>());
+                    if (!variants.contains(material)) variants.add(material);
                 }
             }
 

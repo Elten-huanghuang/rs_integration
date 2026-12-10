@@ -257,7 +257,7 @@ public final class PureRecipePlanner {
                 search.sawMissingInputFailure = true;
                 status = Status.UNRESOLVABLE;
             } else {
-                status = search.solve(pending) ? Status.SUCCESS
+                status = search.solve(pending, normalizedRoots) ? Status.SUCCESS
                         : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
                         : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
             }
@@ -884,8 +884,9 @@ public final class PureRecipePlanner {
         }
 
         /** 每一帧只保存游标和本分支的撤销点，任务数量不再消耗 Java 调用栈。 */
-        private boolean solve(PersistentTaskQueue<Task> pending) {
+        private boolean solve(PersistentTaskQueue<Task> pending, List<IngredientRef> roots) {
             ArrayDeque<SearchFrame> frames = new ArrayDeque<>();
+            boolean quantityProofChecked = sourceBudget != null;
             while (true) {
                 checkBudget();
                 try {
@@ -917,6 +918,16 @@ public final class PureRecipePlanner {
                             failedStates.add(frame.key);
                         }
                         frames.pop();
+                        if (!quantityProofChecked && !frames.isEmpty()) {
+                            quantityProofChecked = true;
+                            var missing = PureSupplyProof.findQuantityShortage(graph, initialStock, roots,
+                                    Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget);
+                            if (missing != null) {
+                                deepestFailure = missing;
+                                sawMissingInputFailure = true;
+                                return false;
+                            }
+                        }
                     }
                 } catch (PreferredBranchLimit ignored) {
                     SearchFrame abandoned = preferredBranch;
@@ -2449,6 +2460,7 @@ public final class PureRecipePlanner {
                 int inputDepth = Integer.MAX_VALUE / 4;
                 for (MaterialRef alternative : input.alternatives()) {
                     inputDepth = Math.min(inputDepth, materialProducerDepth(alternative, visiting));
+                    if (inputDepth == 0) break;
                 }
                 if (inputDepth >= Integer.MAX_VALUE / 4) return inputDepth;
                 best = Math.max(best == Integer.MAX_VALUE / 4 ? 0 : best, inputDepth);
@@ -2459,8 +2471,14 @@ public final class PureRecipePlanner {
         private int materialProducerDepth(MaterialRef material, Set<MaterialRef> visiting) {
             Integer cached = producerDepthCache.get(material);
             if (cached != null) return cached;
-            if (stockAcross(new IngredientRef(List.of(material), 1, NbtMatchMode.ANY,
-                    DemandRole.CONSUMED)) > 0) return 0;
+            // 排序只需知道是否有同类现货，无须构造配料或建立完整的选材排序索引。
+            for (MaterialRef stocked : stockByItem.getOrDefault(material.itemId(), List.of())) {
+                checkBudget();
+                if (stock.getOrDefault(stocked, 0L) > 0L
+                        && ImmutableRecipeGraphProjector.matchesAlternative(stocked, material, NbtMatchMode.ANY)) {
+                    return 0;
+                }
+            }
             if (material.runtimeNbt() || visiting.size() >= limits.auxiliaryMaxDepth()
                     || !visiting.add(material)
                     || !producerDepthVisiting.add(material)) {

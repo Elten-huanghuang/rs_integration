@@ -47,6 +47,11 @@ final class DynamicRecipeStateClosure {
                 return expand(bound, supplied, relevantItems(bound, normalized, budget), budget);
             }
             Set<ResourceLocation> relevantItems = relevantItems(graph, normalized, budget);
+            if (relevantItems.isEmpty()) {
+                // 展开结果与库存无关，无需为它采集缓存键。
+                PlanningThreadContext.throwIfCancelled();
+                return graph;
+            }
             return PlanningLookupCache.reusePreparation(
                     PlanningLookupCache.PreparationStage.SMITHING, graph, supplied,
                     relevantItems, () -> expand(graph, supplied, relevantItems, budget));

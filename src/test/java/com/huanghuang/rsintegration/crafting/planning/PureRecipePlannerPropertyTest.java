@@ -24,6 +24,75 @@ class PureRecipePlannerPropertyTest {
     private static final int CASES = 200;
 
     @Test
+    void quantityShortageProofNeverRejectsExhaustivelyReachableCyclicStock() {
+        Random random = new Random(0x5155414E54495459L);
+        var materials = List.of(material("cycle_a"), material("cycle_b"),
+                material("cycle_c"), material("cycle_d"));
+        int certificates = 0;
+        for (int caseIndex = 0; caseIndex < CASES; caseIndex++) {
+            Map<MaterialRef, List<RecipeNode>> indexed = new LinkedHashMap<>();
+            for (int index = 0; index < materials.size(); index++) {
+                var output = materials.get(index);
+                var input = materials.get((index + 1) % materials.size());
+                indexed.put(output, new ArrayList<>(List.of(new RecipeNode(
+                        id("cycle_" + index), output, 1,
+                        List.of(new IngredientRef(List.of(input), 1)), "generic", id("crafting")))));
+            }
+            for (int index = 0; index < 4; index++) {
+                var output = materials.get(random.nextInt(materials.size()));
+                var input = materials.get(random.nextInt(materials.size()));
+                var alternative = materials.get(random.nextInt(materials.size()));
+                long count = 1 + random.nextInt(3);
+                long produced = 1 + random.nextInt((int) count);
+                var recipe = new RecipeNode(id("extra_" + index), output, produced,
+                        List.of(new IngredientRef(input.equals(alternative) ? List.of(input)
+                                : List.of(input, alternative), count)), "generic", id("crafting"));
+                if (produced < count) {
+                    var side = materials.get((materials.indexOf(output) + 1) % materials.size());
+                    recipe = recipe.withAdditionalGuaranteedOutputs(Map.of(side, count - produced));
+                }
+                indexed.get(output).add(recipe);
+            }
+            var graph = new ImmutableRecipeGraph(indexed);
+            Map<MaterialRef, Integer> initial = Map.of(
+                    materials.get(random.nextInt(materials.size())), 1 + random.nextInt(5));
+            var reachable = new HashSet<Map<MaterialRef, Integer>>();
+            var pending = new ArrayDeque<Map<MaterialRef, Integer>>();
+            reachable.add(initial);
+            pending.add(initial);
+            // 独立枚举全部可执行库存，随机图的每次执行都不增加总物料，状态空间有限。
+            while (!pending.isEmpty()) {
+                var stock = pending.removeFirst();
+                for (var recipe : graph.recipesById().values()) {
+                    var consumed = Set.of(stock);
+                    for (var input : recipe.inputs()) consumed = consume(consumed, input);
+                    for (var remainder : consumed) {
+                        var result = new HashMap<>(remainder);
+                        recipe.guaranteedOutputs().forEach((material, count) ->
+                                result.merge(material, count.intValue(), Integer::sum));
+                        var next = Map.copyOf(result);
+                        if (reachable.add(next)) pending.addLast(next);
+                    }
+                }
+            }
+            var supply = new HashMap<MaterialRef, Long>();
+            initial.forEach((material, count) -> supply.put(material, count.longValue()));
+            for (long count = 2; count <= 7; count++) {
+                for (var alternatives : List.of(List.of(materials.get(0)), materials.subList(1, 3))) {
+                    var root = new IngredientRef(alternatives, count);
+                    var missing = PureSupplyProof.findQuantityShortage(
+                            graph, supply, List.of(root), 10000, () -> {});
+                    if (missing == null) continue;
+                    certificates++;
+                    assertTrue(consume(reachable, root).isEmpty(),
+                            "case=" + caseIndex + " stock=" + initial + " root=" + root);
+                }
+            }
+        }
+        assertTrue(certificates > CASES, "必须实际验证数量不足证书，避免全部回退而空过测试");
+    }
+
+    @Test
     void mixedCoProductRoutesMatchExhaustiveExecutionCountsAndConserveMaterials() {
         Random random = new Random(0x434F50524F445543L);
         MaterialRef a = material("input_a");

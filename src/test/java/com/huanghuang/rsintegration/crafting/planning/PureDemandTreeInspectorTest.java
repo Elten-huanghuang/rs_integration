@@ -77,6 +77,26 @@ class PureDemandTreeInspectorTest {
     }
 
     @Test
+    void crossItemAlternativesKeepStockOrderForTheNextDemand() {
+        MaterialRef first = material("needed_later");
+        MaterialRef second = material("spare");
+        RecipeNode target = recipe("target", material("target"), 1,
+                new IngredientRef(List.of(first, second), 1), ingredient(first, 1));
+        var graph = graph(target);
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        stock.put(second, 1L);
+        stock.put(first, 1L);
+        assertTrue(PureDemandTreeInspector.inspect(graph, stock, target.recipeId(), 1).complete());
+        assertEquals(List.of(second, first), List.copyOf(stock.keySet()));
+
+        stock.remove(second);
+        stock.put(second, 1L);
+        var result = PureDemandTreeInspector.inspect(graph, stock, target.recipeId(), 1);
+        assertEquals(PureDemandTreeInspector.Status.MISSING_MATERIALS, result.status());
+        assertEquals(first, result.unresolved());
+    }
+
+    @Test
     void routesMissingUnprojectedDependencyToTypedPlanner() {
         MaterialRef special = material("special_intermediate");
         RecipeNode target = recipe("target", material("result"), 1, ingredient(special, 1));

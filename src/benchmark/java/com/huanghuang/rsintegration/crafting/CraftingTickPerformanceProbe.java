@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
+import com.huanghuang.rsintegration.crafting.batch.OperationLifecycle;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.graph.ConcurrentNodeExecutor;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
@@ -26,6 +27,7 @@ import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.crafting.loadbalancer.ParallelCraftGroup;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.sun.management.ThreadMXBean;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -42,6 +44,7 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.mockito.MockedStatic;
 import java.io.PrintWriter;
+import java.lang.management.ManagementFactory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
@@ -101,7 +104,11 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
         Files.createDirectories(output.toAbsolutePath().getParent());
         try (PrintWriter csv = new PrintWriter(Files.newBufferedWriter(output, StandardCharsets.UTF_8))) {
             if (args.length > 1 && "group".equals(args[1])) {
-                measureGroups(csv, player, level, tick);
+                measureGroups(csv, player, level, tick, new int[]{4, 32, 128, 512}, false);
+                return;
+            }
+            if (args.length > 2 && "group-empty".equals(args[1])) {
+                measureGroups(csv, player, level, tick, new int[]{Integer.parseInt(args[2])}, true);
                 return;
             }
             String header = "tasks,nodes_per_task,tag_fields,scenario,samples,median_ms,p95_ms,max_ms,"
@@ -137,11 +144,20 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
     }
 
     private static void measureGroups(PrintWriter csv, ServerPlayer player, ServerLevel level,
-                                      AtomicLong tick) {
-        csv.println("workers,tag_fields,scenario,median_ms,p95_ms,max_ms");
-        for (int count : new int[]{4, 32, 128, 512}) {
+                                      AtomicLong tick, int[] sizes, boolean sampleEmptyCapture) {
+        ThreadMXBean threads = sampleEmptyCapture
+                ? ManagementFactory.getPlatformMXBean(ThreadMXBean.class) : null;
+        if (threads != null) {
+            check(threads.isThreadAllocatedMemorySupported() && threads.isCurrentThreadCpuTimeSupported());
+            threads.setThreadAllocatedMemoryEnabled(true);
+            threads.setThreadCpuTimeEnabled(true);
+        }
+        csv.println(threads == null ? "workers,tag_fields,scenario,median_ms,p95_ms,max_ms"
+                : "workers,tag_fields,sample,wall_ns,cpu_ns,allocated_bytes,expected_queries");
+        for (int count : sizes) {
             for (int tags : new int[]{0, 32}) {
                 for (boolean complete : new boolean[]{false, true}) {
+                    if (sampleEmptyCapture && complete) continue;
                     long[] times = new long[SAMPLES];
                     ItemStack result = new ItemStack(Items.IRON_INGOT, 64);
                     for (int i = 0; i < tags; i++) {
@@ -158,15 +174,11 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
                                 new ResourceLocation("tick_probe", "group"), player, count, false,
                                 BatchConcurrencyCapabilities.machineSlot(), null, count, machine -> {
                                     SlotDelegate delegate = new SlotDelegate();
+                                    if (sampleEmptyCapture) delegate.expected = result;
                                     delegates.add(delegate);
                                     return delegate;
                                 });
-                        check(group.machineOperation().start(OperationStartContext.delegateExtracted(
-                                player, ExtractionLedger.external())));
-                        while (group.getRunningOperations() < count) {
-                            tick.incrementAndGet();
-                            group.machineOperation().observe(level);
-                        }
+                        startGroup(group, player, level, tick, count);
                         if (complete) {
                             for (SlotDelegate delegate : delegates) delegate.output.setItem(0, result.copy());
                         }
@@ -180,6 +192,9 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
                         runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
                                 port, key, (long) count * 64, OutputKind.PRIMARY))));
                         tick.incrementAndGet();
+                        int beforeQueries = threads == null ? 0 : expectedQueries(delegates);
+                        long beforeCpu = threads == null ? 0 : threads.getCurrentThreadCpuTime();
+                        long beforeAllocated = threads == null ? 0 : threads.getCurrentThreadAllocatedBytes();
                         long started = System.nanoTime();
                         ConcurrentNodeExecutor.Observation observation = runtime.observe();
                         for (NodeOutputAccumulator.Publication publication : runtime.drainIncrementalOutputs()) {
@@ -187,11 +202,21 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
                                     publication.material(), publication.stack());
                         }
                         long elapsed = System.nanoTime() - started;
+                        long allocated = threads == null ? 0 : threads.getCurrentThreadAllocatedBytes() - beforeAllocated;
+                        long cpu = threads == null ? 0 : threads.getCurrentThreadCpuTime() - beforeCpu;
                         check((observation == ConcurrentNodeExecutor.Observation.SUCCEEDED) == complete);
                         check(group.getCompletedOperations() == (complete ? count : 0));
                         check(broker.totalAvailable() == (complete ? (long) count * 64 : 0L));
-                        if (round >= 0) times[round] = elapsed;
+                        if (round < 0) continue;
+                        if (threads == null) {
+                            times[round] = elapsed;
+                        } else {
+                            csv.printf(Locale.ROOT, "%d,%d,%d,%d,%d,%d,%d%n",
+                                    count, tags, round, elapsed, cpu, allocated,
+                                    expectedQueries(delegates) - beforeQueries);
+                        }
                     }
+                    if (threads != null) continue;
                     Arrays.sort(times);
                     String line = String.format(Locale.ROOT, "%d,%d,%s,%.6f,%.6f,%.6f",
                             count, tags, complete ? "complete" : "waiting", ms(times[SAMPLES / 2]),
@@ -201,6 +226,23 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
                     System.out.println(line);
                 }
             }
+        }
+    }
+
+    private static int expectedQueries(List<SlotDelegate> delegates) {
+        int total = 0;
+        for (SlotDelegate delegate : delegates) total += delegate.expectedQueries;
+        return total;
+    }
+
+    private static void startGroup(ParallelCraftGroup group, ServerPlayer player, ServerLevel level,
+                                   AtomicLong tick, int count) {
+        var lifecycle = new OperationLifecycle(group);
+        check(lifecycle.start(OperationStartContext.delegateExtracted(player, ExtractionLedger.external())));
+        for (int steps = 0; group.getRunningOperations() < count; steps++) {
+            if (steps >= count) throw new AssertionError("离线机组未启动全部工位：" + group.getRunningOperations());
+            tick.incrementAndGet();
+            check(lifecycle.poll(level).phase() != MachineOperation.CraftPhase.FAILED);
         }
     }
 
@@ -328,12 +370,7 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
                                     new ResourceLocation("tick_probe", "group"), player, groupSize, false,
                                     BatchConcurrencyCapabilities.machineSlot(), null, groupSize,
                                     machine -> newSlotDelegate());
-                            check(group.machineOperation().start(OperationStartContext.delegateExtracted(
-                                    player, ExtractionLedger.external())));
-                            while (group.getRunningOperations() < groupSize) {
-                                tick.incrementAndGet();
-                                group.machineOperation().observe(player.serverLevel());
-                            }
+                            startGroup(group, player, player.serverLevel(), tick, groupSize);
                             delegate = group;
                         }
                         CraftNodeRuntime runtime = new CraftNodeRuntime(node, "probe", delegate,
@@ -422,6 +459,8 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
         @Override public MachineOperation machineOperation() { return this; }
 
         final SimpleContainer output = new SimpleContainer(1);
+        ItemStack expected;
+        int expectedQueries;
 
         @Override
         public boolean validateAndInit(ServerPlayer player, ResourceLocation recipe,
@@ -432,6 +471,13 @@ public final class CraftingTickPerformanceProbe extends BootstrapTest {
 
         @Override
         public CraftObservation observe(ServerLevel level) { return new CraftObservation(!output.isEmpty() ? CraftPhase.DONE : CraftPhase.WORKING); }
+
+        @Override
+        public ExpectedProduction getExpectedProduction() {
+            if (expected == null) return null;
+            expectedQueries++;
+            return new ExpectedProduction(expected.copy(), expected.getCount());
+        }
 
         @Override public OperationOutputSource outputSource() {
             return OperationOutputSource.single(player -> output.removeItemNoUpdate(0), outputContract());

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
@@ -8,7 +9,9 @@ import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.Recip
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sun.management.ThreadMXBean;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 
 import java.io.PrintWriter;
 import java.lang.management.GarbageCollectorMXBean;
@@ -42,6 +45,10 @@ public final class PlanningAuditProbe extends BootstrapTest {
         bootstrapMinecraft();
         THREADS.setThreadAllocatedMemoryEnabled(true);
         Path output = Path.of(args[0]);
+        if (args.length > 1 && (args[1].equals("furnace-route") || args[1].equals("furnace-aggregate"))) {
+            measureFurnaceRoute(output, args[1].equals("furnace-aggregate"));
+            return;
+        }
         try (PrintWriter csv = new PrintWriter(Files.newBufferedWriter(output, StandardCharsets.UTF_8))) {
             csv.println("scenario,size,samples,median_ms,min_ms,max_ms,allocated_mib_per_op,gc_count,gc_time_ms,status,states,backtracks,memo_hits,output_scans,index_builds");
             for (int depth : new int[] {100, 10000}) {
@@ -128,6 +135,120 @@ public final class PlanningAuditProbe extends BootstrapTest {
             }
         }
         System.out.println("AUDIT_COMPLETE " + output.toAbsolutePath());
+    }
+
+    private static void measureFurnaceRoute(Path output, boolean aggregateOnly) throws Exception {
+        var smelting = ResourceLocation.tryParse("minecraft:smelting");
+        var upstream = ImmutableRecipeGraphProjector.projectRecipe(ResourceLocation.tryParse("minecraft:stone"),
+                new ItemStack(Items.STONE), List.of(new IngredientSpec(Ingredient.of(Items.COBBLESTONE), 1)),
+                "vanilla_furnace", smelting);
+        var terminal = ImmutableRecipeGraphProjector.projectRecipe(ResourceLocation.tryParse("minecraft:smooth_stone"),
+                new ItemStack(Items.SMOOTH_STONE), List.of(new IngredientSpec(Ingredient.of(Items.STONE), 1)),
+                "vanilla_furnace", smelting);
+        var graph = new ImmutableRecipeGraph(Map.of(upstream.output(), List.of(upstream),
+                terminal.output(), List.of(terminal)));
+        if (aggregateOnly) {
+            measureFurnaceAggregation(output, graph, upstream, terminal);
+            return;
+        }
+        var cobble = new StackKey(Items.COBBLESTONE, null);
+        long thread = Thread.currentThread().getId();
+        try (PrintWriter csv = new PrintWriter(Files.newBufferedWriter(output, StandardCharsets.UTF_8))) {
+            csv.println("unrelated_variants,sample,route_ns,allocated_bytes,smithing_builds,smithing_hits");
+            for (int size : new int[] {0, 10_000}) {
+                Map<StackKey, Long> stock = new LinkedHashMap<>();
+                stock.put(cobble, 1L);
+                stock.put(new StackKey(Items.GRANITE, null), 3L);
+                for (int i = 0; i < size; i++) stock.put(new StackKey(Items.GRANITE, "{audit:" + i + "}"), 1L);
+                var snapshot = new PlanningSnapshot(new UUID(0, 1), 1L, 1L, terminal.recipeId(), stock, Map.of(),
+                        graph, "furnace:disk", "furnace:single", false);
+                var routing = AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(),
+                        512, Set.of(), Set.of(), Set.of());
+                Map<MaterialRef, Long> remaining = new HashMap<>(routing.available());
+                remaining.remove(upstream.inputs().get(0).alternatives().get(0));
+                var preparation = PlanningLookupCache.run(() -> {
+                    requireFurnaceRoute(furnaceRoute(snapshot, routing), upstream, remaining);
+                    return PlanningLookupCache.preparationStats(PlanningLookupCache.PreparationStage.SMITHING);
+                });
+                int warmup = size == 0 ? 2_000 : 96;
+                int samples = size == 0 ? 301 : 61;
+                for (int i = -warmup; i < samples; i++) {
+                    long allocated = THREADS.getThreadAllocatedBytes(thread);
+                    long started = System.nanoTime();
+                    var route = furnaceRoute(snapshot, routing);
+                    long elapsed = System.nanoTime() - started;
+                    long bytes = THREADS.getThreadAllocatedBytes(thread) - allocated;
+                    requireFurnaceRoute(route, upstream, remaining);
+                    sink = route;
+                    if (i >= 0) csv.printf("%d,%d,%d,%d,%d,%d%n", size, i, elapsed, bytes,
+                            preparation.builds(), preparation.hits());
+                }
+                csv.flush();
+            }
+            if (csv.checkError()) throw new IllegalStateException("无法写入熔炉规划样本");
+        }
+    }
+
+    private static void measureFurnaceAggregation(Path output, ImmutableRecipeGraph graph,
+                                                   RecipeNode upstream, RecipeNode terminal) throws Exception {
+        MaterialRef cobble = upstream.inputs().get(0).alternatives().get(0);
+        ResourceLocation granite = ResourceLocation.tryParse("minecraft:granite");
+        Set<MaterialRef> blocked = Set.of(terminal.output());
+        long thread = Thread.currentThread().getId();
+        try (PrintWriter csv = new PrintWriter(Files.newBufferedWriter(output, StandardCharsets.UTF_8))) {
+            csv.println("inventory,sample,aggregate_ns,allocated_bytes,expanded_states,remaining_keys");
+            for (String inventory : List.of("ordinary", "variants", "distinct_ids")) {
+                Map<MaterialRef, Long> stock = new HashMap<>();
+                stock.put(cobble, 1L);
+                stock.put(new MaterialRef(granite, ""), 3L);
+                if (!inventory.equals("ordinary")) {
+                    for (int i = 0; i < 10_000; i++) {
+                        MaterialRef unrelated = inventory.equals("variants")
+                                ? new MaterialRef(granite, "{audit:" + i + "}") : material("stock_" + i);
+                        stock.put(unrelated, 1L);
+                    }
+                }
+                Map<MaterialRef, Long> remaining = new HashMap<>(stock);
+                remaining.remove(cobble);
+                int samples = inventory.equals("ordinary") ? 301 : 61;
+                int warmup = inventory.equals("ordinary") ? 2_000 : 96;
+                for (int i = -warmup; i < samples; i++) {
+                    long allocated = THREADS.getThreadAllocatedBytes(thread);
+                    long start = System.nanoTime();
+                    var plan = PlanningLookupCache.run(() -> DeterministicRecipePlanner.tryPlan(graph, stock,
+                            terminal.inputs(), blocked, Map.of(), PlanningPreferences.empty(), 256, 65_536, () -> {}));
+                    long elapsed = System.nanoTime() - start;
+                    long bytes = THREADS.getThreadAllocatedBytes(thread) - allocated;
+                    if (plan == null || plan.steps().size() != 1 || plan.steps().get(0).batches() != 1
+                            || !plan.steps().get(0).recipeId().equals(upstream.recipeId())
+                            || !remaining.equals(plan.remaining())) {
+                        throw new AssertionError("聚合求解偏离原单：" + plan);
+                    }
+                    sink = plan;
+                    if (i >= 0) csv.printf("%s,%d,%d,%d,%d,%d%n", inventory, i, elapsed, bytes,
+                            plan.expandedStates(), plan.remaining().size());
+                }
+                csv.flush();
+            }
+            if (csv.checkError()) throw new IllegalStateException("无法写入聚合求解样本");
+        }
+    }
+
+    private static AsyncPurePlanningService.RoutedPlan furnaceRoute(PlanningSnapshot snapshot,
+                                                                     AsyncPurePlanningService.RouteInputs routing) {
+        return PlanningThreadContext.runInBackground(
+                () -> AsyncPurePlanningService.computeRouted(snapshot, routing, 1, 256, 65_536, 8_192, 1_500));
+    }
+
+    private static void requireFurnaceRoute(AsyncPurePlanningService.RoutedPlan route, RecipeNode upstream,
+                                            Map<MaterialRef, Long> remaining) {
+        var plan = route.plan();
+        if (plan == null || !plan.feasible() || plan.materialFlow() == null
+                || route.inspection().status() != PureDemandTreeInspector.Status.COMPLETE
+                || plan.steps().size() != 1 || !plan.steps().get(0).recipeId().equals(upstream.recipeId())
+                || plan.steps().get(0).batches() != 1 || !remaining.equals(plan.remaining())) {
+            throw new AssertionError("熔炉后台规划偏离预期：" + route);
+        }
     }
 
     private static Observation solve(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,

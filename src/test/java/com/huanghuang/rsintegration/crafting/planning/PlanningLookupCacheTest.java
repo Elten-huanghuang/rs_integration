@@ -89,30 +89,36 @@ class PlanningLookupCacheTest extends BootstrapTest {
         cache.trackStock(stock);
         AtomicInteger work = new AtomicInteger();
         for (int i = 0; i < 128; i++) {
-            assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
-            assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(fluid));
+            assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
+            assertTrue(cache.hasStockFamily(stock, fluid, work::incrementAndGet));
         }
         assertEquals(stock.size(), work.get());
         cache.stockChanged(first, 1, 0); stock.remove(first);
-        assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
         cache.stockChanged(second, 2, 0); stock.remove(second);
-        assertFalse(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
-        assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(fluid));
+        assertFalse(cache.hasStockFamily(stock, family, work::incrementAndGet));
+        assertTrue(cache.hasStockFamily(stock, fluid, work::incrementAndGet));
         MaterialRef created = new MaterialRef(TOOL, "{new:1}");
         cache.stockChanged(created, 0, 4); stock.put(created, 4L);
-        assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
+        cache.stockChanged(second, 0, 2); stock.put(second, 2L);
         cache.stockChanged(created, 4, 0); stock.remove(created);
-        assertFalse(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
+        cache.stockChanged(second, 2, 0); stock.remove(second);
+        assertFalse(cache.hasStockFamily(stock, family, work::incrementAndGet));
         cache.stockChanged(first, 0, 1); stock.put(first, 1L);
-        assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
         assertEquals(10003, work.get());
-        assertFalse(cache.stockFamilies(Map.of(fluid, 1L), work::incrementAndGet).contains(family));
-        assertTrue(cache.stockFamilies(stock, work::incrementAndGet).contains(family));
+        assertFalse(cache.hasStockFamily(Map.of(fluid, 1L), family, work::incrementAndGet));
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
         assertEquals(10004, work.get());
         // 未完成的索引构建不能被下次调用误当成完整结果。
         cache.trackStock(stock);
-        assertThrows(CancellationException.class, () -> cache.stockFamilies(stock, () -> { throw new CancellationException(); }));
-        assertEquals(stock.size(), cache.stockFamilies(stock, () -> {}).size());
+        assertThrows(CancellationException.class, () -> cache.hasStockFamily(stock, family,
+                () -> { throw new CancellationException(); }));
+        work.set(0);
+        assertTrue(cache.hasStockFamily(stock, family, work::incrementAndGet));
+        assertEquals(stock.size(), work.get());
     }
 
     @Test

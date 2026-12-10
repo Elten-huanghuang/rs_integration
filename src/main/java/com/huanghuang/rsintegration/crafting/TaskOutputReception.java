@@ -299,6 +299,7 @@ public final class TaskOutputReception {
         }
 
         private static List<ItemStack> stacks(Map<IntegrationResourceKey, Long> resources) {
+            if (resources.isEmpty()) return List.of();
             List<ItemStack> result = new ArrayList<>();
             for (var entry : resources.entrySet()) {
                 long left = entry.getValue();

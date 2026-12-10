@@ -146,6 +146,7 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
     private final List<CollectedOutput> deliveredReports = new ArrayList<>();
 
     List<CollectedOutput> drainDeliveredReports() {
+        if (deliveredReports.isEmpty()) return List.of();
         List<CollectedOutput> result = List.copyOf(deliveredReports);
         deliveredReports.clear();
         return result;
@@ -153,21 +154,21 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
 
     List<NodeOutputAccumulator.Publication> drainIncrementalOutputs() {
         if (outputs == null && production == null) return List.of();
-        List<ItemStack> actual = new ArrayList<>(drainSettledResults());
-        if (delegate != null) actual.addAll(operation.drainHeld());
+        List<ItemStack> actual = drainSettledResults();
+        if (delegate != null) actual = combineOutputs(actual, operation.drainHeld());
         if (!actual.isEmpty()) {
             waitTicks = 0;
             progressObserved = true;
         }
         if (terminal && !terminalOutputsDrained) {
             terminalOutputsDrained = true;
-            actual.addAll(confirmedOutputs);
+            actual = combineOutputs(actual, confirmedOutputs);
         }
-        List<CollectedOutput> resources = new ArrayList<>(
-                ProductionEvidence.from(delegate).takeDelivered());
+        var evidence = ProductionEvidence.from(delegate);
+        List<CollectedOutput> resources = evidence.takeDelivered();
         // 已写回普通网络的报告和仅观察产量都不代表任务私有实物。
-        deliveredReports.addAll(resources);
-        List<CollectedOutput> observed = ProductionEvidence.from(delegate).takeObserved();
+        if (!resources.isEmpty()) deliveredReports.addAll(resources);
+        List<CollectedOutput> observed = evidence.takeObserved();
         if (!resources.isEmpty() || !observed.isEmpty()) {
             waitTicks = 0;
             progressObserved = true;
@@ -182,6 +183,15 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
             if (publication.port().equals(completionTargetPort)) production.published(publication.stack().getCount());
         }
         return published;
+    }
+
+    private static List<ItemStack> combineOutputs(List<ItemStack> first, List<ItemStack> second) {
+        if (first.isEmpty()) return second;
+        if (second.isEmpty()) return first;
+        var combined = new ArrayList<ItemStack>(first.size() + second.size());
+        combined.addAll(first);
+        combined.addAll(second);
+        return combined;
     }
 
     void prepareGraphPublications() {
@@ -492,19 +502,23 @@ final class CraftNodeRuntime implements ConcurrentNodeExecutor.Worker {
                 // 同时通知整条合成链，避免节点正常推进时被全链超时终止。
                 progressObserved = true;
             }
-            List<ItemStack> capturedSnapshot = new ArrayList<>();
-            if (operationSession != null) capturedSnapshot.addAll(operationSession.capturedSnapshot());
-            if (capture != null) capturedSnapshot.addAll(capture.snapshot());
-            long capturedCount = capturedSnapshot.stream().mapToLong(ItemStack::getCount).sum();
-            if (capturedCount > observedCapturedCount) {
-                observedCapturedCount = capturedCount;
-                waitTicks = 0;
-                progressObserved = true;
+            boolean hasWorldCapture = hasCaptureScope();
+            boolean capturedWorldOutput = false;
+            if (hasWorldCapture) {
+                List<ItemStack> capturedSnapshot = operationSession == null
+                        ? List.of() : operationSession.capturedSnapshot();
+                if (capture != null) capturedSnapshot = combineOutputs(capturedSnapshot, capture.snapshot());
+                if (!capturedSnapshot.isEmpty()) {
+                    long capturedCount = 0;
+                    for (ItemStack stack : capturedSnapshot) capturedCount += stack.getCount();
+                    if (capturedCount > observedCapturedCount) {
+                        observedCapturedCount = capturedCount;
+                        waitTicks = 0;
+                        progressObserved = true;
+                    }
+                    capturedWorldOutput = OutputAccounting.hasCapturedExpectedProduction(delegate, capturedSnapshot);
+                }
             }
-            boolean capturedWorldOutput = OutputAccounting.hasCapturedExpectedProduction(
-                    delegate, capturedSnapshot);
-            boolean hasWorldCapture = capture != null
-                    || (operationSession != null && operationSession.hasCaptureScope());
             boolean requiresWorldCapture = hasWorldCapture
                     && !delegate.canCollectResultWithoutWorldCapture()
                     && !OutputAccounting.permitsEmptyResult(delegate.outputContract());

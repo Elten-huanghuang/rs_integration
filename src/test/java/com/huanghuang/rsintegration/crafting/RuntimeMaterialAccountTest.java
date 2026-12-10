@@ -61,6 +61,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -199,6 +200,25 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
     }
 
     @Test
+    void nativeAdmissionAboveStackLimitConservesStockAndRefundsOnlyOnce() {
+        long required = (long) Integer.MAX_VALUE + 17L;
+        stock.put(IRON, required + 2L);
+        stock.put(GOLD, 3L);
+        RuntimeMaterialAccount account = account();
+
+        assertTrue(acquire(account, IRON, required));
+        assertEquals(required, account.count(IRON));
+        assertEquals(2L, stock.get(IRON));
+        assertEquals(3L, stock.get(GOLD));
+
+        account.close();
+        account.close();
+        assertEquals(required + 2L, stock.get(IRON));
+        assertEquals(3L, stock.get(GOLD));
+        assertEquals(0L, account.count(IRON));
+    }
+
+    @Test
     void nativeInventoryFulfillsPlanWhenSelectedNetworkIsUnavailable() {
         player.getInventory().items.set(0, IRON.toStack(3));
         when(session.snapshotItems(player, Set.of(Items.IRON_INGOT))).thenReturn(
@@ -263,6 +283,59 @@ class RuntimeMaterialAccountTest extends BootstrapTest {
             sources.verify(() -> RegisteredMaterialSources.reserve(eq(earlier), any(), any(), any()), never());
             verify(hold).commit();
             verify(hold).release();
+        }
+    }
+
+    @Test
+    void registeredHistoryKeepsSameSourceOrderAndDoesNotChangeAfterCancellation() {
+        var first = ResourceLocation.parse("test:first_history");
+        var second = ResourceLocation.parse("test:second_history");
+        var iron = StackKey.of(IRON.toStack(1), true);
+        var gold = StackKey.of(GOLD.toStack(1), true);
+        var firstPool = new RegisteredMaterialSources.Pool(first, first);
+        var secondPool = new RegisteredMaterialSources.Pool(second, second);
+        var stock = new RegisteredMaterialSources.StockSnapshot(Map.of(), Map.of(
+                iron, List.of(new RegisteredMaterialSources.Stock(first, iron, firstPool, BigInteger.ZERO, 20)),
+                gold, List.of(new RegisteredMaterialSources.Stock(second, gold, secondPool, BigInteger.ZERO, 20))));
+        var context = mock(RSICraftingMaterialSources.Context.class);
+        var firstHistories = new ArrayList<List<RSICraftingMaterialSources.Allocation>>();
+        var secondHistories = new ArrayList<List<RSICraftingMaterialSources.Allocation>>();
+        var holds = new ArrayList<RSICraftingMaterialSources.Reservation>();
+        try (var registry = mockStatic(RegisteredMaterialSources.class);
+             var ledger = ExtractionLedger.forAcquisition(Set.of(Items.IRON_INGOT, Items.GOLD_INGOT))) {
+            registry.when(() -> RegisteredMaterialSources.hasEnabled(any())).thenReturn(true);
+            registry.when(() -> RegisteredMaterialSources.context(eq(player), eq(endpoint), any(), anySet(),
+                    eq(RSICraftingMaterialSources.Phase.TASK), isNull(), any())).thenReturn(context);
+            registry.when(() -> RegisteredMaterialSources.capture(context)).thenReturn(stock);
+            registry.when(() -> RegisteredMaterialSources.reserve(any(), eq(context), any(), any()))
+                    .thenAnswer(call -> {
+                        (first.equals(call.getArgument(0)) ? firstHistories : secondHistories).add(call.getArgument(3));
+                        var hold = mock(RSICraftingMaterialSources.Reservation.class);
+                        holds.add(hold);
+                        return Optional.of(hold);
+                    });
+            ledger.setStorageEndpoint(endpoint);
+            ledger.useRegisteredSources(player, endpoint, Set.of(Items.IRON_INGOT, Items.GOLD_INGOT),
+                    UUID.randomUUID(), null);
+            assertTrue(ledger.reservePlannedMaterial(IRON.toStack(1), 2, Map.of(first, 2L), stock, player));
+            assertTrue(ledger.reservePlannedMaterial(GOLD.toStack(1), 4, Map.of(second, 4L), stock, player));
+            assertTrue(ledger.reservePlannedMaterial(IRON.toStack(1), 3, Map.of(first, 3L), stock, player));
+            assertTrue(ledger.reservePlannedMaterial(IRON.toStack(1), 5, Map.of(first, 5L), stock, player));
+            // 移除历史中间的份额；下一份只看见仍然预留的 2 和 5。
+            ledger.releaseReservations(List.of(IRON.toStack(3)));
+            assertTrue(ledger.reservePlannedMaterial(IRON.toStack(1), 1, Map.of(first, 1L), stock, player));
+            ledger.cancelUncommittedReservations();
+        }
+
+        assertEquals(List.of(List.of(), List.of(2L), List.of(2L, 3L), List.of(2L, 5L)),
+                firstHistories.stream().map(history -> history.stream()
+                        .map(RSICraftingMaterialSources.Allocation::count).toList()).toList());
+        assertEquals(List.of(List.of()), secondHistories);
+        assertTrue(firstHistories.get(2).stream().allMatch(allocation -> allocation.target().is(Items.IRON_INGOT)));
+        assertThrows(UnsupportedOperationException.class, () -> firstHistories.get(2).clear());
+        for (var hold : holds) {
+            verify(hold).release();
+            verify(hold, never()).commit();
         }
     }
 

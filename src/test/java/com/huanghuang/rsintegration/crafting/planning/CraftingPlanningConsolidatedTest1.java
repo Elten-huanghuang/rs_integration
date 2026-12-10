@@ -110,7 +110,7 @@ class CraftingPlanningConsolidatedTest1 {
         }
 
         @Test
-        void maximumProbesReusePreparationWithoutChangingTheMaximum() {
+        void maximumProbesSkipStatePreparationForOrdinaryRecipes() {
             MaterialRef log = material("oak_log");
             MaterialRef plank = material("oak_planks");
             MaterialRef stick = material("stick");
@@ -128,10 +128,8 @@ class CraftingPlanningConsolidatedTest1 {
                 assertTrue(actual.determined());
                 assertEquals(20, actual.maximum());
                 var stats = PlanningLookupCache.preparationStats(PlanningLookupCache.PreparationStage.SMITHING);
-                assertEquals(1, stats.builds());
-                assertTrue(stats.hits() > 1);
-                System.out.printf("[RSI-max-preparation] maximum=%d smithingBuilds=%d reused=%d%n",
-                        actual.maximum(), stats.builds(), stats.hits());
+                assertEquals(0, stats.builds());
+                assertEquals(0, stats.hits());
                 return null;
             });
         }

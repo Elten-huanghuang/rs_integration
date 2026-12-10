@@ -78,7 +78,7 @@ public final class CraftOutputInterceptor {
         public List<ItemStack> snapshot() {
             Map<UUID, ActiveZone> dimZones = ZONES.get(dimension);
             ActiveZone zone = dimZones == null ? null : dimZones.get(id);
-            if (closed.get() || zone == null) return List.of();
+            if (closed.get() || zone == null || zone.buffer.isEmpty()) return List.of();
             return zone.buffer.stream().map(ItemStack::copy).toList();
         }
     }

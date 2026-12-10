@@ -464,6 +464,32 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
     }
 
     @Test
+    void replayKeepsRecordedFluidLotsInStockOrderWithUnrelatedInventory() {
+        var token = InkFluidTestFixtures.tokenItem();
+        var first = FluidTokenItem.token(token, new FluidStack(Fluids.WATER, 1));
+        var second = first.copy();
+        second.getOrCreateTag().putInt("Amount", 2);
+        var firstKey = StackKey.of(first, true);
+        var secondKey = StackKey.of(second, true);
+        assertNotEquals(firstKey, secondKey);
+        // 凭据的序列化数量不同，代表的仍是同一种流体。
+        MaterialRef water = material(first);
+        assertEquals(water, material(second));
+        Map<StackKey, Long> stock = new LinkedHashMap<>();
+        stock.put(secondKey, 5L);
+        stock.put(key(Items.GRANITE), 10L);
+        stock.put(firstKey, 7L);
+        var result = plan(graph(), stock, List.of(new IngredientRef(List.of(water), 9)));
+
+        var allocations = PurePlanGraphAdapter.toOutputGraph(result, stock).rootDemands().get(0).allocations();
+
+        assertEquals(List.of(5L, 4L), allocations.stream().map(a -> a.quantity()).toList());
+        assertEquals(List.of(secondKey.tag(), firstKey.tag()),
+                allocations.stream().map(a -> a.material().tag()).toList());
+        assertTrue(allocations.stream().allMatch(a -> a.source() instanceof MaterialSource.InitialPool));
+    }
+
+    @Test
     void failedBranchDoesNotLeaveProductionOrMaterialEventsInTheGraph() {
         RecipeNode rejected = recipe("uses_reserved_iron", new ItemStack(Items.DIAMOND), 1,
                 demand(Items.IRON_INGOT, 1));
@@ -631,6 +657,8 @@ class PurePlanGraphAdapterTest extends BootstrapTest {
 
         assertEquals("chosen", replayed.rootDemands().get(0).displayHint().getTag().getString("owner"));
         assertFalse(replayed.rootDemands().get(0).ingredient().test(ordinary));
+        assertEquals(1, replayed.rootDemands().get(0).allocations().size());
+        assertEquals(MaterialKey.of(selected), replayed.rootDemands().get(0).allocations().get(0).material());
     }
 
     @Test

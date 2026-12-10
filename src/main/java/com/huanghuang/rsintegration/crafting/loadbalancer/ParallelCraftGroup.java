@@ -1913,7 +1913,9 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
 
     private boolean hasCapturedExpectedOutput(WorkerSlot worker) {
         List<ItemStack> captured = capturedSnapshot(worker);
-        long count = captured.stream().mapToLong(ItemStack::getCount).sum();
+        if (captured.isEmpty()) return false;
+        long count = 0;
+        for (ItemStack stack : captured) count += stack.getCount();
         if (count > worker.observedCapturedCount) {
             worker.observedCapturedCount = count;
             productionSequence++;
@@ -1927,11 +1929,17 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
     }
 
     private List<ItemStack> capturedSnapshot(WorkerSlot worker) {
-        List<ItemStack> captured = new ArrayList<>();
-        if (worker.operationSession != null) captured.addAll(worker.operationSession.capturedSnapshot());
+        List<ItemStack> captured = worker.operationSession == null
+                ? List.of() : worker.operationSession.capturedSnapshot();
         CraftOutputInterceptor.CaptureHandle handle = legacyCaptureHandles.get(worker.id);
-        if (handle != null) captured.addAll(handle.snapshot());
-        return captured;
+        if (handle == null) return captured;
+        List<ItemStack> legacy = handle.snapshot();
+        if (captured.isEmpty()) return legacy;
+        if (legacy.isEmpty()) return captured;
+        List<ItemStack> combined = new ArrayList<>(captured.size() + legacy.size());
+        combined.addAll(captured);
+        combined.addAll(legacy);
+        return combined;
     }
 
     static boolean containsExpectedWorldOutput(List<ItemStack> captured, ItemStack expected) {
