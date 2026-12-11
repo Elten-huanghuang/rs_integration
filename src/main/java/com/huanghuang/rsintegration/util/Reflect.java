@@ -155,7 +155,10 @@ public final class Reflect {
     public static <T> T callWithArgs(@Nullable MethodHandle invoker, @Nullable Object target, Object... args) {
         if (invoker == null) return null;
         try {
-            if (target == null) return (T) invoker.invokeWithArguments(args);
+            if (invoker.type().parameterCount() == args.length) {
+                return (T) invoker.invokeWithArguments(args);
+            }
+            if (target == null) return null;
             Object[] all = new Object[args.length + 1];
             all[0] = target;
             System.arraycopy(args, 0, all, 1, args.length);
@@ -249,6 +252,9 @@ public final class Reflect {
         MethodHandle mh = methodHandle(obj.getClass(), methodName, paramTypes);
         if (mh != null) {
             try {
+                if (mh.type().parameterCount() == args.length) {
+                    return Optional.ofNullable((T) mh.invokeWithArguments(args));
+                }
                 Object value = switch (args.length) {
                     case 0 -> mh.invoke(obj);
                     case 1 -> mh.invoke(obj, args[0]);
@@ -361,7 +367,7 @@ public final class Reflect {
 
     private static Optional<MethodHandle> resolveInvoker(Class<?> clazz, String name, Class<?>[] params) {
         Method m = findMethod(clazz, name, params);
-        if (m == null || Modifier.isStatic(m.getModifiers())) return Optional.empty();
+        if (m == null) return Optional.empty();
         try {
             return Optional.of(LOOKUP.unreflect(m));
         } catch (IllegalAccessException e) {
