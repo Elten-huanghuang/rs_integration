@@ -100,7 +100,6 @@ class FleshAltarBatchDelegateTest extends BootstrapTest {
             when(account.heldMaterials()).thenReturn(Map.of(
                     StackKey.plain(Items.IRON_INGOT), 3L,
                     StackKey.plain(Items.GOLD_INGOT), 2L));
-            when(account.ensure(any(), any(), eq(env.player()))).thenReturn(true);
             when(account.take(any(), anyInt())).thenAnswer(call -> {
                 ItemStack stack = call.getArgument(0);
                 int count = call.getArgument(1);

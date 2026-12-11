@@ -109,7 +109,9 @@ public abstract class WorldDropRitualDelegate extends AbstractBatchDelegate {
             privateLedger.setStorageEndpoint(endpoint);
             for (IngredientSpec spec : specs) {
                 if (spec == null || spec.isEmpty()) continue;
-                ItemStack reserved = privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, myDim, myPos);
+                ItemStack reserved = privateLedger.usesTaskAccount()
+                        ? privateLedger.reserveAssigned(spec.ingredient(), spec.count(), player, endpoint)
+                        : privateLedger.reserve(spec.ingredient(), spec.count(), endpoint, player, myDim, myPos);
                 if (reserved.isEmpty()) return false;
                 materials.add(reserved.copy());
             }
