@@ -411,6 +411,76 @@ class ExternalIntegrationBatchDelegateTest extends BootstrapTest {
         assertNull(del.failureRecoveredInputs()); assertEquals(false, del.physicalFailureCleanupCompleted());
     }
 
+    @Test
+    void customCollectionRejectsOutputOverflowWithoutChangingTotals() {
+        var view = recipeView(id("overflow_recipe"), id("overflow_process"));
+        var output = view.outputs().get(0);
+        var port = new OutputPort(output.portId(), output.outputGroup(), output.resource(),
+                new OutputAmount(0L, Long.MAX_VALUE), output.outputKind(), output.probability(),
+                false, false, null);
+        var plan = customPlan(view, List.of(), List.of(port));
+        var materials = new StubReservedMaterials(List.of());
+        Map<ResourceLocation, Long> outputTotals = new LinkedHashMap<>();
+        Map<String, Long> materialTotals = new LinkedHashMap<>();
+        var maximum = new CollectedOutput(port.resource(), Long.MAX_VALUE, port.outputKind(), port.portId());
+        assertNull(ExternalIntegrationBatchDelegate.applyCollectionStep(plan, materials,
+                new OperationCollection(1L, List.of(maximum), List.of(), false, List.of()),
+                outputTotals, materialTotals, List.of(), new ArrayList<>(), new ArrayList<>()));
+        assertEquals(Map.of(port.portId(), Long.MAX_VALUE), outputTotals);
+
+        var excess = new CollectedOutput(port.resource(), 1L, port.outputKind(), port.portId());
+        String failure = ExternalIntegrationBatchDelegate.applyCollectionStep(plan, materials,
+                new OperationCollection(2L, List.of(excess), List.of(), false, List.of()),
+                outputTotals, materialTotals, List.of(), new ArrayList<>(), new ArrayList<>());
+        assertEquals("custom output total overflowed: " + port.portId(), failure);
+        assertEquals(Map.of(port.portId(), Long.MAX_VALUE), outputTotals);
+        assertTrue(materialTotals.isEmpty());
+    }
+
+    @Test
+    void customCollectionRejectsMaterialOverflowWithoutCommittingPartialOutputs() {
+        var view = recipeView(id("material_overflow_recipe"), id("material_overflow_process"));
+        var output = view.outputs().get(0);
+        var plan = customPlan(view, List.of(), List.of(outputPort(output)));
+        var reserved = new ReservedMaterial("input", IntegrationResourceKey.item(new ItemStack(Items.DIAMOND)),
+                Long.MAX_VALUE, InputConsumption.consumed());
+        var materials = new StubReservedMaterials(List.of(reserved));
+        Map<ResourceLocation, Long> outputTotals = new LinkedHashMap<>();
+        Map<String, Long> materialTotals = new LinkedHashMap<>();
+        assertNull(ExternalIntegrationBatchDelegate.applyCollectionStep(plan, materials,
+                new OperationCollection(1L, List.of(),
+                        List.of(new MaterialDisposition(reserved, MaterialOutcome.CONSUMED)), false, List.of()),
+                outputTotals, materialTotals, List.of(), new ArrayList<>(), new ArrayList<>()));
+        assertEquals(Map.of(reserved.entryId(), Long.MAX_VALUE), materialTotals);
+
+        var excess = new ReservedMaterial(reserved.entryId(), reserved.resource(), 1L, reserved.consumption());
+        String failure = ExternalIntegrationBatchDelegate.applyCollectionStep(plan, materials,
+                new OperationCollection(2L,
+                        List.of(new CollectedOutput(output.resource(), 1L, output.outputKind(), output.portId())),
+                        List.of(new MaterialDisposition(excess, MaterialOutcome.CONSUMED)), false, List.of()),
+                outputTotals, materialTotals, List.of(), new ArrayList<>(), new ArrayList<>());
+        assertEquals("custom material disposition overflowed: " + reserved.entryId(), failure);
+        assertEquals(Map.of(reserved.entryId(), Long.MAX_VALUE), materialTotals);
+        assertTrue(outputTotals.isEmpty(), "材料校验失败时不提交本步产物累计");
+    }
+
+    @Test
+    void customCleanupRejectsMaterialOverflowAndAcceptsExactMaximum() {
+        var reserved = new ReservedMaterial("cleanup_input", IntegrationResourceKey.item(new ItemStack(Items.DIAMOND)),
+                Long.MAX_VALUE, InputConsumption.consumed());
+        var materials = new StubReservedMaterials(List.of(reserved));
+        var one = new ReservedMaterial(reserved.entryId(), reserved.resource(), 1L, reserved.consumption());
+        var almostAll = new ReservedMaterial(reserved.entryId(), reserved.resource(),
+                Long.MAX_VALUE - 1L, reserved.consumption());
+        assertNull(ExternalIntegrationBatchDelegate.validateCustomCleanup(new OperationCleanupResult(true,
+                List.of(new MaterialDisposition(almostAll, MaterialOutcome.RECOVERED),
+                        new MaterialDisposition(one, MaterialOutcome.CONSUMED)), List.of(), List.of()), materials));
+        String failure = ExternalIntegrationBatchDelegate.validateCustomCleanup(new OperationCleanupResult(true,
+                List.of(new MaterialDisposition(reserved, MaterialOutcome.RECOVERED),
+                        new MaterialDisposition(one, MaterialOutcome.CONSUMED)), List.of(), List.of()), materials);
+        assertEquals("custom material disposition overflowed: " + reserved.entryId(), failure);
+    }
+
     @Test void completeCustomCleanupRecordsOnlyValidatedRecoveredMaterials() {
         var rec = runCustomCleanup("complete_cleanup", true, MaterialOutcome.RECOVERED).failureRecoveredInputs();
         assertEquals(1, rec.size()); assertEquals(Items.DIAMOND, rec.get(0).getItem()); assertEquals(2, rec.get(0).getCount());

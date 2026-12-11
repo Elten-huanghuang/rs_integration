@@ -1211,18 +1211,30 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             OutputPort declared = declaredPorts.get(output.portId());
             if (declared == null) return "undeclared custom output " + output.portId();
             long previous = nextOutputs.getOrDefault(output.portId(), 0L);
+            long total;
+            try {
+                total = Math.addExact(previous, output.amount());
+            } catch (ArithmeticException exception) {
+                return "custom output total overflowed: " + output.portId();
+            }
             String failure = validateCollectedOutputAgainstPort(declared, output, previous);
             if (failure != null) return failure;
-            nextOutputs.put(output.portId(), previous + output.amount());
+            nextOutputs.put(output.portId(), total);
             acceptedOutputs.add(output);
         }
         for (MaterialDisposition disposition : collection.materials()) {
             ReservedMaterial reserved = materials.find(disposition.material().entryId()).orElse(null);
             if (reserved == null) return "undeclared material " + disposition.material().entryId();
             long previous = nextMaterials.getOrDefault(reserved.entryId(), 0L);
+            long total;
+            try {
+                total = Math.addExact(previous, disposition.material().amount());
+            } catch (ArithmeticException exception) {
+                return "custom material disposition overflowed: " + reserved.entryId();
+            }
             String failure = validateMaterialDispositionAgainstReservation(reserved, disposition, previous);
             if (failure != null) return failure;
-            nextMaterials.put(reserved.entryId(), previous + disposition.material().amount());
+            nextMaterials.put(reserved.entryId(), total);
             acceptedDispositions.add(disposition);
         }
         if (collection.complete()) {
@@ -1725,9 +1737,15 @@ public final class ExternalIntegrationBatchDelegate extends ReceivingMachineDele
             ReservedMaterial reserved = materials.find(disposition.material().entryId()).orElse(null);
             if (reserved == null) return "undeclared material " + disposition.material().entryId();
             long previous = totals.getOrDefault(reserved.entryId(), 0L);
+            long total;
+            try {
+                total = Math.addExact(previous, disposition.material().amount());
+            } catch (ArithmeticException exception) {
+                return "custom material disposition overflowed: " + reserved.entryId();
+            }
             String failure = validateMaterialDispositionAgainstReservation(reserved, disposition, previous);
             if (failure != null) return failure;
-            totals.put(reserved.entryId(), previous + disposition.material().amount());
+            totals.put(reserved.entryId(), total);
         }
         for (ReservedMaterial material : materials.materials()) {
             if (totals.getOrDefault(material.entryId(), 0L) != material.amount()) {
