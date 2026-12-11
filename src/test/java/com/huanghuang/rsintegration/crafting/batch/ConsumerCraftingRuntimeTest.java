@@ -40,16 +40,88 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class ConsumerCraftingRuntimeTest extends BootstrapTest {
+    @Test
+    void plannerPoolRecreatesWorkersAfterIdleTimeout() throws Exception {
+        var pool = newPlannerPool();
+        try {
+            assertEquals(0, pool.getPoolSize());
+            assertTrue(pool.allowsCoreThreadTimeOut());
+            assertEquals(30L, pool.getKeepAliveTime(TimeUnit.SECONDS));
+            assertTrue(pool.submit(() -> Thread.currentThread().isDaemon()).get(5, TimeUnit.SECONDS));
+            pool.setKeepAliveTime(10, TimeUnit.MILLISECONDS);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (pool.getPoolSize() > 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertEquals(0, pool.getPoolSize(), "空闲核心线程应全部回收");
+            assertEquals(42, pool.submit(() -> 42).get(5, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void plannerShutdownRaceEitherRunsOrRejectsEachSubmission() throws Exception {
+        var pool = newPlannerPool();
+        var start = new CountDownLatch(1);
+        var completed = new AtomicInteger();
+        var accepted = new AtomicInteger();
+        var rejected = new AtomicInteger();
+        var submitter = CompletableFuture.runAsync(() -> {
+            try {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                for (int i = 0; i < 100; i++) {
+                    try {
+                        pool.execute(completed::incrementAndGet);
+                        accepted.incrementAndGet();
+                    } catch (RejectedExecutionException expected) {
+                        rejected.incrementAndGet();
+                    }
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        });
+        try {
+            start.countDown();
+            pool.shutdown();
+            submitter.get(5, TimeUnit.SECONDS);
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+            assertEquals(100, accepted.get() + rejected.get());
+            assertEquals(accepted.get(), completed.get(), "关闭前接受的任务应全部执行");
+            assertThrows(RejectedExecutionException.class,
+                    () -> pool.execute(completed::incrementAndGet));
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private static ThreadPoolExecutor newPlannerPool() throws Exception {
+        var factory = ConsumerCraftingRuntime.class.getDeclaredMethod("createPlannerExecutor");
+        factory.setAccessible(true);
+        return (ThreadPoolExecutor) factory.invoke(null);
+    }
+
     @Test
     void categoryOnlyCrockPotPreflightIncludesAllFourInputsDespiteNoFixedIngredients() {
         try (CrockPotTestFixtures fixture = new CrockPotTestFixtures()) {

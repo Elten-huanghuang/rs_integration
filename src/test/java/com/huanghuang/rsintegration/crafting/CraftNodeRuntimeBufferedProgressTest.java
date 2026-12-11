@@ -417,6 +417,82 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         assertTrue(group.drainQueuedProducerMaterialsForRecovery().isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void completedBatchIsExcludedFromRecoveryAfterCancellationOrFailure(boolean failed) {
+        var failure = new AtomicBoolean();
+        var group = groupOf("test_settled_recovery_" + failed, "settled_recovery", 129, () -> new BufferedDelegate() {
+            @Override public CraftObservation observe(ServerLevel current) {
+                return new CraftObservation(failure.get() ? CraftPhase.FAILED : CraftPhase.WORKING);
+            }
+            @Override public List<ItemStack> failureRecoveredInputs() {
+                return List.of(new ItemStack(Items.IRON_INGOT, 64));
+            }
+        });
+        var ledger = mock(ExtractionLedger.class);
+        var source = new Pool().add(Origin.INITIAL, new ItemStack(Items.IRON_INGOT), 64)
+                .add(Origin.VIRTUAL, new ItemStack(Items.IRON_INGOT), 20)
+                .add(Origin.PRODUCER, new ItemStack(Items.IRON_INGOT), 45);
+        group.setCountedOperationMaterials(new CountedOperationMaterials.Builder(129, 1)
+                .add(group.materialPlan().entries().get(0), source).build());
+        assertTrue(group.machineOperation().start(OperationStartContext.chainReserved(
+                player, ledger, MaterialPlan.none(), List.of(), InputBufferPlan.none())));
+        var runtime = runtime(group);
+        produceOutput(new ItemStack(Items.DIAMOND, 64 * 8));
+        assertEquals(Observation.WORKING, tickObserve(runtime));
+        assertEquals(64, group.getCompletedOperations());
+        assertEquals(64, group.getRunningOperations());
+        if (failed) {
+            failure.set(true);
+            assertEquals(Observation.FAILED, tickObserve(runtime));
+        }
+        group.machineOperation().recover(player, "完成首批后取消或失败");
+        assertTrue(group.failureRecoveredInputs().isEmpty(), "已结算的初始投入不能占用恢复证明");
+        assertEquals(20, sumCounts(group.drainRecoveredVirtualInputs()));
+        assertEquals(44, sumCounts(group.failureRecoveredProducerInputs()));
+        assertEquals(1, sumCounts(group.drainQueuedProducerMaterialsForRecovery()));
+        var settled = stackLists();
+        verify(ledger).releaseCommittedEntries(settled.capture());
+        assertEquals(64, sumCounts(settled.getValue()));
+        group.machineOperation().recover(player, "重复清理");
+        assertTrue(group.drainRecoveredVirtualInputs().isEmpty());
+        assertTrue(group.drainQueuedProducerMaterialsForRecovery().isEmpty());
+    }
+
+    @Test
+    void retryingNextBatchKeepsItsMaterialsQueuedUntilItStarts() {
+        var blocked = new AtomicBoolean();
+        var starts = new AtomicInteger();
+        var group = groupOf("test_compact_retry_materials", "compact_retry_materials", 129, () -> new BufferedDelegate() {
+            @Override public PreparationResult prepare(ServerPlayer p, ResourceLocation recipe,
+                    ResourceLocation dimension, BlockPos pos) {
+                return blocked.get() ? PreparationResult.retry("机器暂忙") : PreparationResult.ready();
+            }
+            @Override public boolean start(OperationStartContext context) { starts.incrementAndGet(); return true; }
+            @Override public List<ItemStack> failureRecoveredInputs() {
+                return List.of(new ItemStack(Items.IRON_INGOT, 64));
+            }
+        });
+        startBulkGroup(group, mock(ExtractionLedger.class), true);
+        var runtime = runtime(group);
+        blocked.set(true);
+        produceOutput(new ItemStack(Items.DIAMOND, 64 * 8));
+        assertEquals(Observation.WORKING, tickObserve(runtime));
+        assertEquals(64, group.getCompletedOperations());
+        assertEquals(0, group.getRunningOperations());
+        assertEquals(1, starts.get());
+        blocked.set(false);
+        for (int i = 0; i < 100 && starts.get() == 1; i++) {
+            assertEquals(Observation.WORKING, tickObserve(runtime));
+        }
+        assertEquals(2, starts.get());
+        assertEquals(64, group.getRunningOperations());
+        group.machineOperation().recover(player, "重试启动后取消");
+        assertEquals(64, sumCounts(group.failureRecoveredProducerInputs()));
+        assertEquals(1, sumCounts(group.drainQueuedProducerMaterialsForRecovery()));
+        assertTrue(group.drainQueuedProducerMaterialsForRecovery().isEmpty());
+    }
+
     @Test
     void missingRecoveryAccountingDoesNotEraseAnotherWorkersProofOrRefundUnknownInputs() {
         var created = new AtomicInteger();
