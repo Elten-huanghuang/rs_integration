@@ -688,7 +688,7 @@ public final class DeterministicRecipePlanner {
                     int tier = selected == null ? 0 : Integer.compare(recipeTier, selectedTier);
                     if (selected == null || tier < 0 || tier == 0 && (recipe.recipeId().equals(preferred)
                             || !selected.recipeId().equals(preferred)
-                            && recipe.recipeId().toString().compareTo(selected.recipeId().toString()) < 0)) {
+                            && recipeIdBefore(recipe.recipeId(), selected.recipeId()))) {
                         selected = recipe;
                         selectedTier = recipeTier;
                     }
@@ -766,6 +766,14 @@ public final class DeterministicRecipePlanner {
                 if (!output.getValue().equals(right.guaranteedOutputs().get(output.getKey()))) return false;
             }
             return true;
+        }
+
+        /** 与 ResourceLocation.toString() 的字典序一致，同命名空间时避免反复生成字符串。 */
+        private static boolean recipeIdBefore(ResourceLocation left, ResourceLocation right) {
+            if (left.getNamespace().equals(right.getNamespace())) {
+                return left.getPath().compareTo(right.getPath()) < 0;
+            }
+            return left.toString().compareTo(right.toString()) < 0;
         }
 
         /**

@@ -57,7 +57,7 @@ public final class ImmutableRecipeGraphProjector {
     private static final List<SharedDependency> SHARED_DEPENDENCIES = new ArrayList<>();
     private record SharedDependency(WeakReference<ImmutableRecipeGraph> source,
                                     ResourceLocation targetId,
-                                    ImmutableRecipeGraph result) {}
+                                    @Nullable ImmutableRecipeGraph result) {}
 
     private ImmutableRecipeGraphProjector() {}
 
@@ -370,7 +370,8 @@ public final class ImmutableRecipeGraphProjector {
                 if (source == null) {
                     SHARED_DEPENDENCIES.remove(i);
                 } else if (source == graph && entry.targetId().equals(targetRecipeId)) {
-                    return entry.result();
+                    // null 表示裁剪结果就是源图，避免缓存值强引用键导致弱键永不释放。
+                    return entry.result() == null ? source : entry.result();
                 }
             }
             return null;
@@ -380,13 +381,13 @@ public final class ImmutableRecipeGraphProjector {
     private static void retainSharedDependency(ImmutableRecipeGraph graph,
                                                ResourceLocation targetRecipeId,
                                                ImmutableRecipeGraph result) {
-        if (graph.requestLocal() || result == graph) return;
+        if (graph.requestLocal()) return;
         synchronized (SHARED_DEPENDENCIES) {
             if (SHARED_DEPENDENCIES.size() >= MAX_SHARED_DEPENDENCIES) {
                 SHARED_DEPENDENCIES.remove(0);
             }
             SHARED_DEPENDENCIES.add(new SharedDependency(
-                    new WeakReference<>(graph), targetRecipeId, result));
+                    new WeakReference<>(graph), targetRecipeId, result == graph ? null : result));
         }
     }
 

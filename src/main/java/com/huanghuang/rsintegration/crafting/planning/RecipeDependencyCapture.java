@@ -30,6 +30,19 @@ public final class RecipeDependencyCapture {
         }
     }
 
+    /** 只按配方 ID 分桶，避免每个候选都对完整 RecipeNode 做深哈希。 */
+    private record VariantKey(RecipeNode node) {
+        @Override
+        public int hashCode() {
+            return node.recipeId().hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof VariantKey key && node.equals(key.node);
+        }
+    }
+
     private final ImmutableRecipeGraph graph;
     private final ResourceLocation targetId;
     @Nullable private final RecipeNode dynamicRoot;
@@ -50,7 +63,7 @@ public final class RecipeDependencyCapture {
     private final Set<ResourceLookup> neededResources = new LinkedHashSet<>();
     private final ArrayDeque<ResourceLookup> pendingResources = new ArrayDeque<>();
     private final Set<ResourceLocation> visitedRecipes = new LinkedHashSet<>();
-    private final Set<RecipeNode> visitedVariants = new LinkedHashSet<>();
+    private final Set<VariantKey> visitedVariants = new LinkedHashSet<>();
     private final Map<MaterialRef, List<RecipeNode>> captured = new LinkedHashMap<>();
     private ResourceLookup resource;
     private Iterator<RecipeNode> producers = Collections.emptyIterator();
@@ -92,7 +105,7 @@ public final class RecipeDependencyCapture {
         } else {
             if (buildLocalIndex) indexBuckets = graph.recipesByOutput().entrySet().iterator();
             visitedRecipes.add(targetId);
-            visitedVariants.add(target);
+            visitedVariants.add(new VariantKey(target));
         }
     }
 
@@ -167,7 +180,8 @@ public final class RecipeDependencyCapture {
 
     private void visitProducer(RecipeNode node) {
         if (node.output().kind() == resource.kind() && node.output().resourceId().equals(resource.id())
-                && (dynamicRoot == null || !node.recipeId().equals(targetId)) && visitedVariants.add(node)) {
+                && (dynamicRoot == null || !node.recipeId().equals(targetId))
+                && visitedVariants.add(new VariantKey(node))) {
             visitedRecipes.add(node.recipeId());
             inputs = inputsFor(node).iterator();
         }
