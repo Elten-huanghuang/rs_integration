@@ -1,69 +1,41 @@
 package com.huanghuang.rsintegration.mods.farmersrespite.kettle;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.mods.common.BufferedSlotMachineDelegate;
+import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.farmersrespite.kettle.FRKettleRecipeSupport.Brewing;
 import com.huanghuang.rsintegration.reflection.probes.FRReflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
-import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
+
 import javax.annotation.Nullable;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Delegate for the Farmer's Respite Kettle (farmersrespite:brewing).
- * <p>
- * The kettle brews solid ingredients with an input fluid to produce an output
- * fluid ({@code KettleRecipe}). The output fluid is then bottled into an item
- * via the matching {@code KettlePouringRecipe} (container item + N mB → output).
- * <p>
- * Water follows the shared machine water supply policy. Other
- * fluids must be supplied as their native bottled item and are routed through
- * Farmer's Respite's container-slot transfer, preserving the kettle's own
- * empty-bottle and fluid-handling behavior.
- * <p>
- * Kettle inventory (5 slots): 0-1 input ingredients, 2 drink display,
- * 3 container slot, 4 output slot.
- */
-public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
+/** Delegate for Farmer's Respite Kettle (backed by {@link BufferedSlotMachineDelegate}). */
+public final class FRKettleBatchDelegate extends BufferedSlotMachineDelegate {
+    private enum NativeInputPhase { NONE, EMPTYING_INPUT, BREWING, BOTTLING_OUTPUT }
 
-    private ServerPlayer player;
-    private ServerLevel myLevel;
-    private ResourceKey<Level> myDim;
-    private BlockPos myPos;
-    private Recipe<?> recipe;
     private Brewing brewing;
-    private boolean craftDone;
-
-    // Solid input slots we actually wrote this craft (for precise rollback).
     private final List<Integer> filledInputSlots = new ArrayList<>();
     private boolean placedContainerSlot;
     private boolean machineMutated;
@@ -72,313 +44,138 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
     private ItemStack deferredOutputContainers = ItemStack.EMPTY;
     private ItemStack returnedInputContainers = ItemStack.EMPTY;
     private final List<ItemStack> pendingNativeSolidMats = new ArrayList<>();
-    /** Original private-ledger materials consumed by the native container path. */
     private ItemStack nativeInputRefund = ItemStack.EMPTY;
     private ItemStack nativeOutputContainerRefund = ItemStack.EMPTY;
-
-    // ── reflection cache ──
-    private static volatile Method getInventoryMethod;
-    private static volatile Method isHeatedMethod;
-    private static volatile boolean reflectionProbed;
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
+        if (!initBaseContext(player, recipeId, dim, pos,
+                r -> FRReflection.kettleRecipeClass != null && FRReflection.kettleRecipeClass.isInstance(r))) {
             return false;
         }
-        this.myLevel = level;
-        this.myDim = level.dimension();
-        this.myPos = pos;
-        this.player = player;
-
-        Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (found == null || !FRReflection.kettleRecipeClass.isInstance(found)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
-            return false;
-        }
-        this.recipe = found;
-        probeReflection();
-        this.brewing = FRKettleRecipeSupport.brewing(found, level.getRecipeManager());
+        this.brewing = FRKettleRecipeSupport.brewing(recipe, myLevel.getRecipeManager());
         if (brewing == null) {
             RsiCore.LOGGER.warn("[RSI-FRKettle] Recipe {} has no usable bottling plan", recipeId);
             return false;
         }
-        this.craftDone = false;
-        this.filledInputSlots.clear();
-        this.placedContainerSlot = false;
-        this.machineMutated = false;
-        this.nativeInputPhase = NativeInputPhase.NONE;
-        this.nativeFailure = null;
-        this.deferredOutputContainers = ItemStack.EMPTY;
-        this.returnedInputContainers = ItemStack.EMPTY;
-        this.pendingNativeSolidMats.clear();
-        this.nativeInputRefund = ItemStack.EMPTY;
-        this.nativeOutputContainerRefund = ItemStack.EMPTY;
-
+        resetTransientState();
         return true;
     }
 
-    @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
+    private void resetTransientState() {
+        craftDone = false;
+        filledInputSlots.clear();
+        placedContainerSlot = false;
+        machineMutated = false;
+        nativeInputPhase = NativeInputPhase.NONE;
+        nativeFailure = null;
+        deferredOutputContainers = ItemStack.EMPTY;
+        returnedInputContainers = ItemStack.EMPTY;
+        pendingNativeSolidMats.clear();
+        nativeInputRefund = ItemStack.EMPTY;
+        nativeOutputContainerRefund = ItemStack.EMPTY;
     }
 
-    List<IngredientSpec> recipeSlots() {
-        return brewing == null ? List.of() : brewing.ingredients(recipe);
-    }
-
-    @Override
-    public BatchConcurrencyCapabilities concurrencyCapabilities() {
-        return BatchConcurrencyCapabilities.machineSlot();
-    }
+    @Override protected List<IngredientSpec> recipeSlots() { return brewing == null ? List.of() : brewing.ingredients(recipe); }
+    @Override public BatchConcurrencyCapabilities concurrencyCapabilities() { return BatchConcurrencyCapabilities.machineSlot(); }
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
-        List<IngredientSpec> specs = recipeSlots();
-        if (specs.isEmpty()) return false;
-
-        List<ItemStack> materials = new ArrayList<>();
-        try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
-            if (storageEndpoint() == null && !hasStorageAccess()) return false;
-            ledger.setStorageEndpoint(storageEndpoint());
-
-            for (IngredientSpec spec : specs) {
-                if (spec.isEmpty()) continue;
-                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
-                        player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
-                if (reserved.isEmpty()) {
-                    return false;
-                }
-                materials.add(reserved.copy());
-            }
-
-            if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-            this.usingSharedLedger = false;
-            if (!startPreparedOperation(player, materials, ledger)) {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty())
-                        insertIntoStorage(player, mat, false);
-                }
-                return false;
-            }
-            return true;
-        }
+        return runSingleWithPrivateLedger(player, recipeSlots(),
+                (p, materials) -> startPreparedOperation(p, materials, null));
     }
 
     @Override
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+                                         @Nullable ExtractionLedger sharedLedger) {
         this.player = player;
-        this.craftDone = false;
-        this.filledInputSlots.clear();
-        this.placedContainerSlot = false;
-        this.machineMutated = false;
-        this.nativeInputPhase = NativeInputPhase.NONE;
-        this.nativeFailure = null;
-        this.deferredOutputContainers = ItemStack.EMPTY;
-        this.returnedInputContainers = ItemStack.EMPTY;
-        this.pendingNativeSolidMats.clear();
-        this.nativeInputRefund = ItemStack.EMPTY;
-        this.nativeOutputContainerRefund = ItemStack.EMPTY;
-
-        forceChunkLoad(true);
+        resetTransientState();
+        forceMachineChunk(myLevel, myPos, true);
         if (!myLevel.hasChunkAt(myPos)) return false;
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isFRKettleBE(be)) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] BE not found at {}", myPos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            forceChunkLoad(false);
-            return false;
+            return abortStart(null);
         }
-
-        probeReflection();
-
-        if (!isHeated(be)) {
+        if (!callBooleanMethod(be, "isHeated")) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
-            forceChunkLoad(false);
-            return false;
+            return abortStart(null);
         }
-
         ItemStackHandler inventory = getInventory(be);
-        if (inventory == null || inventory.getSlots() < 3) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Inventory missing or too small: {}",
-                    inventory != null ? inventory.getSlots() : -1);
-            forceChunkLoad(false);
-            return false;
-        }
+        IFluidHandler fluidHandler = findFluidHandler(be);
+        if (inventory == null || inventory.getSlots() < 3 || fluidHandler == null) return abortStart(null);
 
-        IFluidHandler fluidHandler = getFluidHandler(be);
-        if (fluidHandler == null) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Fluid handler missing");
-            forceChunkLoad(false);
-            return false;
-        }
-
-        // ── Pre-validation: verify solid input slots are free before mutating ──
-        List<ItemStack> remainingMaterials = new ArrayList<>();
-        for (ItemStack material : materials) {
-            if (material != null && !material.isEmpty()) remainingMaterials.add(material.copy());
-        }
+        List<ItemStack> remaining = new ArrayList<>();
+        for (ItemStack m : materials) if (m != null && !m.isEmpty()) remaining.add(m.copy());
         List<ItemStack> solidMats = new ArrayList<>();
         List<ItemStack> containerMats = new ArrayList<>();
         List<ItemStack> inputFluidMats = new ArrayList<>();
         var input = brewing.input();
         ItemStack pourContainer = brewing.output().container();
         FluidStack recipeFluidIn = brewing.fluidIn();
-        int requiredInputBottles = input == null ? 0 : input.drink().getCount();
-        int requiredContainers = brewing.extraContainers();
+        int reqInputBottles = input == null ? 0 : input.drink().getCount();
+        int reqContainers = brewing.extraContainers();
 
-        // Assign the real recipe ingredients first and only those stacks to slots
-        // 0/1. Bottled fluid and pouring containers are separate material roles;
-        // they must never fall through into an ingredient slot.
-        for (Ingredient ingredient : recipe.getIngredients()) {
-            if (ingredient.isEmpty()) continue;
-            List<ItemStack> matched = takeMatchingMaterials(remainingMaterials, ingredient, 1);
-            if (countItems(matched) != 1) {
-                RsiCore.LOGGER.warn("[RSI-FRKettle] Missing solid ingredient for recipe {}",
-                        recipe.getId());
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
-            }
+        for (Ingredient ing : recipe.getIngredients()) {
+            if (ing.isEmpty()) continue;
+            List<ItemStack> matched = takeMatchingMaterials(remaining, ing, 1);
+            if (countItems(matched) != 1) return abortStart(materials);
             solidMats.add(matched.get(0));
         }
-
         if (input != null) {
-            inputFluidMats.addAll(takeMatchingMaterials(remainingMaterials,
-                    Ingredient.of(input.drink()), requiredInputBottles));
-            requiredInputBottles -= countItems(inputFluidMats);
+            inputFluidMats.addAll(takeMatchingMaterials(remaining, Ingredient.of(input.drink()), reqInputBottles));
+            reqInputBottles -= countItems(inputFluidMats);
         }
-        if (requiredContainers > 0 && !pourContainer.isEmpty()) {
-            containerMats.addAll(takeMatchingMaterials(remainingMaterials,
-                    Ingredient.of(pourContainer), requiredContainers));
-            requiredContainers -= countItems(containerMats);
+        if (reqContainers > 0 && !pourContainer.isEmpty()) {
+            containerMats.addAll(takeMatchingMaterials(remaining, Ingredient.of(pourContainer), reqContainers));
+            reqContainers -= countItems(containerMats);
         }
-        remainingMaterials.removeIf(ItemStack::isEmpty);
-        if (requiredInputBottles > 0) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Missing {} bottled input fluids for recipe {}",
-                    requiredInputBottles, recipe.getId());
-            refundAll(materials);
-            forceChunkLoad(false);
-            return false;
+        remaining.removeIf(ItemStack::isEmpty);
+        if (reqInputBottles > 0 || reqContainers > 0 || !remaining.isEmpty() || solidMats.size() > 2) {
+            return abortStart(materials);
         }
-        if (requiredContainers > 0) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Missing {} pouring containers for recipe {}",
-                    requiredContainers, recipe.getId());
-            refundAll(materials);
-            forceChunkLoad(false);
-            return false;
-        }
-        if (!remainingMaterials.isEmpty()) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-FRKettle] Refusing unclassified materials for recipe {}: {}",
-                    recipe.getId(), remainingMaterials);
-            refundAll(materials);
-            forceChunkLoad(false);
-            return false;
-        }
-        if (solidMats.size() > 2) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Too many solid ingredients: {}", solidMats.size());
-            refundAll(materials);
-            forceChunkLoad(false);
-            return false;
-        }
-        RsiCore.LOGGER.debug(
-                "[RSI-FRKettle] Material slots for {}: solids={} bottledFluid={} containers={}",
-                recipe.getId(), solidMats, inputFluidMats, containerMats);
-        for (int i = 0; i < 2; i++) {
-            if (!inventory.getStackInSlot(i).isEmpty()) {
-                RsiCore.LOGGER.warn("[RSI-FRKettle] Input slot {} already occupied", i);
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
-            }
-        }
-
-        // Put the already-planned containers into the kettle's real container
-        // slot. Its tick logic consumes them while moving bottled output to slot 4.
-        if (!containerMats.isEmpty() || !inputFluidMats.isEmpty()) {
-            if (inventory.getSlots() < 5 || !inventory.getStackInSlot(3).isEmpty()
-                    || !inventory.getStackInSlot(4).isEmpty()) {
-                RsiCore.LOGGER.warn("[RSI-FRKettle] Container/output slot occupied at {}", myPos);
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
-            }
+        for (int i = 0; i < 2; i++) if (!inventory.getStackInSlot(i).isEmpty()) return abortStart(materials);
+        if ((!containerMats.isEmpty() || !inputFluidMats.isEmpty())
+                && (inventory.getSlots() < 5 || !inventory.getStackInSlot(3).isEmpty()
+                || !inventory.getStackInSlot(4).isEmpty())) {
+            return abortStart(materials);
         }
 
         FluidStack tankFluid = fluidHandler.getFluidInTank(0);
         FluidStack fluidToFill = FluidStack.EMPTY;
         if (input != null) {
-            // Non-water inputs must pass through Farmer's Respite's own container
-            // slot. Starting from a non-empty tank would make ownership and the
-            // number of consumed bottles ambiguous, so preserve it and fail closed.
             if (!tankFluid.isEmpty()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-FRKettle] Native bottled input requires an empty tank; preserving {}",
-                        tankFluid);
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.farmersrespite.kettle.native_input_requires_empty"));
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersrespite.kettle.native_input_requires_empty"));
+                return abortStart(materials);
             }
         } else if (!recipeFluidIn.isEmpty()) {
             if (!tankFluid.isEmpty() && tankFluid.getFluid() != recipeFluidIn.getFluid()) {
-                RsiCore.LOGGER.warn("[RSI-FRKettle] Tank contains {}, recipe requires {}; preserving tank",
-                        tankFluid.getFluid(), recipeFluidIn.getFluid());
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersrespite.kettle.wrong_fluid"));
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
+                return abortStart(materials);
             }
             int missing = Math.max(0, recipeFluidIn.getAmount() - tankFluid.getAmount());
             if (missing > 0) {
                 fluidToFill = new FluidStack(recipeFluidIn.getFluid(), missing);
-                int accepted = fluidHandler.fill(fluidToFill.copy(), IFluidHandler.FluidAction.SIMULATE);
-                if (accepted < missing) {
-                    RsiCore.LOGGER.warn("[RSI-FRKettle] Tank cannot accept required fluid: {} of {}",
-                            accepted, missing);
-                    refundAll(materials);
-                    forceChunkLoad(false);
-                    return false;
+                if (fluidHandler.fill(fluidToFill.copy(), IFluidHandler.FluidAction.SIMULATE) < missing) {
+                    return abortStart(materials);
                 }
             }
         }
 
-        int filled = 0;
         if (!fluidToFill.isEmpty()) {
-            filled = MachineWaterSupply.fill(materialAccess(), "farmersrespite_kettle", fluidHandler, fluidToFill.getAmount(),
-                    storageEndpoint(), player);
-            if (filled < fluidToFill.getAmount()) {
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
+            if (MachineWaterSupply.fill(materialAccess(), "farmersrespite_kettle", fluidHandler,
+                    fluidToFill.getAmount(), storageEndpoint(), player) < fluidToFill.getAmount()) {
+                return abortStart(materials);
             }
             machineMutated = true;
         }
 
         if (input != null) {
-            // Farmer's Respite only starts after the native bottled input has
-            // emptied into the tank. Keep ingredients out of slots 0/1 until
-            // that transition is observed; otherwise the kettle sees no fluid
-            // on its first tick and does not start.
-            pendingNativeSolidMats.addAll(solidMats.stream().map(ItemStack::copy).toList());
+            for (ItemStack s : solidMats) pendingNativeSolidMats.add(s.copy());
             ItemStack bottledInput = mergeStacks(inputFluidMats);
-            if (bottledInput.isEmpty() || bottledInput.getCount() != input.drink().getCount()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI-FRKettle] Bottled input variants cannot share the native container slot: {}",
-                        inputFluidMats);
-                refundAll(materials);
-                forceChunkLoad(false);
-                return false;
-            }
+            if (bottledInput.isEmpty() || bottledInput.getCount() != input.drink().getCount()) return abortStart(materials);
             inventory.setStackInSlot(3, bottledInput);
             deferredOutputContainers = mergeStacks(containerMats);
             nativeInputRefund = bottledInput.copy();
@@ -386,23 +183,29 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             nativeInputPhase = NativeInputPhase.EMPTYING_INPUT;
             placedContainerSlot = true;
             machineMutated = true;
-        } else if (!containerMats.isEmpty()) {
-            placeSolidIngredients(inventory, solidMats);
-            inventory.setStackInSlot(3, mergeStacks(containerMats));
-            placedContainerSlot = true;
-            machineMutated = true;
         } else {
             placeSolidIngredients(inventory, solidMats);
+            if (!containerMats.isEmpty()) {
+                inventory.setStackInSlot(3, mergeStacks(containerMats));
+                placedContainerSlot = true;
+                machineMutated = true;
+            }
         }
-
         be.setChanged();
         markCraftStarted();
         return true;
     }
 
+    private boolean abortStart(@Nullable List<ItemStack> materials) {
+        if (materials != null && !usingSharedLedger) {
+            for (ItemStack mat : materials) if (!mat.isEmpty()) refundToStorageOrPlayer(mat);
+        }
+        forceMachineChunk(myLevel, myPos, false);
+        return false;
+    }
+
     @Override
-    protected MachineOperation.CraftObservation observeMachineCraft(
-            @NotNull ServerLevel level, @NotNull BlockEntity be) {
+    protected MachineOperation.CraftObservation observeMachineCraft(@NotNull ServerLevel level, @NotNull BlockEntity be) {
         if (nativeFailure != null) return failObservation(nativeFailure);
         if (awaitingNativeTransition()) return workingObservation();
         return super.observeMachineCraft(level, be);
@@ -421,7 +224,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             return;
         }
         ItemStackHandler inventory = getInventory(be);
-        IFluidHandler fluidHandler = getFluidHandler(be);
+        IFluidHandler fluidHandler = findFluidHandler(be);
         if (inventory == null || inventory.getSlots() < 5 || fluidHandler == null) {
             nativeFailure = "kettle inventory or fluid tank unavailable";
             return;
@@ -433,12 +236,9 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         if (nativeInputPhase == NativeInputPhase.EMPTYING_INPUT) {
             FluidStack recipeFluidIn = brewing.fluidIn();
             ItemStack inputContainers = brewing.input().container();
-            ItemStack bottledInput = inventory.getStackInSlot(3);
             ItemStack returnedContainers = inventory.getStackInSlot(4);
-            boolean filled = !tank.isEmpty()
-                    && tank.isFluidEqual(recipeFluidIn)
-                    && tank.getAmount() >= recipeFluidIn.getAmount();
-            boolean returned = bottledInput.isEmpty()
+            boolean filled = !tank.isEmpty() && tank.isFluidEqual(recipeFluidIn) && tank.getAmount() >= recipeFluidIn.getAmount();
+            boolean returned = inventory.getStackInSlot(3).isEmpty()
                     && matchesPouringItem(inputContainers, returnedContainers)
                     && returnedContainers.getCount() >= inputContainers.getCount();
             if (filled && returned) {
@@ -447,18 +247,13 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
                     return;
                 }
                 nativeInputPhase = NativeInputPhase.BREWING;
-                RsiCore.LOGGER.debug(
-                        "[RSI-FRKettle] Native input emptied for {}; tank={} returned={}",
-                        recipe.getId(), tank, returnedContainers);
             }
             return;
         }
         if (nativeInputPhase != NativeInputPhase.BREWING) return;
         FluidStack recipeFluidOut = brewing.fluidOut();
-        boolean brewed = !tank.isEmpty()
-                && tank.getFluid() == recipeFluidOut.getFluid()
-                && tank.getAmount() >= recipeFluidOut.getAmount();
-        if (!brewed) return;
+        if (tank.isEmpty() || tank.getFluid() != recipeFluidOut.getFluid()
+                || tank.getAmount() < recipeFluidOut.getAmount()) return;
 
         ItemStack returnedContainers = inventory.getStackInSlot(4).copy();
         ItemStack outputContainers = deferredOutputContainers.copy();
@@ -467,11 +262,10 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         int deferredCount = matchesPouringItem(pourContainer, outputContainers)
                 ? Math.min(bottlesPerCraft, outputContainers.getCount()) : 0;
         int required = bottlesPerCraft - deferredCount;
-        if (sameItem(pourContainer, returnedContainers)) {
+        if (sameNonEmpty(pourContainer, returnedContainers)) {
             int reused = Math.min(required, returnedContainers.getCount());
-            ItemStack reusable = returnedContainers.copyWithCount(reused);
+            outputContainers = appendSameStack(outputContainers, returnedContainers.copyWithCount(reused));
             returnedContainers.shrink(reused);
-            outputContainers = appendSameStack(outputContainers, reusable);
             required -= reused;
         }
         if (outputContainers.isEmpty() || outputContainers.getCount() < bottlesPerCraft
@@ -485,15 +279,11 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         inventory.setStackInSlot(3, outputContainers.copyWithCount(bottlesPerCraft));
         nativeInputPhase = NativeInputPhase.BOTTLING_OUTPUT;
         be.setChanged();
-        RsiCore.LOGGER.debug(
-                "[RSI-FRKettle] Native brew finished for {}; moved {} to output-container slot",
-                recipe.getId(), outputContainers);
     }
 
     @Override
     protected boolean isMachineCraftFinished(ServerLevel level, BlockEntity be) {
         if (!isFRKettleBE(be)) return false;
-
         ItemStackHandler inventory = getInventory(be);
         if (inventory == null || inventory.getSlots() < 5) return false;
         ItemStack output = inventory.getStackInSlot(4);
@@ -508,21 +298,12 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
     List<ItemStack> takeResults() {
         if (awaitingNativeTransition() || nativeFailure != null || craftDone) return List.of();
         BlockEntity be = myLevel.getBlockEntity(myPos);
-        if (be == null) return List.of();
-
-        ItemStackHandler inventory = getInventory(be);
-        if (inventory == null || inventory.getSlots() < 5
-                || !isMachineCraftFinished(myLevel, be)) return List.of();
-
-        // KettleItemHandler rejects generic extraction from its result slot. The
-        // slot was verified empty before this operation started, so every item
-        // now present in it belongs to this craft and can be transferred directly.
+        ItemStackHandler inventory = be == null ? null : getInventory(be);
+        if (inventory == null || inventory.getSlots() < 5 || !isMachineCraftFinished(myLevel, be)) return List.of();
         ItemStack result = takeOwnedSlot(inventory, 4);
         if (!result.isEmpty()) {
             be.setChanged();
             craftDone = true;
-            RsiCore.LOGGER.debug("[RSI-FRKettle] Collected {} x{} tag={}",
-                    result.getItem(), result.getCount(), result.getTag());
         }
         ItemStack returned = returnedInputContainers;
         returnedInputContainers = ItemStack.EMPTY;
@@ -533,74 +314,38 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         ItemStackHandler inventory = getInventory(be);
         if (inventory != null) {
-            boolean nativePath = nativeInputPhase != NativeInputPhase.NONE;
-            if (nativePath) clearNativeTank(be);
+            if (nativeInputPhase != NativeInputPhase.NONE) clearNativeTank(be);
             clearAndRefund(inventory, be, true);
         }
-        forceChunkLoad(false);
+        forceMachineChunk(myLevel, myPos, false);
         craftDone = false;
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
-        forceChunkLoad(false);
+        forceMachineChunk(myLevel, myPos, false);
         BlockEntity be = myLevel.getBlockEntity(myPos);
-        ItemStackHandler inventory = (be != null && isFRKettleBE(be)) ? getInventory(be) : null;
+        ItemStackHandler inventory = be != null && isFRKettleBE(be) ? getInventory(be) : null;
         if (inventory != null) clearAndRefund(inventory, be, false);
-        craftDone = false;
-        filledInputSlots.clear();
-        placedContainerSlot = false;
-        machineMutated = false;
-        nativeInputPhase = NativeInputPhase.NONE;
-        deferredOutputContainers = ItemStack.EMPTY;
-        returnedInputContainers = ItemStack.EMPTY;
-        pendingNativeSolidMats.clear();
-        nativeInputRefund = ItemStack.EMPTY;
-        nativeOutputContainerRefund = ItemStack.EMPTY;
+        resetTransientState();
         setStorageEndpoint(null);
     }
 
-    @Override
-    public BlockPos getMachinePos() { return myPos; }
-
-    // ── plan helpers ──
-
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                                @Nullable ResourceLocation dim,
-                                                @Nullable BlockPos pos) {
-        List<Component> warnings = new ArrayList<>();
-        warnings.add(Component.translatable("rsi.farmersrespite.kettle.heat_warning"));
-        warnings.add(Component.translatable("rsi.farmersrespite.kettle.container_warning"));
-        return warnings;
-    }
-
-    // ── reflection ──
-
-    private static void probeReflection() {
-        if (reflectionProbed) return;
-        reflectionProbed = true;
-        try {
-            getInventoryMethod = FRReflection.kettleBEClass.getMethod("getInventory");
-            isHeatedMethod = FRReflection.kettleBEClass.getMethod("isHeated");
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-FRKettle] Reflection probe failed", e);
-        }
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
+        return List.of(
+                Component.translatable("rsi.farmersrespite.kettle.heat_warning"),
+                Component.translatable("rsi.farmersrespite.kettle.container_warning"));
     }
 
     private static boolean isFRKettleBE(BlockEntity be) {
-        return FRReflection.kettleBEClass != null
-                && FRReflection.kettleBEClass.isInstance(be);
+        return FRReflection.kettleBEClass != null && FRReflection.kettleBEClass.isInstance(be);
     }
 
-    private static IFluidHandler getFluidHandler(BlockEntity be) {
-        return be.getCapability(
-                ForgeCapabilities.FLUID_HANDLER)
-                .resolve().orElse(null);
-    }
-
-    private static boolean sameItem(ItemStack first, ItemStack second) {
-        return first != null && second != null && !first.isEmpty() && !second.isEmpty()
-                && ItemStack.isSameItemSameTags(first, second);
+    @Nullable
+    private static ItemStackHandler getInventory(BlockEntity be) {
+        IItemHandler h = findItemHandler(be, "getInventory");
+        return h instanceof ItemStackHandler ish ? ish : null;
     }
 
     static boolean matchesPouringItem(ItemStack expected, ItemStack actual) {
@@ -615,17 +360,13 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         return result;
     }
 
-    static List<ItemStack> takeMatchingMaterials(
-            List<ItemStack> pool, Ingredient ingredient, int count) {
-        if (pool == null || ingredient == null || ingredient.isEmpty() || count <= 0) {
-            return List.of();
-        }
+    static List<ItemStack> takeMatchingMaterials(List<ItemStack> pool, Ingredient ingredient, int count) {
+        if (pool == null || ingredient == null || ingredient.isEmpty() || count <= 0) return List.of();
         int remaining = count;
         List<ItemStack> taken = new ArrayList<>();
         for (ItemStack stack : pool) {
             if (remaining <= 0) break;
-            if (stack == null || stack.isEmpty()
-                    || !IngredientMatcher.test(ingredient, stack)) continue;
+            if (stack == null || stack.isEmpty() || !IngredientMatcher.test(ingredient, stack)) continue;
             int amount = Math.min(remaining, stack.getCount());
             taken.add(stack.copyWithCount(amount));
             stack.shrink(amount);
@@ -636,16 +377,16 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
 
     private static int countItems(List<ItemStack> stacks) {
         int count = 0;
-        for (ItemStack stack : stacks) count += stack.getCount();
+        for (ItemStack s : stacks) count += s.getCount();
         return count;
     }
 
     private static ItemStack mergeStacks(List<ItemStack> stacks) {
         ItemStack merged = ItemStack.EMPTY;
-        for (ItemStack stack : stacks) {
-            if (stack.isEmpty()) continue;
-            if (merged.isEmpty()) merged = stack.copy();
-            else if (sameItem(merged, stack)) merged.grow(stack.getCount());
+        for (ItemStack s : stacks) {
+            if (s.isEmpty()) continue;
+            if (merged.isEmpty()) merged = s.copy();
+            else if (sameNonEmpty(merged, s)) merged.grow(s.getCount());
         }
         return merged;
     }
@@ -653,41 +394,10 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
     private static ItemStack appendSameStack(ItemStack first, ItemStack second) {
         if (first == null || first.isEmpty()) return second == null ? ItemStack.EMPTY : second.copy();
         if (second == null || second.isEmpty()) return first.copy();
-        if (!sameItem(first, second)) return ItemStack.EMPTY;
+        if (!sameNonEmpty(first, second)) return ItemStack.EMPTY;
         ItemStack result = first.copy();
         result.grow(second.getCount());
         return result;
-    }
-
-    private static ItemStackHandler getInventory(BlockEntity be) {
-        probeReflection();
-        if (getInventoryMethod != null) {
-            try {
-                Object result = getInventoryMethod.invoke(be);
-                if (result instanceof ItemStackHandler h) return h;
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-FRKettle] reflection invoke failed", e); }
-        }
-        return null;
-    }
-
-    private boolean isHeated(BlockEntity be) {
-        if (isHeatedMethod == null) return true;
-        try {
-            return (boolean) isHeatedMethod.invoke(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-FRKettle] isHeated invoke failed", e);
-        }
-        return true;
-    }
-
-    // ── cleanup ──
-
-    /** Refund an entire material list (used on start failure). */
-    private void refundAll(List<ItemStack> materials) {
-        if (usingSharedLedger) return; // shared ledger refunds on abort
-        for (ItemStack mat : materials) {
-            if (!mat.isEmpty()) refund(mat);
-        }
     }
 
     private void clearAndRefund(ItemStackHandler inventory, BlockEntity be, boolean failed) {
@@ -698,49 +408,31 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             ItemStack s = inventory.getStackInSlot(i);
             if (!s.isEmpty()) {
                 inventory.setStackInSlot(i, ItemStack.EMPTY);
-                if (!usingSharedLedger) refund(s);
+                if (!usingSharedLedger) refundToStorageOrPlayer(s);
             }
         }
         if (placedContainerSlot && inventory.getSlots() > 3) {
-            ItemStack containers = inventory.getStackInSlot(3);
-            if (!containers.isEmpty()) {
-                inventory.setStackInSlot(3, ItemStack.EMPTY);
-                if (!nativePath && !usingSharedLedger) refund(containers);
-            }
+            ItemStack c = takeOwnedSlot(inventory, 3);
+            if (!c.isEmpty() && !nativePath && !usingSharedLedger) refundToStorageOrPlayer(c);
         }
         if (inventory.getSlots() > 4) {
-            ItemStack output = inventory.getStackInSlot(4);
-            if (!output.isEmpty()) {
-                inventory.setStackInSlot(4, ItemStack.EMPTY);
-                if (!nativePath && !usingSharedLedger) refund(output);
-            }
+            ItemStack out = takeOwnedSlot(inventory, 4);
+            if (!out.isEmpty() && !nativePath && !usingSharedLedger) refundToStorageOrPlayer(out);
         }
         if (nativePath && failed && !usingSharedLedger) {
-            if (!nativeInputRefund.isEmpty()) refund(nativeInputRefund);
-            if (!nativeOutputContainerRefund.isEmpty()) refund(nativeOutputContainerRefund);
-            for (ItemStack pending : pendingNativeSolidMats) {
-                if (!pending.isEmpty()) refund(pending);
-            }
+            if (!nativeInputRefund.isEmpty()) refundToStorageOrPlayer(nativeInputRefund);
+            if (!nativeOutputContainerRefund.isEmpty()) refundToStorageOrPlayer(nativeOutputContainerRefund);
+            for (ItemStack pending : pendingNativeSolidMats) if (!pending.isEmpty()) refundToStorageOrPlayer(pending);
         }
         be.setChanged();
-        filledInputSlots.clear();
-        placedContainerSlot = false;
-        machineMutated = false;
-        nativeInputPhase = NativeInputPhase.NONE;
-        deferredOutputContainers = ItemStack.EMPTY;
-        returnedInputContainers = ItemStack.EMPTY;
-        pendingNativeSolidMats.clear();
-        nativeInputRefund = ItemStack.EMPTY;
-        nativeOutputContainerRefund = ItemStack.EMPTY;
+        resetTransientState();
     }
 
     private void clearNativeTank(BlockEntity be) {
-        IFluidHandler fluid = getFluidHandler(be);
+        IFluidHandler fluid = findFluidHandler(be);
         if (fluid == null) return;
         FluidStack current = fluid.getFluidInTank(0);
-        if (!current.isEmpty()) {
-            fluid.drain(current.copy(), IFluidHandler.FluidAction.EXECUTE);
-        }
+        if (!current.isEmpty()) fluid.drain(current.copy(), IFluidHandler.FluidAction.EXECUTE);
     }
 
     private void placeSolidIngredients(ItemStackHandler inventory, List<ItemStack> solids) {
@@ -760,22 +452,5 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         pendingNativeSolidMats.clear();
         be.setChanged();
         return true;
-    }
-
-    private void refund(ItemStack stack) {
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null)
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-    }
-
-    private void forceChunkLoad(boolean load) {
-        forceMachineChunk(myLevel, myPos, load);
-    }
-
-    private enum NativeInputPhase {
-        NONE,
-        EMPTYING_INPUT,
-        BREWING,
-        BOTTLING_OUTPUT
     }
 }
