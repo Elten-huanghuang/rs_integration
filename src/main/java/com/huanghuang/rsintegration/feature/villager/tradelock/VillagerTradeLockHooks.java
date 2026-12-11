@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.feature.villager.tradelock;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import net.minecraft.network.chat.Component;
+import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Common server hook shared by optional trade-reroll mod mixins. */
+/** 供可选交易刷新模组 Mixin 共用的服务端钩子。 */
 public final class VillagerTradeLockHooks {
     private VillagerTradeLockHooks() {}
 
@@ -13,7 +13,8 @@ public final class VillagerTradeLockHooks {
         if (!VillagerTradeLockService.shouldBlock(player)) return false;
         long now = System.currentTimeMillis();
         if (VillagerTradeLockService.shouldNotify(player, now)) {
-            player.displayClientMessage(Component.translatable("rsi.villager.trade_lock.blocked"), true);
+            player.displayClientMessage(RsiChatNotifier.formatBody(RsiChatNotifier.Level.WARN,
+                    "rsi.villager.trade_lock.blocked"), true);
         }
         return true;
     }

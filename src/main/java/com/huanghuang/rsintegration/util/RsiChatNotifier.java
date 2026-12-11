@@ -51,12 +51,20 @@ public final class RsiChatNotifier {
     public static MutableComponent format(Channel channel, Level level, Component body) {
         MutableComponent prefix = Component.translatable(channel.prefixKey())
                 .withStyle(ChatFormatting.AQUA);
-        MutableComponent content = body.copy().withStyle(level.color());
-        return Component.empty().append(prefix).append(" ").append(content);
+        return Component.empty().append(prefix).append(" ").append(formatBody(level, body));
     }
 
     public static MutableComponent format(Channel channel, Level level, String translationKey, Object... args) {
         return format(channel, level, Component.translatable(translationKey, args));
+    }
+
+    /** 为快捷栏等无需聊天前缀的位置格式化提示。 */
+    public static MutableComponent formatBody(Level level, String translationKey, Object... args) {
+        return formatBody(level, Component.translatable(translationKey, args));
+    }
+
+    private static MutableComponent formatBody(Level level, Component body) {
+        return body.copy().withStyle(level.color());
     }
 
     public static void send(@Nullable ServerPlayer player, Channel channel, Level level, @Nullable Component body) {

@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.feature.villager.tradelock;
 
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -16,12 +17,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Server-authoritative, per-player JEI item bookmarks used to guard trade rerolls. */
+/** 服务端保存的玩家 JEI 物品收藏，用于阻止交易刷新替换收藏结果。 */
 public final class VillagerTradeLockService {
     public static final int MAX_BOOKMARKS = 4096;
 
     private static final Map<UUID, BookmarkIndex> BOOKMARKS = new ConcurrentHashMap<>();
-    private static final Map<UUID, Long> LAST_NOTICE = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter LAST_NOTICE = new PlayerRateLimiter();
 
     private VillagerTradeLockService() {}
 
@@ -53,9 +54,8 @@ public final class VillagerTradeLockService {
     }
 
     public static boolean shouldNotify(ServerPlayer player, long nowMillis) {
-        UUID playerId = player.getUUID();
-        Long previous = LAST_NOTICE.put(playerId, nowMillis);
-        return previous == null || nowMillis - previous >= 1000L;
+        return player != null && !LAST_NOTICE.isRateLimitedByAttempts(
+                player.getUUID(), nowMillis, 1000L);
     }
 
     public static void remove(UUID playerId) {
@@ -68,7 +68,7 @@ public final class VillagerTradeLockService {
         LAST_NOTICE.clear();
     }
 
-    /** Immutable-by-convention index. Lookup performs no copying or serialization. */
+    /** 创建后不再修改的索引，查询时无需复制或序列化。 */
     static final class BookmarkIndex {
         private final Map<Item, Set<CompoundTag>> tagsByItem;
 

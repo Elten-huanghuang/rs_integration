@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.mods.apotheosis.service;
 import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.util.ModIds;
 import dev.shadowsoffire.apotheosis.spawn.spawner.ApothSpawnerTile;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -61,8 +62,8 @@ public final class ApothSpawnerInteractionHandler {
 
     private static boolean isBeyondDimensionsTerminal(ItemStack stack) {
         var id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        return id != null && "beyonddimensions".equals(id.getNamespace())
-                && "net_terminal_item".equals(id.getPath());
+        return id != null && ModIds.BEYOND_DIMENSIONS.equals(id.getNamespace())
+                && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(id.getPath());
     }
 
     @SubscribeEvent

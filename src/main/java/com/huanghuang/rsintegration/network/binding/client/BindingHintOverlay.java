@@ -7,6 +7,7 @@ import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.Font;
@@ -66,8 +67,8 @@ public final class BindingHintOverlay {
                 .equals(blockEntity.getClass().getName())) {
             var itemId = ForgeRegistries.ITEMS.getKey(held.getItem());
             boolean bdTerminal = itemId != null
-                    && "beyonddimensions".equals(itemId.getNamespace())
-                    && "net_terminal_item".equals(itemId.getPath());
+                    && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
+                    && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
             Component text = Component.translatable(bdTerminal
                     ? "gui.rs_integration.spawner_hint.open_alt"
                     : "gui.rs_integration.spawner_hint.open");
@@ -100,8 +101,8 @@ public final class BindingHintOverlay {
         }
         var itemId = ForgeRegistries.ITEMS.getKey(held.getItem());
         boolean bdTerminal = itemId != null
-                && "beyonddimensions".equals(itemId.getNamespace())
-                && "net_terminal_item".equals(itemId.getPath());
+                && ModIds.BEYOND_DIMENSIONS.equals(itemId.getNamespace())
+                && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(itemId.getPath());
         String key = bdTerminal
                 ? (bound ? "gui.rs_integration.binding_hint.unbind_alt"
                         : "gui.rs_integration.binding_hint.bind_alt")
