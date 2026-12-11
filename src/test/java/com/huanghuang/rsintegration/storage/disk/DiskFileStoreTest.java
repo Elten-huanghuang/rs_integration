@@ -375,6 +375,34 @@ class DiskFileStoreTest extends BootstrapTest {
         assertThrows(IOException.class, () -> files.load(core.worldId, core.diskId));
     }
 
+    @Test void failedCommitAfterRebuildingDamagedPageKeepsRecoveryBaseAndCanRetry() throws Exception {
+        DiskFileStore files = new DiskFileStore(root);
+        UnifiedDiskCore core = UnifiedDiskCoreTest.core(512);
+        FrozenKey key = UnifiedDiskCoreTest.variant(1);
+        core.insert(key, 7, true);
+        Snapshot first = Snapshot.freeze(core);
+        var previous = files.save(first, null);
+        acknowledge(core, first);
+        core.insert(key, 11, true);
+        core.insertMagic(MagicResourceKind.MANA, 250, true);
+        var current = files.save(Snapshot.freeze(core), previous.manifest());
+        Path amountPage = root.resolve(core.diskId.toString()).resolve(current.manifest().items().get(0).amounts());
+        Files.write(amountPage, new byte[]{1});
+
+        var recovered = files.loadCheckpoint(core.worldId, core.diskId, 0, 0);
+        recovered.core().insert(key, 11, true);
+        var next = Snapshot.freeze(recovered.core());
+        DiskFileStore broken = new DiskFileStore(root, () -> { throw new IOException("故障注入"); });
+        assertThrows(IOException.class, () -> broken.save(next, recovered.manifest(), recovered.recovered()));
+        assertEquals(previous.manifest(), files.manifest(core.diskId));
+        assertEquals(7, files.load(core.worldId, core.diskId).items.amount(key));
+
+        files.save(next, recovered.manifest(), recovered.recovered());
+        UnifiedDiskCore loaded = files.load(core.worldId, core.diskId);
+        assertEquals(18, loaded.items.amount(key));
+        assertEquals(0, loaded.magicAmount(MagicResourceKind.MANA));
+    }
+
     @Test void deletedSlotReusedAfterReloadPreservesTypeBucketOrder() throws Exception {
         DiskFileStore files = new DiskFileStore(root);
         UnifiedDiskCore core = UnifiedDiskCoreTest.core(512);

@@ -168,6 +168,67 @@ class UnifiedDiskBackupTest extends BootstrapTest {
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
+    void damagedCurrentCheckpointRecoversPreviousInventoryAndCanSaveAgain(boolean damagePage) throws Exception {
+        UUID id = manager.create(null).id();
+        UnifiedDiskCore core = manager.entry(id).core;
+        core.insertItem(new ItemStack(Items.DIAMOND), 7, true);
+        core.insertFluid(new FluidStack(Fluids.WATER, 1), 34000, true);
+        core.insertMagic(MagicResourceKind.MANA, 23000, true);
+        manager.flush();
+        var previous = files.manifest(id);
+        core.insertItem(new ItemStack(Items.DIAMOND), 11, true);
+        core.insertFluid(new FluidStack(Fluids.WATER, 1), 1000, true);
+        core.insertMagic(MagicResourceKind.MANA, 100, true);
+        manager.flush();
+        var current = files.manifest(id);
+        UnifiedDiskManager.stop(server);
+
+        Path directory = world.resolve("data/rs_integration/unified_disks").resolve(id.toString());
+        Path backup = directory.resolve("manifest.previous.bin");
+        byte[] previousBytes = Files.readAllBytes(backup);
+        Files.write(directory.resolve(damagePage ? current.items().get(0).amounts() : "manifest.bin"),
+                new byte[]{1});
+
+        manager = UnifiedDiskManager.get(level);
+        var entry = manager.entry(id);
+        assertNull(entry.error);
+        assertEquals(previous, entry.manifest);
+        assertEquals(7, entry.core.items.total());
+        assertEquals(34000, entry.core.fluids.total());
+        assertEquals(23000, entry.core.magicAmount(MagicResourceKind.MANA));
+
+        // 页损坏场景再写入相同数量，必须能够重建与坏页同名的内容寻址页。
+        entry.core.insertItem(new ItemStack(Items.DIAMOND), damagePage ? 11 : 2, true);
+        manager.flush();
+        assertFalse(entry.core.dirty());
+        assertArrayEquals(previousBytes, Files.readAllBytes(backup));
+        assertEquals(damagePage ? 18 : 9, files.load(manager.worldId(), id).items.total());
+        assertEquals(34000, files.load(manager.worldId(), id).fluids.total());
+        assertEquals(23000, files.load(manager.worldId(), id).magicAmount(MagicResourceKind.MANA));
+    }
+
+    @Test void unreadablePreviousCheckpointAlsoRejectsTheDisk() throws Exception {
+        UUID id = manager.create(null).id();
+        manager.entry(id).core.insertItem(new ItemStack(Items.DIAMOND), 7, true);
+        manager.flush();
+        var previous = files.manifest(id);
+        manager.entry(id).core.insertItem(new ItemStack(Items.DIAMOND), 11, true);
+        UnifiedDiskManager.stop(server);
+        Path directory = world.resolve("data/rs_integration/unified_disks").resolve(id.toString());
+        Path previousAmount = directory.resolve(previous.items().get(0).amounts());
+        Path current = directory.resolve("manifest.bin");
+        byte[] damaged = {1};
+        Files.write(current, damaged);
+        Files.delete(previousAmount);
+
+        manager = UnifiedDiskManager.get(level);
+        assertNull(manager.entry(id).core);
+        assertNotNull(manager.entry(id).error);
+        manager.flush();
+        assertArrayEquals(damaged, Files.readAllBytes(current));
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
     void freezingBeforeFileEnumerationPreventsMissingThirdAmountPage(boolean freeze) throws Exception {
         UUID id = manager.create(null).id();
         UnifiedDiskCore core = manager.entry(id).core;
@@ -200,8 +261,12 @@ class UnifiedDiskBackupTest extends BootstrapTest {
         if (freeze) {
             assertEquals(1025, backup.load(manager.worldId(), id).items.total());
         } else {
-            NoSuchFileException missing = assertThrows(NoSuchFileException.class, () -> backup.load(manager.worldId(), id));
+            NoSuchFileException missing = assertThrows(NoSuchFileException.class, backup::prepareBackup);
             assertEquals(files.manifest(id).items().get(2).amounts(), Path.of(missing.getFile()).getFileName().toString());
+            var checkpoint = backup.loadCheckpoint(manager.worldId(), id, 0, 0);
+            assertTrue(checkpoint.recovered());
+            assertTrue(checkpoint.manifest().commit() < backup.manifest(id).commit());
+            assertEquals(1025, checkpoint.core().items.total());
         }
         manager.flush();
         assertEquals(1036, files.load(manager.worldId(), id).items.total());

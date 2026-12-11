@@ -115,7 +115,8 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
 
     @Override
     public int preferredParallelBatchSize(int totalOperations, int workerCount) {
-        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount, MAX_MATERIAL_COUNT);
+        int limit = apprenticeInputBufferEnabled() ? apprenticeInputBufferLimit() : MAX_MATERIAL_COUNT;
+        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount, limit);
     }
 
     @Override
@@ -134,15 +135,16 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         ItemStack catalyst = ingredientPrototype(specs.get(0));
         ItemStack material = ingredientPrototype(specs.get(1));
         if (catalyst.isEmpty() || material.isEmpty()) return InputBufferContract.none();
+        int limit = apprenticeInputBufferLimit();
         return new InputBufferContract(
-                apprenticeInputBufferLimit(),
+                limit,
                 List.of(
                         new InputBufferContract.InputSlot(
                                 CATALYST_ENTRY_ID, 0, catalyst, 1, 1,
                                 InputConsumption.catalyst()),
                         new InputBufferContract.InputSlot(
                                 MATERIAL_ENTRY_ID, 1, material, 1,
-                                apprenticeInputBufferLimit(), specs.get(1).consumption())),
+                                limit, specs.get(1).consumption())),
                 List.of(new OutputContract.Port(
                         "apprenticecodex:primary", null, expected, expected.getCount(),
                         OutputContract.Kind.PRIMARY, OutputContract.Source.VIRTUAL)));

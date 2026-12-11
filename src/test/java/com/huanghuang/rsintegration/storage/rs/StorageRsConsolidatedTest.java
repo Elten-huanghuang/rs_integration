@@ -198,6 +198,49 @@ class StorageRsConsolidatedTest {
         }
 
         @Test
+        void legacyFluidTokenItemsDoNotAddToExtractableFluidAmounts() throws Exception {
+            Item tokenItem = InkFluidTestFixtures.tokenItem();
+            Field value = RegistryObject.class.getDeclaredField("value");
+            value.setAccessible(true);
+            Object original = value.get(ModItems.ALCHEMIST_INK_FLUID);
+            value.set(ModItems.ALCHEMIST_INK_FLUID, tokenItem);
+            try (MockedStatic<UnifiedDiskAmountResolver> amounts =
+                         mockStatic(UnifiedDiskAmountResolver.class, CALLS_REAL_METHODS)) {
+                INetwork network = network();
+                ItemStack token = FluidTokenItem.token(new FluidStack(Fluids.WATER, 17));
+                var itemList = new ItemStackList();
+                itemList.add(token, 17);
+                when(network.getItemStorageCache().getList()).thenReturn(itemList);
+                var water = new StackListEntry<>(new FluidStack(Fluids.WATER, 2500));
+                var fluids = network.getFluidStorageCache().getList();
+                when(fluids.getStacks()).thenReturn(List.of(water));
+                when(fluids.getEntry(any(FluidStack.class), anyInt())).thenReturn(water);
+                amounts.when(() -> UnifiedDiskAmountResolver.snapshot(network, FrozenKey.Kind.ITEM))
+                        .thenReturn(Map.of(FrozenKey.item(token), 17L));
+                var driver = new NativeRefinedStorageDriver(network);
+
+                var full = RefinedStorageSnapshotMapper.map(driver.snapshotItems()).snapshot().orElseThrow();
+                assertEquals(1, full.items().size());
+                assertEquals(2500, full.items().get(0).amount());
+                assertEquals(2500, driver.exactStoredAmount(token, token.getCount()));
+
+                when(network.getItemStorageCache().getList()).thenReturn(new ItemStackList());
+                var narrow = RefinedStorageSnapshotMapper.map(driver.snapshotItems(Set.of(tokenItem)))
+                        .snapshot().orElseThrow();
+                assertEquals(2500, narrow.items().get(0).amount());
+
+                when(fluids.getStacks()).thenReturn(List.of());
+                when(fluids.getEntry(any(FluidStack.class), anyInt())).thenReturn(null);
+                when(network.getItemStorageCache().getList()).thenReturn(itemList);
+                var missingFluid = RefinedStorageSnapshotMapper.map(driver.snapshotItems()).snapshot().orElseThrow();
+                assertTrue(missingFluid.items().isEmpty());
+                assertEquals(0, driver.exactStoredAmount(token, token.getCount()));
+            } finally {
+                value.set(ModItems.ALCHEMIST_INK_FLUID, original);
+            }
+        }
+
+        @Test
         @SuppressWarnings("unchecked")
         void fluidChangesPublishAbsoluteCountsAndSubscriptionClosesBothListeners() {
             INetwork network = network();

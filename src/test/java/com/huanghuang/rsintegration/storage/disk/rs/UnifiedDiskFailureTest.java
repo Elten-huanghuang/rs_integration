@@ -167,6 +167,8 @@ class UnifiedDiskFailureTest extends BootstrapTest {
         Path directory = world.resolve("data/rs_integration/unified_disks").resolve(id.toString());
         Path missing = directory.resolve(name);
         Files.delete(missing);
+        // 此处验证没有任何完整检查点时，仍报告当前缺失文件。
+        Files.delete(directory.resolve("manifest.previous.bin"));
         List<Path> remaining;
         try (var paths = Files.list(directory)) { remaining = paths.sorted().toList(); }
         List<byte[]> original = new ArrayList<>();
