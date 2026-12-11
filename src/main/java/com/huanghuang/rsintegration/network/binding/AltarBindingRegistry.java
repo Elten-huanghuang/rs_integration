@@ -111,8 +111,7 @@ public final class AltarBindingRegistry {
     private static volatile RsBindingCheck rsBindingCheck = (player, binding) -> false;
     private static volatile BiPredicate<String, ResourceLocation> externalProcessSupportCheck = (regKey, processId) -> false;
 
-    // Per-player cached binding summary for hasAnyBindingForType / hasBindingForRecipe.
-    // Reuses the cached scan across ticks while neither inventory nor binding revision changed.
+    // 背包、绑定和显式失效通知立即触发重扫，其余机器与存储状态最多缓存 20 tick。
     private static final long SCAN_CACHE_TTL_TICKS = 20L;
     private static final AtomicLong BINDING_REVISION = new AtomicLong();
     private static final Map<UUID, TickCache> SCAN_CACHE = new ConcurrentHashMap<>();
@@ -475,12 +474,10 @@ public final class AltarBindingRegistry {
         int invChanges = player.getInventory().getTimesChanged();
         UUID pid = player.getUUID();
         TickCache cache = SCAN_CACHE.get(pid);
-        if (cache != null
-                && (cache.tick() == tick
-                    || (cache.bindingRevision() == rev
-                        && cache.inventoryChanges() == invChanges
-                        && tick >= cache.tick()
-                        && (tick - cache.tick()) < SCAN_CACHE_TTL_TICKS))) {
+        if (cache != null && cache.bindingRevision() == rev
+                && cache.inventoryChanges() == invChanges
+                && tick >= cache.tick()
+                && tick - cache.tick() < SCAN_CACHE_TTL_TICKS) {
             return cache;
         }
 
