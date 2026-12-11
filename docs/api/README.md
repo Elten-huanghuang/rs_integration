@@ -31,6 +31,7 @@ RSI 不要求第三方改写现有配方 JSON。第三方保留自己的 `Recipe
 - [版本规则](#14-版本规则)
 - [补充入口与边界](#17-补充入口与边界)
 - [原生交互扩展](#18-原生交互扩展)
+- [容器批量转移预处理](#188-容器批量转移预处理)
 
 RSI 内置 Goety 坩埚的构建版本与功能范围见
 [Goety 兼容说明](../GOETY_COMPATIBILITY.md)，不属于第三方 API 接入合同。
@@ -1616,3 +1617,62 @@ RSI 优先提取网络实物。确认同一变体缺货后，先从网络暂收�
 
 来源都不可用时退还暂存费用。交付后未通过食用校验时退还食物实物及费用，来源保留已收款项。
 成功进食后由 RSI 处理食用事件及碗、瓶等返回物。
+
+### 18.8 容器批量转移预处理
+
+注册类为 `com.huanghuang.rsintegration.api.RSIContainerTransferProcessors`。
+扩展编译时使用该构建，客户端和服务端须安装协议匹配的 RSI。
+以下类型均嵌套在注册类中。
+
+```java
+public static boolean register(ResourceLocation id, Processor processor);
+
+public enum Target { REFINED_STORAGE, BEYOND_DIMENSIONS, SOPHISTICATED_BACKPACK }
+public enum Modifier { SHIFT, CONTROL, ALT, SUPER, SPACE }
+public record Context(ServerPlayer player, Target target, Set<Modifier> modifiers) {
+    public Context(ServerPlayer player, Target target) { this(player, target, Set.of()); }
+    public Context { modifiers = Set.copyOf(modifiers); }
+}
+
+@FunctionalInterface
+public interface Processor {
+    Optional<Consumption> prepare(Context context, ItemStack offered);
+}
+
+public interface Consumption {
+    int count();
+    CommitResult commit(ItemStack detached);
+}
+
+public enum CommitResult { CONSUMED, DECLINED, INDETERMINATE }
+```
+
+在通用初始化阶段注册，重复 ID 返回 `false`，原处理器继续生效。玩家按 F 时，RSI 检查
+G 选定的目标、存入权限、源槽取出权限和原有过滤规则。目标已满仍可触发消费。两个回调
+都在服务端主线程同步执行，菜单、源槽和目标库存均由 RSI 管理。
+
+这里的 F 指玩家当前绑定的批量转移键。`context.modifiers()` 返回触发按键事件时的不可变集合，
+同一批次的所有槽共享该快照。单按 F 或使用旧的双参数构造方法时集合为空。同时按住多个修饰键
+会保留全部标志。空格作为同时按住的键采集。如果批量转移键本身绑定为空格，单按空格触发转移时
+集合中不包含 `SPACE`。三个目标都使用相同语义。
+处理器可以用 `context.modifiers().contains(Modifier.SPACE)` 匹配含空格的任意组合，
+用 `context.modifiers().equals(Set.of(Modifier.SPACE, Modifier.SHIFT))` 精确匹配空格和 Shift。
+组合的含义和优先级由各处理器决定。
+
+1. 对每个合格的槽，按 `ResourceLocation` 自然顺序调用 `prepare`。每个处理器都收到保留
+   NBT 和 Forge 能力数据的独立副本。`prepare` 只读，返回 `Optional.empty()` 会将当前槽交给下一处理器。
+   准备异常或数量超出 `1..offered.getCount()` 时记录问题并继续询问。首个有效计划只用于当前槽。
+2. RSI 复核菜单、源槽、精确物品身份和数量，扣除计划份额，再核对取出的实物和槽内余量。
+   扣除不符时只返还确实取出的份额并跳过该槽。扣除成功后调用一次 `commit`，参数是已扣实物的副本。
+3. 返回 `CONSUMED` 表示该份额已全部结算，槽内剩余物品直接送往目标。返回 `DECLINED`
+   表示未产生任何副作用，RSI 恢复已扣份额，将整堆交给目标。只有准备阶段可以选择部分数量。
+4. 副作用可能已经发生且无法确认时返回 `INDETERMINATE`。提交抛出异常或返回空值也按此处理。
+   RSI 记录处理器 ID、菜单槽号和已扣数量，立即停止批次。已扣份额不再返还、插入或自动重试，
+   当前槽的剩余物品及后续槽留在原处。接入方应在记账前完成可拒绝的检查，并隔离记账后的同步或提示异常。
+
+RS 模式按普通转移规则选定目标网络。有有效计划时，RSI 在扣槽前确认玩家当前可访问同一网络且具有存入权限。
+校验失败时跳过该槽的消费，整堆交给原先选定的网络，由普通插入流程检查权限和容量，后续槽继续处理。
+
+零注册或没有有效计划时走原有目标插入流程。目标拒收的余量留在源槽，FTB Quests 等进度只计
+实际存入量。例如原槽 32 个，处理器消费 20 个，目标收下 8 个，最终留槽 4 个。玩家收到的
+批量结果分别列出消费量和存入量，全量消费时也有成功反馈。

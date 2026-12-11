@@ -1054,6 +1054,8 @@
   "rsi.transfer.disabled": "§cContainer transfer is disabled in config",
   "rsi.transfer.success": "Transferred %s item(s) across %s stack(s) to storage network",
   "rsi.transfer.nothing": "Nothing to transfer from this container",
+  "rsi.transfer.processed": "Transfer processors consumed %s item(s), and %s item(s) went into storage",
+  "rsi.transfer.indeterminate": "Could not confirm consumption. Transfer stopped. See the server log for details.",
   "rsi.transfer.mode.backpack": "Transfer Mode: Backpack",
   "rsi.transfer.mode.rs": "Transfer Mode: RS Network",
   "rsi.transfer.mode.bd": "Transfer Mode: Beyond Dimensions",

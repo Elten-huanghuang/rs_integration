@@ -29,6 +29,7 @@ import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.settings.KeyConflictContext;
+import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -418,9 +419,14 @@ public final class ContainerTransferClient {
         // cannot detect them.
         if (isRecipeViewerFocused()) return;
 
-        if (!KEY_STORE_ALL.isActiveAndMatches(
-                InputConstants.getKey(event.getKeyCode(), event.getScanCode())))
-            return;
+        InputConstants.Key key = InputConstants.getKey(event.getKeyCode(), event.getScanCode());
+        var conflictContext = KEY_STORE_ALL.getKeyConflictContext();
+        KeyModifier requiredModifier = KEY_STORE_ALL.getKeyModifier();
+        // In a GUI, Forge's NONE.isActive() rejects held modifiers. An unmodified
+        // transfer binding accepts them as request data; explicit bindings still require theirs.
+        if (key == InputConstants.UNKNOWN || !key.equals(KEY_STORE_ALL.getKey())
+                || !conflictContext.isActive()
+                || (requiredModifier != KeyModifier.NONE && !requiredModifier.isActive(conflictContext))) return;
 
         // Vanilla uses the same key to swap the hovered stack with the
         // offhand.  A deliberate slot interaction takes precedence over the
@@ -444,7 +450,14 @@ public final class ContainerTransferClient {
             return;
         }
 
-        ContainerTransferNetworkHandler.CHANNEL.sendToServer(new StoreAllPacket(currentMode));
+        // These four GLFW flags have the same bit values as the packet format.
+        int modifiers = event.getModifiers() & (GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_CONTROL
+                | GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_SUPER);
+        if (event.getKeyCode() != GLFW.GLFW_KEY_SPACE
+                && InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_SPACE)) {
+            modifiers |= StoreAllPacket.SPACE_MASK;
+        }
+        ContainerTransferNetworkHandler.CHANNEL.sendToServer(new StoreAllPacket(currentMode, modifiers));
         event.setCanceled(true);
     }
 
