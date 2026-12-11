@@ -1,32 +1,14 @@
 package com.huanghuang.rsintegration.crafting.planning;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executor;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -46,511 +28,223 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.huanghuang.rsintegration.testutil.RsiTestKit.id;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 合并同包小型回归测试，减少碎片测试类数量。 */
 class CraftingPlanningConsolidatedTest1 {
-    @Nested
-    class AsyncMaxCraftablePlanningServiceTest extends BootstrapTest {
+    @Nested class AsyncMaxCraftablePlanningServiceTest extends BootstrapTest {
+        private static RecipeNode rec(String name, MaterialRef out, int cnt, IngredientRef... ins) { return new RecipeNode(id(name), out, cnt, List.of(ins)); }
+        private static PlanningSnapshot snap(ResourceLocation rid, Map<StackKey, Long> st, ImmutableRecipeGraph g) { return new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, rid, st, Map.of(), g, "network", "bindings", false); }
 
-        @Test
-        void accountsForMultiItemRecipeOutputs() {
-            MaterialRef log = material("oak_log");
-            MaterialRef plank = material("oak_planks");
-            MaterialRef stick = material("stick");
-            RecipeNode planks = recipe("planks", plank, 4, ingredient(log, 1));
-            RecipeNode sticks = recipe("sticks", stick, 4, ingredient(plank, 2));
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                    plank, List.of(planks), stick, List.of(sticks)));
-            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L,
-                    sticks.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 10L), Map.of(),
-                    graph, "network", "bindings", false);
-
-            AsyncMaxCraftablePlanningService.CompletedSearch result =
-                    AsyncMaxCraftablePlanningService.compute(snapshot, 1024, 100, 65_536, 8_192);
-
-            assertTrue(result.determined());
-            assertEquals(20, result.maximum());
-            assertNotNull(result.plan());
+        @Test void accountsForMultiItemRecipeOutputs() {
+            MaterialRef log = RsiTestKit.mcMat("oak_log"), pl = RsiTestKit.mcMat("oak_planks"), st = RsiTestKit.mcMat("stick");
+            var sticks = rec("sticks", st, 4, RsiTestKit.ing(2, pl));
+            var r = AsyncMaxCraftablePlanningService.compute(snap(sticks.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 10L),
+                    new ImmutableRecipeGraph(Map.of(pl, List.of(rec("planks", pl, 4, RsiTestKit.ing(1, log))), st, List.of(sticks)))), 1024, 100, 65536, 8192);
+            assertTrue(r.determined()); assertEquals(20, r.maximum()); assertNotNull(r.plan());
         }
 
-        @Test
-        void checksTheFullMaterialDemandAboveTheIntRange() {
-            MaterialRef log = material("oak_log");
-            MaterialRef plank = material("oak_planks");
-            RecipeNode target = recipe("bulk_planks", plank, 1, ingredient(log, 300_000));
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(plank, List.of(target)));
-            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L,
-                    target.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 2_700_000_000L), Map.of(),
-                    graph, "network", "bindings", false);
-
-            var result = AsyncMaxCraftablePlanningService.compute(snapshot, 10_000, 100, 65_536, 8_192);
-
-            assertTrue(result.determined());
-            assertEquals(9_000, result.maximum());
+        @Test void checksTheFullMaterialDemandAboveTheIntRange() {
+            MaterialRef log = RsiTestKit.mcMat("oak_log"), pl = RsiTestKit.mcMat("oak_planks");
+            var tgt = rec("bulk_planks", pl, 1, RsiTestKit.ing(300_000, log));
+            var r = AsyncMaxCraftablePlanningService.compute(snap(tgt.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 2_700_000_000L),
+                    new ImmutableRecipeGraph(Map.of(pl, List.of(tgt)))), 10_000, 100, 65536, 8192);
+            assertTrue(r.determined()); assertEquals(9000, r.maximum());
         }
 
-        @Test
-        void reportsUnknownInsteadOfLoweringMaximumOnSearchLimit() {
-            MaterialRef base = material("cobblestone");
-            MaterialRef input = material("input");
-            MaterialRef output = material("output");
-            RecipeNode producer = recipe("producer", input, 1, ingredient(base, 1));
-            RecipeNode target = recipe("target", output, 1, ingredient(input, 1));
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                    input, List.of(producer), output, List.of(target)));
-            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L,
-                    target.recipeId(), Map.of(new StackKey(Items.COBBLESTONE, null), 1L), Map.of(),
-                    graph, "network", "bindings", false);
-
-            AsyncMaxCraftablePlanningService.CompletedSearch result =
-                    AsyncMaxCraftablePlanningService.compute(snapshot, 1024, 100, 1, 0);
-
-            assertFalse(result.determined());
-            assertEquals(0, result.maximum());
+        @Test void reportsUnknownInsteadOfLoweringMaximumOnSearchLimit() {
+            MaterialRef base = RsiTestKit.mcMat("cobblestone"), in = RsiTestKit.mcMat("input"), out = RsiTestKit.mcMat("output");
+            var tgt = rec("target", out, 1, RsiTestKit.ing(1, in));
+            var r = AsyncMaxCraftablePlanningService.compute(snap(tgt.recipeId(), Map.of(new StackKey(Items.COBBLESTONE, null), 1L),
+                    new ImmutableRecipeGraph(Map.of(in, List.of(rec("producer", in, 1, RsiTestKit.ing(1, base))), out, List.of(tgt)))), 1024, 100, 1, 0);
+            assertFalse(r.determined()); assertEquals(0, r.maximum());
         }
 
-        @Test
-        void maximumProbesSkipStatePreparationForOrdinaryRecipes() {
-            MaterialRef log = material("oak_log");
-            MaterialRef plank = material("oak_planks");
-            MaterialRef stick = material("stick");
-            RecipeNode planks = recipe("planks", plank, 4, ingredient(log, 1));
-            RecipeNode sticks = recipe("sticks", stick, 4, ingredient(plank, 2));
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(plank, List.of(planks), stick, List.of(sticks)));
-            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L,
-                    sticks.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 10L), Map.of(),
-                    graph, "network", "bindings", false);
-            var expected = PlanningLookupCache.run(new PlanningLookupCache.Limits(0, 0, 0, 0),
-                    () -> AsyncMaxCraftablePlanningService.compute(snapshot, 1024, 100, 65_536, 8_192));
+        @Test void maximumProbesSkipStatePreparationForOrdinaryRecipes() {
+            MaterialRef log = RsiTestKit.mcMat("oak_log"), pl = RsiTestKit.mcMat("oak_planks"), st = RsiTestKit.mcMat("stick");
+            var sticks = rec("sticks", st, 4, RsiTestKit.ing(2, pl));
+            var s = snap(sticks.recipeId(), Map.of(new StackKey(Items.OAK_LOG, null), 10L),
+                    new ImmutableRecipeGraph(Map.of(pl, List.of(rec("planks", pl, 4, RsiTestKit.ing(1, log))), st, List.of(sticks))));
+            var exp = PlanningLookupCache.run(new PlanningLookupCache.Limits(0, 0, 0, 0), () -> AsyncMaxCraftablePlanningService.compute(s, 1024, 100, 65536, 8192));
             PlanningLookupCache.run(() -> {
-                var actual = AsyncMaxCraftablePlanningService.compute(snapshot, 1024, 100, 65_536, 8_192);
-                assertEquals(expected, actual);
-                assertTrue(actual.determined());
-                assertEquals(20, actual.maximum());
+                var act = AsyncMaxCraftablePlanningService.compute(s, 1024, 100, 65536, 8192);
+                assertEquals(exp, act); assertTrue(act.determined()); assertEquals(20, act.maximum());
                 var stats = PlanningLookupCache.preparationStats(PlanningLookupCache.PreparationStage.SMITHING);
-                assertEquals(0, stats.builds());
-                assertEquals(0, stats.hits());
-                return null;
+                assertEquals(0, stats.builds()); assertEquals(0, stats.hits()); return null;
             });
         }
-
-        private static RecipeNode recipe(String id, MaterialRef output, int outputCount,
-                                         IngredientRef... inputs) {
-            return new RecipeNode(new ResourceLocation("test", id), output, outputCount,
-                    List.of(inputs));
-        }
-
-        private static IngredientRef ingredient(MaterialRef material, int count) {
-            return new IngredientRef(List.of(material), count);
-        }
-
-        private static MaterialRef material(String path) {
-            return new MaterialRef(new ResourceLocation("minecraft", path), "");
-        }
     }
 
-    @Nested
-    class AsyncPlanResponseServiceTest extends BootstrapTest {
-        @Test
-        void finalizesOnWorkerAndCommitsOnlyThroughServerExecutor() throws Exception {
-            try (AsyncPlanningCoordinator coordinator = new AsyncPlanningCoordinator(1)) {
-                LinkedBlockingQueue<Runnable> serverTasks = new LinkedBlockingQueue<>();
-                Executor serverExecutor = serverTasks::add;
-                AtomicBoolean committed = new AtomicBoolean();
-                AtomicReference<Thread> revalidationThread = new AtomicReference<>();
-                Thread testThread = Thread.currentThread();
+    @Nested class AsyncPlanResponseServiceTest extends BootstrapTest {
+        private static PlanResponseDraft draft() { return new PlanResponseDraft(true, "stone", new ItemStack(Items.STONE), List.of(), Map.of(), List.of(), "test:recipe", null, null, 0, 0, 0, List.of(), 1, null, null, null, 0L, false, false, false, null, Set.of(), Map.of(), null, null); }
+        private static PlanningSnapshot snap() { return new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, id("recipe"), Map.of(), Map.of(), new ImmutableRecipeGraph(Map.of()), "network", "binding", false); }
 
-                new AsyncPlanResponseService(coordinator).submit(snapshot(), draft(), serverExecutor,
-                        ignored -> {
-                            revalidationThread.set(Thread.currentThread());
-                            return true;
-                        }, response -> committed.set(true), failure -> committed.set(true));
-
-                Runnable callback = serverTasks.poll(2, TimeUnit.SECONDS);
-                assertTrue(callback != null);
-                assertFalse(committed.get());
-                callback.run();
-                assertTrue(committed.get());
-                assertSame(testThread, revalidationThread.get());
+        @Test void finalizesOnWorkerAndCommitsOnlyThroughServerExecutor() throws Exception {
+            try (var coord = new AsyncPlanningCoordinator(1)) {
+                var tasks = new LinkedBlockingQueue<Runnable>(); var com = new AtomicBoolean(); var th = new AtomicReference<Thread>();
+                new AsyncPlanResponseService(coord).submit(snap(), draft(), tasks::add, i -> { th.set(Thread.currentThread()); return true; }, r -> com.set(true), f -> com.set(true));
+                Runnable cb = tasks.poll(2, TimeUnit.SECONDS); assertNotNull(cb); assertFalse(com.get());
+                cb.run(); assertTrue(com.get()); assertSame(Thread.currentThread(), th.get());
             }
         }
-
-        @Test
-        void staleDraftRollsBackInsteadOfCommitting() throws Exception {
-            try (AsyncPlanningCoordinator coordinator = new AsyncPlanningCoordinator(1)) {
-                CountDownLatch completed = new CountDownLatch(1);
-                AtomicBoolean committed = new AtomicBoolean();
-                AtomicReference<Throwable> failure = new AtomicReference<>();
-                new AsyncPlanResponseService(coordinator).submit(snapshot(), draft(), Runnable::run,
-                        ignored -> false, response -> committed.set(true), thrown -> {
-                            failure.set(thrown);
-                            completed.countDown();
-                        });
-
-                assertTrue(completed.await(2, TimeUnit.SECONDS));
-                assertFalse(committed.get());
-                assertTrue(failure.get() instanceof AsyncPlanningCoordinator.StalePlanningResultException);
-            }
-        }
-
-        private static PlanResponseDraft draft() {
-            return new PlanResponseDraft(true, "stone", new ItemStack(Items.STONE),
-                    List.of(), Map.of(), List.of(), "test:recipe", null, null,
-                    0, 0, 0, List.of(), 1, null, null, null, 0L,
-                    false, false, false, null, Set.of(), Map.of(), null, null);
-        }
-
-        private static PlanningSnapshot snapshot() {
-            return new PlanningSnapshot(UUID.randomUUID(), 1L, 1L,
-                    new ResourceLocation("test", "recipe"), Map.of(), Map.of(),
-                    new ImmutableRecipeGraph(Map.of()), "network", "binding", false);
-        }
-    }
-
-    @Nested
-    class CompactOutputIndexTest {
-        @Test
-        void hashCollisionsKeepDistinctItemsAndOriginalVariantOrder() {
-            ResourceLocation firstId = new ResourceLocation("test", "collision_an");
-            ResourceLocation secondId = new ResourceLocation("test", "collision_c0");
-            assertEquals(firstId.hashCode(), secondId.hashCode());
-            MaterialRef first = new MaterialRef(firstId, "{variant:1}");
-            MaterialRef second = new MaterialRef(secondId, "");
-            MaterialRef third = new MaterialRef(firstId, "{variant:2}");
-            CompactOutputIndex index = new CompactOutputIndex(new LinkedHashSet<>(List.of(first, second, third)));
-            assertEquals(List.of(first, third), index.find(firstId));
-            assertEquals(List.of(second), index.find(secondId));
-            assertTrue(index.find(new ResourceLocation("test", "missing")).isEmpty());
-            assertThrows(UnsupportedOperationException.class, () -> index.find(firstId).clear());
-        }
-
-        @Test
-        void emptyIndexAndInterruptedLookupAreHandled() {
-            ResourceLocation itemId = new ResourceLocation("test", "item");
-            assertTrue(new CompactOutputIndex(Set.of()).find(itemId).isEmpty());
-            CompactOutputIndex index = new CompactOutputIndex(Set.of(new MaterialRef(itemId, "")));
-            try {
-                Thread.currentThread().interrupt();
-                assertThrows(CancellationException.class, () -> index.find(itemId));
-            } finally {
-                Thread.interrupted();
+        @Test void staleDraftRollsBackInsteadOfCommitting() throws Exception {
+            try (var coord = new AsyncPlanningCoordinator(1)) {
+                var done = new CountDownLatch(1); var com = new AtomicBoolean(); var fail = new AtomicReference<Throwable>();
+                new AsyncPlanResponseService(coord).submit(snap(), draft(), Runnable::run, i -> false, r -> com.set(true), t -> { fail.set(t); done.countDown(); });
+                assertTrue(done.await(2, TimeUnit.SECONDS)); assertFalse(com.get()); assertInstanceOf(AsyncPlanningCoordinator.StalePlanningResultException.class, fail.get());
             }
         }
     }
 
-    @Nested
-    class CompoundIngredientProjectionTest extends BootstrapTest {
-        @ParameterizedTest
-        @EnumSource(value = DemandRole.class, names = {"CONSUMED", "CATALYST", "CONTAINER_RETURNING"})
+    @Nested class CompactOutputIndexTest {
+        @Test void hashCollisionsKeepDistinctItemsAndOriginalVariantOrder() {
+            ResourceLocation a = id("collision_an"), b = id("collision_c0"); assertEquals(a.hashCode(), b.hashCode());
+            MaterialRef m1 = new MaterialRef(a, "{variant:1}"), m2 = new MaterialRef(b, ""), m3 = new MaterialRef(a, "{variant:2}");
+            var idx = new CompactOutputIndex(new LinkedHashSet<>(List.of(m1, m2, m3)));
+            assertEquals(List.of(m1, m3), idx.find(a)); assertEquals(List.of(m2), idx.find(b));
+            assertTrue(idx.find(id("missing")).isEmpty()); assertThrows(UnsupportedOperationException.class, () -> idx.find(a).clear());
+        }
+        @Test void emptyIndexAndInterruptedLookupAreHandled() {
+            ResourceLocation item = id("item"); assertTrue(new CompactOutputIndex(Set.of()).find(item).isEmpty());
+            var idx = new CompactOutputIndex(Set.of(new MaterialRef(item, "")));
+            try { Thread.currentThread().interrupt(); assertThrows(CancellationException.class, () -> idx.find(item)); }
+            finally { Thread.interrupted(); }
+        }
+    }
+
+    @Nested class CompoundIngredientProjectionTest extends BootstrapTest {
+        private static CompoundTag tag(int l) { CompoundTag t = new CompoundTag(); t.putInt("level", l); return t; }
+        private static ItemStack st(Item i, int l) { ItemStack s = new ItemStack(i); s.setTag(tag(l)); return s; }
+        private static MaterialRef mat(Item i, int l, boolean ex) { ItemStack s = st(i, l); if (ex) s.getOrCreateTag().putString("owner", "test"); return ImmutableRecipeGraphProjector.material(s, true); }
+
+        @ParameterizedTest @EnumSource(value = DemandRole.class, names = {"CONSUMED", "CATALYST", "CONTAINER_RETURNING"})
         void partialAlternativesKeepTheirOwnRequirementsAndDemandRole(DemandRole role) {
-            CompoundTag first = tag(1);
-            CompoundTag second = tag(2);
-            Ingredient ingredient = CompoundIngredient.of(
-                    PartialNBTIngredient.of(Items.DIAMOND, first),
-                    PartialNBTIngredient.of(Items.EMERALD, second));
-            var projected = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(ingredient, 3, role));
-            assertNotNull(projected);
-            assertEquals(NbtMatchMode.PARTIAL, projected.nbtMatchMode());
-            assertEquals(role, projected.role());
-            assertEquals(3, projected.count());
-            assertEquals(2, projected.alternatives().size());
-
-            // 实际物品携带额外 NBT 时仍满足子集要求；各候选不能串用另一分支的等级。
-            MaterialRef diamond = material(Items.DIAMOND, 1, true);
-            MaterialRef emerald = material(Items.EMERALD, 2, true);
-            MaterialRef wrong = material(Items.EMERALD, 1, true);
-            var bound = ImmutableRecipeGraphProjector.bindIngredient(projected,
-                    Map.of(diamond, 3L, emerald, 3L, wrong, 3L));
-            assertTrue(bound.alternatives().contains(diamond));
-            assertTrue(bound.alternatives().contains(emerald));
-            assertFalse(bound.alternatives().contains(wrong));
-            first.putInt("level", 99);
-            second.putInt("level", 99);
-            assertEquals(projected, ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
-                    CompoundIngredient.of(PartialNBTIngredient.of(Items.DIAMOND, tag(1)),
-                            PartialNBTIngredient.of(Items.EMERALD, tag(2))), 3, role)),
-                    "后台值不能继续引用主线程的可变 NBT");
+            CompoundTag f = tag(1), s = tag(2);
+            var proj = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(CompoundIngredient.of(PartialNBTIngredient.of(Items.DIAMOND, f), PartialNBTIngredient.of(Items.EMERALD, s)), 3, role));
+            assertNotNull(proj); assertEquals(NbtMatchMode.PARTIAL, proj.nbtMatchMode()); assertEquals(role, proj.role()); assertEquals(3, proj.count()); assertEquals(2, proj.alternatives().size());
+            MaterialRef dia = mat(Items.DIAMOND, 1, true), em = mat(Items.EMERALD, 2, true), wr = mat(Items.EMERALD, 1, true);
+            var bound = ImmutableRecipeGraphProjector.bindIngredient(proj, Map.of(dia, 3L, em, 3L, wr, 3L));
+            assertTrue(bound.alternatives().contains(dia) && bound.alternatives().contains(em) && !bound.alternatives().contains(wr));
+            f.putInt("level", 99); s.putInt("level", 99);
+            assertEquals(proj, ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(CompoundIngredient.of(PartialNBTIngredient.of(Items.DIAMOND, tag(1)), PartialNBTIngredient.of(Items.EMERALD, tag(2))), 3, role)));
         }
-
-        @Test
-        void strictAlternativesDoNotAcceptExtraNbt() {
-            Ingredient ingredient = CompoundIngredient.of(
-                    StrictNBTIngredient.of(stack(Items.DIAMOND, 1)),
-                    StrictNBTIngredient.of(stack(Items.EMERALD, 2)));
-            var projected = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(ingredient, 1));
-            assertNotNull(projected);
-            assertEquals(NbtMatchMode.EXACT, projected.nbtMatchMode());
-            MaterialRef extra = material(Items.DIAMOND, 1, true);
-            assertFalse(ImmutableRecipeGraphProjector.bindIngredient(projected, Map.of(extra, 1L))
-                    .alternatives().contains(extra));
+        @Test void strictAlternativesDoNotAcceptExtraNbt() {
+            var proj = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(CompoundIngredient.of(StrictNBTIngredient.of(st(Items.DIAMOND, 1)), StrictNBTIngredient.of(st(Items.EMERALD, 2))), 1));
+            assertNotNull(proj); assertEquals(NbtMatchMode.EXACT, proj.nbtMatchMode());
+            MaterialRef ex = mat(Items.DIAMOND, 1, true); assertFalse(ImmutableRecipeGraphProjector.bindIngredient(proj, Map.of(ex, 1L)).alternatives().contains(ex));
         }
-
-        @Test
-        void mixedMatchRulesCannotSilentlyLoseConstraints() {
-            Ingredient strict = StrictNBTIngredient.of(stack(Items.DIAMOND, 1));
-            Ingredient partial = PartialNBTIngredient.of(Items.EMERALD, tag(2));
-            var projected = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
-                    CompoundIngredient.of(CompoundIngredient.of(strict, partial), Ingredient.of(Items.IRON_INGOT)), 1));
-            assertTrue(projected.mixedModes());
-            assertEquals(Set.of(NbtMatchMode.EXACT, NbtMatchMode.PARTIAL, NbtMatchMode.ANY),
-                    Set.copyOf(projected.branchModes()));
-            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.DIAMOND, 1, true), projected));
-            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.EMERALD, 1, true), projected));
-            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.EMERALD, 2, true), projected));
-            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material(Items.IRON_INGOT, 3, true), projected));
+        @Test void mixedMatchRulesCannotSilentlyLoseConstraints() {
+            var proj = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(CompoundIngredient.of(CompoundIngredient.of(StrictNBTIngredient.of(st(Items.DIAMOND, 1)), PartialNBTIngredient.of(Items.EMERALD, tag(2))), Ingredient.of(Items.IRON_INGOT)), 1));
+            assertTrue(proj.mixedModes()); assertEquals(Set.of(NbtMatchMode.EXACT, NbtMatchMode.PARTIAL, NbtMatchMode.ANY), Set.copyOf(proj.branchModes()));
+            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(mat(Items.DIAMOND, 1, true), proj));
+            assertFalse(ImmutableRecipeGraphProjector.matchesIngredient(mat(Items.EMERALD, 1, true), proj));
+            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(mat(Items.EMERALD, 2, true), proj));
+            assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(mat(Items.IRON_INGOT, 3, true), proj));
         }
-
-        @Test
-        void nestedAlternativesAreFlattenedWithoutDuplicatingMaterials() {
-            Ingredient diamond = PartialNBTIngredient.of(Items.DIAMOND, tag(1));
-            Ingredient emerald = PartialNBTIngredient.of(Items.EMERALD, tag(2));
-            var projected = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(
-                    CompoundIngredient.of(CompoundIngredient.of(diamond, emerald), diamond), 1));
-            assertNotNull(projected);
-            assertEquals(NbtMatchMode.PARTIAL, projected.nbtMatchMode());
-            assertEquals(2, projected.alternatives().size());
-        }
-
-        private static CompoundTag tag(int level) {
-            CompoundTag tag = new CompoundTag();
-            tag.putInt("level", level);
-            return tag;
-        }
-
-        private static ItemStack stack(Item item, int level) {
-            ItemStack stack = new ItemStack(item);
-            stack.setTag(tag(level));
-            return stack;
-        }
-
-        private static MaterialRef material(Item item, int level, boolean extra) {
-            ItemStack stack = stack(item, level);
-            if (extra) stack.getOrCreateTag().putString("owner", "test");
-            return ImmutableRecipeGraphProjector.material(stack, true);
+        @Test void nestedAlternativesAreFlattenedWithoutDuplicatingMaterials() {
+            Ingredient d = PartialNBTIngredient.of(Items.DIAMOND, tag(1)), e = PartialNBTIngredient.of(Items.EMERALD, tag(2));
+            var proj = ImmutableRecipeGraphProjector.projectIngredient(new IngredientSpec(CompoundIngredient.of(CompoundIngredient.of(d, e), d), 1));
+            assertNotNull(proj); assertEquals(NbtMatchMode.PARTIAL, proj.nbtMatchMode()); assertEquals(2, proj.alternatives().size());
         }
     }
 
-    @Nested
-    class ContextualDependencyProjectionTest extends BootstrapTest {
-        private MockedStatic<ServerLifecycleHooks> lifecycle;
+    @Nested class ContextualDependencyProjectionTest extends BootstrapTest {
+        private MockedStatic<ServerLifecycleHooks> lc;
+        @BeforeEach void serverThread() { var srv = mock(MinecraftServer.class); when(srv.isSameThread()).thenReturn(true); lc = mockStatic(ServerLifecycleHooks.class); lc.when(ServerLifecycleHooks::getCurrentServer).thenReturn(srv); }
+        @AfterEach void closeServer() { lc.close(); }
+        private static MaterialRef m(String n) { return new MaterialRef(id(n), ""); }
+        private static RecipeNode rec(String o, String i) { return new RecipeNode(id(o), m(o), 1, List.of(RsiTestKit.ing(1, m(i)))); }
+        private static ImmutableRecipeGraph g(RecipeNode... rs) { var out = new HashMap<MaterialRef, List<RecipeNode>>(); for (var r : rs) out.put(r.output(), List.of(r)); return new ImmutableRecipeGraph(out); }
 
-        @BeforeEach
-        void serverThread() {
-            MinecraftServer server = mock(MinecraftServer.class);
-            when(server.isSameThread()).thenReturn(true);
-            lifecycle = mockStatic(ServerLifecycleHooks.class);
-            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+        @Test void newDependenciesAreCapturedTransitivelyOnceAndCyclesTerminate() {
+            RecipeNode t = rec("target", "raw"), f = rec("first", "raw"), s = rec("second", "raw"), u = rec("unrelated", "raw");
+            var gr = g(t, f, s, u); Map<ResourceLocation, Integer> caps = new HashMap<>();
+            var sc = ImmutableRecipeGraphProjector.captureContextualDependencies(gr, t.recipeId(), r -> {
+                caps.merge(r.recipeId(), 1, Integer::sum);
+                if (r == t) return List.of(RsiTestKit.catalyst(1, f.output())); if (r == f) return List.of(RsiTestKit.catalyst(1, s.output()));
+                if (r == s) return List.of(RsiTestKit.catalyst(1, f.output())); fail("无关配方不能读取世界状态"); return null;
+            });
+            assertEquals(Map.of(t.recipeId(), 1, f.recipeId(), 1, s.recipeId(), 1), caps);
+            assertEquals(3, sc.recipesById().size()); assertFalse(sc.recipesById().containsKey(u.recipeId()));
+            assertEquals(f.output(), sc.recipesById().get(t.recipeId()).inputs().get(0).alternatives().get(0));
+            assertEquals(m("raw"), gr.recipesById().get(t.recipeId()).inputs().get(0).alternatives().get(0));
         }
-
-        @AfterEach
-        void closeServer() { lifecycle.close(); }
-
-        @Test
-        void newDependenciesAreCapturedTransitivelyOnceAndCyclesTerminate() {
-            RecipeNode target = recipe("target", "raw");
-            RecipeNode first = recipe("first", "raw");
-            RecipeNode second = recipe("second", "raw");
-            RecipeNode unrelated = recipe("unrelated", "raw");
-            ImmutableRecipeGraph graph = graph(target, first, second, unrelated);
-            Map<ResourceLocation, Integer> captures = new HashMap<>();
-            ImmutableRecipeGraph scoped = ImmutableRecipeGraphProjector.captureContextualDependencies(
-                    graph, target.recipeId(), recipe -> {
-                        captures.merge(recipe.recipeId(), 1, Integer::sum);
-                        if (recipe == target) return List.of(catalyst(first.output()));
-                        if (recipe == first) return List.of(catalyst(second.output()));
-                        if (recipe == second) return List.of(catalyst(first.output()));
-                        fail("无关配方不能读取世界状态");
-                        return null;
-                    });
-            assertEquals(Map.of(target.recipeId(), 1, first.recipeId(), 1, second.recipeId(), 1), captures);
-            assertEquals(3, scoped.recipesById().size());
-            assertFalse(scoped.recipesById().containsKey(unrelated.recipeId()));
-            assertEquals(first.output(), scoped.recipesById().get(target.recipeId()).inputs().get(0).alternatives().get(0));
-            assertEquals(material("raw"), graph.recipesById().get(target.recipeId()).inputs().get(0).alternatives().get(0));
+        @Test void removingAnInstalledCatalystPrunesItsUnusedRecipeAndLaterRequestsRecapture() {
+            RecipeNode tool = rec("tool", "raw"), t = new RecipeNode(id("target"), m("target"), 1, List.of(RsiTestKit.catalyst(1, tool.output())));
+            var gr = g(t, tool); var caps = new AtomicInteger();
+            var inst = ImmutableRecipeGraphProjector.captureContextualDependencies(gr, t.recipeId(), r -> { caps.incrementAndGet(); assertEquals(t.recipeId(), r.recipeId()); return List.of(); });
+            assertEquals(1, caps.get()); assertEquals(1, inst.recipesById().size()); assertTrue(inst.recipesById().get(t.recipeId()).inputs().isEmpty());
+            var rem = ImmutableRecipeGraphProjector.captureContextualDependencies(gr, t.recipeId(), r -> null);
+            assertEquals(2, rem.recipesById().size()); assertFalse(rem.recipesById().get(t.recipeId()).inputs().isEmpty());
         }
-
-        @Test
-        void removingAnInstalledCatalystPrunesItsUnusedRecipeAndLaterRequestsRecapture() {
-            RecipeNode tool = recipe("tool", "raw");
-            RecipeNode target = new RecipeNode(id("target"), material("target"), 1, List.of(catalyst(tool.output())));
-            ImmutableRecipeGraph graph = graph(target, tool);
-            AtomicInteger captures = new AtomicInteger();
-            ImmutableRecipeGraph installed = ImmutableRecipeGraphProjector.captureContextualDependencies(
-                    graph, target.recipeId(), recipe -> {
-                        captures.incrementAndGet();
-                        assertEquals(target.recipeId(), recipe.recipeId());
-                        return List.of();
-                    });
-            assertEquals(1, captures.get());
-            assertEquals(1, installed.recipesById().size());
-            assertTrue(installed.recipesById().get(target.recipeId()).inputs().isEmpty());
-            ImmutableRecipeGraph removed = ImmutableRecipeGraphProjector.captureContextualDependencies(
-                    graph, target.recipeId(), recipe -> null);
-            assertEquals(2, removed.recipesById().size());
-            assertFalse(removed.recipesById().get(target.recipeId()).inputs().isEmpty());
+        @Test void changesAreKeptWhenTheWholeGraphIsRelatedAndOutputVariantsSurvive() {
+            RecipeNode t = rec("target", "raw"); MaterialRef v = new MaterialRef(t.output().itemId(), "{variant:1}");
+            var gr = new ImmutableRecipeGraph(Map.of(t.output(), List.of(t), v, List.of(new RecipeNode(t.recipeId(), v, 2, t.inputs()))), Map.of(t.recipeId(), t));
+            var caps = new AtomicInteger();
+            var sc = ImmutableRecipeGraphProjector.captureContextualDependencies(gr, t.recipeId(), r -> { caps.incrementAndGet(); return List.of(RsiTestKit.catalyst(1, m("tool"))); });
+            assertEquals(1, caps.get()); assertEquals(2, sc.recipesByOutput().size()); assertEquals(2, sc.recipesByOutput().get(v).get(0).outputCount());
+            assertEquals(DemandRole.CATALYST, sc.recipesById().get(t.recipeId()).inputs().get(0).role());
+            assertEquals(sc.recipesById().get(t.recipeId()).inputs(), sc.recipesByOutput().get(v).get(0).inputs());
         }
-
-        @Test
-        void changesAreKeptWhenTheWholeGraphIsRelatedAndOutputVariantsSurvive() {
-            RecipeNode target = recipe("target", "raw");
-            MaterialRef variant = new MaterialRef(target.output().itemId(), "{variant:1}");
-            RecipeNode variantNode = new RecipeNode(target.recipeId(), variant, 2, target.inputs());
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(
-                    Map.of(target.output(), List.of(target), variant, List.of(variantNode)),
-                    Map.of(target.recipeId(), target));
-            AtomicInteger captures = new AtomicInteger();
-            ImmutableRecipeGraph scoped = ImmutableRecipeGraphProjector.captureContextualDependencies(
-                    graph, target.recipeId(), recipe -> {
-                        captures.incrementAndGet();
-                        return List.of(catalyst(material("tool")));
-                    });
-            assertEquals(1, captures.get());
-            assertEquals(2, scoped.recipesByOutput().size());
-            assertEquals(2, scoped.recipesByOutput().get(variant).get(0).outputCount());
-            assertEquals(DemandRole.CATALYST, scoped.recipesById().get(target.recipeId()).inputs().get(0).role());
-            assertEquals(scoped.recipesById().get(target.recipeId()).inputs(),
-                    scoped.recipesByOutput().get(variant).get(0).inputs());
+        @Test void backgroundThreadCannotInvokeContextCapture() {
+            var t = rec("target", "raw");
+            assertThrows(PlanningThreadContext.MainThreadPlanningRequiredException.class, () -> PlanningThreadContext.runInBackground(() ->
+                    ImmutableRecipeGraphProjector.captureContextualDependencies(g(t), t.recipeId(), r -> { fail("后台不能访问上下文采集回调"); return null; })));
         }
-
-        @Test
-        void backgroundThreadCannotInvokeContextCapture() {
-            RecipeNode target = recipe("target", "raw");
-            assertThrows(PlanningThreadContext.MainThreadPlanningRequiredException.class, () ->
-                    PlanningThreadContext.runInBackground(() -> ImmutableRecipeGraphProjector.captureContextualDependencies(
-                            graph(target), target.recipeId(), recipe -> {
-                                fail("后台不能访问上下文采集回调");
-                                return null;
-                            })));
-        }
-
-        private static IngredientRef catalyst(MaterialRef material) {
-            return new IngredientRef(List.of(material), 1, NbtMatchMode.EXACT, DemandRole.CATALYST);
-        }
-
-        private static RecipeNode recipe(String output, String input) {
-            return new RecipeNode(id(output), material(output), 1,
-                    List.of(new IngredientRef(List.of(material(input)), 1)));
-        }
-
-        private static ImmutableRecipeGraph graph(RecipeNode... recipes) {
-            Map<MaterialRef, List<RecipeNode>> outputs = new HashMap<>();
-            for (RecipeNode recipe : recipes) outputs.put(recipe.output(), List.of(recipe));
-            return new ImmutableRecipeGraph(outputs);
-        }
-
-        private static ResourceLocation id(String name) { return new ResourceLocation("test", name); }
-        private static MaterialRef material(String name) { return new MaterialRef(id(name), ""); }
     }
 
-    @Nested
-    class DependencyProjectionTest {
-        @Test
-        void sparseProjectionKeepsEveryVariantOfTheSelectedRecipeAndBucketOrder() {
-            MaterialRef raw = material("raw");
-            MaterialRef middle = material("middle");
-            MaterialRef result = material("result");
-            MaterialRef taggedResult = new MaterialRef(result.itemId(), "{state:1}");
-            MaterialRef alternateOutput = material("alternate_result");
-            RecipeNode producer = recipe("producer", middle, raw);
-            RecipeNode target = recipe("target", result, middle);
-            RecipeNode taggedTarget = recipe("target", taggedResult, middle);
-            RecipeNode alternateTarget = recipe("target", alternateOutput, middle);
-            RecipeNode unrelated = recipe("unrelated", result, raw);
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                    result, List.of(unrelated, target), taggedResult, List.of(taggedTarget),
-                    alternateOutput, List.of(alternateTarget), middle, List.of(producer)),
-                    Map.of(target.recipeId(), target, producer.recipeId(), producer, unrelated.recipeId(), unrelated));
-            for (boolean compiled : List.of(false, true)) {
+    @Nested class DependencyProjectionTest {
+        private static MaterialRef m(String n) { return new MaterialRef(id(n), ""); }
+        private static RecipeNode rec(String n, MaterialRef o, MaterialRef i) { return new RecipeNode(id(n), o, 1, List.of(RsiTestKit.ing(1, i))); }
+
+        @Test void sparseProjectionKeepsEveryVariantOfTheSelectedRecipeAndBucketOrder() {
+            MaterialRef raw = m("raw"), mid = m("middle"), res = m("result"), tr = new MaterialRef(res.itemId(), "{state:1}"), ao = m("alternate_result");
+            RecipeNode prod = rec("producer", mid, raw), tgt = rec("target", res, mid), tt = rec("target", tr, mid), at = rec("target", ao, mid), un = rec("unrelated", res, raw);
+            var g = new ImmutableRecipeGraph(Map.of(res, List.of(un, tgt), tr, List.of(tt), ao, List.of(at), mid, List.of(prod)), Map.of(tgt.recipeId(), tgt, prod.recipeId(), prod, un.recipeId(), un));
+            for (boolean comp : List.of(false, true)) {
                 try {
-                    if (compiled) ImmutableRecipeGraphProjector.publishCompiled(null, 1L, graph, 0L);
-                    ImmutableRecipeGraph scoped = ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId());
-                    assertEquals(Set.of(target.recipeId(), producer.recipeId()), scoped.recipesById().keySet());
-                    assertSame(target, scoped.recipesById().get(target.recipeId()));
-                    assertEquals(List.of(target), scoped.recipesByOutput().get(result));
-                    assertEquals(List.of(taggedTarget), scoped.recipesByOutput().get(taggedResult));
-                    assertEquals(List.of(alternateTarget), scoped.recipesByOutput().get(alternateOutput));
-                    assertEquals(List.of(producer), scoped.recipesByOutput().get(middle));
-                } finally {
-                    ImmutableRecipeGraphProjector.clearCache();
-                }
+                    if (comp) ImmutableRecipeGraphProjector.publishCompiled(null, 1L, g, 0L);
+                    var sc = ImmutableRecipeGraphProjector.restrictToDependencies(g, tgt.recipeId());
+                    assertEquals(Set.of(tgt.recipeId(), prod.recipeId()), sc.recipesById().keySet()); assertSame(tgt, sc.recipesById().get(tgt.recipeId()));
+                    assertEquals(List.of(tgt), sc.recipesByOutput().get(res)); assertEquals(List.of(tt), sc.recipesByOutput().get(tr));
+                    assertEquals(List.of(at), sc.recipesByOutput().get(ao)); assertEquals(List.of(prod), sc.recipesByOutput().get(mid));
+                } finally { ImmutableRecipeGraphProjector.clearCache(); }
             }
         }
-
-        @Test
-        void largePublishedCatalogKeepsOnlyTheRequestedChainAndChecksCancellationOnCacheHit() {
-            MaterialRef raw = material("raw");
-            MaterialRef middle = material("middle");
-            MaterialRef result = material("result");
-            RecipeNode producer = recipe("producer", middle, raw);
-            RecipeNode target = recipe("target", result, middle);
-            Map<MaterialRef, List<RecipeNode>> outputs = new LinkedHashMap<>();
-            outputs.put(middle, List.of(producer));
-            outputs.put(result, List.of(target));
-            for (int i = 0; i < 50_000; i++) {
-                MaterialRef output = material("unrelated_" + i);
-                outputs.put(output, List.of(recipe("unrelated_" + i, output, raw)));
-            }
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(outputs);
+        @Test void largePublishedCatalogKeepsOnlyTheRequestedChainAndChecksCancellationOnCacheHit() {
+            MaterialRef raw = m("raw"), mid = m("middle"), res = m("result");
+            RecipeNode prod = rec("producer", mid, raw), tgt = rec("target", res, mid);
+            var outs = new LinkedHashMap<MaterialRef, List<RecipeNode>>(); outs.put(mid, List.of(prod)); outs.put(res, List.of(tgt));
+            for (int i = 0; i < 50_000; i++) { var o = m("unrelated_" + i); outs.put(o, List.of(rec("unrelated_" + i, o, raw))); }
+            var g = new ImmutableRecipeGraph(outs);
             try {
-                ImmutableRecipeGraphProjector.publishCompiled(null, 1L, graph, 0L);
-                ImmutableRecipeGraph scoped = ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId());
-                assertEquals(Map.of(middle, List.of(producer), result, List.of(target)), scoped.recipesByOutput());
-                assertSame(scoped, ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId()));
+                ImmutableRecipeGraphProjector.publishCompiled(null, 1L, g, 0L);
+                var sc = ImmutableRecipeGraphProjector.restrictToDependencies(g, tgt.recipeId());
+                assertEquals(Map.of(mid, List.of(prod), res, List.of(tgt)), sc.recipesByOutput());
+                assertSame(sc, ImmutableRecipeGraphProjector.restrictToDependencies(g, tgt.recipeId()));
                 Thread.currentThread().interrupt();
-                assertThrows(CancellationException.class,
-                        () -> ImmutableRecipeGraphProjector.restrictToDependencies(graph, target.recipeId()));
-            } finally {
-                Thread.interrupted();
-                ImmutableRecipeGraphProjector.clearCache();
-            }
-        }
-
-        private static MaterialRef material(String name) {
-            return new MaterialRef(new ResourceLocation("test", name), "");
-        }
-
-        private static RecipeNode recipe(String name, MaterialRef output, MaterialRef input) {
-            return new RecipeNode(new ResourceLocation("test", name), output, 1,
-                    List.of(new IngredientRef(List.of(input), 1)));
+                assertThrows(CancellationException.class, () -> ImmutableRecipeGraphProjector.restrictToDependencies(g, tgt.recipeId()));
+            } finally { Thread.interrupted(); ImmutableRecipeGraphProjector.clearCache(); }
         }
     }
 
-    @Nested
-    class PersistentTaskQueueTest {
-        @Test
-        void prependSharesTheExistingTail() {
-            PersistentTaskQueue<String> shared =
-                    PersistentTaskQueue.from(List.of("shared-1", "shared-2"));
-
-            PersistentTaskQueue<String> left = shared.prepend("left");
-            PersistentTaskQueue<String> right = shared.prepend("right");
-
-            assertSame(shared, left.tail());
-            assertSame(shared, right.tail());
-            assertEquals(List.of("left", "shared-1", "shared-2"), values(left));
-            assertEquals(List.of("right", "shared-1", "shared-2"), values(right));
+    @Nested class PersistentTaskQueueTest {
+        private static List<String> vals(PersistentTaskQueue<String> q) { var l = new ArrayList<String>(); q.forEach(l::add); return List.copyOf(l); }
+        @Test void prependSharesTheExistingTail() {
+            var sh = PersistentTaskQueue.from(List.of("shared-1", "shared-2")); var l = sh.prepend("left"); var r = sh.prepend("right");
+            assertSame(sh, l.tail()); assertSame(sh, r.tail());
+            assertEquals(List.of("left", "shared-1", "shared-2"), vals(l)); assertEquals(List.of("right", "shared-1", "shared-2"), vals(r));
         }
-
-        @Test
-        void equalityAndHashDoNotDependOnConstructionShape() {
-            PersistentTaskQueue<String> fromList =
-                    PersistentTaskQueue.from(List.of("a", "b", "c"));
-            PersistentTaskQueue<String> fromPrepend =
-                    PersistentTaskQueue.from(List.of("c")).prepend("b").prepend("a");
-
-            assertEquals(fromList, fromPrepend);
-            assertEquals(fromList.hashCode(), fromPrepend.hashCode());
-            assertFalse(fromList.isEmpty());
-            assertTrue(PersistentTaskQueue.empty().isEmpty());
-        }
-
-        private static List<String> values(PersistentTaskQueue<String> queue) {
-            List<String> values = new ArrayList<>();
-            queue.forEach(values::add);
-            return List.copyOf(values);
+        @Test void equalityAndHashDoNotDependOnConstructionShape() {
+            var a = PersistentTaskQueue.from(List.of("a", "b", "c")); var b = PersistentTaskQueue.from(List.of("c")).prepend("b").prepend("a");
+            assertEquals(a, b); assertEquals(a.hashCode(), b.hashCode()); assertFalse(a.isEmpty()); assertTrue(PersistentTaskQueue.empty().isEmpty());
         }
     }
-
 }
