@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -12,10 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P0 Golden Corpus lock: runs 250 deterministic diverse planning problems through
- * the production planner, verifies exact material conservation on every feasible
- * solution, and records a stable digest so P2's CSR solver can be verified
- * field-for-field against the legacy baseline.
+ * 运行 250 个固定规划样本，独立复算材料守恒，并锁定当前实现的有序步骤与剩余库存。
+ * 摘要用于检测后续结果变化，不能替代与独立旧实现的逐字段对照。
  */
 class PlannerGoldenCorpusTest {
     @Test
@@ -33,6 +32,16 @@ class PlannerGoldenCorpusTest {
                     .append(result.status()).append(':')
                     .append(result.feasible()).append(':')
                     .append(result.steps().size()).append('\n');
+            for (PureRecipePlanner.PlannedStep step : result.steps()) {
+                digest.append(step.recipeId()).append('|')
+                        .append(step.batches()).append('|')
+                        .append(materialIdentity(step.demandedOutput())).append('\n');
+            }
+            digest.append("remaining=").append(result.remaining().size()).append('\n');
+            result.remaining().entrySet().stream()
+                    .sorted(Comparator.comparing(entry -> materialIdentity(entry.getKey())))
+                    .forEach(entry -> digest.append(materialIdentity(entry.getKey()))
+                            .append('=').append(entry.getValue()).append('\n'));
 
             if (!result.feasible()) {
                 continue;
@@ -70,6 +79,13 @@ class PlannerGoldenCorpusTest {
                 "corpus should contain rich mix of feasible and infeasible cases, got " + feasibleCount);
         String sha = RsiTestKit.sha256Hex(digest.toString());
         assertEquals(184, feasibleCount);
-        assertEquals("73f824a87956df469f2de95fc3fa7f2a6734313fb78542eadda112d0d4d0be61", sha);
+        assertEquals("7c3bebe4f5880c8e378139fe5eec0029fcef029514cf2e32a2f931ae8fe7cd14", sha);
+    }
+
+    private static String materialIdentity(MaterialRef material) {
+        if (material == null) return "null";
+        return material.kind() + "|" + material.resourceId()
+                + "|" + material.nbt().length() + ":" + material.nbt()
+                + "|" + material.runtimeNbt() + "|" + material.constrainedNbt();
     }
 }
