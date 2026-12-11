@@ -965,7 +965,6 @@
   "rsi.async.abort.executor_missing": "自动合成执行器未就绪",
   "rsi.async.abort.global_timeout": "任务连续 %s 秒没有进展，已超时停止",
   "rsi.async.abort.executor_error": "自动合成执行异常：%s",
-  "rsi.async.abort.drop_throttle": "存储网络已满且玩家离线，已停止继续掉落物品",
   "rsi.async.abort.material_network_read": "无法读取所选存储网络（%s），本次取料已取消。",
   "rsi.async.abort.material_transfer_unknown": "材料转移状态异常，任务已安全停止，请检查仓库与服务端日志",
   "rsi.async.abort.initial_material_timeout": "等待材料超时，请补充材料后重试",

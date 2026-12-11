@@ -963,7 +963,6 @@
   "rsi.async.abort.executor_missing": "Auto-crafting executor not ready",
   "rsi.async.abort.global_timeout": "No crafting progress for %s seconds; task timed out",
   "rsi.async.abort.executor_error": "Auto-crafting execution error: %s",
-  "rsi.async.abort.drop_throttle": "Storage is full and player is offline — item drops were paused",
   "rsi.async.abort.material_network_read": "Could not read the selected storage network (%s). Material extraction was cancelled.",
   "rsi.async.abort.material_transfer_unknown": "Material transfer state was uncertain. Task stopped; check storage and server logs.",
   "rsi.async.abort.initial_material_timeout": "Timed out waiting for materials. Restock and try again.",

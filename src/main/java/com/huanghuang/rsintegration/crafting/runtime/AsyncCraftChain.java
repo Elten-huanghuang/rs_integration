@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.runtime;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
@@ -129,7 +130,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -264,9 +264,6 @@ public final class AsyncCraftChain {
     private final TerminalListeners terminalListeners;
     private final TerminationService terminationService = new TerminationService();
     private final MachineWaitNotifier machineWaitNotifier = new MachineWaitNotifier();
-    private int dropsThisChain;
-    private boolean dropThrottleTripped;
-    private static final int MAX_DROPS_PER_CHAIN = 20;
     /** Final delivery is deliberately cursor-based so a deep chain cannot monopolize one tick. */
     private boolean finalSettlementPrepared;
     private int finalSettlementCursor;
@@ -3725,110 +3722,48 @@ public final class AsyncCraftChain {
         }
     }
 
-    /**
-     * On abort, replace the (possibly polluted) live inventory with the settled
-     * baseline and deliver it. Products from rolled-back reservations are dropped;
-     * products owed to the player (backed by consumed inputs) are inserted into
-     * the network, given to the player, or dropped at spawn -never silently lost.
-     * Runs after the ledger refund and only once state is already ABORTED, so it
-     * cannot re-enter abort() other than via the drop-throttle guard.
-     */
+    /** 终止时只交付已结算产物；离线且存储未接收的部分进入持久恢复队列。 */
     private void recoverCommittedVirtual(@Nullable ServerPlayer online) {
         virtualInventory.clear();
+        ServerPlayer storageActor = online != null ? online : resolvePlayer();
         for (ItemStack owed : committedVirtual) {
             if (owed.isEmpty()) continue;
             if (online != null) {
-                ItemStack leftover = owed.copy();
-                leftover = insertIntoStorage(online, owed);
+                ItemStack leftover = insertIntoStorage(online, owed);
                 boolean delivered = leftover.isEmpty();
                 if (!delivered) {
                     delivered = safeGiveToPlayer(online, leftover);
                 }
                 recordFinalDelivery(owed, delivered);
             } else {
-                boolean handled = insertOrDropAtSpawn(owed.copy());
-                if (!handled) {
-                    // Drop throttle tripped (network full/absent, player offline,
-                    // >20 drops this chain). insertOrDropAtSpawn already logged the
-                    // discard. Do NOT clear the rest silently -surface it as CRITICAL
-                    // so the docstring's "never silently lost" promise isn't a lie.
-                    RsiCore.LOGGER.error(ctx.format(
-                            "CRITICAL: drop throttle tripped during committed-product recovery; "
-                            + "remaining owed products cannot be delivered for player {}"), playerId);
-                    recordFinalDelivery(owed, false);
-                } else {
-                    recordFinalDelivery(
-                            owed, !FluidTokenItem.isToken(owed));
-                }
+                recoverWithoutPlayer(owed, storageActor);
             }
         }
         committedVirtual.clear();
     }
 
-    private void flushVirtualInventory(ServerPlayer online) {
-        if (storageEndpoint == null) return;
-        var iter = virtualInventory.iterator();
-        while (iter.hasNext()) {
-            ItemStack vi = iter.next();
-            if (!vi.isEmpty()) {
-                ItemStack leftover = insertIntoStorage(online, vi);
-                if (online != null && !leftover.isEmpty()) {
-                    safeGiveToPlayer(online, leftover);
-                } else if (online == null && !leftover.isEmpty()) {
-                    if (!insertOrDropAtSpawn(leftover)) {
-                        // Throttle tripped -stop flushing and abort so
-                        // remaining items are not silently destroyed.
-                        // Leave unconsumed items in virtualInventory for
-                        // the abort path to refund.
-                        abort("Drop throttle tripped -RS network full and player offline",
-                                Component.translatable("rsi.async.abort.drop_throttle"));
-                        return;
-                    }
-                }
-                iter.remove();
+    private void recoverWithoutPlayer(ItemStack stack, @Nullable ServerPlayer storageActor) {
+        if (stack.isEmpty()) return;
+        ItemStack leftover = stack;
+        if (storageEndpoint != null && storageActor != null) {
+            var result = CraftStorageEndpoint.insertInternal(storageEndpoint, storageActor, stack.copy(), false);
+            var knownRemainder = result.remainder();
+            if (knownRemainder.isEmpty()) {
+                RsiCore.LOGGER.error(ctx.format("终止回收写入结果不明，无法安全重发 {} x{}：{}"),
+                        ItemStackUtils.registryId(stack), stack.getCount(), result.diagnosticCode());
+                return;
             }
+            leftover = knownRemainder.orElseThrow();
+            int stored = stack.getCount() - leftover.getCount();
+            if (stored > 0) recordFinalDelivery(stack.copyWithCount(stored), true);
         }
-    }
-
-    /**
-     * Try to insert into RS, then drop at world spawn as last resort.
-     * @return true if the item was handled, false if the chain should abort
-     *         (throttle tripped -further drops would be silently discarded)
-     */
-    private boolean insertOrDropAtSpawn(ItemStack stack) {
-        if (storageEndpoint != null) {
-            ItemStack stillLeft = insertIntoStorage(resolvePlayer(), stack);
-            if (stillLeft.isEmpty()) return true;
-            stack = stillLeft;
+        if (leftover.isEmpty()) return;
+        if (FluidTokenItem.isToken(leftover)) {
+            CraftFluidRecovery.retainToEndpoint(server, playerId, null, leftover, storageEndpoint);
+        } else {
+            CraftItemRecovery.get(server).retain(playerId, leftover);
         }
-        if (FluidTokenItem.isToken(stack)) {
-            CraftFluidRecovery.retainToEndpoint(
-                    server, playerId, resolvePlayer(), stack, storageEndpoint);
-            return true;
-        }
-        if (dropThrottleTripped) {
-            RsiCore.LOGGER.warn("[RSI] Drop throttle tripped -discarding {} x{} for player {}",
-                    ItemStackUtils.registryId(stack), stack.getCount(), playerId);
-            return false;
-        }
-        dropsThisChain++;
-        if (dropsThisChain > MAX_DROPS_PER_CHAIN) {
-            dropThrottleTripped = true;
-            RsiCore.LOGGER.warn("[RSI] Drop throttle tripped ({} drops) -discarding {} x{} and all future drops for player {}. Chain will abort.",
-                    MAX_DROPS_PER_CHAIN, ItemStackUtils.registryId(stack), stack.getCount(), playerId);
-            return false;
-        }
-        if (server != null) {
-            var spawnLevel = server.overworld();
-            if (spawnLevel == null) return true;
-            var spawnPos = spawnLevel.getSharedSpawnPos();
-            spawnLevel.addFreshEntity(
-                new ItemEntity(spawnLevel,
-                    spawnPos.getX() + 0.5, spawnPos.getY() + 0.5, spawnPos.getZ() + 0.5, stack.copy()));
-            RsiCore.LOGGER.warn("[RSI] Item dropped at world spawn (player {} offline): {} x{}",
-                playerId, ItemStackUtils.registryId(stack), stack.getCount());
-        }
-        return true;
+        recordFinalDelivery(leftover, false);
     }
 
     //  lifecycle
@@ -4272,7 +4207,7 @@ public final class AsyncCraftChain {
             try {
                 for (ItemStack s : runtime.disarmCapture()) {
                     if (player != null) safeGiveToPlayer(player, s);
-                    else insertOrDropAtSpawn(s);
+                    else recoverWithoutPlayer(s, resolvePlayer());
                 }
             } catch (Exception e) {
                 RsiCore.LOGGER.error(ctx.format("Error recovering captured output from graph node {}"),

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
 import com.huanghuang.rsintegration.crafting.runtime.GlobalMaterialCoordinator;
@@ -47,10 +48,14 @@ import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.world.item.ItemStack;
@@ -75,6 +80,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -106,6 +112,56 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
         BEFORE_RESERVATION,
         AFTER_RESERVATION,
         AFTER_COMMIT
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void silentTerminationPersistsOnlyTheUndeliveredPortionOfEveryOutput(boolean serverStopping)
+            throws Exception {
+        var fixture = new Fixture();
+        fixture.broker.drainAvailableProducerAssets();
+        fixture.stock.clear();
+        var server = fixture.player.server;
+        var players = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(players);
+        var level = mock(ServerLevel.class);
+        when(server.overworld()).thenReturn(level);
+        when(level.getSharedSpawnPos()).thenReturn(BlockPos.ZERO);
+        when(level.addFreshEntity(any(ItemEntity.class))).thenReturn(true);
+        if (serverStopping) {
+            when(players.getPlayer(fixture.player.getUUID())).thenReturn(fixture.player);
+            doAnswer(call -> {
+                ItemStack stack = call.getArgument(1);
+                int accepted = "0".equals(stack.getTag().getString("variant")) ? 2 : 0;
+                if (accepted > 0) fixture.stock.add(stack.copyWithCount(accepted));
+                return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack,
+                        stack.copyWithCount(stack.getCount() - accepted));
+            }).when(fixture.session).insert(eq(fixture.player), any(), eq(false));
+        }
+        var outputs = IntStream.range(0, 24).mapToObj(i -> tagged(Integer.toString(i), 3)).toList();
+        fixture.chain.virtualInventory().addAll(outputs);
+        var recovery = new CraftItemRecovery();
+        try (var savedData = mockStatic(CraftItemRecovery.class)) {
+            savedData.when(() -> CraftItemRecovery.get(server)).thenReturn(recovery);
+            if (serverStopping) fixture.chain.abortForServerStop();
+            else fixture.chain.abortOffline("test logout");
+            fixture.chain.abortForServerStop();
+        }
+
+        assertAmounts(serverStopping ? List.of(tagged("0", 2)) : List.of(), fixture.stock);
+        assertAmounts(fixture.stock, fixture.chain.deliveredFinalOutputs());
+        var expected = new ArrayList<>(outputs);
+        if (serverStopping) expected.set(0, tagged("0", 1));
+        assertAmounts(expected, fixture.chain.recoveryFinalOutputs());
+        var persisted = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND);
+        List<ItemStack> saved = new ArrayList<>();
+        for (int i = 0; i < persisted.size(); i++) {
+            var entry = persisted.getCompound(i);
+            assertEquals(fixture.player.getUUID(), entry.getUUID("owner"));
+            saved.add(ItemStack.of(entry.getCompound("stack")).copyWithCount(entry.getInt("amount")));
+        }
+        assertAmounts(expected, saved);
+        verify(level, never()).addFreshEntity(any(ItemEntity.class));
     }
 
     @Test
