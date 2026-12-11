@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -19,8 +20,7 @@ import java.util.function.BiPredicate;
 
 /** 界面补货共用的提取工具，不依赖具体存储后端。 */
 public final class StorageRestockSupport {
-    private static final StorageBackendId BEYOND_DIMENSIONS =
-            new StorageBackendId("beyonddimensions");
+    private static final StorageBackendId BEYOND_DIMENSIONS = StorageBackendDescriptors.BEYOND_DIMENSIONS.backendId();
 
     private StorageRestockSupport() {}
 
@@ -101,10 +101,21 @@ public final class StorageRestockSupport {
 
     private static OptionalInt beyondDimensionsNetworkId(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return OptionalInt.empty();
-        ResourceLocation id =
-                ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (id == null || !"beyonddimensions".equals(id.getNamespace())
-                || !"net_terminal_item".equals(id.getPath())) {
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
+        if (id == null || !"net_terminal_item".equals(id.getPath())) {
+            return OptionalInt.empty();
+        }
+        return beyondDimensionsBoundNetworkId(stack, id);
+    }
+
+    /** 兼容读取绑定物品的超越维度网络编号。 */
+    public static OptionalInt beyondDimensionsBoundNetworkId(ItemStack stack) {
+        if (stack.isEmpty()) return OptionalInt.empty();
+        return beyondDimensionsBoundNetworkId(stack, ForgeRegistries.ITEMS.getKey(stack.getItem()));
+    }
+
+    private static OptionalInt beyondDimensionsBoundNetworkId(ItemStack stack, ResourceLocation id) {
+        if (id == null || !ModIds.BEYOND_DIMENSIONS.equals(id.getNamespace())) {
             return OptionalInt.empty();
         }
         try {

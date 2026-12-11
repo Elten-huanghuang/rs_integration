@@ -1,21 +1,28 @@
 package com.huanghuang.rsintegration.storage;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.CommitResult;
-import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Context;
-import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Modifier;
-import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Target;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.CommitResult;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Consumption;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Context;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Processor;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
+import com.huanghuang.rsintegration.feature.containertransfer.ContainerTransferProcessing;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
+import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.InsertedStackDelta;
+import com.huanghuang.rsintegration.util.ItemStackUtils;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.huanghuang.rsintegration.util.TrackedNetworkInsertion;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.inventory.ResultSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -31,14 +38,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 public final class ContainerTransferLogic {
 
+    private static final ContainerTransferProcessing PROCESSING =
+            new ContainerTransferProcessing(ItemStackUtils::sameSerializedIdentity);
     private static final String TETRA_WORKBENCH_MENU =
             "se.mickelus.tetra.blocks.workbench.WorkbenchContainer";
     private static final String TETRA_FORGED_CONTAINER_MENU =
@@ -51,13 +61,7 @@ public final class ContainerTransferLogic {
             "com.wintercogs.beyonddimensions.common.menu.Dimensions";
     private static final String DELIGHT_O_FLIGHT_COOK_BOOK_MENU =
             "com.cloudmeow.delightoflight.gui.CookBookMenu";
-    /**
-     * Better Beyond Dimensions injects these network-backed display slots into
-     * otherwise ordinary menus (chests, backpacks, machines). They render a
-     * copy of network contents, so treating them as source inventory slots
-     * would insert the display stack into the destination without removing a
-     * real container item.
-     */
+    /** Better Beyond Dimensions 可向普通菜单添加虚拟网络槽，槽内只有展示数据。 */
     private static final String BBD_NETWORK_SLOT =
             "net.xuwu.betterbeyonddimensions.common.NetworkStorageSlot";
     private static final String STORAGE_UPGRADE_SLOT =
@@ -70,15 +74,9 @@ public final class ContainerTransferLogic {
 
     private ContainerTransferLogic() {}
 
-    // 0 = RS Network, 1 = Backpack, 2 = Beyond Dimensions
     public static void transferAll(
-            ServerPlayer player, AbstractContainerMenu menu, byte mode) {
-        transferAll(player, menu, mode, Set.of());
-    }
-
-    public static void transferAll(
-            ServerPlayer player, AbstractContainerMenu menu, byte mode, Set<Modifier> modifiers) {
-        if (isEnderChestMenu(menu)) return;
+            ServerPlayer player, AbstractContainerMenu menu, Target target, Set<Modifier> modifiers) {
+        if (!menu.stillValid(player) || isEnderChestMenu(menu)) return;
         String menuClassName = menu.getClass().getName();
         // BD 手持物品的配置槽和菜品配方书的材料槽只保存模板，不能作为库存转移。
         if (isBeyondDimensionsVirtualMenu(menuClassName)
@@ -86,12 +84,10 @@ public final class ContainerTransferLogic {
             RsiChatNotifier.sendInfo(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.nothing");
             return;
         }
-        if (mode == 1) {
-            transferToBackpack(player, menu, modifiers);
-        } else if (mode == 0) {
-            transferToRS(player, menu, modifiers);
-        } else if (mode == 2) {
-            transferToBeyondDimensions(player, menu, modifiers);
+        switch (target) {
+            case SOPHISTICATED_BACKPACK -> transferToBackpack(player, menu, modifiers);
+            case REFINED_STORAGE -> transferToRS(player, menu, modifiers);
+            case BEYOND_DIMENSIONS -> transferToBeyondDimensions(player, menu, modifiers);
         }
     }
 
@@ -103,7 +99,7 @@ public final class ContainerTransferLogic {
         }
         StorageSession session = RSIntegrationMod.STORAGE_BACKENDS.registry()
                 .resolveDefaultSessionsForPlayer(player).stream()
-                .filter(s -> "beyonddimensions".equals(s.reference().backendId().value()))
+                .filter(s -> StorageBackendDescriptors.BEYOND_DIMENSIONS.backendId().equals(s.reference().backendId()))
                 .findFirst().orElse(null);
         if (session == null || !session.hasPermission(player, StoragePermission.INSERT)) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
@@ -131,8 +127,7 @@ public final class ContainerTransferLogic {
             return;
         }
 
-        // When the open menu is a backpack, respect the deposit upgrade's
-        // filter so blacklisted items stay in the backpack.
+        // 从背包存入网络时，保留被存放升级过滤器拒绝的物品。
         List<DepositUpgradeWrapper> depositUpgrades = new ArrayList<>();
         if (isBackpackMenu(menu)) {
             IStorageWrapper wrapper = findBackpackWrapper(player);
@@ -141,8 +136,7 @@ public final class ContainerTransferLogic {
                         wrapper.getUpgradeHandler().getWrappersThatImplement(
                                 IItemHandlerInteractionUpgrade.class);
                 for (IItemHandlerInteractionUpgrade upg : wrappers) {
-                    if (upg instanceof DepositUpgradeWrapper)
-                        depositUpgrades.add((DepositUpgradeWrapper) upg);
+                    if (upg instanceof DepositUpgradeWrapper deposit) depositUpgrades.add(deposit);
                 }
             }
         }
@@ -155,7 +149,7 @@ public final class ContainerTransferLogic {
 
     private static boolean canInsertIntoRS(INetwork network, ServerPlayer player) {
         try {
-            StorageSession session = CraftStorageEndpoints.fromResolvedNetwork(network).session();
+            StorageSession session = new RefinedStorageBackend().openSession(network);
             return session.hasPermission(player, StoragePermission.INSERT)
                     && RSIntegrationNetwork.hasCurrentNetworkAccess(player, session.reference());
         } catch (RuntimeException | LinkageError e) {
@@ -197,7 +191,8 @@ public final class ContainerTransferLogic {
     private static void transferSlots(ServerPlayer player, AbstractContainerMenu menu, Target target,
                                       Set<Modifier> modifiers, Predicate<ItemStack> acceptsSource, BooleanSupplier canInsert,
                                       UnaryOperator<ItemStack> insert) {
-        var processors = ContainerTransferProcessing.processors();
+        var processors = RSIContainerTransferProcessors.snapshot();
+        var inventory = player.getInventory();
         boolean backpack = target == Target.SOPHISTICATED_BACKPACK;
         Context context = new Context(player, target, modifiers);
         boolean hasCrafting = hasCraftingContainer(menu);
@@ -212,7 +207,7 @@ public final class ContainerTransferLogic {
             if (stack.isEmpty() || !acceptsSource.test(stack)) continue;
             ItemStack input = stack.copy();
             if (!processors.isEmpty()) {
-                var plan = ContainerTransferProcessing.prepare(processors, context, input, slotIndex);
+                var plan = prepare(processors, context, input, slotIndex);
                 if (player.containerMenu != menu || !menu.stillValid(player)) break;
                 if (!stillTransferable(player, menu, slotIndex, slot, hasCrafting, input, input.getCount())) continue;
                 if (plan != null && !canInsert.getAsBoolean()) {
@@ -220,11 +215,11 @@ public final class ContainerTransferLogic {
                         failure = backpack ? "rsi.transfer.no_backpack" : "rsi.transfer.no_network";
                         break;
                     }
-                    // Ordinary RS insertion checks storage permission on the originally selected network.
+                    // 回退到原网络，由普通存入流程校验权限。
                     plan = null;
                 }
                 if (plan != null) {
-                    ItemStack detached = plan.detach(player, slot, slotIndex, input);
+                    ItemStack detached = PROCESSING.detach(slot, input, plan.count(), inventory::placeItemBackInInventory);
                     if (detached.isEmpty()) continue;
                     CommitResult result = plan.commit(detached, slotIndex);
                     if (result == CommitResult.INDETERMINATE) {
@@ -233,7 +228,12 @@ public final class ContainerTransferLogic {
                     }
                     int remainingCount = input.getCount();
                     if (result == CommitResult.DECLINED) {
-                        ContainerTransferProcessing.restore(player, slot, detached);
+                        if (player.containerMenu != menu || !menu.stillValid(player)) {
+                            inventory.placeItemBackInInventory(detached);
+                            break;
+                        }
+                        if (!PROCESSING.restore(
+                                slot, input, detached, inventory::placeItemBackInInventory)) continue;
                     } else {
                         totalConsumed += plan.count();
                         remainingCount -= plan.count();
@@ -269,123 +269,74 @@ public final class ContainerTransferLogic {
                                              Slot slot, boolean hasCrafting, ItemStack offered, int expectedCount) {
         return slotIndex < menu.slots.size() && menu.slots.get(slotIndex) == slot
                 && isTransferableSourceSlot(player, menu, slotIndex, slot, hasCrafting)
-                && ContainerTransferProcessing.matches(slot.getItem(), offered, expectedCount);
+                && PROCESSING.matches(slot.getItem(), offered, expectedCount);
     }
 
     private static int insertFromSlot(ServerPlayer player, Slot slot, ItemStack input,
                                       UnaryOperator<ItemStack> insert, boolean backpack) {
-        // Backpacks may alias the source. Free the source slot before inserting, as in native transfer.
+        // 背包可能和源槽共用同一库存，先腾出源槽再尝试存入。
         if (backpack) slot.set(ItemStack.EMPTY);
         ItemStack remaining = insert.apply(input);
         InsertedStackDelta.report(player, input, remaining);
         int inserted = input.getCount() - remaining.getCount();
         if (backpack) {
             ItemStack rejected = inserted > 0 ? remaining : input;
-            if (!rejected.isEmpty()) ContainerTransferProcessing.restore(player, slot, rejected);
+            if (!rejected.isEmpty()) PROCESSING.restore(
+                    slot, rejected, rejected, player.getInventory()::placeItemBackInInventory);
         } else if (inserted > 0) {
             slot.set(remaining);
         }
         return inserted;
     }
 
-    private static IItemHandler findBackpack(ServerPlayer player) {
-        if (!ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) return null;
-
-        // Priority 1: Curios slots (reflective — Curios is optional)
-        if (ModList.get().isLoaded(ModIds.CURIOS)) {
-            IItemHandler bh = findBackpackInCurios(player);
-            if (bh != null) return bh;
-        }
-
-        IItemHandler bh;
-        // Priority 2: Armor slots
-        for (ItemStack armor : player.getInventory().armor) {
-            bh = getBackpackHandler(armor);
-            if (bh != null) return bh;
-        }
-
-        // Priority 3: Offhand
-        bh = getBackpackHandler(player.getOffhandItem());
-        if (bh != null) return bh;
-
-        // Priority 4: Main inventory (hotbar first, then rest)
-        var inv = player.getInventory();
-        for (int i = 0; i < 9; i++) {
-            bh = getBackpackHandler(inv.getItem(i));
-            if (bh != null) return bh;
-        }
-        for (int i = 9; i < inv.getContainerSize(); i++) {
-            bh = getBackpackHandler(inv.getItem(i));
-            if (bh != null) return bh;
-        }
-
-        return null;
-    }
-
-    /**
-     * Use reflection to scan ALL Curios slots for a backpack.
-     * Curios is an optional dependency — this must not link directly.
-     */
-    private static IItemHandler findBackpackInCurios(ServerPlayer player) {
-        if (!ModList.get().isLoaded(ModIds.CURIOS)) return null;
-        try {
-            Class<?> curiosApiClass = Class.forName("top.theillusivec4.curios.api.CuriosApi");
-            // getCuriosInventory takes LivingEntity (not Player — exact match required by reflection)
-            Object result = curiosApiClass.getMethod("getCuriosInventory", LivingEntity.class)
-                    .invoke(null, player);
-            if (result == null) return null;
-
-            // Curios API returns LazyOptional; resolve() -> Optional<ICuriosItemHandler>
-            Object handler;
+    private static Plan prepare(List<Map.Entry<ResourceLocation, Processor>> processors, Context context,
+                                ItemStack offered, int slotIndex) {
+        for (var entry : processors) {
             try {
-                Object opt = result.getClass().getMethod("resolve").invoke(result);
-                if (opt instanceof Optional<?> o) {
-                    handler = o.orElse(null);
-                } else {
-                    return null;
-                }
-            } catch (NoSuchMethodException e) {
-                return null;
+                var candidate = entry.getValue().prepare(context, offered.copy());
+                if (candidate.isEmpty()) continue;
+                Consumption consumption = candidate.get();
+                int count = consumption.count();
+                if (count > 0 && count <= offered.getCount()) return new Plan(entry.getKey(), count, consumption);
+                RSIntegrationMod.LOGGER.warn("转移处理器 {} 在槽位 {} 提交的数量 {} 超出可用量 {}",
+                        entry.getKey(), slotIndex, count, offered.getCount());
+            } catch (Exception | LinkageError | AssertionError e) {
+                RSIntegrationMod.LOGGER.warn("转移处理器 {} 在槽位 {} 准备失败", entry.getKey(), slotIndex, e);
             }
-            if (handler == null) return null;
-            // handler.getCurios() -> Map<String, ICurioStacksHandler>
-            Object curios = handler.getClass().getMethod("getCurios").invoke(handler);
-            @SuppressWarnings("unchecked")
-            Map<String, ?> curiosMap = (Map<String, ?>) curios;
-            // Scan every curio slot type (back, belt, charm, necklace, ring, head, etc.)
-            for (var entry : curiosMap.values()) {
-                Object stacks = entry.getClass().getMethod("getStacks").invoke(entry);
-                if (stacks instanceof IItemHandler itemHandler) {
-                    for (int s = 0; s < itemHandler.getSlots(); s++) {
-                        IItemHandler bh = getBackpackHandler(itemHandler.getStackInSlot(s));
-                        if (bh != null) return bh;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Curios backpack scan failed", e);
         }
         return null;
     }
 
-    // ── backpack wrapper (for accessing upgrade handlers) ────────────
+    private record Plan(ResourceLocation id, int count, Consumption consumption) {
+        CommitResult commit(ItemStack detached, int slotIndex) {
+            try {
+                CommitResult result = consumption.commit(detached.copy());
+                if (result == CommitResult.CONSUMED || result == CommitResult.DECLINED) return result;
+                RSIntegrationMod.LOGGER.error("转移处理器 {} 的槽位 {} 结算结果不明，已取出 {} 个",
+                        id, slotIndex, count);
+            } catch (Exception | LinkageError | AssertionError e) {
+                RSIntegrationMod.LOGGER.error("转移处理器 {} 的槽位 {} 结算失败，已取出 {} 个",
+                        id, slotIndex, count, e);
+            }
+            return CommitResult.INDETERMINATE;
+        }
+    }
+
+    private static IItemHandler findBackpack(ServerPlayer player) {
+        return backpackWrappers(player).map(IStorageWrapper::getInventoryForUpgradeProcessing)
+                .filter(Objects::nonNull).findFirst().orElse(null);
+    }
 
     private static IStorageWrapper findBackpackWrapper(ServerPlayer player) {
-        if (!ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) return null;
-        IStorageWrapper w = findBackpackWrapperInCurios(player);
-        if (w != null) return w;
-        for (ItemStack armor : player.getInventory().armor) {
-            w = getBackpackWrapper(armor);
-            if (w != null) return w;
-        }
-        w = getBackpackWrapper(player.getOffhandItem());
-        if (w != null) return w;
-        var inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            w = getBackpackWrapper(inv.getItem(i));
-            if (w != null) return w;
-        }
-        return null;
+        return backpackWrappers(player).findFirst().orElse(null);
+    }
+
+    private static Stream<IStorageWrapper> backpackWrappers(ServerPlayer player) {
+        if (!ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)) return Stream.empty();
+        var inventory = player.getInventory();
+        // 背包目标按饰品、护甲、副手、主背包顺序选择。
+        return Stream.of(CuriosAccess.stacks(player), inventory.armor, inventory.offhand, inventory.items)
+                .flatMap(List::stream).map(ContainerTransferLogic::getBackpackWrapper).filter(Objects::nonNull);
     }
 
     private static IStorageWrapper getBackpackWrapper(ItemStack stack) {
@@ -394,45 +345,6 @@ public final class ContainerTransferLogic {
                 .resolve().orElse(null);
     }
 
-    private static IStorageWrapper findBackpackWrapperInCurios(ServerPlayer player) {
-        if (!ModList.get().isLoaded(ModIds.CURIOS)) return null;
-        try {
-            Class<?> curiosApiClass = Class.forName("top.theillusivec4.curios.api.CuriosApi");
-            Object result = curiosApiClass.getMethod("getCuriosInventory",
-                    LivingEntity.class).invoke(null, player);
-            if (result == null) return null;
-            Object handler;
-            try {
-                Object opt = result.getClass().getMethod("resolve").invoke(result);
-                if (opt instanceof Optional<?> o) {
-                    handler = o.orElse(null);
-                } else {
-                    return null;
-                }
-            } catch (NoSuchMethodException e) {
-                return null;
-            }
-            if (handler == null) return null;
-            Object curios = handler.getClass().getMethod("getCurios").invoke(handler);
-            @SuppressWarnings("unchecked")
-            Map<String, ?> curiosMap = (Map<String, ?>) curios;
-            for (var entry : curiosMap.values()) {
-                Object stacks = entry.getClass().getMethod("getStacks").invoke(entry);
-                if (stacks instanceof IItemHandler itemHandler) {
-                    for (int s = 0; s < itemHandler.getSlots(); s++) {
-                        IStorageWrapper w = getBackpackWrapper(itemHandler.getStackInSlot(s));
-                        if (w != null) return w;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Curios backpack wrapper scan failed", e);
-        }
-        return null;
-    }
-
-    // Returns true when the open menu is a sophisticated-backpacks container,
-    // meaning the player is looking at the inside of a backpack.
     private static boolean isBackpackMenu(AbstractContainerMenu menu) {
         String name = menu.getClass().getName();
         return name.contains(ModIds.SOPHISTICATED_BACKPACKS) || name.contains("sophisticated");
@@ -442,9 +354,7 @@ public final class ContainerTransferLogic {
                                                  int slotIndex, Slot slot) {
         if (slot.container == player.getInventory()) return true;
 
-        // Tetra wraps the player's inventory in InvWrapper, so container identity cannot
-        // distinguish it from workbench storage. WorkbenchContainer always appends the
-        // 27 main-inventory and 9 hotbar slots after its own slots.
+        // Tetra 包装了玩家物品栏，按菜单末尾的 36 个槽识别。
         return isTetraWrappedPlayerSlot(menu.getClass().getName(), slotIndex, menu.slots.size());
     }
 
@@ -472,9 +382,7 @@ public final class ContainerTransferLogic {
     public static boolean isEnderChestMenu(AbstractContainerMenu menu) {
         if (menu == null) return false;
         for (Slot slot : menu.slots) {
-            if (slot != null && slot.container != null
-                    && "net.minecraft.world.inventory.PlayerEnderChestContainer".equals(
-                    slot.container.getClass().getName())) return true;
+            if (slot != null && slot.container instanceof PlayerEnderChestContainer) return true;
         }
         return false;
     }
@@ -502,14 +410,13 @@ public final class ContainerTransferLogic {
                 || !menuClassName.startsWith("com.wintercogs.beyonddimensions.common.menu.")) {
             return false;
         }
-        // Actual network storage screens are handled by the existing
-        // destination-specific self-storage guard.
+        // 网络库存菜单由目标对应的自存检查处理。
         return !menuClassName.endsWith("DimensionsNetMenu")
                 && !menuClassName.endsWith("DimensionsCraftMenu")
                 && !menuClassName.endsWith("DimensionsCraftMenuTerminal");
     }
 
-    /** Identifies BBD's virtual network slot without linking the optional jar. */
+    /** 识别 BBD 虚拟网络槽，避免链接可选模组。 */
     static boolean isBetterBeyondDimensionsNetworkSlot(Slot slot) {
         if (slot == null) return false;
         Class<?> type = slot.getClass();
@@ -524,12 +431,7 @@ public final class ContainerTransferLogic {
         return BBD_NETWORK_SLOT.equals(className);
     }
 
-    /**
-     * Fake filter/display slots contain representative stacks rather than owned items.
-     * Treat unfamiliar slot implementations conservatively so pressing F cannot copy a
-     * displayed stack into a storage backend. Known marker interfaces are detected by
-     * name to avoid hard links to every optional menu mod.
-     */
+    /** 过滤器和展示槽不持有实物；按类型名识别可选模组的已知标记。 */
     private static boolean isVirtualSlot(Slot slot) {
         if (isBetterBeyondDimensionsNetworkSlot(slot)) return true;
         if (hasVirtualSlotType(slot.getClass())) return true;
@@ -583,25 +485,12 @@ public final class ContainerTransferLogic {
     private static boolean isBoundToBeyondDimensionsNetwork(ItemStack stack,
                                                              StorageSession session) {
         if (stack.isEmpty() || session == null
-                || !"beyonddimensions".equals(session.reference().backendId().value())) {
+                || !StorageBackendDescriptors.BEYOND_DIMENSIONS.backendId().equals(session.reference().backendId())) {
             return false;
         }
-        var itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (itemId == null || !"beyonddimensions".equals(itemId.getNamespace())) return false;
-        try {
-            Class<?> netedItem = Class.forName(
-                    "com.wintercogs.beyonddimensions.common.item.NetedItem", false,
-                    ContainerTransferLogic.class.getClassLoader());
-            if (!netedItem.isInstance(stack.getItem())) return false;
-            int networkId = ((Number) netedItem.getMethod("getNetId", ItemStack.class)
-                    .invoke(null, stack)).intValue();
-            return networkId >= 0
-                    && Integer.toString(networkId).equals(session.reference().networkId());
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            // Unknown BD item revisions retain the existing insertion path;
-            // source slots still change only after a known remainder returns.
-            return false;
-        }
+        var networkId = StorageRestockSupport.beyondDimensionsBoundNetworkId(stack);
+        return networkId.isPresent()
+                && Integer.toString(networkId.getAsInt()).equals(session.reference().networkId());
     }
 
     private static boolean isUpgradeSlot(Slot slot) {
@@ -640,8 +529,7 @@ public final class ContainerTransferLogic {
                 || itemId.equals("rs_integration:rs_feeding_upgrade");
     }
 
-    // Skip result/output slots so containers where input and output
-    // coexist (e.g. TerraCurio workshop) don't get their output duped.
+    // 合成菜单的预览产物无法直接取走，否则会绕过材料扣除。
     private static boolean isResultSlot(Slot slot) {
         if (slot instanceof ResultSlot) return true;
         Class<?> clazz = slot.getClass();
@@ -654,9 +542,6 @@ public final class ContainerTransferLogic {
         return false;
     }
 
-    // Returns true when the menu contains a CraftingContainer,
-    // which means this is a crafting-type GUI (workshop, crafting table)
-    // where result slots must be skipped to prevent duping.
     private static boolean hasCraftingContainer(AbstractContainerMenu menu) {
         for (Slot slot : menu.slots) {
             if (slot.container instanceof CraftingContainer) return true;
@@ -664,13 +549,4 @@ public final class ContainerTransferLogic {
         return false;
     }
 
-    private static IItemHandler getBackpackHandler(ItemStack stack) {
-        if (stack.isEmpty()) return null;
-        var opt = stack.getCapability(CapabilityBackpackWrapper.getCapabilityInstance()).resolve();
-        if (opt.isPresent()) {
-            IStorageWrapper wrapper = opt.get();
-            return wrapper.getInventoryForUpgradeProcessing();
-        }
-        return null;
-    }
 }

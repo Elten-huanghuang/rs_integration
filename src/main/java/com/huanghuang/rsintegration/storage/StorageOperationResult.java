@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.storage;
 
 
+import com.huanghuang.rsintegration.util.ItemStackUtils;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.nbt.CompoundTag;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +48,7 @@ public final class StorageOperationResult {
 
     public static StorageOperationResult inserted(StorageOperationMode mode,
                                                   ItemStack input, ItemStack remainder) {
-        return inserted(mode, input, remainder, StorageOperationResult::sameSerializedIdentity);
+        return inserted(mode, input, remainder, ItemStackUtils::sameSerializedIdentity);
     }
 
     /** Uses the backend's authoritative identity rule to validate a non-empty remainder. */
@@ -247,11 +247,4 @@ public final class StorageOperationResult {
         return stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
     }
 
-    private static boolean sameSerializedIdentity(ItemStack left, ItemStack right) {
-        ItemStack normalizedLeft = left.copyWithCount(1);
-        ItemStack normalizedRight = right.copyWithCount(1);
-        CompoundTag leftIdentity = normalizedLeft.save(new CompoundTag());
-        CompoundTag rightIdentity = normalizedRight.save(new CompoundTag());
-        return leftIdentity.equals(rightIdentity);
-    }
 }

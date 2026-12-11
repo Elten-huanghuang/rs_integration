@@ -1,20 +1,32 @@
-package com.huanghuang.rsintegration.api;
+package com.huanghuang.rsintegration.api.transfer;
 
-import com.huanghuang.rsintegration.storage.ContainerTransferProcessing;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.ApiStatus;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** 服务端 F 键容器批量转移的预处理入口。 */
 public final class RSIContainerTransferProcessors {
+    private static final Map<ResourceLocation, Processor> PROCESSORS = new TreeMap<>();
+
     private RSIContainerTransferProcessors() {}
 
     /** 在通用初始化阶段注册。重复 ID 返回 false，保留先注册的处理器。 */
-    public static boolean register(ResourceLocation id, Processor processor) {
-        return ContainerTransferProcessing.register(id, processor);
+    public static synchronized boolean register(ResourceLocation id, Processor processor) {
+        return PROCESSORS.putIfAbsent(Objects.requireNonNull(id), Objects.requireNonNull(processor)) == null;
+    }
+
+    /** 每批转移读取一次快照，注册顺序不影响处理器优先级。 */
+    @ApiStatus.Internal
+    public static synchronized List<Map.Entry<ResourceLocation, Processor>> snapshot() {
+        return PROCESSORS.entrySet().stream().map(Map.Entry::copyOf).toList();
     }
 
     public enum Target { REFINED_STORAGE, BEYOND_DIMENSIONS, SOPHISTICATED_BACKPACK }

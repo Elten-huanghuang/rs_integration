@@ -144,6 +144,7 @@ import com.huanghuang.rsintegration.storage.StorageBackendLoadResult;
 import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 import com.huanghuang.rsintegration.client.transfer.ContainerTransferClient;
 import com.huanghuang.rsintegration.network.transfer.ContainerTransferNetworkHandler;
+import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockNetworkHandler;
 import com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClient;
@@ -844,9 +845,7 @@ public final class RSIntegrationMod {
 
         if (RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC,
                 RSIntegrationConfig.ENABLE_CONTAINER_TRANSFER)
-                && (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS)
-                || ModList.get().isLoaded("beyonddimensions"))) {
+                && !StoreAllPacket.availableTargets().isEmpty()) {
             ContainerTransferNetworkHandler.register();
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> ContainerTransferClient::init);

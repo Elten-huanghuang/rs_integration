@@ -6,25 +6,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/**
- * Single unified network channel for all RSI packets.
- *
- * <p>Replaces the previous 8 separate {@link SimpleChannel} instances.
- * Packet registration is delegated to each subsystem's handler class
- * (which lives in the same package as its packets, avoiding Java
- * visibility issues with method references).</p>
- *
- * <p>Protocol version is strictly enforced — a remote running a different
- * rs_integration protocol is rejected at connection time (with a clear error)
- * instead of silently connecting with a mismatched packet-id table. When both
- * sides expose this channel, their versions must match exactly. Bump
- * {@link #PROTOCOL_VERSION} whenever any packet's wire format, or the set/ids
- * of registered packets, changes.</p>
- */
+/** RSI 的统一网络通道。连接时严格匹配协议版本，各模块负责注册自己的包。 */
 public final class NetworkHandler {
 
-    /** Bump this whenever packet serialization or the registered packet set changes. */
-    private static final String PROTOCOL_VERSION = "97";
+    /** 包格式或注册表变更时提升协议版本。 */
+    private static final String PROTOCOL_VERSION = "98";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RSIntegrationMod.MOD_ID, "main"),
@@ -35,7 +21,7 @@ public final class NetworkHandler {
 
     private NetworkHandler() {}
 
-    /** Called once during mod init to log channel creation. */
+    /** 初始化时记录通道版本。 */
     public static void init() {
         RSIntegrationMod.LOGGER.info("[RSI-Network] Unified channel ready (protocol v{})", PROTOCOL_VERSION);
     }

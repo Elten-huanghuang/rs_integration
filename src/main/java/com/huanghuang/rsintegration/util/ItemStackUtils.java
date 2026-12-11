@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.util;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 
 public final class ItemStackUtils {
@@ -53,5 +54,13 @@ public final class ItemStackUtils {
         ItemStack normalized = stack.copy();
         normalized.setTag(null);
         return normalized;
+    }
+
+    /** 比较实物变体，忽略数量，保留 NBT 和可序列化的 Forge 能力。 */
+    public static boolean sameSerializedIdentity(ItemStack left, ItemStack right) {
+        if (left.isEmpty() || right.isEmpty()) return left.isEmpty() && right.isEmpty();
+        return left.getItem() == right.getItem()
+                && left.copyWithCount(1).save(new CompoundTag())
+                .equals(right.copyWithCount(1).save(new CompoundTag()));
     }
 }

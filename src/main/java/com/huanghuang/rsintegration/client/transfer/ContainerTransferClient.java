@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.client.transfer;
 
 
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
 import com.huanghuang.rsintegration.network.transfer.ContainerTransferNetworkHandler;
 import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
 import com.huanghuang.rsintegration.storage.ContainerTransferLogic;
@@ -10,8 +11,8 @@ import java.lang.reflect.Method;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
-import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -34,7 +35,7 @@ import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.registries.ForgeRegistries;
-import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.components.EditBox;
@@ -42,7 +43,6 @@ import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 
 import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.fml.ModList;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -55,21 +55,17 @@ public final class ContainerTransferClient {
     public static KeyMapping KEY_STORE_ALL;
     public static KeyMapping KEY_TOGGLE_MODE;
 
-    // Mode constants
-    private static final byte MODE_RS = 0;
-    private static final byte MODE_BACKPACK = 1;
-    private static final byte MODE_BD = 2;
-
-    private static byte currentMode = MODE_BACKPACK;
+    private static final String SAVED_RS = "RS_NETWORK";
+    private static final String SAVED_BD = "BEYOND_DIMENSIONS";
+    private static final String SAVED_BACKPACK = "BACKPACK";
+    private static Target currentMode = Target.SOPHISTICATED_BACKPACK;
     private static Component modeMessage;
     private static long modeMessageUntil;
 
     private static final Path MODE_FILE =
             FMLPaths.CONFIGDIR.get().resolve("rs_integration_transfer_mode.txt");
 
-    // EMI's search-focus probe, resolved once. Reflecting on every keypress
-    // would spam ClassNotFoundException when EMI is absent (the common case).
-    // State: null = not yet resolved, present = usable, absent = EMI not present.
+    // 缓存 EMI 焦点检查；未安装 EMI 时也只探测一次。
     private static Optional<Method> emiSearchFocusedMethod;
 
     private static Method resolveEmiSearchFocused() {
@@ -87,37 +83,12 @@ public final class ContainerTransferClient {
 
     private ContainerTransferClient() {}
 
-    /**
-     * Must be called during mod construction so the key-mapping listener is
-     * added before {@code RegisterKeyMappingsEvent} fires.
-     */
+    /** 在模组构造时挂接监听，早于按键注册事件。 */
     private static volatile boolean keyMappingsRegistered;
 
-    private static boolean isRsAvailable() {
-        return ModList.get().isLoaded(ModIds.REFINED_STORAGE);
-    }
-
-    private static boolean isBackpackAvailable() {
-        return ModList.get().isLoaded(ModIds.SOPHISTICATED_BACKPACKS);
-    }
-
-    private static boolean isBdAvailable() {
-        return ModList.get().isLoaded("beyonddimensions");
-    }
-
-    private static boolean hasTransferTarget() {
-        return isRsAvailable() || isBackpackAvailable() || isBdAvailable();
-    }
-
-    /** Keep persisted/client state on a mode that can actually be executed. */
-    private static byte normalizeMode(byte mode) {
-        if (mode == MODE_RS && isRsAvailable()) return MODE_RS;
-        if (mode == MODE_BACKPACK && isBackpackAvailable()) return MODE_BACKPACK;
-        if (mode == MODE_BD && isBdAvailable()) return MODE_BD;
-        if (isRsAvailable()) return MODE_RS;
-        if (isBackpackAvailable()) return MODE_BACKPACK;
-        if (isBdAvailable()) return MODE_BD;
-        return MODE_BACKPACK;
+    private static Target normalizeMode(Target mode) {
+        if (StoreAllPacket.isAvailable(mode)) return mode;
+        return StoreAllPacket.availableTargets().stream().findFirst().orElse(Target.SOPHISTICATED_BACKPACK);
     }
 
     public static void registerKeyMappings() {
@@ -136,7 +107,7 @@ public final class ContainerTransferClient {
                 "key.rsi.toggle_mode",
                 KeyConflictContext.UNIVERSAL,
                 InputConstants.Type.KEYSYM,
-                71, // G key
+                GLFW.GLFW_KEY_G,
                 "key.categories.rsi"
         );
 
@@ -162,13 +133,11 @@ public final class ContainerTransferClient {
         try {
             if (Files.exists(MODE_FILE)) {
                 String content = Files.readString(MODE_FILE).trim();
-                if ("RS_NETWORK".equals(content)) {
-                    currentMode = MODE_RS;
-                } else if ("BEYOND_DIMENSIONS".equals(content)) {
-                    currentMode = MODE_BD;
-                } else {
-                    currentMode = MODE_BACKPACK;
-                }
+                currentMode = switch (content) {
+                    case SAVED_RS -> Target.REFINED_STORAGE;
+                    case SAVED_BD -> Target.BEYOND_DIMENSIONS;
+                    default -> Target.SOPHISTICATED_BACKPACK;
+                };
             }
             currentMode = normalizeMode(currentMode);
         } catch (IOException e) {
@@ -180,8 +149,11 @@ public final class ContainerTransferClient {
     private static void saveMode() {
         try {
             Files.createDirectories(MODE_FILE.getParent());
-            String value = currentMode == MODE_RS ? "RS_NETWORK"
-                    : currentMode == MODE_BD ? "BEYOND_DIMENSIONS" : "BACKPACK";
+            String value = switch (currentMode) {
+                case REFINED_STORAGE -> SAVED_RS;
+                case BEYOND_DIMENSIONS -> SAVED_BD;
+                case SOPHISTICATED_BACKPACK -> SAVED_BACKPACK;
+            };
             Files.writeString(MODE_FILE, value);
         } catch (IOException e) {
             RSIntegrationMod.LOGGER.warn("[RSI] Failed to write transfer mode file", e);
@@ -192,9 +164,7 @@ public final class ContainerTransferClient {
         var mc = Minecraft.getInstance();
         if (mc.player == null) return;
         if (event.getAction() != GLFW.GLFW_PRESS) return;
-        // Vanilla uses F3+G to toggle chunk borders. Since the transfer mode
-        // key is intentionally UNIVERSAL, the same G press also reaches this
-        // listener; keep the debug shortcut isolated from our mode toggle.
+        // 保留原版 F3+G 的区块边界切换。
         if (isDebugKeyChordActive(mc)) return;
         if (mc.screen != null
                 && (isAnyTextInputFocusedSafe(mc.screen) || isRecipeViewerFocused())) return;
@@ -202,21 +172,16 @@ public final class ContainerTransferClient {
         if (KEY_TOGGLE_MODE.isActiveAndMatches(
                 InputConstants.getKey(event.getKey(), event.getScanCode()))) {
 
-            if (!hasTransferTarget()) return;
-
-            byte[] modes = availableModes();
-            if (modes.length == 1) currentMode = modes[0];
-            else {
-                int index = 0;
-                for (int i = 0; i < modes.length; i++) if (modes[i] == currentMode) index = i;
-                currentMode = modes[(index + 1) % modes.length];
-            }
-            currentMode = normalizeMode(currentMode);
+            var modes = StoreAllPacket.availableTargets();
+            if (modes.isEmpty()) return;
+            currentMode = modes.get((modes.indexOf(currentMode) + 1) % modes.size());
             saveMode();
 
-            String key = currentMode == MODE_RS ? "rsi.transfer.mode.rs"
-                    : currentMode == MODE_BD ? "rsi.transfer.mode.bd"
-                    : "rsi.transfer.mode.backpack";
+            String key = switch (currentMode) {
+                case REFINED_STORAGE -> "rsi.transfer.mode.rs";
+                case BEYOND_DIMENSIONS -> "rsi.transfer.mode.bd";
+                case SOPHISTICATED_BACKPACK -> "rsi.transfer.mode.backpack";
+            };
             modeMessage = Component.translatable(key);
             modeMessageUntil = System.currentTimeMillis() + 1800L;
             mc.player.displayClientMessage(modeMessage, true);
@@ -246,12 +211,12 @@ public final class ContainerTransferClient {
         int width = Math.max(180, mc.font.width(modeMessage) + (icon.isEmpty() ? 28 : 48));
         int x = (screenWidth - width) / 2;
         int y = 8;
-        int background = currentMode == MODE_RS ? 0xE01E4778 : 0xE01C6038;
-        int accent = currentMode == MODE_RS ? 0xFF55A8FF : 0xFF67E096;
+        int background = currentMode == Target.REFINED_STORAGE ? 0xE01E4778 : 0xE01C6038;
+        int accent = currentMode == Target.REFINED_STORAGE ? 0xFF55A8FF : 0xFF67E096;
 
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 1000);
-        com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+        RenderSystem.disableDepthTest();
         graphics.fill(x - 1, y - 1, x + width + 1, y + 29, 0xFF000000);
         graphics.fill(x, y, x + width, y + 28, background);
         graphics.fill(x, y, x + 4, y + 28, accent);
@@ -261,51 +226,37 @@ public final class ContainerTransferClient {
             textX += 22;
         }
         graphics.drawString(mc.font, modeMessage, textX, y + 10, 0xFFFFFFFF, true);
-        com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
+        RenderSystem.enableDepthTest();
         graphics.pose().popPose();
     }
 
     private static ItemStack modeIcon() {
         currentMode = normalizeMode(currentMode);
-        String id = currentMode == MODE_RS ? "refinedstorage:grid"
-                : currentMode == MODE_BD ? "beyonddimensions:net_terminal_item"
-                : "sophisticatedbackpacks:backpack";
+        String id = switch (currentMode) {
+            case REFINED_STORAGE -> "refinedstorage:grid";
+            case BEYOND_DIMENSIONS -> "beyonddimensions:net_terminal_item";
+            case SOPHISTICATED_BACKPACK -> "sophisticatedbackpacks:backpack";
+        };
         var item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
         return item == null ? ItemStack.EMPTY : new ItemStack(item);
     }
 
-    private static byte[] availableModes() {
-        ArrayList<Byte> modes = new ArrayList<>(3);
-        if (isRsAvailable()) modes.add(MODE_RS);
-        if (isBackpackAvailable()) modes.add(MODE_BACKPACK);
-        if (isBdAvailable()) modes.add(MODE_BD);
-        byte[] result = new byte[modes.size()];
-        for (int i = 0; i < modes.size(); i++) result[i] = modes.get(i);
-        return result;
-    }
-
-    /**
-     * Detect whether a text input widget is currently focused. Handles vanilla
-     * {@code EditBox}, mods that subclass it, and known text-field wrappers.
-     */
+    /** 检查原版输入框和模组包装组件的焦点。 */
     private static boolean isAnyTextInputFocusedSafe(Screen screen) {
         try {
             return isAnyTextInputFocused(screen);
         } catch (LinkageError | SecurityException e) {
-            // A transformed third-party widget may expose inconsistent class
-            // metadata. Focus detection must never crash a keyboard event.
+            // 第三方组件的类信息可能不完整，避免中断键盘事件。
             RSIntegrationMod.LOGGER.debug("[RSI-Transfer] text-input probe skipped", e);
             return false;
         }
     }
 
     private static boolean isAnyTextInputFocused(Screen screen) {
-        // Check the top-level focused widget first
         var focused = screen.getFocused();
         if (focused != null && isTextInputWidget(focused)) return true;
 
-        // Walk children recursively — some mods wrap EditBox inside a
-        // container widget so getFocused() returns the container, not the box.
+        // 有些输入框藏在容器组件中，顶层焦点只能看到外层。
         for (var child : screen.children()) {
             if (isTextInputInTree(child)) return true;
         }
@@ -315,7 +266,6 @@ public final class ContainerTransferClient {
     private static boolean isTextInputInTree(Object widget) {
         if (widget == null) return false;
         if (isTextInputWidget(widget)) return true;
-        // Recurse into children of container widgets
         if (widget instanceof ContainerEventHandler ceh) {
             for (var child : ceh.children()) {
                 if (isTextInputInTree(child)) return true;
@@ -327,8 +277,7 @@ public final class ContainerTransferClient {
     private static boolean isTextInputWidget(Object widget) {
         if (widget instanceof EditBox box && box.isFocused())
             return true;
-        // Fallback: check class name for custom text-input widgets from
-        // mods like Sophisticated Backpacks, JEI, EMI, REI, etc.
+        // 按类型名识别可选模组的自定义输入框。
         Class<?> clazz = widget.getClass();
         do {
             String fqn = clazz.getName().toLowerCase();
@@ -341,10 +290,7 @@ public final class ContainerTransferClient {
                     || (fqn.contains("jei") && (name.contains("search") || name.contains("input") || name.contains("text") || name.contains("field")))
                     || (fqn.contains("emi.") && (name.contains("search") || name.contains("input") || name.contains("text") || name.contains("field")))
                     || (fqn.contains("roughlyenoughitems") && (name.contains("search") || name.contains("input") || name.contains("text") || name.contains("field")))) {
-                // Only count it as a text input if it appears to have focus.
-                // isFocused() comes from GuiEventListener; call it directly —
-                // reflecting on it fails under runtime SRG remapping and would
-                // spam NoSuchMethodException on every keypress.
+                // 直接通过接口查询焦点，避免反射受运行时重映射影响。
                 if (widget instanceof GuiEventListener listener
                         && listener.isFocused()) {
                     return true;
@@ -355,19 +301,8 @@ public final class ContainerTransferClient {
         return false;
     }
 
-    /**
-     * Checks whether a recipe-viewer overlay (JEI, EMI, REI) currently has
-     * keyboard focus, e.g. the user is typing in the search box.
-     * <p>
-     * These overlays render on top of container screens without being direct
-     * children of the screen's widget tree, so {@link #isAnyTextInputFocused}
-     * cannot detect them.  We probe them directly.
-     */
+    /** 配方覆盖层不属于当前界面的组件树，需单独查询搜索框焦点。 */
     private static boolean isRecipeViewerFocused() {
-        // --- JEI ---
-        // IIngredientListOverlay#hasKeyboardFocus() is part of the JEI API, so
-        // call it directly. Reflection here would spam NoSuchMethodException on
-        // every keypress for method names the API doesn't expose.
         try {
             var runtime = RSJeiPlugin.getRuntime();
             if (runtime != null) {
@@ -378,7 +313,6 @@ public final class ContainerTransferClient {
             RSIntegrationMod.LOGGER.debug("[RSI-Transfer] JEI focus probe skipped", e);
         }
 
-        // --- EMI ---
         Method emiSearchFocused = resolveEmiSearchFocused();
         if (emiSearchFocused != null) {
             try {
@@ -388,8 +322,7 @@ public final class ContainerTransferClient {
             }
         }
 
-        // REI does not expose a stable global search-focus query here; its own
-        // ScreenEvent handling already consumes typed input before this event.
+        // REI 会先处理搜索框输入，此处无需再查询。
 
         return false;
     }
@@ -398,50 +331,34 @@ public final class ContainerTransferClient {
         var mc = Minecraft.getInstance();
         Screen screen = mc.screen;
         if (!(screen instanceof AbstractContainerScreen<?>)) return;
-        // F is the vanilla swap-offhand key on the player inventory and on
-        // crafting-grid/accessor screens.  Never consume it there: these
-        // screens have no external storage container for this feature, and
-        // cancelling the event breaks the normal offhand action.
+        // 玩家物品栏和合成界面保留原版副手交换键。
         if (isPlayerInventoryOrCraftingScreen(screen)) return;
 
-        // Exclude inventory-only screens (Curios, cosmetic armor, etc.)
-        // where there is no "external container" to transfer from.
+        // 饰品等随身物品界面没有外部库存可转移。
         String screenClassName = screen.getClass().getName().toLowerCase();
         if (screenClassName.contains("curios") || screenClassName.contains("cosmeticarmor")
                 || screenClassName.contains("accessories") || screenClassName.contains("trinkets")) {
             return;
         }
 
-        // Don't steal the F key when a recipe-viewer overlay (JEI, EMI, REI)
-        // has keyboard focus, e.g. the user is typing in the search box.
-        // These overlays render on top of container screens without being
-        // part of the screen's widget tree, so isAnyTextInputFocused alone
-        // cannot detect them.
         if (isRecipeViewerFocused()) return;
 
         InputConstants.Key key = InputConstants.getKey(event.getKeyCode(), event.getScanCode());
         var conflictContext = KEY_STORE_ALL.getKeyConflictContext();
         KeyModifier requiredModifier = KEY_STORE_ALL.getKeyModifier();
-        // In a GUI, Forge's NONE.isActive() rejects held modifiers. An unmodified
-        // transfer binding accepts them as request data; explicit bindings still require theirs.
+        // 无修饰键绑定也允许组合按键；显式绑定仍须满足自身的修饰键条件。
         if (key == InputConstants.UNKNOWN || !key.equals(KEY_STORE_ALL.getKey())
                 || !conflictContext.isActive()
                 || (requiredModifier != KeyModifier.NONE && !requiredModifier.isActive(conflictContext))) return;
 
-        // Vanilla uses the same key to swap the hovered stack with the
-        // offhand.  A deliberate slot interaction takes precedence over the
-        // bulk-transfer shortcut.
+        // 悬停在有物品的槽上时，优先保留原版槽位交互。
         Slot hovered = ((AbstractContainerScreen<?>) screen).getSlotUnderMouse();
         if (hovered != null && hovered.isActive() && hovered.hasItem()) return;
 
-        // Ender-chest contents are intentionally kept separate from bulk
-        // storage targets.  Leave F inert when no stack is hovered.
+        // 末影箱不参与批量转移。
         if (ContainerTransferLogic.isEnderChestMenu(
                 ((AbstractContainerScreen<?>) screen).getMenu())) return;
 
-        // Don't steal input when a text field is focused —
-        // walk the entire widget tree because mods like Sophisticated
-        // Backpacks may nest their search bar inside a container widget.
         if (isAnyTextInputFocused(screen)) return;
 
         if (!RSIntegrationConfig.ENABLE_CONTAINER_TRANSFER.get()) {
@@ -450,14 +367,17 @@ public final class ContainerTransferClient {
             return;
         }
 
-        // These four GLFW flags have the same bit values as the packet format.
-        int modifiers = event.getModifiers() & (GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_CONTROL
-                | GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_SUPER);
+        int flags = event.getModifiers();
+        var modifiers = EnumSet.noneOf(Modifier.class);
+        if ((flags & GLFW.GLFW_MOD_SHIFT) != 0) modifiers.add(Modifier.SHIFT);
+        if ((flags & GLFW.GLFW_MOD_CONTROL) != 0) modifiers.add(Modifier.CONTROL);
+        if ((flags & GLFW.GLFW_MOD_ALT) != 0) modifiers.add(Modifier.ALT);
+        if ((flags & GLFW.GLFW_MOD_SUPER) != 0) modifiers.add(Modifier.SUPER);
         if (event.getKeyCode() != GLFW.GLFW_KEY_SPACE
                 && InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_SPACE)) {
-            modifiers |= StoreAllPacket.SPACE_MASK;
+            modifiers.add(Modifier.SPACE);
         }
-        ContainerTransferNetworkHandler.CHANNEL.sendToServer(new StoreAllPacket(currentMode, modifiers));
+        ContainerTransferNetworkHandler.send(new StoreAllPacket(currentMode, modifiers));
         event.setCanceled(true);
     }
 
@@ -471,8 +391,7 @@ public final class ContainerTransferClient {
         String simpleName = separator >= 0 ? className.substring(separator + 1) : className;
         return simpleName.equals("gridscreen")
                 || simpleName.equals("craftingscreen")
-                // Confluence's workshop screen kept the same role but uses a
-                // dedicated name in both the legacy and Terra Curio releases.
+                // 汇流工坊的新旧版本使用不同界面类型。
                 || simpleName.equals("workshopscreen")
                 || simpleName.contains("craftingaccessor")
                 || simpleName.contains("crafting_accessor")

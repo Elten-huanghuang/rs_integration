@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.storage.bd;
 
+import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageDiscoveryResult;
@@ -186,19 +188,7 @@ public final class BeyondDimensionsReflection {
 
     private static void addBoundNetworkIds(Set<Integer> ids, Iterable<ItemStack> stacks) {
         for (ItemStack stack : stacks) {
-            if (stack.isEmpty()) continue;
-            try {
-                Class<?> netedItem = Class.forName(
-                        "com.wintercogs.beyonddimensions.common.item.NetedItem", false,
-                        BeyondDimensionsReflection.class.getClassLoader());
-                if (!netedItem.isInstance(stack.getItem())) continue;
-                Method getNetId = netedItem.getMethod("getNetId", ItemStack.class);
-                int networkId = ((Number) getNetId.invoke(null, stack)).intValue();
-                if (networkId >= 0) ids.add(networkId);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-                // Ignore malformed or unrelated stacks and continue scanning
-                // the remaining inventory entries.
-            }
+            StorageRestockSupport.beyondDimensionsBoundNetworkId(stack).ifPresent(ids::add);
         }
     }
 

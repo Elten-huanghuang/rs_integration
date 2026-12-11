@@ -1,14 +1,141 @@
 package com.huanghuang.rsintegration.storage;
 
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
+import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
+import com.huanghuang.rsintegration.feature.containertransfer.ContainerTransferProcessing;
+import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.util.ItemStackUtils;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.SlotItemHandler;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class ContainerTransferLogicTest {
+class ContainerTransferLogicTest extends BootstrapTest {
 
     private static final String TETRA_WORKBENCH_MENU =
             "se.mickelus.tetra.blocks.workbench.WorkbenchContainer";
+
+    @Nested
+    class Settlement {
+        private final ContainerTransferProcessing processing =
+                new ContainerTransferProcessing(ItemStackUtils::sameSerializedIdentity);
+        private final ItemStack original = new ItemStack(Items.IRON_INGOT, 8);
+        private final ArrayList<ItemStack> recovered = new ArrayList<>();
+
+        @Test
+        void retainsExtractedItemsEvenWhenSlotSynchronouslyRefills() {
+            var handler = new ItemStackHandler(1) {
+                @Override
+                protected void onContentsChanged(int slot) {
+                    if (stacks.get(slot).isEmpty()) stacks.set(slot, original.copy());
+                }
+            };
+            var slot = filledSlot(handler);
+            ItemStack detached = processing.detach(slot, original, 8, recovered::add);
+
+            assertEquals(8, detached.getCount());
+            assertEquals(8, slot.getItem().getCount());
+            assertTrue(recovered.isEmpty());
+        }
+
+        @Test
+        void declinedExtractionReturnsItemsWithoutOverwritingReplacement() {
+            var handler = new ItemStackHandler(1) {
+                @Override
+                protected void onContentsChanged(int slot) {
+                    if (stacks.get(slot).isEmpty()) stacks.set(slot, new ItemStack(Items.GOLD_INGOT, 8));
+                }
+            };
+            var slot = filledSlot(handler);
+            ItemStack detached = processing.detach(slot, original, 8, recovered::add);
+
+            assertFalse(processing.restore(slot, original, detached, recovered::add));
+            assertTrue(slot.getItem().is(Items.GOLD_INGOT));
+            assertEquals(8, recovered.get(0).getCount());
+            assertTrue(recovered.get(0).is(Items.IRON_INGOT));
+        }
+
+        @Test
+        void restoresShortExtractionToUnchangedSource() {
+            var handler = new ItemStackHandler(1) {
+                @Override
+                public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                    return super.extractItem(slot, Math.min(amount, 2), simulate);
+                }
+            };
+            var slot = filledSlot(handler);
+            assertTrue(processing.detach(slot, original, 4, recovered::add).isEmpty());
+            assertEquals(8, slot.getItem().getCount());
+            assertTrue(recovered.isEmpty());
+        }
+
+        private SlotItemHandler filledSlot(ItemStackHandler handler) {
+            handler.setStackInSlot(0, original.copy());
+            return new SlotItemHandler(handler, 0, 0, 0);
+        }
+
+        @Test
+        void rejectsReturnedCopyWhenOriginalSlotWasNotDebited() {
+            var handler = new ItemStackHandler(1) {
+                @Override
+                public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                    return original.copyWithCount(amount);
+                }
+            };
+            var slot = filledSlot(handler);
+
+            assertTrue(processing.detach(slot, original, 8, recovered::add).isEmpty());
+            assertEquals(8, slot.getItem().getCount());
+            assertTrue(recovered.isEmpty());
+        }
+    }
+
+    @Nested
+    class WireOptions {
+        @Test
+        void preservesDestinationAndCombinedModifiersAcrossTheWire() {
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var modifiers = Set.of(Modifier.SHIFT, Modifier.ALT, Modifier.SPACE);
+                StoreAllPacket.encode(new StoreAllPacket(Target.SOPHISTICATED_BACKPACK, modifiers), buf);
+
+                assertEquals(2, buf.readableBytes());
+                assertEquals(1, buf.getUnsignedByte(0));
+                assertEquals(0b10101, buf.getUnsignedByte(1));
+                var decoded = StoreAllPacket.decode(buf);
+                assertTrue(decoded.hasKnownOptions());
+                assertEquals(Target.SOPHISTICATED_BACKPACK, decoded.target());
+                assertEquals(modifiers, decoded.modifiers());
+            } finally {
+                buf.release();
+            }
+        }
+
+        @Test
+        void rejectsUnknownDestinationOrModifierBits() {
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                buf.writeByte(0xFF).writeByte(0);
+                buf.writeByte(0).writeByte(0x80);
+                assertFalse(StoreAllPacket.decode(buf).hasKnownOptions());
+                assertFalse(StoreAllPacket.decode(buf).hasKnownOptions());
+            } finally {
+                buf.release();
+            }
+        }
+    }
 
     @Test
     void identifiesWrappedPlayerInventoryAtEndOfTetraWorkbenchMenu() {

@@ -455,6 +455,36 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     @Test
+    void containerTransferContractsAndSettlementStayOutsideDependencyCycles() {
+        String contract = PROJECT_PATH + "api/transfer/RSIContainerTransferProcessors";
+        String settlement = PROJECT_PATH + "feature/containertransfer/ContainerTransferProcessing";
+        String packet = PROJECT_PATH + "network/transfer/StoreAllPacket";
+        assertTrue(bytecode.keySet().containsAll(Set.of(contract, settlement, packet)),
+                "必须读取到容器转移契约、结算和数据包的字节码");
+
+        Map<String, Set<String>> graph = new HashMap<>();
+        bytecode.forEach((name, type) -> {
+            String from = outerClass(name);
+            type.links().stream().map(CraftingLayerBoundaryGuardTest::outerClass)
+                    .filter(to -> bytecode.containsKey(to) && !from.equals(to))
+                    .forEach(to -> graph.computeIfAbsent(from, ignored -> new HashSet<>()).add(to));
+        });
+        var cyclic = List.of(contract, settlement).stream().flatMap(from -> graph.getOrDefault(from, Set.of())
+                .stream().filter(to -> reachable(graph, to).contains(from)).map(to -> new Link(from, to).toString()))
+                .toList();
+        assertNone(cyclic, "容器转移契约和结算不得进入强连通分量");
+        var packageLinks = List.of(contract, settlement).stream()
+                .map(type -> type.substring(0, type.lastIndexOf('/') + 1))
+                .flatMap(pkg -> graph.keySet().stream().filter(from -> from.startsWith(pkg))
+                        .flatMap(from -> graph.get(from).stream().filter(to -> !to.startsWith(pkg))
+                                .map(to -> new Link(from, to).toString())))
+                .sorted().toList();
+        assertNone(packageLinks, "容器转移契约和结算所在包须保持单向被依赖，避免扩大已有包环");
+        assertNone(bytecode.get(packet).links().stream().filter(CraftingLayerBoundaryGuardTest::isClientType)
+                .sorted().toList(), "容器转移数据包不得链接客户端字节码");
+    }
+
+    @Test
     void modTypeReflectionNamesCanOnlyDecrease() {
         var added = modTypeClassNames().stream().filter(name -> !MOD_TYPE_CLASS_NAMES.contains(name))
                 .sorted().toList();
