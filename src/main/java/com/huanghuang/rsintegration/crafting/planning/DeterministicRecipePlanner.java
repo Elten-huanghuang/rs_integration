@@ -10,6 +10,7 @@ import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -232,6 +233,16 @@ public final class DeterministicRecipePlanner {
      * 缓存的结构单元数受现有搜索状态上限约束，不另引入固定阈值，也不跨配方重载保留。
      */
     static final class CompilationCache {
+        // 大规模等价候选的静态定义跨请求复用；仅缓存结构规模较大的结果，避免为小定义长期占内存。
+        private static final int MAX_SHARED_DEFINITION_CACHES = 8;
+        private static final int MAX_SHARED_DEFINITIONS_PER_CACHE = 64;
+        private static final int SHARED_DEFINITION_MIN_ALTERNATIVES = 32;
+        private static final List<SharedDefinitions> SHARED_DEFINITIONS = new ArrayList<>();
+        private record SharedDefinitions(WeakReference<ImmutableRecipeGraph> graph,
+                                         Map<ResourceLocation, ResourceLocation> forced,
+                                         PlanningPreferences preferences,
+                                         Map<MaterialRef, Definition> definitions) {}
+
         private final ImmutableRecipeGraph graph;
         private final Map<ResourceLocation, ResourceLocation> forced;
         private final PlanningPreferences preferences;
@@ -259,6 +270,58 @@ public final class DeterministicRecipePlanner {
         }
 
         int compilationCount() { return compilationCount; }
+
+        static void clearSharedDefinitions() {
+            synchronized (SHARED_DEFINITIONS) {
+                SHARED_DEFINITIONS.clear();
+            }
+        }
+
+        @Nullable
+        private Definition sharedDefinition(MaterialRef material) {
+            synchronized (SHARED_DEFINITIONS) {
+                for (int i = SHARED_DEFINITIONS.size() - 1; i >= 0; i--) {
+                    SharedDefinitions entry = SHARED_DEFINITIONS.get(i);
+                    ImmutableRecipeGraph source = entry.graph().get();
+                    if (source == null) {
+                        SHARED_DEFINITIONS.remove(i);
+                    } else if (source == graph && entry.forced().equals(forced)
+                            && entry.preferences().equals(preferences)) {
+                        return entry.definitions().get(material);
+                    }
+                }
+                return null;
+            }
+        }
+
+        private void retainSharedDefinition(MaterialRef material, Definition definition, int candidateCount) {
+            if (candidateCount < SHARED_DEFINITION_MIN_ALTERNATIVES
+                    && definition.alternatives().size() < SHARED_DEFINITION_MIN_ALTERNATIVES) return;
+            synchronized (SHARED_DEFINITIONS) {
+                SharedDefinitions target = null;
+                for (int i = SHARED_DEFINITIONS.size() - 1; i >= 0; i--) {
+                    SharedDefinitions entry = SHARED_DEFINITIONS.get(i);
+                    ImmutableRecipeGraph source = entry.graph().get();
+                    if (source == null) {
+                        SHARED_DEFINITIONS.remove(i);
+                    } else if (source == graph && entry.forced().equals(forced)
+                            && entry.preferences().equals(preferences)) {
+                        target = entry;
+                        break;
+                    }
+                }
+                if (target == null) {
+                    if (SHARED_DEFINITIONS.size() >= MAX_SHARED_DEFINITION_CACHES) {
+                        SHARED_DEFINITIONS.remove(0);
+                    }
+                    target = new SharedDefinitions(new WeakReference<>(graph), forced, preferences, new HashMap<>());
+                    SHARED_DEFINITIONS.add(target);
+                }
+                if (!target.definitions().containsKey(material)
+                        && target.definitions().size() >= MAX_SHARED_DEFINITIONS_PER_CACHE) return;
+                target.definitions().put(material, definition);
+            }
+        }
 
         /** Search 的所有写入经 stockChanged 通知；其他调用者仍按其当前 Map 即时收集。 */
         void trackStock(Map<MaterialRef, Long> stock) {
@@ -642,11 +705,18 @@ public final class DeterministicRecipePlanner {
                 routeChoicesFound |= !cached.alternatives().isEmpty();
                 return cached;
             }
+            Definition shared = sharedDefinition(material);
+            if (shared != null) {
+                definitions.put(material, shared);
+                routeChoicesFound |= !shared.alternatives().isEmpty();
+                return shared;
+            }
             RecipeNode selected = null;
             List<RecipeNode> alternatives = new ArrayList<>();
             boolean same = true;
             boolean branchable = true;
             boolean sawAnyCandidate = false;
+            int candidateCount = 0;
             if (!preferences.isNoRecipe(material)) {
                 ResourceLocation forcedId = ForcedRecipeGraphProjector.forcedRecipeFor(material, forced);
                 ResourceLocation preferred = preferences.preferredRecipe(material);
@@ -654,6 +724,7 @@ public final class DeterministicRecipePlanner {
                 // ANY 还可能匹配带 NBT 的生产者，必须检查整个物品族。
                 for (RecipeNode recipe : ImmutableRecipeGraphProjector.candidates(graph, material, NbtMatchMode.ANY)) {
                     budget.tick();
+                    candidateCount++;
                     if (preferences.excludes(recipe.recipeId())
                             || forcedId != null && !forcedId.equals(recipe.recipeId())) continue;
                     sawAnyCandidate = true;
@@ -707,6 +778,7 @@ public final class DeterministicRecipePlanner {
                             List.copyOf(alternatives), false, List.of(), false);
             if (retain(Math.addExact(1, Math.addExact(result.inputs().size(), result.alternatives().size())))) {
                 definitions.put(material, result);
+                retainSharedDefinition(material, result, candidateCount);
             }
             return result;
         }
