@@ -179,14 +179,9 @@ public final class StorageIdentityBytes {
                 bytes++;
             } else if (c < 0x800) {
                 bytes += 2;
-            } else if (Character.isSurrogate(c)) {
-                if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
-                    bytes += 4;
-                    i++;
-                } else {
-                    // 与 String.getBytes(StandardCharsets.UTF_8) 保持一致：未配对代理替换为 '?' (0x3F)。
-                    bytes += 1;
-                }
+            } else if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                bytes += 4;
+                i++;
             } else {
                 bytes += 3;
             }
@@ -202,20 +197,9 @@ public final class StorageIdentityBytes {
         byte[] buf = out.buf;
         int pos = out.count;
         if (utfLen == len) {
-            boolean pureAscii = true;
-            for (int i = 0; i < len; i++) {
-                char c = value.charAt(i);
-                if (c >= 0x80) {
-                    pureAscii = false;
-                    break;
-                }
-                buf[pos++] = (byte) c;
-            }
-            if (pureAscii) {
-                out.count = pos;
-                return;
-            }
-            pos = out.count;
+            for (int i = 0; i < len; i++) buf[pos++] = (byte) value.charAt(i);
+            out.count = pos;
+            return;
         }
         for (int i = 0; i < len; i++) {
             char c = value.charAt(i);
@@ -224,17 +208,15 @@ public final class StorageIdentityBytes {
             } else if (c < 0x800) {
                 buf[pos++] = (byte) (0xC0 | (c >> 6));
                 buf[pos++] = (byte) (0x80 | (c & 0x3F));
-            } else if (Character.isSurrogate(c)) {
-                if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(value.charAt(i + 1))) {
-                    int cp = Character.toCodePoint(c, value.charAt(++i));
-                    buf[pos++] = (byte) (0xF0 | (cp >> 18));
-                    buf[pos++] = (byte) (0x80 | ((cp >> 12) & 0x3F));
-                    buf[pos++] = (byte) (0x80 | ((cp >> 6) & 0x3F));
-                    buf[pos++] = (byte) (0x80 | (cp & 0x3F));
-                } else {
-                    buf[pos++] = (byte) '?';
-                }
+            } else if (Character.isHighSurrogate(c) && i + 1 < len
+                    && Character.isLowSurrogate(value.charAt(i + 1))) {
+                int cp = Character.toCodePoint(c, value.charAt(++i));
+                buf[pos++] = (byte) (0xF0 | (cp >> 18));
+                buf[pos++] = (byte) (0x80 | ((cp >> 12) & 0x3F));
+                buf[pos++] = (byte) (0x80 | ((cp >> 6) & 0x3F));
+                buf[pos++] = (byte) (0x80 | (cp & 0x3F));
             } else {
+                // 身份字节不用于传输文本。未配对代理项按 UTF-16 码元编码，避免替换字符造成碰撞。
                 buf[pos++] = (byte) (0xE0 | (c >> 12));
                 buf[pos++] = (byte) (0x80 | ((c >> 6) & 0x3F));
                 buf[pos++] = (byte) (0x80 | (c & 0x3F));

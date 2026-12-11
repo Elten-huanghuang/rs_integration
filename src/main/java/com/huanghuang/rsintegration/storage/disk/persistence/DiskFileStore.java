@@ -18,6 +18,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.NoSuchFileException;
@@ -37,21 +38,28 @@ import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
-/** 不可变页面先落盘，manifest 原子替换后两类库存才一起提交。 */
+/** 不可变页面先落盘，原子替换 manifest 时一起提交物品、流体和魔法资源。 */
 public final class DiskFileStore {
     private static final Logger LOGGER = LogManager.getLogger(DiskFileStore.class);
     private static final int MAGIC = 0x52534955;
     public static final int FORMAT = 1;
+    private static final int MANIFEST_WITH_MAGIC = 2;
     private static final int SEGMENT_BYTES = 4 * 1024 * 1024;
-    private static final int MANIFEST_BYTES = 1048576;
+    private static final int MANIFEST_BYTES = 1048576 + MagicResourceDiskStore.MAX_BYTES;
     private static final long PAGE_RETENTION_MILLIS = Duration.ofDays(1).toMillis();
     public record PageFiles(List<String> keys, String amounts) {
         public PageFiles { keys = List.copyOf(keys); }
     }
     public record Manifest(UUID world, UUID disk, UUID owner, Limits limits, long commit,
-                           List<PageFiles> items, List<PageFiles> fluids) {
-        public Manifest { items = List.copyOf(items); fluids = List.copyOf(fluids); }
+                           List<PageFiles> items, List<PageFiles> fluids, List<Long> magic) {
+        public Manifest {
+            items = List.copyOf(items);
+            fluids = List.copyOf(fluids);
+            // null 仅表示旧版 manifest；其魔法资源仍从独立文件读取。
+            if (magic != null) magic = List.copyOf(magic);
+        }
     }
     public record Snapshot(UUID world, UUID disk, UUID owner, Limits limits,
                            int itemPages, int fluidPages, List<PageSnapshot> items, List<PageSnapshot> fluids,
@@ -99,7 +107,8 @@ public final class DiskFileStore {
 
     private Manifest manifest(Path file, UUID id) throws IOException {
         try (DataInputStream input = input(readChecked(file, MANIFEST_BYTES))) {
-            if (input.readInt() != FORMAT) throw new IOException("不支持的统一盘格式");
+            int format = input.readInt();
+            if (format != FORMAT && format != MANIFEST_WITH_MAGIC) throw new IOException("不支持的统一盘格式");
             UUID world = uuid(input), disk = uuid(input), owner = input.readBoolean() ? uuid(input) : null;
             if (!disk.equals(id)) throw new IOException("统一盘 manifest 身份不一致");
             Limits limits;
@@ -109,8 +118,15 @@ public final class DiskFileStore {
             if (commit < 1) throw new IOException("统一盘提交代数非法");
             List<PageFiles> items = readReferences(input, limits.items());
             List<PageFiles> fluids = readReferences(input, limits.fluids());
+            List<Long> magic = null;
+            if (format == MANIFEST_WITH_MAGIC) {
+                if (input.available() != MagicResourceDiskStore.MAX_BYTES) {
+                    throw new IOException("manifest 魔法资源记录长度非法");
+                }
+                magic = Arrays.stream(MagicResourceDiskStore.read(input)).boxed().toList();
+            }
             if (input.available() != 0) throw new IOException("manifest 尾随字节");
-            return new Manifest(world, disk, owner, limits, commit, items, fluids);
+            return new Manifest(world, disk, owner, limits, commit, items, fluids, magic);
         }
     }
 
@@ -146,8 +162,10 @@ public final class DiskFileStore {
         List<PageFiles> fluids = savePages(directory, "fluid", snapshot.fluidPages, snapshot.fluids,
                 previous == null ? List.of() : previous.fluids, writes);
         Manifest result = new Manifest(snapshot.world, snapshot.disk, snapshot.owner, snapshot.limits,
-                previous == null ? 1 : Math.addExact(previous.commit, 1), items, fluids);
+                previous == null ? 1 : Math.addExact(previous.commit, 1), items, fluids,
+                Arrays.stream(snapshot.coreMagic).boxed().toList());
         byte[] encoded = encodeManifest(result);
+        if (encoded.length > MANIFEST_BYTES) throw new IOException("manifest 长度越界");
         beforeCommit.run();
         for (Path page : referencedPages(directory, result)) {
             if (!Files.isRegularFile(page)) throw new NoSuchFileException(page.toString());
@@ -155,14 +173,12 @@ public final class DiskFileStore {
         // 保留上一完整检查点；加载不自动猜测未提交的临时页。
         if (Files.exists(current)) writeAtomic(directory.resolve("manifest.previous.bin"), readChecked(current, MANIFEST_BYTES));
         writeAtomic(current, encoded);
-        writeAtomic(directory.resolve(MagicResourceDiskStore.NAME),
-                bytes(output -> MagicResourceDiskStore.write(output, snapshot.coreMagic())));
         collectPages(directory, result, previous);
         return new Saved(result, writes[0], writes[1]);
     }
 
-    private static final java.util.regex.Pattern PAGE_NAME_PATTERN =
-            java.util.regex.Pattern.compile("(item|fluid)-[0-9]{1,4}-(key|amount)-[0-9a-f]{64}\\.bin");
+    private static final Pattern PAGE_NAME_PATTERN =
+            Pattern.compile("(item|fluid)-[0-9]{1,4}-(key|amount)-[0-9a-f]{64}\\.bin");
 
     private void collectPages(Path directory, Manifest current, Manifest previous) {
         try {
@@ -180,7 +196,7 @@ public final class DiskFileStore {
                     if (++removed >= 512) break;
                 }
             }
-        } catch (IOException ignored) {
+        } catch (IOException | DirectoryIteratorException | SecurityException ignored) {
             // 回收失败不能将已提交检查点报成保存失败。
         }
     }
@@ -202,29 +218,29 @@ public final class DiskFileStore {
                     readReferencedPage(directory, page.getFileName().toString(), SEGMENT_BYTES);
                     dependencies.add(page);
                 }
+                if (manifest.magic == null) prepareLegacyMagicBackup(directory, dependencies);
             }
-            prepareMagicBackup(directory, dependencies);
         }
         FileTime timestamp = FileTime.fromMillis(System.currentTimeMillis() + 1);
         for (Path file : dependencies) Files.setLastModifiedTime(file, timestamp);
     }
 
-    private void prepareMagicBackup(Path directory, Set<Path> dependencies) throws IOException {
+    private void prepareLegacyMagicBackup(Path directory, Set<Path> dependencies) throws IOException {
         Path magic = directory.resolve(MagicResourceDiskStore.NAME);
         if (Files.isRegularFile(magic)) {
-            try (DataInputStream input = input(readChecked(magic, MagicResourceDiskStore.MAX_BYTES))) {
-                MagicResourceDiskStore.read(input);
+            if (dependencies.add(magic)) {
+                try (DataInputStream input = input(readChecked(magic, MagicResourceDiskStore.MAX_BYTES))) {
+                    MagicResourceDiskStore.read(input);
+                }
             }
-            dependencies.add(magic);
             return;
         }
         // 尚未迁移的旧盘仍从独立灵魂文件加载，增量备份也必须携带它。
         Path souls = directory.resolve(MagicResourceDiskStore.LEGACY_SOULS_NAME);
-        if (Files.isRegularFile(souls)) {
+        if (Files.isRegularFile(souls) && dependencies.add(souls)) {
             try (DataInputStream input = input(readChecked(souls, MagicResourceDiskStore.LEGACY_SOULS_BYTES))) {
                 MagicResourceDiskStore.readLegacySouls(input);
             }
-            dependencies.add(souls);
         }
     }
 
@@ -258,6 +274,15 @@ public final class DiskFileStore {
         int fluidBytes = loadPages(core.fluids, FrozenKey.Kind.FLUID, manifest.fluids, directory(diskId), manifest.limits);
         if (fluidBytes > manifest.limits.payloadBytes() - itemBytes) throw new IOException("磁盘载荷总量超过容量描述");
         core.restorePayloadSize(itemBytes + fluidBytes);
+        if (manifest.magic != null) {
+            core.restoreMagic(manifest.magic.stream().mapToLong(Long::longValue).toArray());
+        } else {
+            loadLegacyMagic(core, diskId);
+        }
+        return core;
+    }
+
+    private void loadLegacyMagic(UnifiedDiskCore core, UUID diskId) throws IOException {
         Path magic = directory(diskId).resolve(MagicResourceDiskStore.NAME);
         if (Files.isRegularFile(magic)) {
             try (DataInputStream input = input(readChecked(magic, MagicResourceDiskStore.MAX_BYTES))) {
@@ -266,7 +291,6 @@ public final class DiskFileStore {
         } else {
             loadLegacySouls(core, diskId);
         }
-        return core;
     }
 
     /** 1.5.x 及更早的存档只有独立的灵魂记录文件，读入后按新的魔法资源表保存。 */
@@ -422,7 +446,7 @@ public final class DiskFileStore {
 
     private byte[] encodeManifest(Manifest manifest) throws IOException {
         return bytes(output -> {
-            output.writeInt(FORMAT);
+            output.writeInt(MANIFEST_WITH_MAGIC);
             uuid(output, manifest.world); uuid(output, manifest.disk);
             output.writeBoolean(manifest.owner != null);
             if (manifest.owner != null) uuid(output, manifest.owner);
@@ -430,6 +454,7 @@ public final class DiskFileStore {
             output.writeInt(manifest.limits.entryBytes()); output.writeInt(manifest.limits.payloadBytes());
             output.writeLong(manifest.commit);
             writeReferences(output, manifest.items); writeReferences(output, manifest.fluids);
+            MagicResourceDiskStore.write(output, manifest.magic.stream().mapToLong(Long::longValue).toArray());
         });
     }
 
@@ -539,6 +564,10 @@ public final class DiskFileStore {
             if (!Arrays.equals(encoded, Files.readAllBytes(temporary))) throw new IOException("写后校验失败");
             // 不支持原子替换时拒绝本次提交，保留上一个完整 manifest。
             Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally { Files.deleteIfExists(temporary); }
+        } catch (IOException | RuntimeException e) {
+            try { Files.deleteIfExists(temporary); }
+            catch (IOException | RuntimeException cleanupFailure) { e.addSuppressed(cleanupFailure); }
+            throw e;
+        }
     }
 }

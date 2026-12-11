@@ -60,7 +60,6 @@ public final class FrozenKey {
     private final Object type;
     private final CompoundTag tag;
     private final CompoundTag caps;
-    private final boolean malformed;
     private final byte[] payload;
     private final int hash;
     private final Object template;
@@ -86,11 +85,8 @@ public final class FrozenKey {
         this.caps = hasCaps ? payload.getCompound("ForgeCaps").copy() : null;
         if (query != null && query.kind == kind && query.type == type && sameContent(query)) {
             this.hash = query.hash;
-            this.malformed = query.malformed;
         } else {
-            NbtIdentity.Result result = NbtIdentity.inspect(payload);
-            this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + result.hash();
-            this.malformed = result.malformed();
+            this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + NbtIdentity.inspect(payload);
         }
         this.payload = original == null ? encode(payload) : original.clone();
         if (this.payload.length > MAX_BYTES) throw new IllegalArgumentException("统一盘资源身份过大");
@@ -118,9 +114,8 @@ public final class FrozenKey {
         this.tag = !defensiveCopy || tag == null ? tag : tag.copy();
         this.caps = !defensiveCopy || caps == null ? caps : caps.copy();
         String id = resourceIdString(kind, type);
-        NbtIdentity.Result result = NbtIdentity.inspectResource(kind == Kind.FLUID, id, this.tag, this.caps);
-        this.hash = 31 * (31 * kind.hashCode() + type.hashCode()) + result.hash();
-        this.malformed = result.malformed();
+        this.hash = 31 * (31 * kind.hashCode() + type.hashCode())
+                + NbtIdentity.inspectResource(kind == Kind.FLUID, id, this.tag, this.caps);
         this.payload = null;
         this.template = null;
         this.plain = false;
@@ -307,9 +302,7 @@ public final class FrozenKey {
     }
     @Override public boolean equals(Object other) {
         return this == other || other instanceof FrozenKey key && hash == key.hash
-                && kind == key.kind && type == key.type && (malformed || key.malformed
-                ? Arrays.equals(StorageIdentityBytes.exact(identity()), StorageIdentityBytes.exact(key.identity()))
-                : sameContent(key));
+                && kind == key.kind && type == key.type && sameContent(key);
     }
 
     private static byte[] encode(CompoundTag tag) {

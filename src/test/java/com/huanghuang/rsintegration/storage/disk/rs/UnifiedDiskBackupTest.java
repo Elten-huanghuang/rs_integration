@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.storage.disk.rs;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
-import com.huanghuang.rsintegration.magic.model.MagicResourceDiskStore;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
@@ -157,13 +156,13 @@ class UnifiedDiskBackupTest extends BootstrapTest {
         assertEquals(23000, manager.entry(id).core.magicAmount(MagicResourceKind.MANA));
     }
 
-    @Test void corruptMagicResourceFileFailsBackupBeforeCopyAndReleasesPause() throws Exception {
+    @Test void corruptManifestFailsBackupBeforeCopyAndReleasesPause() throws Exception {
         UUID id = manager.create(null).id();
-        Path magic = world.resolve("data/rs_integration/unified_disks").resolve(id.toString())
-                .resolve(MagicResourceDiskStore.NAME);
-        Files.write(magic, new byte[] {1});
+        Path manifest = world.resolve("data/rs_integration/unified_disks").resolve(id.toString())
+                .resolve("manifest.bin");
+        Files.write(manifest, new byte[] {1});
         assertThrows(IOException.class, () -> UnifiedDiskBackup.run(server, () -> {
-            fail("不能继续生成魔法资源文件损坏的备份"); return null;
+            fail("不能继续生成检查点损坏的备份"); return null;
         }));
         assertNotNull(manager.create(null));
     }

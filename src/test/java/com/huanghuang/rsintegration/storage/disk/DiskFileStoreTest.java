@@ -48,6 +48,10 @@ class DiskFileStoreTest extends BootstrapTest {
     @Test void magicAmountsRoundTripAboveIntWithoutLosingPrecision() throws Exception {
         DiskFileStore files = new DiskFileStore(root);
         UnifiedDiskCore core = UnifiedDiskCoreTest.core(8);
+        // 此路径无法被原子替换为文件；新检查点不依赖旧版独立文件。
+        Path legacyPath = root.resolve(core.diskId.toString()).resolve(MagicResourceDiskStore.NAME);
+        Files.createDirectories(legacyPath);
+        Files.write(legacyPath.resolve("occupied"), new byte[] {1});
         long mana = Integer.MAX_VALUE + 12_345L;
         core.insertMagic(MagicResourceKind.MANA, mana, true);
         core.insertMagic(MagicResourceKind.SOUL, 42, true);
@@ -139,6 +143,7 @@ class DiskFileStoreTest extends BootstrapTest {
         Snapshot first = Snapshot.freeze(core);
         var saved = files.save(first, null); acknowledge(core, first);
         core.insert(key, 1, true);
+        core.insertMagic(MagicResourceKind.MANA, 1000, true);
         files.save(Snapshot.freeze(core), saved.manifest());
         List<Path> sources;
         try (var paths = Files.walk(root)) { sources = paths.filter(Files::isRegularFile).toList(); }
@@ -155,11 +160,13 @@ class DiskFileStoreTest extends BootstrapTest {
         assertEquals(world, backup.worldIdentity());
         assertEquals(8, backup.load(world, core.diskId).items.amount(key));
         assertEquals(34000, backup.load(world, core.diskId).fluids.amount(water));
-        assertEquals(23000, backup.load(world, core.diskId).magicAmount(MagicResourceKind.MANA));
+        assertEquals(24000, backup.load(world, core.diskId).magicAmount(MagicResourceKind.MANA));
         Path directory = restored.resolve(core.diskId.toString());
         Files.copy(directory.resolve("manifest.previous.bin"), directory.resolve("manifest.bin"),
                 StandardCopyOption.REPLACE_EXISTING);
-        assertEquals(7, backup.load(world, core.diskId).items.amount(key));
+        UnifiedDiskCore previous = backup.load(world, core.diskId);
+        assertEquals(7, previous.items.amount(key));
+        assertEquals(23000, previous.magicAmount(MagicResourceKind.MANA));
     }
 
     @Test void expandedEntriesReuseSavedPagesPreserveInventoryAndAcceptNewKeys() throws Exception {
@@ -199,12 +206,9 @@ class DiskFileStoreTest extends BootstrapTest {
         UnifiedDiskCore core = new UnifiedDiskCore(world, UUID.randomUUID(), null, UnifiedDiskCoreTest.core(8).limits);
         files.save(Snapshot.freeze(core), null);
         Path directory = root.resolve(core.diskId.toString());
-        Files.delete(directory.resolve(MagicResourceDiskStore.NAME));
+        downgradeManifestFixture(directory);
         Path souls = directory.resolve(MagicResourceDiskStore.LEGACY_SOULS_NAME);
-        byte[] body = ByteBuffer.allocate(Integer.BYTES).putInt(321).array();
-        byte[] encoded = ByteBuffer.allocate(44 + body.length).putInt(0x52534955).putInt(DiskFileStore.FORMAT)
-                .putInt(body.length).put(body).put(MessageDigest.getInstance("SHA-256").digest(body)).array();
-        Files.write(souls, encoded);
+        writeFixture(souls, ByteBuffer.allocate(Integer.BYTES).putInt(321).array());
         Files.setLastModifiedTime(souls, FileTime.fromMillis(1));
         long lastBackup = System.currentTimeMillis() - 1000;
         files.prepareBackup();
@@ -213,6 +217,49 @@ class DiskFileStoreTest extends BootstrapTest {
         assertFalse(Files.exists(directory.resolve(MagicResourceDiskStore.NAME)));
         Files.delete(souls);
         assertDoesNotThrow(files::prepareBackup);
+        assertEquals(0, files.load(world, core.diskId).magicAmount(MagicResourceKind.SOUL));
+    }
+
+    @Test void upgradesLegacyMagicFileAndKeepsItForThePreviousCheckpoint() throws Exception {
+        DiskFileStore files = new DiskFileStore(root);
+        UUID world = files.worldIdentity();
+        UnifiedDiskCore core = new UnifiedDiskCore(world, UUID.randomUUID(), null, UnifiedDiskCoreTest.core(8).limits);
+        files.save(Snapshot.freeze(core), null);
+        Path directory = root.resolve(core.diskId.toString());
+        downgradeManifestFixture(directory);
+        Path magic = directory.resolve(MagicResourceDiskStore.NAME);
+        ByteBuffer data = ByteBuffer.allocate(MagicResourceDiskStore.LEGACY_BYTES);
+        for (MagicResourceKind kind : MagicResourceKind.values()) data.putInt(kind == MagicResourceKind.MANA ? 41 : 0);
+        writeFixture(magic, data.array());
+        UnifiedDiskCore loaded = files.load(world, core.diskId);
+        assertEquals(41, loaded.magicAmount(MagicResourceKind.MANA));
+        loaded.extractMagic(MagicResourceKind.MANA, 41, true);
+        var current = files.save(Snapshot.freeze(loaded), files.manifest(core.diskId));
+        assertEquals(0, files.load(world, core.diskId).magicAmount(MagicResourceKind.MANA));
+        Files.setLastModifiedTime(magic, FileTime.fromMillis(1));
+        files.prepareBackup();
+        assertTrue(Files.getLastModifiedTime(magic).toMillis() > 1);
+
+        // 损坏的旧文件只影响依赖它的旧检查点；新检查点不回退到旧数量。
+        Files.write(magic, new byte[] {1});
+        assertThrows(IOException.class, files::prepareBackup);
+        assertEquals(0, files.load(world, core.diskId).magicAmount(MagicResourceKind.MANA));
+        files.save(Snapshot.freeze(loaded), current.manifest());
+        assertDoesNotThrow(files::prepareBackup);
+    }
+
+    private void downgradeManifestFixture(Path directory) throws Exception {
+        Path manifest = directory.resolve("manifest.bin");
+        byte[] file = Files.readAllBytes(manifest);
+        byte[] legacyBody = Arrays.copyOfRange(file, 12, file.length - 32 - MagicResourceDiskStore.MAX_BYTES);
+        ByteBuffer.wrap(legacyBody).putInt(DiskFileStore.FORMAT);
+        writeFixture(manifest, legacyBody);
+    }
+
+    private void writeFixture(Path file, byte[] body) throws Exception {
+        byte[] encoded = ByteBuffer.allocate(44 + body.length).putInt(0x52534955).putInt(DiskFileStore.FORMAT)
+                .putInt(body.length).put(body).put(MessageDigest.getInstance("SHA-256").digest(body)).array();
+        Files.write(file, encoded);
     }
 
     @Test void failedExpansionCommitKeepsOldCapacityAndInventoryIncludingEmptyDisk() throws Exception {
@@ -295,18 +342,25 @@ class DiskFileStoreTest extends BootstrapTest {
                 DiskFileStore.readAmounts(modern.toByteArray())[0]);
     }
 
-    @Test void failedManifestCommitKeepsBothOldTables() throws Exception {
+    @Test void failedManifestCommitKeepsAllOldAmountsAndAllowsRetry() throws Exception {
         DiskFileStore files = new DiskFileStore(root);
         UnifiedDiskCore core = UnifiedDiskCoreTest.core(1024);
         FrozenKey stone = UnifiedDiskCoreTest.variant(1), water = FrozenKey.fluid(new FluidStack(Fluids.WATER, 1));
         core.insert(stone, 7, true); core.insert(water, 11, true);
+        core.insertMagic(MagicResourceKind.SOURCE, 42, true);
         Snapshot first = Snapshot.freeze(core); var saved = files.save(first, null); acknowledge(core, first);
         core.insert(stone, 4, true); core.insert(water, 8, true);
+        core.insertMagic(MagicResourceKind.SOURCE, 10, true);
         DiskFileStore broken = new DiskFileStore(root, () -> { throw new IOException("故障注入"); });
         assertThrows(IOException.class, () -> broken.save(Snapshot.freeze(core), saved.manifest()));
         UnifiedDiskCore loaded = files.load(core.worldId, core.diskId);
         assertEquals(7, loaded.items.amount(stone)); assertEquals(11, loaded.fluids.amount(water));
+        assertEquals(42, loaded.magicAmount(MagicResourceKind.SOURCE));
         assertTrue(core.dirty());
+        files.save(Snapshot.freeze(core), saved.manifest());
+        loaded = files.load(core.worldId, core.diskId);
+        assertEquals(11, loaded.items.amount(stone)); assertEquals(19, loaded.fluids.amount(water));
+        assertEquals(52, loaded.magicAmount(MagicResourceKind.SOURCE));
     }
 
     @Test void corruptOrMissingPageAndForeignWorldCannotBecomeEmptyStorage() throws Exception {
