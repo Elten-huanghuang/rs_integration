@@ -127,7 +127,7 @@ public final class FleshAltarBatchDelegate extends BufferedSlotMachineDelegate {
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
-        return idle() && runSingleWithPrivateLedger(player, specs, (p, materials) -> place(materials, 1));
+        return idle() && runSingleWithRecoverablePrivateLedger(player, specs, (p, materials) -> place(materials, 1));
     }
 
     private boolean idle() {
@@ -246,11 +246,7 @@ public final class FleshAltarBatchDelegate extends BufferedSlotMachineDelegate {
             }
             machine.setChanged();
         }
-        recordFailureRecoveredInputs(recovered);
-        if (ledger != null && !usingSharedLedger) {
-            for (ItemStack stack : recovered) insertIntoStorage(player, stack, false);
-            ledger.settleAllCommitted();
-        }
+        settleFailureRecoveredInputs(recovered, player);
         started = false;
         resetState();
     }

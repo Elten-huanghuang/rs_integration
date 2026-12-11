@@ -194,6 +194,17 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
 
     protected final boolean runSingleWithPrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
                                                        BiPredicate<ServerPlayer, List<ItemStack>> starter) {
+        return runSingleWithPrivateLedger(player, specs, starter, false);
+    }
+
+    /** 机器会用实际取回的输入结算此账本；拒绝启动时必须尚未接收材料。 */
+    protected final boolean runSingleWithRecoverablePrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
+            BiPredicate<ServerPlayer, List<ItemStack>> starter) {
+        return runSingleWithPrivateLedger(player, specs, starter, true);
+    }
+
+    private boolean runSingleWithPrivateLedger(ServerPlayer player, List<IngredientSpec> specs,
+            BiPredicate<ServerPlayer, List<ItemStack>> starter, boolean retainLedger) {
         if (specs == null || specs.isEmpty()) return false;
         List<ItemStack> materials = new ArrayList<>(specs.size());
         try (ExtractionLedger privateLedger = materialAccess().newLedger()) {
@@ -208,13 +219,18 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
             }
             if (!privateLedger.commitToEndpoint(endpoint, player)) return false;
             this.usingSharedLedger = false;
-            if (!starter.test(player, materials)) {
+            if (starter.test(player, materials)) {
+                if (retainLedger) ledger = privateLedger;
+                return true;
+            }
+            if (retainLedger) {
+                privateLedger.refundCommittedToEndpoint(endpoint, player);
+            } else {
                 for (ItemStack mat : materials) {
                     if (!mat.isEmpty()) refundMaterial(player, mat);
                 }
-                return false;
             }
-            return true;
+            return false;
         }
     }
 
