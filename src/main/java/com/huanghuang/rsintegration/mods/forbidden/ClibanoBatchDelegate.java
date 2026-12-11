@@ -1,23 +1,21 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.mixin.forbidden.ClibanoMainBlockEntityAccessor;
+import com.huanghuang.rsintegration.mods.common.BufferedSlotMachineDelegate;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaFurnaceFuelPolicy;
 import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.stal111.forbidden_arcanus.common.block.entity.clibano.ClibanoFireType;
 import com.stal111.forbidden_arcanus.common.block.entity.clibano.ClibanoMainBlockEntity;
 import com.stal111.forbidden_arcanus.common.recipe.ClibanoRecipe;
@@ -25,7 +23,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,29 +30,27 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
+
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 
-/** 炽炉双通道的槽位投料与产物结算。 */
-public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
+/** Dual-lane slot batch delegate for Forbidden & Arcanus Clibano. */
+public final class ClibanoBatchDelegate extends BufferedSlotMachineDelegate {
 
     private static final int OUTPUT_GRACE_TICKS = 10;
+    private static final int[] OUTPUT_SLOTS = {
+            ClibanoInventoryLogic.FIRST_OUTPUT_SLOT, ClibanoInventoryLogic.SECOND_OUTPUT_SLOT
+    };
 
-    private ServerPlayer player;
-    private ServerLevel level;
-    private ResourceKey<Level> dimension;
-    private BlockPos pos;
-    private ClibanoRecipe recipe;
+    private ClibanoRecipe clibanoRecipe;
     private ItemStack expectedOutput = ItemStack.EMPTY;
     private List<InputBufferPlan.InputSlot> placedInputs = List.of();
     private ItemStack fuelBaseline = ItemStack.EMPTY;
@@ -65,61 +60,48 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
     private boolean resultsCollected;
     private boolean cleanupDone;
     private int outputGraceTicks;
-    private int plannedOperations = 1;
-    private int activeOperations = 1;
 
     @Override
     public boolean validateAndInit(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
-        // 异步链会在准备机器前选定 RS/BD 后端，重置本地状态时不能丢掉它。
         CraftStorageEndpoint selectedStorage = storageEndpoint();
         resetState();
         setStorageEndpoint(selectedStorage);
         resetOperationState();
         ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (resolved == null) return false;
-        if (!resolved.hasChunkAt(pos)) return false;
+        if (resolved == null || !resolved.hasChunkAt(pos)) return false;
 
         Recipe<?> found = resolved.getRecipeManager().byKey(recipeId).orElse(null);
         BlockEntity be = resolved.getBlockEntity(pos);
-        if (!(found instanceof ClibanoRecipe clibanoRecipe)
-                || !(be instanceof ClibanoMainBlockEntity)) {
-            return false;
-        }
+        if (!(found instanceof ClibanoRecipe cr) || !(be instanceof ClibanoMainBlockEntity)) return false;
 
         this.player = player;
-        this.level = resolved;
-        this.dimension = resolved.dimension();
-        this.pos = pos;
-        this.recipe = clibanoRecipe;
-        this.expectedOutput = clibanoRecipe.getResultItem(resolved.registryAccess()).copy();
+        this.myLevel = resolved;
+        this.myDim = resolved.dimension();
+        this.myPos = pos;
+        this.recipe = cr;
+        this.clibanoRecipe = cr;
+        this.expectedOutput = cr.getResultItem(resolved.registryAccess()).copy();
         this.machineDim = resolved.dimension().location();
         this.machineServer = player.server;
         resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
-                .resolveEndpointForCraft(player, dimension, pos).orElse(null));
-        if ((storageEndpoint() == null && !hasStorageAccess()) || expectedOutput.isEmpty()) {
-            resetState();
-            resetOperationState();
-            return false;
-        }
-
-        IItemHandler inventory = fullInventory(be);
-        if (inventory == null || inventory.getSlots() < 7) {
-            resetState();
-            resetOperationState();
-            return false;
+                .resolveEndpointForCraft(player, myDim, pos).orElse(null));
+        IItemHandler inv = fullInventory(be);
+        if ((storageEndpoint() == null && !hasStorageAccess()) || expectedOutput.isEmpty()
+                || inv == null || inv.getSlots() < 7) {
+            return failReset();
         }
         MachineData data = readData(be);
         if (ClibanoInventoryLogic.chooseInputSlot(
-                inventory.getStackInSlot(ClibanoInventoryLogic.FIRST_INPUT_SLOT),
-                inventory.getStackInSlot(ClibanoInventoryLogic.SECOND_INPUT_SLOT),
-                data.firstProgress(), data.secondProgress()) < 0 || !canEvacuateOutputs(inventory)) {
-            resetState();
-            resetOperationState();
-            return false;
+                inv.getStackInSlot(ClibanoInventoryLogic.FIRST_INPUT_SLOT),
+                inv.getStackInSlot(ClibanoInventoryLogic.SECOND_INPUT_SLOT),
+                data.firstProgress(), data.secondProgress()) < 0 || !canEvacuateOutputs(inv)) {
+            return failReset();
         }
         return true;
     }
+
+    private boolean failReset() { resetState(); resetOperationState(); return false; }
 
     @Override
     public PreparationResult prepare(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
@@ -134,124 +116,74 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
+    protected List<IngredientSpec> recipeSlots() {
+        if (clibanoRecipe == null || clibanoRecipe.getIngredients().isEmpty()) return null;
+        Ingredient ing = clibanoRecipe.getIngredients().get(0);
+        return ing.isEmpty() ? null : List.of(new IngredientSpec(ing, 1));
     }
 
-    List<IngredientSpec> recipeSlots() {
-        if (recipe == null || recipe.getIngredients().isEmpty()) return null;
-        Ingredient ingredient = recipe.getIngredients().get(0);
-        return ingredient.isEmpty() ? null : List.of(new IngredientSpec(ingredient, 1));
-    }
-
-    @Override
-    public int prepareFlatBatch(int remainingOperations) {
-        if (!supportsInputBuffer()) return Math.max(0, Math.min(1, remainingOperations));
-        plannedOperations = inputBufferPlan(remainingOperations).operations();
-        return plannedOperations;
-    }
-
-    @Override
-    public void prepareGraphBatch(int executions) {
-        plannedOperations = Math.max(1, executions);
-    }
-
-    @Override
-    public int preferredParallelBatchSize(int totalOperations, int workerCount) {
-        int capacity = supportsInputBuffer()
-                ? inputBufferPlan(Math.max(1, totalOperations)).operations() : 1;
-        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount,
-                Math.max(1, capacity));
-    }
-
-    @Override
-    public int flatBatchOperationLimit(int configuredLimit) {
-        return supportsInputBuffer()
-                ? Math.max(Math.max(1, configuredLimit), clibanoInputBufferLimit())
-                : Math.max(1, configuredLimit);
-    }
-
-    @Override
-    public boolean expandsFlatBatchOperationLimit() {
-        return supportsInputBuffer();
-    }
+    @Override protected int inputBufferLimit() { return safeConfigInt(RSIntegrationConfig.CLIBANO_INPUT_BUFFER_LIMIT); }
 
     @Override
     public boolean supportsInputBuffer() {
-        return clibanoInputBufferEnabled() && recipe != null && level != null && pos != null
-                && !expectedOutput.isEmpty();
+        return safeConfigBool(RSIntegrationConfig.ENABLE_CLIBANO_INPUT_BUFFER)
+                && clibanoRecipe != null && myLevel != null && myPos != null && !expectedOutput.isEmpty();
     }
 
     @Override
     public InputBufferContract inputBufferContract() {
-        if (!supportsInputBuffer() || !level.hasChunkAt(pos)) return InputBufferContract.none();
-        BlockEntity raw = level.getBlockEntity(pos);
-        IItemHandler inventory = raw == null ? null : fullInventory(raw);
-        if (inventory == null) return InputBufferContract.none();
+        if (!supportsInputBuffer() || !myLevel.hasChunkAt(myPos)) return InputBufferContract.none();
+        BlockEntity raw = myLevel.getBlockEntity(myPos);
+        IItemHandler inv = raw == null ? null : fullInventory(raw);
         List<IngredientSpec> specs = recipeSlots();
-        if (specs == null || specs.size() != 1) return InputBufferContract.none();
-        IngredientSpec spec = specs.get(0);
-        ItemStack prototype = Arrays.stream(spec.ingredient().getItems())
-                .filter(stack -> stack != null && !stack.isEmpty())
-                .findFirst().map(ItemStack::copy).orElse(ItemStack.EMPTY);
-        if (prototype.isEmpty()) return InputBufferContract.none();
+        if (inv == null || specs == null || specs.size() != 1) return InputBufferContract.none();
+        ItemStack proto = ingredientPrototype(specs.get(0));
+        if (proto.isEmpty()) return InputBufferContract.none();
         MachineData data = readData(raw);
         return ClibanoInventoryLogic.inputBufferContract(
-                inventory, data.firstProgress(), data.secondProgress(),
-                clibanoInputBufferLimit(), spec, prototype, expectedOutput);
+                inv, data.firstProgress(), data.secondProgress(),
+                inputBufferLimit(), specs.get(0), proto, expectedOutput);
     }
 
     @Override
-    public InputBufferPlan inputBufferPlan(int requestedOperations) {
-        return inputBufferContract().plan(requestedOperations);
-    }
-
-    @Override
-    public boolean startBufferedOperation(@Nonnull ServerPlayer player,
-                                           @Nonnull InputBufferPlan plan,
-                                           @Nonnull ExtractionLedger sharedLedger) {
+    public boolean startBufferedOperation(@Nonnull ServerPlayer player, @Nonnull InputBufferPlan plan,
+                                          @Nonnull ExtractionLedger sharedLedger) {
         if (!supportsInputBuffer() || plan == null || !plan.enabled()) return false;
         InputBufferPlan expected = inputBufferPlan(plan.operations());
         if (!expected.enabled() || expected.operations() != plan.operations()
                 || expected.inputs().size() != plan.inputs().size()) return false;
         for (int i = 0; i < expected.inputs().size(); i++) {
-            InputBufferPlan.InputSlot input = plan.inputs().get(i);
+            InputBufferPlan.InputSlot in = plan.inputs().get(i);
             InputBufferPlan.InputSlot target = expected.inputs().get(i);
-            if (!target.entryId().equals(input.entryId()) || target.slot() != input.slot()
-                    || !target.consumption().equals(input.consumption())
-                    || target.perOperation() != input.perOperation()
-                    || target.stack().getCount() != input.stack().getCount()
-                    || !recipe.getIngredients().get(0).test(input.stack())) return false;
+            if (!target.entryId().equals(in.entryId()) || target.slot() != in.slot()
+                    || !target.consumption().equals(in.consumption())
+                    || target.perOperation() != in.perOperation()
+                    || target.stack().getCount() != in.stack().getCount()
+                    || !clibanoRecipe.getIngredients().get(0).test(in.stack())) return false;
         }
         plannedOperations = plan.operations();
         return startInputs(player, plan.inputs(), plan.operations(), sharedLedger);
     }
 
-    @Override
-    public boolean startSingleOperation(@Nonnull ServerPlayer player) {
-        return false;
-    }
+    @Override public boolean startSingleOperation(@Nonnull ServerPlayer player) { return false; }
 
     @Override
     public boolean startPreparedOperation(@Nonnull ServerPlayer player, @Nonnull List<ItemStack> materials,
-                                         @Nonnull ExtractionLedger sharedLedger) {
-        if (!hasStorageAccess() || materials.size() != 1 || recipe == null) return false;
-
+                                          @Nonnull ExtractionLedger sharedLedger) {
+        if (!hasStorageAccess() || materials.size() != 1 || clibanoRecipe == null) return false;
         ItemStack material = materials.get(0);
-        if (material.isEmpty() || !recipe.getIngredients().get(0).test(material)) return false;
+        if (material.isEmpty() || !clibanoRecipe.getIngredients().get(0).test(material)) return false;
         int operations = supportsInputBuffer() ? Math.max(1, plannedOperations) : 1;
         if (material.getCount() != operations) return false;
         if (supportsInputBuffer()) {
             InputBufferPlan plan = inputBufferPlan(operations).withResolvedMaterials(List.of(
-                    new OperationStartContext.ReservedMaterial(
-                            "slot:0", material)));
+                    new OperationStartContext.ReservedMaterial("slot:0", material)));
             return plan.enabled() && plan.operations() == operations
                     && startBufferedOperation(player, plan, sharedLedger);
         }
         int slot = availableInputSlot();
         return slot >= 0 && startInputs(player, List.of(new InputBufferPlan.InputSlot(
-                "slot:0", slot, material, 1,
-                recipeSlots().get(0).consumption())), 1, sharedLedger);
+                "slot:0", slot, material, 1, recipeSlots().get(0).consumption())), 1, sharedLedger);
     }
 
     private boolean startInputs(ServerPlayer player, List<InputBufferPlan.InputSlot> inputs,
@@ -259,97 +191,75 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
         this.player = player;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
-        if (!hasStorageAccess()) return false;
-        if (!level.hasChunkAt(pos)) return false;
-        BlockEntity raw = level.getBlockEntity(pos);
-        if (!(raw instanceof ClibanoMainBlockEntity be)) return false;
-        IItemHandler inventory = fullInventory(be);
-        if (inventory == null || inventory.getSlots() < 7) return false;
+        if (!hasStorageAccess() || !myLevel.hasChunkAt(myPos)) return false;
+        if (!(myLevel.getBlockEntity(myPos) instanceof ClibanoMainBlockEntity be)) return false;
+        IItemHandler inv = fullInventory(be);
+        if (inv == null || inv.getSlots() < 7) return false;
 
         MachineData data = readData(be);
         for (InputBufferPlan.InputSlot input : inputs) {
             int progress = input.slot() == ClibanoInventoryLogic.FIRST_INPUT_SLOT
                     ? data.firstProgress() : data.secondProgress();
-            if (progress > 0 || !inventory.getStackInSlot(input.slot()).isEmpty()) return false;
+            if (progress > 0 || !inv.getStackInSlot(input.slot()).isEmpty()) return false;
         }
         activeOperations = operations;
+        fuelBaseline = inv.getStackInSlot(ClibanoInventoryLogic.FUEL_SLOT).copy();
+        soulBaseline = inv.getStackInSlot(ClibanoInventoryLogic.SOUL_SLOT).copy();
 
-        fuelBaseline = inventory.getStackInSlot(ClibanoInventoryLogic.FUEL_SLOT).copy();
-        soulBaseline = inventory.getStackInSlot(ClibanoInventoryLogic.SOUL_SLOT).copy();
-
-        if (!evacuateOutputs(be, inventory)) return false;
-        if (!ensureSoul(be, inventory, data.fireOrdinal())) {
-            cleanupRuntimeResources(be, inventory);
+        if (!evacuateOutputs(be, inv)) return false;
+        int cycles = 1;
+        for (InputBufferPlan.InputSlot in : inputs) {
+            cycles = Math.max(cycles, in.stack().getCount() / in.perOperation());
+        }
+        if (!ensureSoul(be, inv, data.fireOrdinal()) || !ensureFuel(be, inv, data.burnTime(), cycles)) {
+            cleanupRuntimeResources(be);
             return false;
         }
-        int processingCycles = inputs.stream().mapToInt(input ->
-                input.stack().getCount() / input.perOperation()).max().orElse(1);
-        if (!ensureFuel(be, inventory, data.burnTime(), processingCycles)) {
-            cleanupRuntimeResources(be, inventory);
-            return false;
-        }
-
         IItemHandler top = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElse(null);
-        if (top == null) {
-            cleanupRuntimeResources(be, inventory);
-            return false;
-        }
-        if (!ClibanoInventoryLogic.placeInputs(top, inventory, inputs)) {
-            cleanupRuntimeResources(be, inventory);
+        if (top == null || !ClibanoInventoryLogic.placeInputs(top, inv, inputs)) {
+            cleanupRuntimeResources(be);
             return false;
         }
         placedInputs = List.copyOf(inputs);
-
         be.setChanged();
-        level.sendBlockUpdated(pos, level.getBlockState(pos), level.getBlockState(pos), 3);
-        forceChunkLoad(true);
+        myLevel.sendBlockUpdated(myPos, myLevel.getBlockState(myPos), myLevel.getBlockState(myPos), 3);
+        forceMachineChunk(myLevel, myPos, true);
         markCraftStarted();
         return true;
     }
 
-    @Nonnull
-    @Override
+    @Nonnull @Override
     protected CraftObservation observeMachineCraft(@Nonnull ServerLevel level, @Nonnull BlockEntity raw) {
         if (!(raw instanceof ClibanoMainBlockEntity be) || placedInputs.isEmpty()) {
             return failObservation("Clibano main block entity missing");
         }
-        IItemHandler inventory = fullInventory(be);
-        if (inventory == null) return failObservation("Clibano inventory unavailable");
-
-        boolean inputConsumed = !ClibanoInventoryLogic.hasRemainingInputs(inventory, placedInputs);
-        int outputCount = matchingOutputCount(inventory);
-        int expectedCount = expectedProductionCount();
-
-        if (inputConsumed && outputCount >= expectedCount) return doneObservation();
-        if (inputConsumed) {
-            if (++outputGraceTicks > OUTPUT_GRACE_TICKS) {
-                // 原料全部消耗后，由执行链核对缺失产物，不退还已消耗的原料。
-                return doneObservation();
-            }
-            return workingObservation();
+        IItemHandler inv = fullInventory(be);
+        if (inv == null) return failObservation("Clibano inventory unavailable");
+        boolean inputConsumed = !ClibanoInventoryLogic.hasRemainingInputs(inv, placedInputs);
+        int outputCount = ClibanoInventoryLogic.countMatching(List.of(
+                inv.getStackInSlot(ClibanoInventoryLogic.FIRST_OUTPUT_SLOT),
+                inv.getStackInSlot(ClibanoInventoryLogic.SECOND_OUTPUT_SLOT)), expectedOutput);
+        if (inputConsumed && (outputCount >= expectedProductionCount() || ++outputGraceTicks > OUTPUT_GRACE_TICKS)) {
+            return doneObservation();
         }
         return workingObservation();
     }
 
     @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
+        return p -> OperationOutputSource.Handoff.physical(takeResults(), outputContract());
     }
 
-    private List<ItemStack> takeResults(@Nonnull ServerPlayer player) {
-        if (resultsCollected || level == null || pos == null) return List.of();
+    private List<ItemStack> takeResults() {
+        if (resultsCollected || myLevel == null || myPos == null) return List.of();
         resultsCollected = true;
-        BlockEntity raw = level.getBlockEntity(pos);
-        if (!(raw instanceof ClibanoMainBlockEntity be)) return List.of();
+        if (!(myLevel.getBlockEntity(myPos) instanceof ClibanoMainBlockEntity be)) return List.of();
         IItemHandler output = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.DOWN).orElse(null);
         if (output == null) return List.of();
-
         int remaining = expectedProductionCount();
         List<ItemStack> results = new ArrayList<>(2);
-        for (int slot : new int[]{ClibanoInventoryLogic.FIRST_OUTPUT_SLOT,
-                ClibanoInventoryLogic.SECOND_OUTPUT_SLOT}) {
+        for (int slot : OUTPUT_SLOTS) {
             ItemStack stack = output.getStackInSlot(slot);
-            if (remaining <= 0 || stack.isEmpty()
-                    || !ItemStack.isSameItemSameTags(stack, expectedOutput)) continue;
+            if (remaining <= 0 || stack.isEmpty() || !ItemStack.isSameItemSameTags(stack, expectedOutput)) continue;
             ItemStack extracted = output.extractItem(slot, Math.min(remaining, stack.getCount()), false);
             if (!extracted.isEmpty()) {
                 results.add(extracted);
@@ -360,24 +270,15 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
         return List.copyOf(results);
     }
 
-
-
-
-    @Nullable
-    @Override
-    public ExpectedProduction getExpectedProduction() {
-        return expectedOutput.isEmpty() ? null
-                : new ExpectedProduction(expectedOutput, expectedProductionCount());
+    @Nullable @Override public ExpectedProduction getExpectedProduction() {
+        return expectedOutput.isEmpty() ? null : new ExpectedProduction(expectedOutput, expectedProductionCount());
     }
 
-    @Override
-    public OutputContract outputContract() {
-        if (!supportsInputBuffer()) return OutputContract.none();
-        return new OutputContract(List.of(
-                new OutputContract.Port("forbidden_arcanus:clibano:output",
-                        null, expectedOutput,
-                        expectedOutput.getCount(),
-                        OutputContract.Kind.PRIMARY, OutputContract.Source.SLOT)));
+    @Override public OutputContract outputContract() {
+        return supportsInputBuffer()
+                ? new OutputContract(List.of(new OutputContract.Port("forbidden_arcanus:clibano:output", null,
+                        expectedOutput, expectedOutput.getCount(), OutputContract.Kind.PRIMARY, OutputContract.Source.SLOT)))
+                : OutputContract.none();
     }
 
     @Override
@@ -385,195 +286,145 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
         if (cleanupDone) return;
         cleanupDone = true;
         if (raw instanceof ClibanoMainBlockEntity be) {
-            IItemHandler inventory = fullInventory(be);
-            if (inventory != null) {
-                recordFailureRecoveredInputs(ClibanoInventoryLogic.recoverInputs(
-                        inventory, placedInputs));
-                cleanupRuntimeResources(be, inventory);
+            IItemHandler inv = fullInventory(be);
+            if (inv != null) {
+                recordFailureRecoveredInputs(ClibanoInventoryLogic.recoverInputs(inv, placedInputs));
+                cleanupRuntimeResources(be);
                 be.setChanged();
             }
         }
-        forceChunkLoad(false);
+        forceMachineChunk(myLevel, myPos, false);
         resetState();
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
-        forceChunkLoad(false);
-        if (level != null && pos != null) {
-            BlockEntity raw = level.getBlockEntity(pos);
-            if (raw instanceof ClibanoMainBlockEntity be) {
-                IItemHandler inventory = fullInventory(be);
-                if (inventory != null) cleanupRuntimeResources(be, inventory);
-            }
+        forceMachineChunk(myLevel, myPos, false);
+        if (myLevel != null && myPos != null && myLevel.getBlockEntity(myPos) instanceof ClibanoMainBlockEntity be) {
+            cleanupRuntimeResources(be);
         }
         resetState();
     }
 
-    @Override
-    public BlockPos getMachinePos() {
-        return pos;
-    }
-
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                               @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
-        List<Component> warnings = new ArrayList<>();
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
+        List<Component> warnings = new ArrayList<>(2);
         warnings.add(Component.translatable("rsi.clibano.warn.fuel_required"));
-        if (recipe instanceof ClibanoRecipe clibano && clibano.getRequiredFireType().ordinal() > 0) {
+        if (recipe instanceof ClibanoRecipe cr && cr.getRequiredFireType().ordinal() > 0) {
             warnings.add(Component.translatable("rsi.clibano.warn.soul_required"));
         }
         return warnings;
     }
 
-    private boolean canEvacuateOutputs(IItemHandler inventory) {
-        for (int slot : new int[]{ClibanoInventoryLogic.FIRST_OUTPUT_SLOT,
-                ClibanoInventoryLogic.SECOND_OUTPUT_SLOT}) {
-            ItemStack stack = inventory.getStackInSlot(slot);
-            if (stack.isEmpty()) continue;
-            ItemStack remainder = insertIntoStorage(player, stack.copy(), true);
-            if (!remainder.isEmpty()) return false;
+    private boolean canEvacuateOutputs(IItemHandler inv) {
+        for (int slot : OUTPUT_SLOTS) {
+            ItemStack stack = inv.getStackInSlot(slot);
+            if (!stack.isEmpty() && !insertIntoStorage(player, stack.copy(), true).isEmpty()) return false;
         }
         return true;
     }
 
-    private boolean evacuateOutputs(ClibanoMainBlockEntity be, IItemHandler inventory) {
-        if (!canEvacuateOutputs(inventory)) return false;
+    private boolean evacuateOutputs(ClibanoMainBlockEntity be, IItemHandler inv) {
+        if (!canEvacuateOutputs(inv)) return false;
         IItemHandler output = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.DOWN).orElse(null);
         if (output == null) return false;
-
-        for (int slot : new int[]{ClibanoInventoryLogic.FIRST_OUTPUT_SLOT,
-                ClibanoInventoryLogic.SECOND_OUTPUT_SLOT}) {
+        for (int slot : OUTPUT_SLOTS) {
             ItemStack snapshot = output.getStackInSlot(slot).copy();
             if (snapshot.isEmpty()) continue;
             ItemStack extracted = output.extractItem(slot, snapshot.getCount(), false);
-            if (!sameStackAndCount(snapshot, extracted)) {
-                safeRestoreOutput(inventory, slot, extracted);
+            if (snapshot.getCount() != extracted.getCount() || !ItemStack.isSameItemSameTags(snapshot, extracted)) {
+                safeRestoreOutput(inv, slot, extracted);
                 return false;
             }
-            ItemStack remainder = insertIntoStorage(player, extracted, false);
-            if (!remainder.isEmpty()) {
-                safeRestoreOutput(inventory, slot, remainder);
-                return false;
-            }
+            ItemStack rem = insertIntoStorage(player, extracted, false);
+            if (!rem.isEmpty()) { safeRestoreOutput(inv, slot, rem); return false; }
         }
         be.setChanged();
-        return inventory.getStackInSlot(ClibanoInventoryLogic.FIRST_OUTPUT_SLOT).isEmpty()
-                && inventory.getStackInSlot(ClibanoInventoryLogic.SECOND_OUTPUT_SLOT).isEmpty();
+        return inv.getStackInSlot(OUTPUT_SLOTS[0]).isEmpty() && inv.getStackInSlot(OUTPUT_SLOTS[1]).isEmpty();
     }
 
-    private void safeRestoreOutput(IItemHandler inventory, int preferredSlot, ItemStack stack) {
+    private void safeRestoreOutput(IItemHandler inv, int preferredSlot, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
-        ItemStack remainder = restoreToSlot(inventory, preferredSlot, stack);
-        if (!remainder.isEmpty()) {
-            int other = preferredSlot == ClibanoInventoryLogic.FIRST_OUTPUT_SLOT
-                    ? ClibanoInventoryLogic.SECOND_OUTPUT_SLOT
-                    : ClibanoInventoryLogic.FIRST_OUTPUT_SLOT;
-            remainder = restoreToSlot(inventory, other, remainder);
+        ItemStack rem = restoreToSlot(inv, preferredSlot, stack);
+        if (!rem.isEmpty()) {
+            rem = restoreToSlot(inv, preferredSlot == OUTPUT_SLOTS[0] ? OUTPUT_SLOTS[1] : OUTPUT_SLOTS[0], rem);
         }
-        if (!remainder.isEmpty()) safeDeliver(remainder);
+        if (!rem.isEmpty()) safeDeliver(rem);
     }
 
-    private static ItemStack restoreToSlot(IItemHandler inventory, int slot, ItemStack stack) {
-        ItemStack current = inventory.getStackInSlot(slot);
+    private static ItemStack restoreToSlot(IItemHandler inv, int slot, ItemStack stack) {
+        ItemStack current = inv.getStackInSlot(slot);
         if (current.isEmpty()) {
-            if (inventory instanceof ItemStackHandler handler) {
-                handler.setStackInSlot(slot, stack.copy());
-                return ItemStack.EMPTY;
-            }
-            return inventory.insertItem(slot, stack.copy(), false);
+            if (inv instanceof ItemStackHandler h) { h.setStackInSlot(slot, stack.copy()); return ItemStack.EMPTY; }
+            return inv.insertItem(slot, stack.copy(), false);
         }
         if (!ItemStack.isSameItemSameTags(current, stack)) return stack;
-        int room = Math.min(inventory.getSlotLimit(slot), current.getMaxStackSize()) - current.getCount();
+        int room = Math.min(inv.getSlotLimit(slot), current.getMaxStackSize()) - current.getCount();
         if (room <= 0) return stack;
         int moved = Math.min(room, stack.getCount());
-        if (inventory instanceof ItemStackHandler handler) {
+        if (inv instanceof ItemStackHandler h) {
             ItemStack merged = current.copy();
             merged.grow(moved);
-            handler.setStackInSlot(slot, merged);
-            return moved == stack.getCount() ? ItemStack.EMPTY
-                    : stack.copyWithCount(stack.getCount() - moved);
+            h.setStackInSlot(slot, merged);
+            return moved == stack.getCount() ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - moved);
         }
-        return inventory.insertItem(slot, stack.copy(), false);
+        return inv.insertItem(slot, stack.copy(), false);
     }
 
-    private boolean ensureSoul(ClibanoMainBlockEntity be, IItemHandler inventory, int currentFire) {
-        int required = recipe.getRequiredFireType().ordinal();
+    private boolean ensureSoul(ClibanoMainBlockEntity be, IItemHandler inv, int currentFire) {
+        int required = clibanoRecipe.getRequiredFireType().ordinal();
         if (ClibanoInventoryLogic.fireSatisfies(currentFire, required)) return true;
-        ItemStack current = inventory.getStackInSlot(ClibanoInventoryLogic.SOUL_SLOT);
-        if (!current.isEmpty()) {
-            return ClibanoFireType.fromItem(current).ordinal() >= required;
-        }
-
-        ItemStack candidate = findNetworkItem(stack -> ClibanoFireType.fromItem(stack).ordinal() >= required
-                && ClibanoFireType.fromItem(stack) != ClibanoFireType.FIRE);
+        ItemStack current = inv.getStackInSlot(ClibanoInventoryLogic.SOUL_SLOT);
+        if (!current.isEmpty()) return ClibanoFireType.fromItem(current).ordinal() >= required;
+        ItemStack candidate = findNetworkItem(s -> ClibanoFireType.fromItem(s).ordinal() >= required
+                && ClibanoFireType.fromItem(s) != ClibanoFireType.FIRE);
         if (candidate.isEmpty()) return false;
         ItemStack extracted = extractExactFromStorage(player, candidate.copyWithCount(1), 1, false);
-        if (extracted.getCount() != 1) {
-            safeDeliver(extracted);
-            return false;
-        }
         IItemHandler side = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.NORTH).orElse(null);
-        if (side == null) {
-            safeDeliver(extracted);
-            return false;
-        }
-        ItemStack remainder = side.insertItem(ClibanoInventoryLogic.SOUL_SLOT, extracted, false);
-        soulAdded = InsertedStackDelta.between(extracted, remainder);
-        if (!remainder.isEmpty()) safeDeliver(remainder);
+        if (extracted.getCount() != 1 || side == null) { safeDeliver(extracted); return false; }
+        ItemStack rem = side.insertItem(ClibanoInventoryLogic.SOUL_SLOT, extracted, false);
+        soulAdded = InsertedStackDelta.between(extracted, rem);
+        if (!rem.isEmpty()) safeDeliver(rem);
         return soulAdded.getCount() == 1;
     }
 
-    private boolean ensureFuel(ClibanoMainBlockEntity be, IItemHandler inventory, int bankedBurnTime,
-                               int processingCycles) {
-        ItemStack current = inventory.getStackInSlot(ClibanoInventoryLogic.FUEL_SLOT);
-        long totalTicks = (long) recipe.getCookingTime(recipe.getRequiredFireType())
-                * Math.max(1, processingCycles);
-        int neededTicks = (int) Math.min(Integer.MAX_VALUE,
-                Math.max(0L, totalTicks - Math.max(0, bankedBurnTime)));
+    private boolean ensureFuel(ClibanoMainBlockEntity be, IItemHandler inv, int bankedBurnTime, int cycles) {
+        ItemStack current = inv.getStackInSlot(ClibanoInventoryLogic.FUEL_SLOT);
+        long totalTicks = (long) clibanoRecipe.getCookingTime(clibanoRecipe.getRequiredFireType()) * Math.max(1, cycles);
+        int neededTicks = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, totalTicks - Math.max(0, bankedBurnTime)));
         if (neededTicks == 0) return true;
 
         ItemStack fuelType;
         int count;
         if (current.isEmpty()) {
-            VanillaFurnaceFuelPolicy.Selection selection = ClibanoInventoryLogic.selectFuel(
+            VanillaFurnaceFuelPolicy.Selection sel = ClibanoInventoryLogic.selectFuel(
                     storageItems(), RSIntegrationConfig.VANILLA_FURNACE_FUEL_PRIORITY.get(),
                     neededTicks, stack -> burnDuration(be, stack));
-            if (selection == null || selection.partial()) return false;
-            fuelType = selection.fuel();
-            count = selection.amount();
+            if (sel == null || sel.partial()) return false;
+            fuelType = sel.fuel();
+            count = sel.amount();
         } else {
             fuelType = current.copyWithCount(1);
-            int duration = burnDuration(be, fuelType);
-            count = ClibanoInventoryLogic.fuelToAdd(
-                    neededTicks, duration, current.getCount());
+            count = ClibanoInventoryLogic.fuelToAdd(neededTicks, burnDuration(be, fuelType), current.getCount());
             if (count == Integer.MAX_VALUE) return false;
         }
         int duration = burnDuration(be, fuelType);
         if (fuelType.isEmpty() || duration <= 0) return false;
-        int room = Math.min(inventory.getSlotLimit(ClibanoInventoryLogic.FUEL_SLOT),
-                fuelType.getMaxStackSize()) - current.getCount();
+        int room = Math.min(inv.getSlotLimit(ClibanoInventoryLogic.FUEL_SLOT), fuelType.getMaxStackSize()) - current.getCount();
         if (count > room) return false;
         if (count <= 0) return true;
 
-        ItemStack extracted = extractExactFromStorage(player, fuelType.copyWithCount(1), count, true);
-        if (extracted.getCount() != count) return false;
-        extracted = extractExactFromStorage(player, fuelType.copyWithCount(1), count, false);
-        if (extracted.getCount() != count) {
-            safeDeliver(extracted);
-            return false;
-        }
+        if (extractExactFromStorage(player, fuelType.copyWithCount(1), count, true).getCount() != count) return false;
+        ItemStack extracted = extractExactFromStorage(player, fuelType.copyWithCount(1), count, false);
         IItemHandler side = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.NORTH).orElse(null);
-        if (side == null) {
-            safeDeliver(extracted);
-            return false;
-        }
-        ItemStack remainder = side.insertItem(ClibanoInventoryLogic.FUEL_SLOT, extracted, false);
-        fuelAdded = InsertedStackDelta.between(extracted, remainder);
-        if (!remainder.isEmpty()) safeDeliver(remainder);
+        if (extracted.getCount() != count || side == null) { safeDeliver(extracted); return false; }
+        ItemStack rem = side.insertItem(ClibanoInventoryLogic.FUEL_SLOT, extracted, false);
+        fuelAdded = InsertedStackDelta.between(extracted, rem);
+        if (!rem.isEmpty()) safeDeliver(rem);
         return !fuelAdded.isEmpty();
     }
 
-    private void cleanupRuntimeResources(ClibanoMainBlockEntity be, IItemHandler inventory) {
+    private void cleanupRuntimeResources(ClibanoMainBlockEntity be) {
         IItemHandler side = be.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.NORTH).orElse(null);
         if (side == null) return;
         refundAdded(side, ClibanoInventoryLogic.FUEL_SLOT, fuelBaseline, fuelAdded);
@@ -584,142 +435,77 @@ public final class ClibanoBatchDelegate extends AbstractBatchDelegate {
 
     private void refundAdded(IItemHandler handler, int slot, ItemStack baseline, ItemStack added) {
         if (added.isEmpty()) return;
-        ItemStack current = handler.getStackInSlot(slot);
-        int refundable = ClibanoInventoryLogic.refundableAddedCount(baseline, added.getCount(), current);
+        int refundable = ClibanoInventoryLogic.refundableAddedCount(baseline, added.getCount(), handler.getStackInSlot(slot));
         if (refundable <= 0) return;
         ItemStack extracted = handler.extractItem(slot, refundable, false);
         if (!extracted.isEmpty()) safeDeliver(extracted);
     }
 
-    private int matchingOutputCount(IItemHandler inventory) {
-        return ClibanoInventoryLogic.countMatching(List.of(
-                inventory.getStackInSlot(ClibanoInventoryLogic.FIRST_OUTPUT_SLOT),
-                inventory.getStackInSlot(ClibanoInventoryLogic.SECOND_OUTPUT_SLOT)), expectedOutput);
-    }
-
     private ItemStack findNetworkItem(Predicate<ItemStack> predicate) {
-        for (ItemStack stack : storageItems()) {
-            if (!stack.isEmpty() && predicate.test(stack)) return stack.copyWithCount(1);
-        }
+        for (ItemStack s : storageItems()) if (!s.isEmpty() && predicate.test(s)) return s.copyWithCount(1);
         return ItemStack.EMPTY;
     }
 
     private List<ItemStack> storageItems() {
-        List<ItemStack> candidates = new ArrayList<>();
-        if (storageEndpoint() != null) {
-            var snapshot = materialAccess().snapshot(player, storageEndpoint()).snapshot().orElse(null);
-            if (snapshot == null) return List.of();
-            for (var entry : snapshot.items()) {
-                ItemStack stack = entry.stack();
-                if (!stack.isEmpty()) candidates.add(stack.copy());
-            }
-            return List.copyOf(candidates);
-        }
-        return List.of();
+        if (storageEndpoint() == null) return List.of();
+        var snapshot = materialAccess().snapshot(player, storageEndpoint()).snapshot().orElse(null);
+        if (snapshot == null) return List.of();
+        List<ItemStack> out = new ArrayList<>();
+        for (var entry : snapshot.items()) if (!entry.stack().isEmpty()) out.add(entry.stack().copy());
+        return out;
     }
 
     private static int burnDuration(ClibanoMainBlockEntity be, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return 0;
-        try {
-            return ((ClibanoMainBlockEntityAccessor) be).rsi$callGetBurnDuration(stack);
-        } catch (RuntimeException e) {
-            return 0;
-        }
+        try { return ((ClibanoMainBlockEntityAccessor) be).rsi$callGetBurnDuration(stack); }
+        catch (RuntimeException e) { return 0; }
     }
 
-    @Nullable
-    private static IItemHandler fullInventory(BlockEntity be) {
-        if (be instanceof ClibanoMainBlockEntity clibano) {
-            return clibano.getItemStackHandler();
-        }
-        return null;
+    @Nullable private static IItemHandler fullInventory(BlockEntity be) {
+        return be instanceof ClibanoMainBlockEntity clibano ? clibano.getItemStackHandler() : null;
     }
 
     private static MachineData readData(BlockEntity be) {
         CompoundTag tag = be.saveWithoutMetadata();
-        return new MachineData(
-                tag.getInt("BurnTime"),
-                tag.getInt("CookingProgressFirst"),
-                tag.getInt("CookingProgressSecond"),
-                parseFireOrdinal(tag.getString("FireType")));
-    }
-
-    private static int parseFireOrdinal(String name) {
-        if ("enchanted_fire".equals(name)) return ClibanoFireType.ENCHANTED_FIRE.ordinal();
-        if ("soul_fire".equals(name)) return ClibanoFireType.SOUL_FIRE.ordinal();
-        return ClibanoFireType.FIRE.ordinal();
+        String fire = tag.getString("FireType");
+        int ord = "enchanted_fire".equals(fire) ? ClibanoFireType.ENCHANTED_FIRE.ordinal()
+                : "soul_fire".equals(fire) ? ClibanoFireType.SOUL_FIRE.ordinal() : ClibanoFireType.FIRE.ordinal();
+        return new MachineData(tag.getInt("BurnTime"), tag.getInt("CookingProgressFirst"),
+                tag.getInt("CookingProgressSecond"), ord);
     }
 
     private void safeDeliver(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
-        ItemStack remainder = stack.copy();
-        if (storageEndpoint() != null) {
-            remainder = insertIntoStorage(player, remainder, false);
-            if (remainder.isEmpty()) return;
+        ItemStack rem = storageEndpoint() != null ? insertIntoStorage(player, stack.copy(), false) : stack.copy();
+        if (rem.isEmpty()) return;
+        if (player != null && !player.hasDisconnected()) { PlayerUtils.safeGiveToStorage(player, rem, null); return; }
+        if (myLevel != null && myPos != null) {
+            myLevel.addFreshEntity(new ItemEntity(myLevel, myPos.getX() + 0.5, myPos.getY() + 0.5, myPos.getZ() + 0.5, rem.copy()));
         }
-        if (player != null && !player.hasDisconnected()) {
-            PlayerUtils.safeGiveToStorage(player, remainder, null);
-            return;
-        }
-        if (level != null && pos != null) {
-            level.addFreshEntity(new ItemEntity(level,
-                    pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, remainder.copy()));
-        }
-    }
-
-    private void forceChunkLoad(boolean load) {
-        forceMachineChunk(level, pos, load);
     }
 
     private void resetOperationState() {
         placedInputs = List.of();
-        fuelBaseline = ItemStack.EMPTY;
-        fuelAdded = ItemStack.EMPTY;
-        soulBaseline = ItemStack.EMPTY;
-        soulAdded = ItemStack.EMPTY;
-        resultsCollected = false;
-        cleanupDone = false;
-        outputGraceTicks = 0;
-        plannedOperations = 1;
-        activeOperations = 1;
+        fuelBaseline = ItemStack.EMPTY; fuelAdded = ItemStack.EMPTY;
+        soulBaseline = ItemStack.EMPTY; soulAdded = ItemStack.EMPTY;
+        resultsCollected = false; cleanupDone = false; outputGraceTicks = 0;
+        plannedOperations = 1; activeOperations = 1;
     }
 
     private int availableInputSlot() {
-        if (level == null || pos == null || !level.hasChunkAt(pos)) return -1;
-        BlockEntity raw = level.getBlockEntity(pos);
-        IItemHandler inventory = raw == null ? null : fullInventory(raw);
-        if (inventory == null || inventory.getSlots() < 7) return -1;
+        if (myLevel == null || myPos == null || !myLevel.hasChunkAt(myPos)) return -1;
+        BlockEntity raw = myLevel.getBlockEntity(myPos);
+        IItemHandler inv = raw == null ? null : fullInventory(raw);
+        if (inv == null || inv.getSlots() < 7) return -1;
         MachineData data = readData(raw);
         return ClibanoInventoryLogic.chooseInputSlot(
-                inventory.getStackInSlot(ClibanoInventoryLogic.FIRST_INPUT_SLOT),
-                inventory.getStackInSlot(ClibanoInventoryLogic.SECOND_INPUT_SLOT),
+                inv.getStackInSlot(ClibanoInventoryLogic.FIRST_INPUT_SLOT),
+                inv.getStackInSlot(ClibanoInventoryLogic.SECOND_INPUT_SLOT),
                 data.firstProgress(), data.secondProgress());
     }
 
     private int expectedProductionCount() {
-        long count = (long) expectedOutput.getCount() * Math.max(1, activeOperations);
-        return (int) Math.min(Integer.MAX_VALUE, count);
-    }
-
-    private static boolean clibanoInputBufferEnabled() {
-        try {
-            return RSIntegrationConfig.ENABLE_CLIBANO_INPUT_BUFFER.get();
-        } catch (IllegalStateException | NullPointerException ignored) {
-            return true;
-        }
-    }
-
-    private static int clibanoInputBufferLimit() {
-        try {
-            return RSIntegrationConfig.CLIBANO_INPUT_BUFFER_LIMIT.get();
-        } catch (IllegalStateException | NullPointerException ignored) {
-            return 64;
-        }
-    }
-
-    private static boolean sameStackAndCount(ItemStack expected, ItemStack actual) {
-        return expected.getCount() == actual.getCount()
-                && ItemStack.isSameItemSameTags(expected, actual);
+        return (int) Math.min(Integer.MAX_VALUE, (long) expectedOutput.getCount() * Math.max(1, activeOperations));
     }
 
     private record MachineData(int burnTime, int firstProgress, int secondProgress, int fireOrdinal) {}

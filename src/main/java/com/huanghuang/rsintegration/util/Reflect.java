@@ -99,59 +99,66 @@ public final class Reflect {
 
     @SuppressWarnings("unchecked")
     @Nullable
-    public static <T> T read(@Nullable MethodHandle getter, Object target) {
-        if (getter == null || target == null) return null;
+    public static <T> T read(@Nullable MethodHandle getter, @Nullable Object target) {
+        if (getter == null) return null;
         try {
+            if (getter.type().parameterCount() == 0) return (T) getter.invoke();
+            if (target == null) return null;
             return (T) getter.invoke(target);
         } catch (Throwable t) {
-            LOG.debug("{} MethodHandle read failed on {}", TAG, target.getClass().getName(), t);
+            LOG.debug("{} MethodHandle read failed on {}", TAG, target == null ? "<static>" : target.getClass().getName(), t);
             return null;
         }
     }
 
-    public static int readInt(@Nullable MethodHandle getter, Object target, int fallback) {
-        if (getter == null || target == null) return fallback;
+    public static int readInt(@Nullable MethodHandle getter, @Nullable Object target, int fallback) {
+        if (getter == null) return fallback;
         try {
-            Object v = getter.invoke(target);
+            Object v = getter.type().parameterCount() == 0 ? getter.invoke()
+                    : target == null ? null : getter.invoke(target);
             return v instanceof Number n ? n.intValue() : fallback;
         } catch (Throwable t) {
-            LOG.debug("{} MethodHandle readInt failed on {}", TAG, target.getClass().getName(), t);
+            LOG.debug("{} MethodHandle readInt failed on {}", TAG, target == null ? "<static>" : target.getClass().getName(), t);
             return fallback;
         }
     }
 
-    public static void write(@Nullable MethodHandle setter, Object target, @Nullable Object value) {
-        if (setter == null || target == null) return;
+    public static void write(@Nullable MethodHandle setter, @Nullable Object target, @Nullable Object value) {
+        if (setter == null) return;
         try {
-            setter.invoke(target, value);
+            if (setter.type().parameterCount() == 1) setter.invoke(value);
+            else if (target != null) setter.invoke(target, value);
         } catch (Throwable t) {
-            LOG.debug("{} MethodHandle write failed on {}", TAG, target.getClass().getName(), t);
+            LOG.debug("{} MethodHandle write failed on {}", TAG, target == null ? "<static>" : target.getClass().getName(), t);
         }
     }
 
     @SuppressWarnings("unchecked")
     @Nullable
-    public static <T> T call(@Nullable MethodHandle invoker, Object target) {
-        if (invoker == null || target == null) return null;
+    public static <T> T call(@Nullable MethodHandle invoker, @Nullable Object target) {
+        if (invoker == null) return null;
         try {
+            if (invoker.type().parameterCount() == 0) return (T) invoker.invoke();
+            if (target == null) return null;
             return (T) invoker.invoke(target);
         } catch (Throwable t) {
-            LOG.debug("{} MethodHandle call failed on {}", TAG, target.getClass().getName(), t);
+            LOG.debug("{} MethodHandle call failed on {}", TAG, target == null ? "<static>" : target.getClass().getName(), t);
             return null;
         }
     }
 
     @SuppressWarnings("unchecked")
     @Nullable
-    public static <T> T callWithArgs(@Nullable MethodHandle invoker, Object target, Object... args) {
-        if (invoker == null || target == null) return null;
+    public static <T> T callWithArgs(@Nullable MethodHandle invoker, @Nullable Object target, Object... args) {
+        if (invoker == null) return null;
         try {
+            if (target == null) return (T) invoker.invokeWithArguments(args);
             Object[] all = new Object[args.length + 1];
             all[0] = target;
             System.arraycopy(args, 0, all, 1, args.length);
             return (T) invoker.invokeWithArguments(all);
         } catch (Throwable t) {
-            LOG.debug("{} MethodHandle callWithArgs failed on {}", TAG, target.getClass().getName(), t);
+            LOG.debug("{} MethodHandle callWithArgs failed on {}", TAG, target == null ? "<static>" : target.getClass().getName(), t);
             return null;
         }
     }

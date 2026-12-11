@@ -46,12 +46,11 @@ public final class SkilletBatchDelegate extends BufferedSlotMachineDelegate {
     private ItemStack placedInput = ItemStack.EMPTY;
     private CampfireBlockEntity campfireBE;
     private CampfireCookingOperation campfireOperation;
-    private TaskOutputReception.Writer production;
     private int arcaneSlot = -1;
     private final Set<UUID> arcaneEntitiesBefore = new HashSet<>();
     private long arcaneStartTick;
 
-    @Override public void bindProduction(TaskOutputReception.Writer writer) { if (campfireBE != null) production = writer; }
+    @Override public boolean acceptsFixedOutput() { return campfireBE != null; }
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,

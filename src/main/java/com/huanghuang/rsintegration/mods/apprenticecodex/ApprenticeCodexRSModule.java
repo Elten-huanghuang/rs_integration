@@ -1,15 +1,14 @@
 package com.huanghuang.rsintegration.mods.apprenticecodex;
-import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
-import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.List;
+
+import static com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry.delegateSupplier;
+import static com.huanghuang.rsintegration.mods.common.ModBootstrapSupport.*;
 
 public final class ApprenticeCodexRSModule implements IModIntegration {
     public static final ApprenticeCodexRSModule INSTANCE = new ApprenticeCodexRSModule();
@@ -25,40 +24,30 @@ public final class ApprenticeCodexRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        BatchDelegateRegistry.register(ESSENCE_SMOKER_TYPE, new String[]{ESSENCE_RECIPE},
-                new String[]{"essence_smoker"}, new String[]{ESSENCE_SMOKER_TYPE},
-                BatchDelegateRegistry.delegateSupplier(ApprenticeCodexEssenceSmokerBatchDelegate.class.getName()))
+        typeJei(ESSENCE_SMOKER_TYPE, s(ESSENCE_RECIPE), s("essence_smoker"),
+                delegateSupplier(ApprenticeCodexEssenceSmokerBatchDelegate.class.getName()),
+                pairs("apprenticecodex:essence_smoker", ESSENCE_SMOKER_TYPE),
+                pairs(ESSENCE_RECIPE, ESSENCE_SMOKER_TYPE))
                 .rejectPureProjection("每炉最多八份，按炉次消耗催化剂；使用局部终端材料前缀");
-        ModType.configureJei(ESSENCE_SMOKER_TYPE,
-                new String[][]{{"apprenticecodex:essence_smoker", ESSENCE_SMOKER_TYPE}},
-                new String[][]{{ESSENCE_RECIPE, ESSENCE_SMOKER_TYPE}});
-
-        BatchDelegateRegistry.register(SPELLCASTER_WORKBENCH_TYPE, new String[]{WORKBENCH_RECIPE},
-                new String[]{"spellcaster_workbench"}, new String[]{SPELLCASTER_WORKBENCH_TYPE},
-                BatchDelegateRegistry.delegateSupplier(ApprenticeCodexWorkbenchBatchDelegate.class.getName()));
-        ModType.configureJei(SPELLCASTER_WORKBENCH_TYPE,
-                new String[][]{{"apprenticecodex:spellcaster_workbench", SPELLCASTER_WORKBENCH_TYPE}},
-                new String[][]{{WORKBENCH_RECIPE, SPELLCASTER_WORKBENCH_TYPE}});
+        typeJei(SPELLCASTER_WORKBENCH_TYPE, s(WORKBENCH_RECIPE), s("spellcaster_workbench"),
+                delegateSupplier(ApprenticeCodexWorkbenchBatchDelegate.class.getName()),
+                pairs("apprenticecodex:spellcaster_workbench", SPELLCASTER_WORKBENCH_TYPE),
+                pairs(WORKBENCH_RECIPE, SPELLCASTER_WORKBENCH_TYPE));
     }
 
     @Override
     public void registerBindingTargets() {
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                ModIds.APPRENTICE_CODEX, ModType.byId(ESSENCE_SMOKER_TYPE),
-                RSIntegrationConfig.ENABLE_APPRENTICE_CODEX,
+        bindIds(ModIds.APPRENTICE_CODEX, ESSENCE_SMOKER_TYPE, RSIntegrationConfig.ENABLE_APPRENTICE_CODEX,
                 List.of("jp.aquafactory.apprenticecodex.block.essencesmoker.EssenceSmoker"),
-                List.of("apprenticecodex:essence_smoker"), ESSENCE_SMOKER_TYPE, true));
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                ModIds.APPRENTICE_CODEX, ModType.byId(SPELLCASTER_WORKBENCH_TYPE),
-                RSIntegrationConfig.ENABLE_APPRENTICE_CODEX,
+                List.of("apprenticecodex:essence_smoker"), ESSENCE_SMOKER_TYPE, true);
+        bindIds(ModIds.APPRENTICE_CODEX, SPELLCASTER_WORKBENCH_TYPE, RSIntegrationConfig.ENABLE_APPRENTICE_CODEX,
                 List.of("jp.aquafactory.apprenticecodex.block.spellcasterworkbench.SpellcasterWorkbench"),
-                List.of("apprenticecodex:spellcaster_workbench"), SPELLCASTER_WORKBENCH_TYPE, true));
+                List.of("apprenticecodex:spellcaster_workbench"), SPELLCASTER_WORKBENCH_TYPE, true);
     }
 
-    @Override public void registerRecipeHandler() {
-        ModRecipeHandlers.register(ApprenticeCodexRecipeHandler.essenceSmoker());
-        ModRecipeHandlers.register(ApprenticeCodexRecipeHandler.spellcasterWorkbench());
+    @Override
+    public void registerRecipeHandler() {
+        registerHandler(ApprenticeCodexRecipeHandler.essenceSmoker());
+        registerHandler(ApprenticeCodexRecipeHandler.spellcasterWorkbench());
     }
-    @Override public void registerNetworkPackets() {}
-    @Override public void initCommon() {}
 }

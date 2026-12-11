@@ -1,139 +1,74 @@
 package com.huanghuang.rsintegration.mods.aether;
-import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.mods.IModIntegration;
-import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.util.ModIds;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.common.ForgeConfigSpec;
-import net.minecraftforge.fml.DistExecutor;
 
-import java.util.List;
-import java.util.function.Supplier;
+import java.util.Map;
+
+import static com.huanghuang.rsintegration.mods.common.ModBootstrapSupport.*;
 
 public final class AetherRSModule implements IModIntegration {
-
     public static final AetherRSModule INSTANCE = new AetherRSModule();
-
     private AetherRSModule() {}
 
-    @Override
-    public ForgeConfigSpec.BooleanValue configFlag() {
-        return RSIntegrationConfig.ENABLE_AETHER;
-    }
-
-    @Override
-    public String modId() {
-        return "aether";
-    }
+    @Override public ForgeConfigSpec.BooleanValue configFlag() { return RSIntegrationConfig.ENABLE_AETHER; }
+    @Override public String modId() { return "aether"; }
 
     @Override
     public void registerModType() {
-        // ── Freezer ──
-        BatchDelegateRegistry.register("aether_freezer",
-                new String[]{"com.aetherteam.aether.recipe.recipes.item.FreezingRecipe",
-                        "com.aetherteam.aether.recipe.recipes.item.Freezable"},
-                new String[]{"freezer"},
-                new String[]{"aether_freezer"},
-                AetherFurnaceBatchDelegate::new);
-        ModType.configureJei("aether_freezer",
-                new String[][]{{"aether:freezing", "aether_freezer"}},
-                new String[][]{{"com.aetherteam.aether.recipe.recipes.item.FreezingRecipe", "aether_freezer"},
-                        {"com.aetherteam.aether.recipe.recipes.item.Freezable", "aether_freezer"}});
-
-        // ── Incubator ──
-        BatchDelegateRegistry.register("aether_incubator",
-                new String[]{"com.aetherteam.aether.recipe.recipes.item.Incubation"},
-                new String[]{"incubator"},
-                new String[]{"aether_incubator"},
-                AetherFurnaceBatchDelegate::new);
-        ModType.configureJei("aether_incubator",
-                new String[][]{{"aether:incubation", "aether_incubator"}},
-                new String[][]{{"com.aetherteam.aether.recipe.recipes.item.Incubation", "aether_incubator"}});
-
-        // ── Altar (enchanting + repairing) ──
-        BatchDelegateRegistry.register("aether_altar",
-                new String[]{"com.aetherteam.aether.recipe.recipes.item.Enchanting",
-                        "com.aetherteam.aether.recipe.recipes.item.Repairing"},
-                new String[]{"altar"},
-                new String[]{"aether_altar"},
-                AetherFurnaceBatchDelegate::new);
-        ModType.configureJei("aether_altar",
-                new String[][]{{"aether:enchanting", "aether_altar"},
-                        {"aether:repairing", "aether_altar"}},
-                new String[][]{{"com.aetherteam.aether.recipe.recipes.item.Enchanting", "aether_altar"},
-                        {"com.aetherteam.aether.recipe.recipes.item.Repairing", "aether_altar"}});
-
-        // ── Generic fallback (other Aether recipe types) ──
-        BatchDelegateRegistry.register("aether",
-                new String[]{"com.aetherteam.aether.recipe.recipes.item."},
-                new String[]{"freezer", "incubator", "altar"},
-                new String[0],
-                AetherFurnaceBatchDelegate::new);
-        ModType.configureJei("aether",
-                new String[][]{{"aether:freezing", "aether_freezer"},
-                        {"aether:incubation", "aether_incubator"},
-                        {"aether:enchanting", "aether_altar"},
-                        {"aether:repairing", "aether_altar"}},
-                new String[][]{{"com.aetherteam.aether.", "aether"}});
+        String rp = "com.aetherteam.aether.recipe.recipes.item.";
+        typeJei("aether_freezer", s(rp + "FreezingRecipe", rp + "Freezable"), s("freezer"),
+                AetherFurnaceBatchDelegate::new,
+                pairs("aether:freezing", "aether_freezer"),
+                pairs(rp + "FreezingRecipe", "aether_freezer", rp + "Freezable", "aether_freezer"));
+        typeJei("aether_incubator", s(rp + "Incubation"), s("incubator"),
+                AetherFurnaceBatchDelegate::new,
+                pairs("aether:incubation", "aether_incubator"),
+                pairs(rp + "Incubation", "aether_incubator"));
+        typeJei("aether_altar", s(rp + "Enchanting", rp + "Repairing"), s("altar"),
+                AetherFurnaceBatchDelegate::new,
+                pairs("aether:enchanting", "aether_altar", "aether:repairing", "aether_altar"),
+                pairs(rp + "Enchanting", "aether_altar", rp + "Repairing", "aether_altar"));
+        typeJei("aether", s(rp), s("freezer", "incubator", "altar"), s(),
+                AetherFurnaceBatchDelegate::new,
+                pairs("aether:freezing", "aether_freezer", "aether:incubation", "aether_incubator",
+                        "aether:enchanting", "aether_altar", "aether:repairing", "aether_altar"),
+                pairs("com.aetherteam.aether.", "aether"));
     }
 
     @Override
     public void registerBindingTargets() {
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                "aether", ModType.byId("aether_freezer"),
-                RSIntegrationConfig.ENABLE_AETHER,
-                List.of("com.aetherteam.aether.block.utility.FreezerBlock"),
-                "aether_freezer"
-        ));
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                "aether", ModType.byId("aether_incubator"),
-                RSIntegrationConfig.ENABLE_AETHER,
-                List.of("com.aetherteam.aether.block.utility.IncubatorBlock"),
-                "aether_incubator"
-        ));
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                "aether", ModType.byId("aether_altar"),
-                RSIntegrationConfig.ENABLE_AETHER,
-                List.of("com.aetherteam.aether.block.utility.AltarBlock"),
-                "aether_altar"
-        ));
+        var flag = RSIntegrationConfig.ENABLE_AETHER;
+        bind("aether", "aether_freezer", flag, "com.aetherteam.aether.block.utility.FreezerBlock", true);
+        bind("aether", "aether_incubator", flag, "com.aetherteam.aether.block.utility.IncubatorBlock", true);
+        bind("aether", "aether_altar", flag, "com.aetherteam.aether.block.utility.AltarBlock", true);
     }
 
     @Override
     public void registerRecipeHandler() {
         CraftPrerequisiteChecks.SERVER.registerAdvisory(AetherFurnaceBatchDelegate::getPlanWarnings,
                 ModIds.AETHER, "aether_freezer", "aether_incubator", "aether_altar");
-        ModRecipeHandlers.register(new AetherRecipeHandler());
+        registerHandler(new AetherRecipeHandler());
     }
-
-    @Override
-    public void registerNetworkPackets() {}
 
     @Override
     public void initCommon() {
-        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerFuelHook(
-                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.PreviewFuelHook() {
-                    @Override
-                    public void addPreviewFuel(String modTypeId,
-                                               net.minecraft.world.item.crafting.Recipe<?> recipe,
-                                               boolean draftWithoutGraph,
-                                               java.util.Map<net.minecraft.world.item.Item, Long> itemAvailable,
-                                               java.util.Map<net.minecraft.world.item.Item, net.minecraft.world.item.crafting.Ingredient> itemSource,
-                                               java.util.Map<com.huanghuang.rsintegration.crafting.model.StackKey, Long> available,
-                                               java.util.Map<net.minecraft.world.item.Item, Long> neededCounts,
-                                               int repeatCount) {
-                        AetherFurnaceBatchDelegate.addFuelIfNeeded(
-                                modTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
-                    }
-                });
-    }
-
-    @Override
-    public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
-        return () -> () -> {};
+        ModPlanningHooks.registerFuelHook(new ModPlanningHooks.PreviewFuelHook() {
+            @Override
+            public void addPreviewFuel(String modTypeId, Recipe<?> recipe, boolean draftWithoutGraph,
+                                       Map<Item, Long> itemAvailable, Map<Item, Ingredient> itemSource,
+                                       Map<StackKey, Long> available, Map<Item, Long> neededCounts, int repeatCount) {
+                AetherFurnaceBatchDelegate.addFuelIfNeeded(
+                        modTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
+            }
+        });
     }
 }

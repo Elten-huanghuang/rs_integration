@@ -1,13 +1,14 @@
 package com.huanghuang.rsintegration.mods.aether;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan.CaptureFailure;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -25,12 +26,10 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
 
     static {
         registerRecipePrefixes(AetherRecipeHandler.class, "com.aetherteam.aether.recipe.recipes.item.");
-        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerRecipeTypeOverride(
-                AetherRecipeHandler::machineTypeFor);
+        AltarBindingRegistry.registerRecipeTypeOverride(AetherRecipeHandler::machineTypeFor);
     }
 
-    @Override
-    public ModType modType() { return ModType.byId(ModIds.AETHER); }
+    @Override public ModType modType() { return ModType.byId(ModIds.AETHER); }
 
     @Override
     public ModType modType(Recipe<?> recipe) {
@@ -59,8 +58,7 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         // 孵化产出实体，不能作为物品供应。
-        if (recipe.getClass().getSimpleName().equals("IncubationRecipe"))
-            return ItemStack.EMPTY;
+        if (recipe.getClass().getSimpleName().equals("IncubationRecipe")) return ItemStack.EMPTY;
         return ModRecipeHandlers.probeResultItem(recipe, access);
     }
 
@@ -72,15 +70,8 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
         return false;
     }
 
-    @Override
-    public boolean indexPrimaryOutput(Recipe<?> recipe) {
-        return !isAltarRepair(recipe);
-    }
-
-    @Override
-    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return isAltarRepair(recipe);
-    }
+    @Override public boolean indexPrimaryOutput(Recipe<?> recipe) { return !isAltarRepair(recipe); }
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) { return isAltarRepair(recipe); }
 
     @Override
     public @Nullable List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe,
@@ -101,12 +92,9 @@ public final class AetherRecipeHandler extends AbstractRecipeHandler {
     @Nullable
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
-        List<Ingredient> ingredients = recipe.getIngredients();
-        if (ingredients.isEmpty()) return null;
         List<IngredientSpec> specs = new ArrayList<>();
-        for (Ingredient ing : ingredients) {
-            if (!ing.isEmpty())
-                specs.add(new IngredientSpec(ing, 1));
+        for (Ingredient ing : recipe.getIngredients()) {
+            if (!ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
         }
         return specs.isEmpty() ? null : specs;
     }

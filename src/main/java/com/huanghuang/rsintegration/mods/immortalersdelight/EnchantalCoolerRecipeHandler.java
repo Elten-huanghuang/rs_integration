@@ -1,25 +1,21 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
-import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-
-import java.lang.reflect.Method;
-
-import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import net.minecraft.core.RegistryAccess;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
+public final class EnchantalCoolerRecipeHandler extends SimpleModRecipeHandler {
 
     private static final String RECIPE_CLASS =
             "com.renyigesai.immortalers_delight.recipe.EnchantalCoolerRecipe";
@@ -27,15 +23,12 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
             "com.renyigesai.immortalers_delight.recipe.PillagerKnifeAddPotionRecipe";
 
     static {
-        registerRecipePrefixes(EnchantalCoolerRecipeHandler.class,
-                RECIPE_CLASS, SPECIAL_RECIPE_CLASS);
+        registerRecipePrefixes(EnchantalCoolerRecipeHandler.class, RECIPE_CLASS, SPECIAL_RECIPE_CLASS);
     }
 
-    private static volatile Field inputItemsField;
-    private static volatile boolean fieldProbed;
-
-    @Override
-    public ModType modType() { return ModType.byId("immortalers_delight"); }
+    public EnchantalCoolerRecipeHandler() {
+        super(ModType.byId("immortalers_delight"));
+    }
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
@@ -46,8 +39,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         List<IngredientSpec> specs = getInputSpecs(recipe);
-        if (specs == null) return null;
-        return appendContainerSpec(specs, getContainerItem(recipe));
+        return specs == null ? null : appendContainerSpec(specs, getContainerItem(recipe));
     }
 
     @Nullable
@@ -61,8 +53,7 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
         return specs.isEmpty() ? null : specs;
     }
 
-    static List<IngredientSpec> appendContainerSpec(List<IngredientSpec> inputSpecs,
-                                                     ItemStack container) {
+    static List<IngredientSpec> appendContainerSpec(List<IngredientSpec> inputSpecs, ItemStack container) {
         List<IngredientSpec> specs = new ArrayList<>(inputSpecs.size() + 1);
         specs.addAll(inputSpecs);
         if (container != null && !container.isEmpty()) {
@@ -73,40 +64,14 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
 
     public static ItemStack getContainerItem(Recipe<?> recipe) {
         if (recipe == null) return ItemStack.EMPTY;
-        try {
-            Method method = recipe.getClass().getMethod("getContainer");
-            Object value = method.invoke(recipe);
-            if (value instanceof ItemStack stack && !stack.isEmpty()) return stack.copy();
-        } catch (ReflectiveOperationException e) {
-            RsiCore.LOGGER.debug("[RSI-Recipe] Enchantal Cooler getContainer failed", e);
-        }
-        for (Class<?> type = recipe.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Field field = type.getDeclaredField("container");
-                field.setAccessible(true);
-                Object value = field.get(recipe);
-                if (value instanceof ItemStack stack && !stack.isEmpty()) return stack.copy();
-                return ItemStack.EMPTY;
-            } catch (NoSuchFieldException ignored) {
-                // Continue through compatibility subclasses.
-            } catch (ReflectiveOperationException e) {
-                RsiCore.LOGGER.debug(
-                        "[RSI-Recipe] Enchantal Cooler container field failed", e);
-                return ItemStack.EMPTY;
-            }
-        }
-        return ItemStack.EMPTY;
+        ItemStack stack = callItemStackMethod(recipe, "getContainer");
+        if (!stack.isEmpty()) return stack;
+        Object value = Reflect.read(Reflect.getterHandle(recipe.getClass(), "container"), recipe);
+        return value instanceof ItemStack s && !s.isEmpty() ? s.copy() : ItemStack.EMPTY;
     }
 
-    @Override
-    public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return hasRuntimeDependentPrimaryNbt(recipe);
-    }
-
-    @Override
-    public boolean hasStructuredOutputContract(Recipe<?> recipe) {
-        return hasRuntimeDependentPrimaryNbt(recipe);
-    }
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) { return hasRuntimeDependentPrimaryNbt(recipe); }
+    @Override public boolean hasStructuredOutputContract(Recipe<?> recipe) { return hasRuntimeDependentPrimaryNbt(recipe); }
 
     @Override
     public boolean hasRuntimeDependentPrimaryNbt(Recipe<?> recipe) {
@@ -121,24 +86,10 @@ public final class EnchantalCoolerRecipeHandler extends AbstractRecipeHandler {
     @Nullable
     @SuppressWarnings("unchecked")
     public static NonNullList<Ingredient> getInputItems(Recipe<?> recipe) {
-        probeField();
-        if (inputItemsField == null) return null;
-        try {
-            return (NonNullList<Ingredient>) inputItemsField.get(recipe);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static void probeField() {
-        if (fieldProbed) return;
-        fieldProbed = true;
-        try {
-            Class<?> c = Class.forName(RECIPE_CLASS);
-            inputItemsField = c.getDeclaredField("inputItems");
-            inputItemsField.setAccessible(true);
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
-        }
+        if (recipe == null) return null;
+        Class<?> c = Reflect.forName(RECIPE_CLASS).orElse(null);
+        if (c == null || !c.isInstance(recipe)) return null;
+        Object value = Reflect.read(Reflect.getterHandle(c, "inputItems"), recipe);
+        return value instanceof NonNullList<?> list ? (NonNullList<Ingredient>) list : null;
     }
 }

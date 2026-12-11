@@ -1,11 +1,9 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
-import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
-
-
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -18,25 +16,7 @@ import java.util.List;
 
 /**
  * Recipe handler for Ars Nouveau Imbuement, Enchanting Apparatus, and glyph recipes.
- *
- * <p>Imbuement and ordinary Apparatus recipes expose fixed inputs and outputs.
- * Enchantment recipes have deterministic enchanted-book inputs and outputs,
- * so every level is indexed for recursive crafting. Armor upgrades still need
- * the concrete NBT-bearing armor selected through JEI.</p>
- *
- * <p><strong>Key implementation notes:</strong></p>
- * <ul>
- *   <li>{@code ImbuementRecipe.assemble()} and {@code getResultItem()} both
- *       return {@code ItemStack.EMPTY}. Must call {@code getResult(tile)} to
- *       read the {@code output} field (which is a shared instance and must be
- *       copied before use).</li>
- *   <li>{@code EnchantingApparatusRecipe} has four NBT-transforming subclasses.
- *       Classification uses the recipe type registry ID so the two supported
- *       item transformations are admitted without accidentally including
- *       spell writing or reactive enchantment.</li>
- *   <li>Source cost is NOT modeled as an ingredient — it's a per-tile integer
- *       resource handled by the delegate.</li>
- * </ul>
+ * Source cost is a per-tile integer resource handled by the delegate, not an ingredient.
  */
 public final class ArsNouveauRecipeHandler extends AbstractRecipeHandler {
 
@@ -48,71 +28,45 @@ public final class ArsNouveauRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public ModType modType() {
-        return ModType.byId(ModIds.ID_ARS_IMBUEMENT);  // Primary type
+        return ModType.byId(ModIds.ID_ARS_IMBUEMENT);
     }
 
-    /**
-     * 一个处理器覆盖三种机器，执行类型必须按配方判定：符文配方走抄写台，
-     * 注魔配方走注魔台，附魔装置、附魔和护甲升级配方都由附魔装置方块执行。
-     */
+    /** 一个处理器覆盖三种机器，执行类型必须按配方判定：符文走抄写台，注魔走注魔台，其余走附魔装置。 */
     @Override
     public ModType modType(Recipe<?> recipe) {
         return ModType.byId(machineTypeId(ArsTileAccess.recipeTypeId(recipe)));
     }
 
-    /**
-     * 配方类型 id 到执行机器类型 id 的映射，独立出来便于纯单元测试。
-     *
-     * <p>只有注魔配方用注魔台、符文配方用抄写台，其余可自动化的 Ars 配方
-     * （附魔装置、附魔、护甲升级）都由附魔装置方块执行。</p>
-     */
+    /** 配方类型 id 到执行机器类型 id 的映射，独立出来便于纯单元测试。 */
     static String machineTypeId(@Nullable String recipeTypeId) {
-        if (ArsRecipeClassifier.isGlyph(recipeTypeId)) {
-            return ModIds.ID_ARS_SCRIBES_TABLE;
-        }
-        if (ArsRecipeClassifier.isImbuement(recipeTypeId)) {
-            return ModIds.ID_ARS_IMBUEMENT;
-        }
+        if (ArsRecipeClassifier.isGlyph(recipeTypeId)) return ModIds.ID_ARS_SCRIBES_TABLE;
+        if (ArsRecipeClassifier.isImbuement(recipeTypeId)) return ModIds.ID_ARS_IMBUEMENT;
         return ModIds.ID_ARS_APPARATUS;
     }
 
     @Override
     public boolean canHandle(Recipe<?> recipe) {
-        // First check class prefix
-        if (!super.canHandle(recipe)) return false;
-
-        // Then verify it's an automatable recipe type
-        String typeId = ArsTileAccess.recipeTypeId(recipe);
-        return ArsRecipeClassifier.isAutomatable(typeId);
+        return super.canHandle(recipe) && ArsRecipeClassifier.isAutomatable(ArsTileAccess.recipeTypeId(recipe));
     }
 
     @Override
     public boolean cacheByRecipeClass() {
-        // 同一 Java 配方类可能对应 apparatus、reactive_enchantment 等不同
-        // RecipeType，能否处理必须按具体配方判定，不能按类缓存。
+        // 同一 Java 配方类可能对应不同 RecipeType，能否处理必须按具体配方判定。
         return false;
     }
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         String typeId = ArsTileAccess.recipeTypeId(recipe);
-
-        if (ArsRecipeClassifier.isImbuement(typeId)) {
-            return getImbuementResult(recipe);
-        } else if (ArsRecipeClassifier.TYPE_APPARATUS.equals(typeId)) {
-            return getApparatusResult(recipe);
-        } else if (ArsRecipeClassifier.TYPE_ENCHANTMENT.equals(typeId)) {
-            return ArsDynamicApparatusRecipe.canonicalEnchantmentOutput(recipe);
-        } else if (ArsRecipeClassifier.TYPE_ARMOR_UPGRADE.equals(typeId)) {
-            return ItemStack.EMPTY;
-        } else if (ArsRecipeClassifier.isGlyph(typeId)) {
-            return Reflect.<ItemStack>getField(recipe, "output")
-                    .map(ItemStack::copy)
-                    .orElse(ItemStack.EMPTY);
+        if (ArsRecipeClassifier.isImbuement(typeId) || ArsRecipeClassifier.isGlyph(typeId)) {
+            return readStack(recipe, "output");
         }
-
-        RsiCore.LOGGER.warn(
-                "ArsNouveauRecipeHandler: unexpected recipe type requested for result {}", typeId);
+        if (ArsRecipeClassifier.TYPE_APPARATUS.equals(typeId)) return readStack(recipe, "result");
+        if (ArsRecipeClassifier.TYPE_ENCHANTMENT.equals(typeId)) {
+            return ArsDynamicApparatusRecipe.canonicalEnchantmentOutput(recipe);
+        }
+        if (ArsRecipeClassifier.TYPE_ARMOR_UPGRADE.equals(typeId)) return ItemStack.EMPTY;
+        RsiCore.LOGGER.warn("ArsNouveauRecipeHandler: unexpected recipe type requested for result {}", typeId);
         return ItemStack.EMPTY;
     }
 
@@ -120,60 +74,34 @@ public final class ArsNouveauRecipeHandler extends AbstractRecipeHandler {
     @Override
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         String typeId = ArsTileAccess.recipeTypeId(recipe);
-
+        List<IngredientSpec> specs;
         if (ArsRecipeClassifier.isImbuement(typeId)) {
-            return getImbuementIngredients(recipe);
+            specs = ArsImbuementMaterials.build(readIngredient(recipe, "input"), readIngredients(recipe, "pedestalItems"));
         } else if (ArsRecipeClassifier.TYPE_APPARATUS.equals(typeId)) {
-            return getApparatusIngredients(recipe);
+            specs = ArsApparatusMaterials.build(readIngredient(recipe, "reagent"), readIngredients(recipe, "pedestalItems"));
         } else if (ArsRecipeClassifier.TYPE_ENCHANTMENT.equals(typeId)) {
-            List<IngredientSpec> specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, null);
-            return specs.isEmpty() ? null : specs;
+            specs = ArsDynamicApparatusRecipe.buildMaterials(recipe, null);
         } else if (ArsRecipeClassifier.isGlyph(typeId)) {
-            List<Ingredient> inputs = Reflect.<List<Ingredient>>getField(recipe, "inputs")
-                    .orElse(List.of());
-            List<IngredientSpec> specs = ArsGlyphMaterials.build(inputs);
-            return specs.isEmpty() ? null : specs;
+            specs = ArsGlyphMaterials.build(readIngredients(recipe, "inputs"));
+        } else {
+            return null;
         }
-
-        return null;
-    }
-
-    // ── Imbuement ─────────────────────────────────────────────────────────────
-
-    private ItemStack getImbuementResult(Recipe<?> recipe) {
-        // ImbuementRecipe.assemble() and getResultItem() both return EMPTY.
-        // Must read the `output` field directly (it's a shared instance, must copy).
-        return Reflect.<ItemStack>getField(recipe, "output")
-                .map(ItemStack::copy)
-                .orElse(ItemStack.EMPTY);
-    }
-
-    @Nullable
-    private List<IngredientSpec> getImbuementIngredients(Recipe<?> recipe) {
-        Ingredient input = Reflect.<Ingredient>getField(recipe, "input").orElse(Ingredient.EMPTY);
-        List<Ingredient> pedestalItems = Reflect.<List<Ingredient>>getField(recipe, "pedestalItems")
-                .orElse(List.of());
-        List<IngredientSpec> specs = ArsImbuementMaterials.build(input, pedestalItems);
-
         return specs.isEmpty() ? null : specs;
     }
 
-    // ── Enchanting Apparatus ──────────────────────────────────────────────────
-
-    private ItemStack getApparatusResult(Recipe<?> recipe) {
-        // EnchantingApparatusRecipe has a `result` field (ItemStack)
-        return Reflect.<ItemStack>getField(recipe, "result")
-                .map(ItemStack::copy)
-                .orElse(ItemStack.EMPTY);
+    private static ItemStack readStack(Recipe<?> recipe, String field) {
+        Object value = Reflect.read(Reflect.getterHandle(recipe.getClass(), field), recipe);
+        return value instanceof ItemStack stack ? stack.copy() : ItemStack.EMPTY;
     }
 
-    @Nullable
-    private List<IngredientSpec> getApparatusIngredients(Recipe<?> recipe) {
-        Ingredient reagent = Reflect.<Ingredient>getField(recipe, "reagent").orElse(Ingredient.EMPTY);
-        List<Ingredient> pedestalItems = Reflect.<List<Ingredient>>getField(recipe, "pedestalItems")
-                .orElse(List.of());
-        List<IngredientSpec> specs = ArsApparatusMaterials.build(reagent, pedestalItems);
+    private static Ingredient readIngredient(Recipe<?> recipe, String field) {
+        Object value = Reflect.read(Reflect.getterHandle(recipe.getClass(), field), recipe);
+        return value instanceof Ingredient ing ? ing : Ingredient.EMPTY;
+    }
 
-        return specs.isEmpty() ? null : specs;
+    @SuppressWarnings("unchecked")
+    private static List<Ingredient> readIngredients(Recipe<?> recipe, String field) {
+        Object value = Reflect.read(Reflect.getterHandle(recipe.getClass(), field), recipe);
+        return value instanceof List<?> list ? (List<Ingredient>) list : List.of();
     }
 }

@@ -23,9 +23,9 @@ public interface IModIntegration {
 
     void registerRecipeHandler();
 
-    void registerNetworkPackets();
+    default void registerNetworkPackets() {}
 
-    void initCommon();
+    default void initCommon() {}
 
     default Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
         return () -> () -> {};

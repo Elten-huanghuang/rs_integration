@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -15,12 +16,11 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 
 import javax.annotation.Nullable;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-final class BiomancyRecipeHandler implements ModRecipeHandler {
+final class BiomancyRecipeHandler extends SimpleModRecipeHandler {
 
     enum Kind {
         DIGESTER("DigestingRecipe"),
@@ -35,17 +35,11 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
         }
     }
 
-    private final String typeId;
     private final Kind kind;
 
     BiomancyRecipeHandler(String typeId, Kind kind) {
-        this.typeId = typeId;
+        super(ModType.byId(typeId));
         this.kind = kind;
-    }
-
-    @Override
-    public ModType modType() {
-        return ModType.byId(typeId);
     }
 
     @Override
@@ -54,25 +48,16 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     }
 
     static boolean matchesKind(Recipe<?> recipe, Kind kind) {
-        try {
-            Class<?> recipeType = Class.forName(
-                    "com.github.elenterius.biomancy.crafting.recipe." + kind.recipeClassName);
-            return recipeType.isInstance(recipe);
-        } catch (ClassNotFoundException | LinkageError ignored) {
-            return false;
-        }
+        return Reflect.forName("com.github.elenterius.biomancy.crafting.recipe." + kind.recipeClassName)
+                .map(c -> c.isInstance(recipe)).orElse(false);
     }
 
-    @Override
-    public boolean preferHandlerIngredients() {
-        return true;
-    }
+    @Override public boolean preferHandlerIngredients() { return true; }
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         if (kind == Kind.DECOMPOSER) {
-            Object outputs = invoke(recipe, "getOutputs");
-            if (outputs instanceof List<?> list) {
+            if (call(recipe, "getOutputs") instanceof List<?> list) {
                 for (Object output : list) {
                     ItemStack guaranteed = guaranteedOutput(output);
                     if (!guaranteed.isEmpty()) return guaranteed;
@@ -84,17 +69,16 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     }
 
     static ItemStack guaranteedOutput(Object output) {
-        Object range = invoke(output, "getCountRange");
+        Object range = call(output, "getCountRange");
         if (range == null) return ItemStack.EMPTY;
         Object minimum = switch (range.getClass().getSimpleName()) {
-            case "ConstantValue" -> invoke(range, "value");
-            case "UniformRange" -> invoke(range, "min");
+            case "ConstantValue" -> call(range, "value");
+            case "UniformRange" -> call(range, "min");
             default -> null;
         };
         if (!(minimum instanceof Number number) || number.intValue() <= 0) return ItemStack.EMPTY;
-        Object stack = invoke(output, "getItemStack");
-        return stack instanceof ItemStack itemStack && !itemStack.isEmpty()
-                ? itemStack.copyWithCount(number.intValue()) : ItemStack.EMPTY;
+        return call(output, "getItemStack") instanceof ItemStack stack && !stack.isEmpty()
+                ? stack.copyWithCount(number.intValue()) : ItemStack.EMPTY;
     }
 
     @Nullable
@@ -102,31 +86,23 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         List<IngredientSpec> ingredients = new ArrayList<>();
         switch (kind) {
-            case DIGESTER -> addIngredient(ingredients, invoke(recipe, "getIngredient"), 1);
+            case DIGESTER -> addIngredient(ingredients, call(recipe, "getIngredient"), 1);
             case BIO_LAB, BIO_FORGE -> {
-                Object quantities = invoke(recipe, "getIngredientQuantities");
-                if (quantities instanceof Iterable<?> values) {
+                if (call(recipe, "getIngredientQuantities") instanceof Iterable<?> values) {
                     for (Object value : values) addIngredientStack(ingredients, value);
                 }
                 if (kind == Kind.BIO_LAB) {
-                    Object reactant = invoke(recipe, "getReactant");
-                    if (reactant instanceof Ingredient ingredient) {
-                        addIngredient(ingredients, ingredient, 1);
-                    } else if (reactant != null) {
-                        addIngredientStack(ingredients, reactant);
-                    }
+                    Object reactant = call(recipe, "getReactant");
+                    if (reactant instanceof Ingredient ingredient) addIngredient(ingredients, ingredient, 1);
+                    else if (reactant != null) addIngredientStack(ingredients, reactant);
                 }
             }
-            case DECOMPOSER -> addIngredientStack(
-                    ingredients, invoke(recipe, "getIngredientQuantity"));
+            case DECOMPOSER -> addIngredientStack(ingredients, call(recipe, "getIngredientQuantity"));
         }
         return ingredients.isEmpty() ? null : List.copyOf(ingredients);
     }
 
-    @Override
-    public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) {
-        return kind != Kind.DECOMPOSER;
-    }
+    @Override public boolean hasDeterministicPrimaryOutput(Recipe<?> recipe) { return kind != Kind.DECOMPOSER; }
 
     @Override
     public TerminalMode terminalMode(Recipe<?> recipe) {
@@ -156,9 +132,8 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
 
     private static void addIngredientStack(List<IngredientSpec> result, @Nullable Object value) {
         if (value == null) return;
-        Object ingredient = invoke(value, "ingredient");
-        Object count = invoke(value, "count");
-        addIngredient(result, ingredient, count instanceof Number number ? number.intValue() : 1);
+        Object count = call(value, "count");
+        addIngredient(result, call(value, "ingredient"), count instanceof Number number ? number.intValue() : 1);
     }
 
     private static void addIngredient(List<IngredientSpec> result, @Nullable Object value, int count) {
@@ -168,13 +143,7 @@ final class BiomancyRecipeHandler implements ModRecipeHandler {
     }
 
     @Nullable
-    private static Object invoke(Object receiver, String methodName) {
-        if (receiver == null) return null;
-        try {
-            Method method = receiver.getClass().getMethod(methodName);
-            return method.invoke(receiver);
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return null;
-        }
+    private static Object call(@Nullable Object receiver, String methodName) {
+        return receiver == null ? null : Reflect.call(Reflect.methodHandle(receiver.getClass(), methodName), receiver);
     }
 }

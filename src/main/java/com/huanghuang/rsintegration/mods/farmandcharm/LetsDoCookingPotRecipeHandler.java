@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.mods.farmandcharm;
 
-import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
@@ -16,52 +15,30 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * farm_and_charm 烹饪锅配方（{@code farm_and_charm:pot_cooking}）。
- * <p>
- * 配方自带一个"盛装容器"字段（如碗），它在原生逻辑里是**每完成一份**各消耗一个：
- * 输出槽为空时先把产物写进 7 号槽，随后只要 6 号槽非空就无条件扣 1，不再检查产物是否
- * 放得下。为了与原生行为一致，这里把容器按 {@code 输出数量} 追加成一条材料需求，
- * 让一次合成的容器需求量与实际会被扣掉的数量相等（例如输出 3 份就需要预留 3 个碗）。
- * <p>
- * 容器预留的原型 Stack 数量为 1，避免在计划视图里把一个碗显示成一叠；
- * 实际插进 6 号槽的是"每份用量 × 份数"。
- * <p>
- * candlelight 的大汤锅复用同一种配方类型，因此共用该 handler（ModType 各自独立）。
+ * farm_and_charm 烹饪锅与 candlelight 大汤锅共用的配方处理器（{@code farm_and_charm:pot_cooking}）。
+ * 盛装容器按输出数量追加需求，原型数量保持 1。
  */
-public final class LetsDoCookingPotRecipeHandler extends AbstractRecipeHandler {
+public final class LetsDoCookingPotRecipeHandler extends SimpleModRecipeHandler {
 
     /** 配方类全名；两个模组的锅共用同一套配方。 */
     public static final String RECIPE_CLASS =
             "net.satisfy.farm_and_charm.recipe.CookingPotRecipe";
 
-    // ── 原生槽位布局（CookingPotBlockEntity / RoasterBlockEntity / LargeCookingPotBlockEntity 一致） ──
-    /** 食材占用 0–5 共 6 个槽位。 */
     public static final int INGREDIENTS_AREA = 6;
-    /** 盛装容器槽。 */
     public static final int CONTAINER_SLOT = 6;
-    /** 成品槽。 */
     public static final int OUTPUT_SLOT = 7;
-    /** 库存总槽数。 */
     public static final int INVENTORY_SIZE = OUTPUT_SLOT + 1;
 
     static {
         registerRecipePrefixes(LetsDoCookingPotRecipeHandler.class, RECIPE_CLASS);
     }
 
-    @Override
-    public ModType modType() {
-        return ModType.byId(ModIds.ID_FC_COOKING_POT);
+    public LetsDoCookingPotRecipeHandler() {
+        super(ModType.byId(ModIds.ID_FC_COOKING_POT));
     }
 
-    @Override
-    public boolean preferHandlerIngredients() {
-        return true;
-    }
+    @Override public boolean preferHandlerIngredients() { return true; }
 
-    /**
-     * 本类配方实现了 {@code isSpecial() == true}，原版数据包加载器会直接跳过它们，
-     * 因此无法从 {@code RecipeManager} 取回。接口未声明产物时，默认探测可回退到结构字段。
-     */
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         return ModRecipeHandlers.probeResultItem(recipe, access);
@@ -82,22 +59,12 @@ public final class LetsDoCookingPotRecipeHandler extends AbstractRecipeHandler {
         return inputs.isEmpty() ? null : List.copyOf(inputs);
     }
 
-    /**
-     * 读取配方声明的盛装容器。
-     * <p>
-     * 这里是 vanilla {@code getMethod("getContainer")}：原版条目没有混淆，
-     * 不复刻原版方法不会踩到 SRG 重映射。
-     */
+    /** 读取配方声明的盛装容器。 */
     @Nullable
     public static ItemStack declaredContainer(Recipe<?> recipe) {
         if (recipe == null) return null;
-        try {
-            Object value = recipe.getClass().getMethod("getContainer").invoke(recipe);
-            if (!(value instanceof ItemStack stack) || stack.isEmpty()) return ItemStack.EMPTY;
-            return stack.copyWithCount(1);
-        } catch (ReflectiveOperationException e) {
-            return ItemStack.EMPTY;
-        }
+        ItemStack stack = callItemStackMethod(recipe, "getContainer");
+        return stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1);
     }
 
     /** 单份合成要预留的容器总量（原型数量 1，份数为 1）。 */
@@ -105,11 +72,7 @@ public final class LetsDoCookingPotRecipeHandler extends AbstractRecipeHandler {
         return containerForCraft(recipe, 1);
     }
 
-    /**
-     * 批量合成要预留的容器总量。
-     * <p>
-     * 原生每个成品各扣一个容器，因此总预留量 = 每份用量 × 份数。
-     */
+    /** 批量合成要预留的容器总量（每份用量 × 份数）。 */
     public static ItemStack containerForCraft(Recipe<?> recipe, int operations) {
         ItemStack prototype = declaredContainer(recipe);
         if (prototype.isEmpty()) return ItemStack.EMPTY;

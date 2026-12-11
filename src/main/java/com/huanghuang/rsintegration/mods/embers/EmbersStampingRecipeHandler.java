@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.rekindled.embers.blockentity.StampBaseBlockEntity;
 import com.rekindled.embers.blockentity.StamperBlockEntity;
@@ -23,21 +23,21 @@ import net.minecraft.world.item.crafting.Recipe;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class EmbersStampingRecipeHandler implements ModRecipeHandler {
-    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return supportsIntermediateProjection(recipe);
-    }
+public final class EmbersStampingRecipeHandler extends SimpleModRecipeHandler {
+    public EmbersStampingRecipeHandler() { super(ModType.byId(ModIds.ID_EMBERS_STAMPER)); }
 
-    @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_STAMPER); }
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) { return supportsIntermediateProjection(recipe); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof IStampingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }
     @Override public boolean isCompatibleBinding(Recipe<?> recipe, String blockKey) {
         return blockKey != null && blockKey.contains(ModIds.ID_EMBERS_STAMPER);
     }
+
     @Override public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         ItemStack output = ((IStampingRecipe) recipe).getResultItem();
         return output == null ? ItemStack.EMPTY : output.copy();
     }
+
     @Override public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
         IStampingRecipe stamping = (IStampingRecipe) recipe;
         List<IngredientSpec> specs = new ArrayList<>();
@@ -49,9 +49,7 @@ public final class EmbersStampingRecipeHandler implements ModRecipeHandler {
             specs.add(fluid);
         }
         Ingredient stamp = stamping.getDisplayStamp();
-        if (stamp != null && !stamp.isEmpty()) {
-            specs.add(new IngredientSpec(stamp, 1, DemandRole.CATALYST));
-        }
+        if (stamp != null && !stamp.isEmpty()) specs.add(new IngredientSpec(stamp, 1, DemandRole.CATALYST));
         return specs.isEmpty() ? null : List.copyOf(specs);
     }
 
@@ -83,15 +81,12 @@ public final class EmbersStampingRecipeHandler implements ModRecipeHandler {
         }
         return false;
     }
+
     @Override public boolean supportsBackgroundPlanning(Recipe<?> recipe) {
-        // 原生标签输出由 Misc.getTaggedItem 按 Embers 的标签偏好确定；
-        // getOutput 与展示都调用 getResultItem，并非运行时随机选择标签成员。
-        // 目录采集时只冻结实际选定的产物，不能把整个标签当成多个可产物。
+        // 原生标签输出由 Misc.getTaggedItem 确定，非运行时随机选择；目录采集时冻结实际选定产物。
         return recipe instanceof StampingRecipe
                 && !getResultItem(recipe, RegistryAccess.EMPTY).isEmpty()
-                && ModRecipeHandler.super.supportsBackgroundPlanning(recipe);
+                && super.supportsBackgroundPlanning(recipe);
     }
-    @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) {
-        return supportsBackgroundPlanning(recipe);
-    }
+    @Override public boolean supportsIntermediateProjection(Recipe<?> recipe) { return supportsBackgroundPlanning(recipe); }
 }

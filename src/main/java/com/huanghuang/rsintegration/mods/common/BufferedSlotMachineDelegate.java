@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.common;
 
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
@@ -42,7 +42,8 @@ import java.util.function.Predicate;
  * Consolidates level/recipe validation, input-buffer sizing, private-ledger fallback,
  * MethodHandle-backed inventory/property probing, idle evacuation, and recovery cleanup.
  */
-public abstract class BufferedSlotMachineDelegate extends AbstractBatchDelegate {
+public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelegate {
+    @Override public boolean acceptsFixedOutput() { return false; }
     protected ServerPlayer player;
     protected ServerLevel myLevel;
     protected ResourceKey<Level> myDim;
