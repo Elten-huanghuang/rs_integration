@@ -677,7 +677,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 // 此时才允许其它 worker 以单操作粒度接管遗留工作。
                 requestedBatch = 1;
             }
-            int configuredLimit = RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW.get();
+            int configuredLimit = RSIntegrationConfig.serverInt(RSIntegrationConfig.CRAFTING_EXECUTION_WINDOW);
             batchSize = compatibleBatchSize(delegate, operationId,
                     Math.min(configuredLimit == 0 ? Integer.MAX_VALUE : configuredLimit,
                             Math.min(requestedBatch, operations.queuedOperations())));

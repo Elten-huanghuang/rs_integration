@@ -21,6 +21,14 @@ import java.util.function.Supplier;
 public final class PacketRegistrar {
     private PacketRegistrar() {}
 
+    public static <P> void register(int id, Class<P> type,
+                                    BiConsumer<P, FriendlyByteBuf> encoder,
+                                    Function<FriendlyByteBuf, P> decoder,
+                                    BiConsumer<P, Supplier<NetworkEvent.Context>> handler,
+                                    NetworkDirection direction) {
+        NetworkHandler.CHANNEL.registerMessage(id, type, encoder, decoder, handler, Optional.of(direction));
+    }
+
     public static <P> void registerC2S(int id, Class<P> type, WireCodec<P> codec,
                                        BiConsumer<ServerPlayer, P> handler) {
         registerC2S(id, type, codec::encode, codec::decode, handler);
