@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.common;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
@@ -368,9 +369,29 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
     }
 
     protected boolean isHeatedAt(@Nullable BlockEntity be) {
-        if (be == null || myLevel == null || myPos == null) return false;
-        MethodHandle mh = Reflect.methodHandle(be.getClass(), "isHeated", Level.class, BlockPos.class);
-        return Boolean.TRUE.equals(Reflect.callWithArgs(mh, be, myLevel, myPos));
+        return isHeatedAt(be, myPos);
+    }
+
+    protected boolean isHeatedAt(@Nullable BlockEntity be, @Nullable BlockPos pos) {
+        if (be == null || myLevel == null || pos == null) {
+            RsiCore.LOGGER.debug("热源判定缺少机器、维度或坐标：{}", pos);
+            return false;
+        }
+        MethodHandle method;
+        try {
+            method = Reflect.methodHandle(be.getClass(), "isHeated", Level.class, BlockPos.class);
+        } catch (LinkageError failure) {
+            RsiCore.LOGGER.debug("无法解析 {} 在 {} 的热源判定方法", be.getClass().getName(), pos, failure);
+            return false;
+        }
+        if (method == null) {
+            RsiCore.LOGGER.debug("找不到 {} 在 {} 的热源判定方法", be.getClass().getName(), pos);
+            return false;
+        }
+        Object result = Reflect.callWithArgs(method, be, myLevel, pos);
+        if (result instanceof Boolean heated) return heated;
+        RsiCore.LOGGER.debug("{} 在 {} 的热源判定未返回布尔值", be.getClass().getName(), pos);
+        return false;
     }
 
     protected static boolean callBooleanMethod(@Nullable Object target, String methodName) {

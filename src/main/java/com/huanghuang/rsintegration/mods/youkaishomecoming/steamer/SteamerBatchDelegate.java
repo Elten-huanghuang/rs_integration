@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.steamer;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
@@ -172,12 +173,16 @@ public final class SteamerBatchDelegate extends BufferedSlotMachineDelegate {
         this.craftDone = false;
         if (!usingSharedLedger) plannedOperations = 1;
         if (materials.isEmpty()) return false;
+        if (myLevel == null || myPos == null) {
+            RsiCore.LOGGER.debug("缺少蒸笼所在维度或坐标，无法检查热源：{}", myPos);
+            return false;
+        }
 
         forceMachineChunk(myLevel, myPos, true);
         if (!myLevel.hasChunkAt(myPos)) return false;
         BlockEntity be = findPotBase();
         if (be == null) return failWithError(player, "rsi.generic.error.machine_not_found");
-        if (!isHeatedSteamer(be)) return failWithError(player, "rsi.youkaishomecoming.no_heat");
+        if (!isHeatedAt(be, potPos())) return failWithError(player, "rsi.youkaishomecoming.no_heat");
         if (!hasWater() && !MachineWaterSupply.fillProperty(materialAccess(), "youkaishomecoming_steamer", 1000,
                 storageEndpoint(), player, () -> setWaterProperty(myLevel.getBlockState(potPos()), true))) {
             forceMachineChunk(myLevel, myPos, false);
@@ -469,13 +474,6 @@ public final class SteamerBatchDelegate extends BufferedSlotMachineDelegate {
     }
 
     private BlockPos potPos() { return potBasePos != null ? potBasePos : myPos; }
-
-    private boolean isHeatedSteamer(BlockEntity be) {
-        MethodHandle mh = Reflect.methodHandle(be.getClass(), "isHeated", Level.class, BlockPos.class);
-        if (mh == null) return true;
-        Object r = Reflect.callWithArgs(mh, be, myLevel, potPos());
-        return !(r instanceof Boolean b) || b;
-    }
 
     @Nullable
     private static BooleanProperty waterProp(BlockState state) {
