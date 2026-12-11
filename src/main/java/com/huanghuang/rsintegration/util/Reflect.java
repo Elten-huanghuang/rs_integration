@@ -9,7 +9,10 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
@@ -385,7 +388,7 @@ public final class Reflect {
 
     @Nullable
     private static Method scanMethod(Class<?> clazz, String name, Class<?>[] paramTypes) {
-        for (Class<?> scan = clazz; scan != null && scan != Object.class; scan = scan.getSuperclass()) {
+        for (Class<?> scan : methodHierarchy(clazz)) {
             try {
                 Method m = scan.getDeclaredMethod(name, paramTypes);
                 m.setAccessible(true);
@@ -421,7 +424,7 @@ public final class Reflect {
 
     @Nullable
     private static Method findAssignable(Class<?> clazz, String name, Class<?>[] paramTypes) {
-        for (Class<?> scan = clazz; scan != null && scan != Object.class; scan = scan.getSuperclass()) {
+        for (Class<?> scan : methodHierarchy(clazz)) {
             Method[] methods;
             try {
                 methods = scan.getDeclaredMethods();
@@ -439,6 +442,22 @@ public final class Reflect {
             }
         }
         return null;
+    }
+
+    private static List<Class<?>> methodHierarchy(Class<?> clazz) {
+        LinkedHashSet<Class<?>> hierarchy = new LinkedHashSet<>();
+        ArrayDeque<Class<?>> interfaces = new ArrayDeque<>();
+        for (Class<?> scan = clazz; scan != null && scan != Object.class; scan = scan.getSuperclass()) {
+            hierarchy.add(scan);
+            interfaces.addAll(Arrays.asList(scan.getInterfaces()));
+        }
+        while (!interfaces.isEmpty()) {
+            Class<?> type = interfaces.removeFirst();
+            if (hierarchy.add(type)) {
+                interfaces.addAll(Arrays.asList(type.getInterfaces()));
+            }
+        }
+        return List.copyOf(hierarchy);
     }
 
     private static boolean paramsAssignable(Class<?>[] actual, Class<?>[] declared) {

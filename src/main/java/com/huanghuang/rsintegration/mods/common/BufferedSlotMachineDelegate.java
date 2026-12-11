@@ -368,11 +368,9 @@ public abstract class BufferedSlotMachineDelegate extends ReceivingMachineDelega
     }
 
     protected boolean isHeatedAt(@Nullable BlockEntity be) {
-        if (be == null || myLevel == null || myPos == null) return true;
+        if (be == null || myLevel == null || myPos == null) return false;
         MethodHandle mh = Reflect.methodHandle(be.getClass(), "isHeated", Level.class, BlockPos.class);
-        if (mh == null) return true;
-        Object result = Reflect.callWithArgs(mh, be, myLevel, myPos);
-        return !(result instanceof Boolean b) || b;
+        return Boolean.TRUE.equals(Reflect.callWithArgs(mh, be, myLevel, myPos));
     }
 
     protected static boolean callBooleanMethod(@Nullable Object target, String methodName) {
