@@ -1,665 +1,277 @@
 package com.huanghuang.rsintegration.crafting;
-import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.runtime.CraftFailureCode;
-import com.huanghuang.rsintegration.crafting.runtime.FlatCraftExecutor;
-import com.huanghuang.rsintegration.crafting.runtime.StableBatchRecipe;
-import com.huanghuang.rsintegration.crafting.runtime.StableRecipeBatch;
-import com.huanghuang.rsintegration.crafting.runtime.VanillaCraftingTickBudget;
-import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
+import com.huanghuang.rsintegration.crafting.runtime.*;
 import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.huanghuang.rsintegration.util.CraftLogContext;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.item.crafting.ShapelessRecipe;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraft.world.item.crafting.*;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.any;
-import static org.mockito.Mockito.anyLong;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static com.huanghuang.rsintegration.testutil.RsiTestKit.id;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class StableRecipeBatchTest extends BootstrapTest {
-
-    @BeforeAll
-    static void configureEnvironment() {
-        CommentedConfig config = CommentedConfig.inMemory();
-        RSIntegrationConfig.SERVER_SPEC.correct(config);
-        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
-        FMLJavaModLoadingContext context = mock(FMLJavaModLoadingContext.class);
-        when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
-        try (var loading = mockStatic(FMLJavaModLoadingContext.class)) {
-            loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            assertNotNull(RSIntegrationMod.LOGGER);
-        }
-    }
-
-    @Test
-    void batchesConsecutiveCompressionStepsWithLongIntermediateCounts() {
-        ResourceLocation tier1 = new ResourceLocation("test", "compressed_stone_1");
-        ResourceLocation tier2 = new ResourceLocation("test", "compressed_stone_2");
-        ResourceLocation tier3 = new ResourceLocation("test", "compressed_stone_3");
-        ShapedRecipe first = compressionRecipe(tier1, Items.COBBLESTONE, Items.STONE);
-        ShapedRecipe second = compressionRecipe(tier2, Items.STONE, Items.DEEPSLATE);
-        ShapedRecipe third = compressionRecipe(tier3, Items.DEEPSLATE, Items.BEDROCK);
-        Fixture fixture = fixture(Map.of(tier1, first, tier2, second, tier3, third));
-
-        List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.COBBLESTONE, 729)));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, tier1, 81, inventory));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, tier2, 9, inventory));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, tier3, 1, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.BEDROCK));
-        assertEquals(1, inventory.get(0).getCount());
-    }
-
-    @Test
-    void keepsLargeIntermediateOutputAsOneAggregatedVirtualStack() {
-        ResourceLocation tier1 = new ResourceLocation("test", "large_compressed_stone");
-        ShapedRecipe recipe = compressionRecipe(tier1, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(tier1, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 9000)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, tier1, 1000, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
-        assertEquals(1000, inventory.get(0).getCount());
-    }
-
-    @Test
-    void aggregatesBillionsOfStableWorkbenchExecutionsWithoutPerCraftLooping() {
-        ResourceLocation recipeId = new ResourceLocation("test", "billion_stone");
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE),
-                NonNullList.withSize(1, Ingredient.of(Items.COBBLESTONE)));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        int executions = 2_100_000_000;
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, executions)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                execute(fixture, recipeId, executions, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
-        assertEquals(executions, inventory.get(0).getCount());
-    }
-
-    @Test
-    void compressesAssignedStockBeyondTheItemStackLimitWithoutLosingMaterials() {
-        ResourceLocation recipeId = new ResourceLocation("test", "large_copper_compression");
-        Fixture fixture = fixture(Map.of(recipeId,
-                compressionRecipe(recipeId, Items.COPPER_BLOCK, Items.RAW_COPPER_BLOCK)));
-        int executions = Integer.MAX_VALUE;
-        List<ItemStack> inventory = new ArrayList<>();
-        for (int i = 0; i < 9; i++) inventory.add(new ItemStack(Items.COPPER_BLOCK, Integer.MAX_VALUE));
-        inventory.add(new ItemStack(Items.COPPER_BLOCK, 17));
-
-        var result = executeDetailed(fixture, recipeId, executions, inventory);
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
-        assertEquals(2, inventory.size());
-        assertTrue(inventory.stream().anyMatch(stack -> stack.is(Items.COPPER_BLOCK) && stack.getCount() == 17));
-        assertTrue(inventory.stream().anyMatch(stack -> stack.is(Items.RAW_COPPER_BLOCK) && stack.getCount() == executions));
-    }
-
-    @Test
-    void compressesIntermediateMaterialsSplitAcrossVirtualStacks() {
-        ResourceLocation recipeId = new ResourceLocation("test", "large_intermediate_compression");
-        Fixture fixture = fixture(Map.of(recipeId,
-                compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE)));
-        int executions = Integer.MAX_VALUE / 9 + 1;
-        int overflow = (int) (9L * executions - Integer.MAX_VALUE);
-        List<ItemStack> inventory = new ArrayList<>(List.of(
-                new ItemStack(Items.COBBLESTONE, Integer.MAX_VALUE),
-                new ItemStack(Items.COBBLESTONE, overflow)));
-
-        StableRecipeBatch.Result result = executeDetailed(fixture, recipeId, executions, inventory);
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, result.outcome(), result.detail());
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
-        assertEquals(executions, inventory.get(0).getCount());
-    }
-
-    @Test
-    void executesSelfAmplifyingSeedStagesWithoutCollapsingToPerCraftLoops() {
-        ResourceLocation recipeId = new ResourceLocation("test", "amplifying_stage");
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC,
-                new ItemStack(Items.DIAMOND, 2),
-                NonNullList.of(Ingredient.EMPTY,
-                        Ingredient.of(Items.DIAMOND), Ingredient.of(Items.REDSTONE)));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(List.of(
-                new ItemStack(Items.DIAMOND, 1),
-                new ItemStack(Items.REDSTONE, 7)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                execute(fixture, recipeId, 1, inventory));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                execute(fixture, recipeId, 2, inventory));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                execute(fixture, recipeId, 4, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.DIAMOND));
-        assertEquals(8, inventory.get(0).getCount());
-    }
-
-    @Test
-    void preservesMultiItemRecipeYieldAcrossEveryWoodPlankCraft() {
-        ResourceLocation recipeId = new ResourceLocation("test", "test_planks");
-        NonNullList<Ingredient> ingredients =
-                NonNullList.withSize(9, Ingredient.EMPTY);
-        ingredients.set(0, Ingredient.of(Items.OAK_LOG));
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC,
-                new ItemStack(Items.OAK_PLANKS, 4),
-                ingredients);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.OAK_LOG, 3)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, recipeId, 3, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.OAK_PLANKS));
-        assertEquals(12, inventory.get(0).getCount());
-    }
-
-    @Test
-    void batchesTenThousandPlankCraftsUsingOnlyTheLockedWood() {
-        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
-        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
-        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        ResolutionStep step = vanillaStep(recipeId, 10_000);
-        Map<String, ItemStack> locks = Map.of(
-                MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
-        ItemStack target = new ItemStack(Items.OAK_PLANKS);
-        FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                recipeId, target, host, locks);
-        List<ItemStack> inventory = new ArrayList<>(List.of(
-                new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 10_000)));
-
-        VanillaCraftingTickBudget budget = new VanillaCraftingTickBudget(24);
-        assertEquals(step.executions(), AsyncCraftChain.claimGraphVanillaExecutions(
-                budget.allowance(8), step.executions(),
-                StableRecipeBatch.isEligible(fixture.level(), step, target, locks)));
-        assertEquals(1, budget.used());
-        assertTrue(FlatCraftExecutor.execute(
-                step, fixture.player(), inventory, context));
-
-        verify(host).onCrafted(any(ItemStack.class), eq(40_000L));
-        assertEquals(2, inventory.size());
-        assertTrue(inventory.get(0).is(Items.OAK_LOG));
-        assertEquals(10_000, inventory.get(0).getCount());
-        assertTrue(inventory.get(1).is(Items.OAK_PLANKS));
-        assertEquals(40_000, inventory.get(1).getCount());
-    }
-
-    @Test
-    void doesNotUseAlternativeLogsWhenLockedWoodIsShort() {
-        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
-        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
-        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        ResolutionStep step = vanillaStep(recipeId, 10_000);
-        Map<String, ItemStack> locks = Map.of(
-                MaterialLocks.key(recipeId, logs), new ItemStack(Items.OAK_WOOD));
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                recipeId, null, mock(FlatCraftExecutor.Host.class), locks);
-        List<ItemStack> inventory = new ArrayList<>(List.of(
-                new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 7)));
-
-        FlatCraftExecutor.ExecutionResult result = FlatCraftExecutor.executeDetailed(
-                step, fixture.player(), inventory, context);
-        assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
-        assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
-        assertTrue(result.detail().contains("available=7 candidate=minecraft:oak_wood"));
-
-        assertEquals(2, inventory.size());
-        assertTrue(inventory.get(0).is(Items.OAK_LOG));
-        assertEquals(10_000, inventory.get(0).getCount());
-        assertTrue(inventory.get(1).is(Items.OAK_WOOD));
-        assertEquals(7, inventory.get(1).getCount());
-    }
-
-    @Test
-    void invalidMaterialLockDoesNotClaimBatchBudgetOrExecute() {
-        ResourceLocation recipeId = new ResourceLocation("minecraft", "oak_planks");
-        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
-        Fixture fixture = fixture(Map.of(recipeId, oakPlanksRecipe(recipeId, logs)));
-        ResolutionStep step = vanillaStep(recipeId, 10);
-        Map<String, ItemStack> locks = Map.of(
-                MaterialLocks.key(recipeId, logs), new ItemStack(Items.BIRCH_LOG));
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                recipeId, null, mock(FlatCraftExecutor.Host.class), locks);
-        List<ItemStack> inventory = new ArrayList<>(List.of(new ItemStack(Items.OAK_LOG, 10)));
-
-        assertFalse(StableRecipeBatch.isEligible(fixture.level(), step, null, locks));
-        assertThrows(IllegalArgumentException.class, () -> FlatCraftExecutor.executeDetailed(
-                step, fixture.player(), inventory, context));
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.OAK_LOG));
-        assertEquals(10, inventory.get(0).getCount());
-    }
-
-    @Test
-    void finalTargetAndItsMaterialLockDoNotDisableStableBatchingForUpstreamTiers() {
-        ResourceLocation tier1 = new ResourceLocation("test", "target_chain_1");
-        ResourceLocation tier2 = new ResourceLocation("test", "target_chain_2");
-        ShapedRecipe first = compressionRecipe(tier1, Items.COBBLESTONE, Items.STONE);
-        ShapedRecipe second = compressionRecipe(tier2, Items.STONE, Items.DEEPSLATE);
-        Fixture fixture = fixture(Map.of(tier1, first, tier2, second));
-        ResolutionStep firstStep = new ResolutionStep(
-                tier1, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, 81);
-        ResolutionStep secondStep = new ResolutionStep(
-                tier2, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, 9);
-        ItemStack target = new ItemStack(Items.DEEPSLATE);
-        Map<String, ItemStack> locks = Map.of(
-                MaterialLocks.key(tier2, second.getIngredients().get(0)), new ItemStack(Items.STONE));
-        FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), tier2),
-                secondStep.recipeId(), target, host, locks);
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 729)));
-
-        assertTrue(StableRecipeBatch.isEligible(
-                fixture.level(), firstStep, target, locks));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                StableRecipeBatch.tryExecute(fixture.level(), firstStep,
-                        fixture.player(), inventory, context));
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                StableRecipeBatch.tryExecute(fixture.level(), secondStep,
-                        fixture.player(), inventory, context));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.DEEPSLATE));
-        assertEquals(9, inventory.get(0).getCount());
-    }
-
-    @Test
-    void stableBatchRunsForGenericNodeInMixedExecutionGraph() {
-        ResourceLocation recipeId = new ResourceLocation("test", "mixed_graph_generic_node");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        ResolutionStep genericStep = new ResolutionStep(
-                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, 27);
-        ResolutionStep machineStep = new ResolutionStep(
-                new ResourceLocation("test", "machine_terminal"),
-                ModType.FLUID_CONTAINER,
-                new ResourceLocation("test", "machine"),
-                List.of(), List.of(), false, 1);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                machineStep.recipeId(), null,
-                mock(FlatCraftExecutor.Host.class), Map.of());
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 243)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                StableRecipeBatch.tryExecute(fixture.level(), genericStep,
-                        fixture.player(), inventory, context));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.STONE));
-        assertEquals(27, inventory.get(0).getCount());
-    }
-
-    @Test
-    void acceptsRuntimeNbtVariantForPlainItemIngredient() {
-        ResourceLocation recipeId = new ResourceLocation("test", "nbt_agnostic_input");
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND),
-                NonNullList.withSize(1, Ingredient.of(Items.IRON_SWORD)));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        ItemStack taggedSword = new ItemStack(Items.IRON_SWORD);
-        taggedSword.getOrCreateTag().putString("runtime_marker", "kept");
-        List<ItemStack> inventory = new ArrayList<>(List.of(taggedSword));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS,
-                execute(fixture, recipeId, 1, inventory));
-
-        assertTrue(inventory.stream().anyMatch(stack ->
-                stack.is(Items.DIAMOND) && stack.getCount() == 1));
-    }
-
-    @Test
-    void rejectsCraftingRecipeSubclassesUsedByDynamicRecipeSystems() {
-        ResourceLocation recipeId = new ResourceLocation("test", "dynamic_recipe");
-        ShapelessRecipe dynamicRecipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE),
-                NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE))) {
-            @Override
-            public ItemStack assemble(CraftingContainer container,
-                                      RegistryAccess registryAccess) {
-                return new ItemStack(Items.STONE);
-            }
-        };
-        Fixture fixture = fixture(Map.of(recipeId, dynamicRecipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 9)));
-
-        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
-                fixture, recipeId, 1, inventory));
-        assertEquals(9, inventory.get(0).getCount());
-    }
-
-    @Test
-    void statefulToolRemainderFallsBackToPerExecutionDamage() {
-        ResourceLocation recipeId = new ResourceLocation("test", "stateful_tool_recipe");
-        StatefulToolRecipe recipe = new StatefulToolRecipe(recipeId);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.IRON_SWORD)));
-
-        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, execute(
-                fixture, recipeId, 64, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.IRON_SWORD));
-        assertEquals(0, inventory.get(0).getDamageValue());
-    }
-
-    @Test
-    void acceptsExplicitlyDeclaredStableRecipeImplementations() {
-        ResourceLocation recipeId = new ResourceLocation("test", "opted_in_compression");
-        OptedInRecipe recipe = new OptedInRecipe(recipeId);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 90)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, recipeId, 10, inventory));
-        assertTrue(inventory.stream().anyMatch(stack ->
-                stack.is(Items.STONE) && stack.getCount() == 10));
-        assertEquals(1, recipe.assembleCalls());
-    }
-
-    @Test
-    void choosesOneConcreteVariantForTagLikeIngredients() {
-        ResourceLocation recipeId = new ResourceLocation("test", "alternative_compression");
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC, new ItemStack(Items.DEEPSLATE),
-                NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE, Items.STONE)));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.STONE, 90)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, recipeId, 10, inventory));
-        assertTrue(inventory.stream().anyMatch(stack ->
-                stack.is(Items.DEEPSLATE) && stack.getCount() == 10));
-        assertTrue(inventory.stream().noneMatch(stack -> stack.is(Items.STONE)));
-    }
-
-    @Test
-    void canCombineConcreteVariantsForTagLikeIngredients() {
-        ResourceLocation recipeId = new ResourceLocation("test", "mixed_alternative_compression");
-        ShapelessRecipe recipe = new ShapelessRecipe(
-                recipeId, "", CraftingBookCategory.MISC, new ItemStack(Items.DEEPSLATE),
-                NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE, Items.STONE)));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(List.of(
-                new ItemStack(Items.COBBLESTONE, 45),
-                new ItemStack(Items.STONE, 45)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, recipeId, 10, inventory));
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.DEEPSLATE));
-        assertEquals(10, inventory.get(0).getCount());
-    }
-
-    @Test
-    void flatExecutorUsesStableBatchPathInsteadOfPerCraftLoop() {
-        ResourceLocation recipeId = new ResourceLocation("test", "executor_compression");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        ResolutionStep step = new ResolutionStep(
-                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, 1000);
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 9000)));
-        FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                step.recipeId(), null, host, Map.of());
-
-        assertTrue(FlatCraftExecutor.execute(
-                step, fixture.player(), inventory, context));
-        assertEquals(1, inventory.size());
-        assertEquals(1000, inventory.get(0).getCount());
-        assertTrue(inventory.get(0).is(Items.STONE));
-    }
-
-    @Test
-    void emptyAssignmentNeverFallsBackToPublicInventory() {
-        ResourceLocation recipeId = new ResourceLocation("test", "assigned_stock_only");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        Inventory publicInventory = new Inventory(fixture.player());
-        publicInventory.items.set(0, new ItemStack(Items.COBBLESTONE, 9));
-        when(fixture.player().getInventory()).thenReturn(publicInventory);
-        var context = new FlatCraftExecutor.Context(fixture.level(),
-                CraftLogContext.create(UUID.randomUUID(), recipeId), recipeId, null,
-                mock(FlatCraftExecutor.Host.class));
-        var stock = new ArrayList<ItemStack>();
-
-        var result = FlatCraftExecutor.executeDetailed(vanillaStep(recipeId, 1), fixture.player(), stock, context);
-
-        assertEquals(FlatCraftExecutor.Status.DEFERRED, result.status());
-        assertEquals(CraftFailureCode.WAITING_MATERIALS, result.failureCode());
-        assertTrue(stock.isEmpty());
-        assertEquals(9, publicInventory.items.get(0).getCount());
-    }
-
-    @Test
-    void defersPartialStableStockSoTheNextTickCanRecheckIt() {
-        ResourceLocation recipeId = new ResourceLocation("test", "partial_stable_stock");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 512)));
-
-        assertEquals(StableRecipeBatch.Outcome.DEFERRED,
-                execute(fixture, recipeId, 1024, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.COBBLESTONE));
-        assertEquals(512, inventory.get(0).getCount());
-    }
-
-    @Test
-    void defersWhenRepeatedIngredientSlotsShareTheSameShortStock() {
-        ResourceLocation recipeId = new ResourceLocation("test", "shared_slot_stock");
-        ShapedRecipe recipe = compressionRecipe(recipeId, Items.COBBLESTONE, Items.STONE);
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 8)));
-
-        assertEquals(StableRecipeBatch.Outcome.DEFERRED,
-                execute(fixture, recipeId, 1, inventory));
-
-        assertEquals(1, inventory.size());
-        assertTrue(inventory.get(0).is(Items.COBBLESTONE));
-        assertEquals(8, inventory.get(0).getCount());
-    }
-
-    @Test
-    void preservesEmptyShapedRecipeSlotsDuringBatchAssembly() {
-        ResourceLocation recipeId = new ResourceLocation("test", "sparse_compression");
-        NonNullList<Ingredient> ingredients = NonNullList.of(
-                Ingredient.EMPTY,
-                Ingredient.of(Items.COBBLESTONE),
-                Ingredient.EMPTY);
-        ShapedRecipe recipe = new ShapedRecipe(
-                recipeId, "", CraftingBookCategory.MISC, 3, 1,
-                ingredients, new ItemStack(Items.STONE));
-        Fixture fixture = fixture(Map.of(recipeId, recipe));
-        List<ItemStack> inventory = new ArrayList<>(
-                List.of(new ItemStack(Items.COBBLESTONE, 300)));
-
-        assertEquals(StableRecipeBatch.Outcome.SUCCESS, execute(
-                fixture, recipeId, 100, inventory));
-        assertEquals(2, inventory.size());
-        assertTrue(inventory.stream().anyMatch(stack ->
-                stack.is(Items.STONE) && stack.getCount() == 100));
-        assertTrue(inventory.stream().anyMatch(stack ->
-                stack.is(Items.COBBLESTONE) && stack.getCount() == 200));
-    }
-
-    private static StableRecipeBatch.Outcome execute(
-            Fixture fixture, ResourceLocation recipeId, int executions,
-            List<ItemStack> inventory) {
-        return executeDetailed(fixture, recipeId, executions, inventory).outcome();
-    }
-
-    private static StableRecipeBatch.Result executeDetailed(
-            Fixture fixture, ResourceLocation recipeId, int executions,
-            List<ItemStack> inventory) {
-        ResolutionStep step = vanillaStep(recipeId, executions);
-        FlatCraftExecutor.Host host = mock(FlatCraftExecutor.Host.class);
-        FlatCraftExecutor.Context context = new FlatCraftExecutor.Context(
-                fixture.level(), CraftLogContext.create(UUID.randomUUID(), recipeId),
-                step.recipeId(), null, host, Map.of());
-        return StableRecipeBatch.tryExecuteDetailed(
-                fixture.level(), step, fixture.player(), inventory, context);
-    }
-
-    private static ResolutionStep vanillaStep(ResourceLocation recipeId, int executions) {
-        return new ResolutionStep(
-                recipeId, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"),
-                List.of(), List.of(), false, executions);
-    }
-
-    private static ShapelessRecipe oakPlanksRecipe(ResourceLocation recipeId, Ingredient logs) {
-        return new ShapelessRecipe(recipeId, "", CraftingBookCategory.MISC,
-                new ItemStack(Items.OAK_PLANKS, 4), NonNullList.withSize(1, logs));
-    }
-
-    private static Fixture fixture(
-            Map<? extends ResourceLocation, ? extends CraftingRecipe> recipes) {
-        ServerLevel level = mock(ServerLevel.class);
-        RecipeManager recipesManager = mock(RecipeManager.class);
-        when(level.getRecipeManager()).thenReturn(recipesManager);
-        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-        recipes.forEach((id, recipe) ->
-                doReturn(Optional.of(recipe)).when(recipesManager).byKey(id));
-
-        ServerPlayer player = mock(ServerPlayer.class);
-        when(player.getInventory()).thenReturn(new Inventory(mock(Player.class)));
-        MinecraftServer server = mock(MinecraftServer.class);
-        when(server.getTickCount()).thenReturn(1);
-        try {
-            var field = ServerPlayer.class.getField("server");
-            field.setAccessible(true);
-            field.set(player, server);
-        } catch (ReflectiveOperationException exception) {
-            throw new IllegalStateException("failed to install test server", exception);
-        }
-        return new Fixture(level, player);
-    }
-
-    private static ShapedRecipe compressionRecipe(ResourceLocation id,
-                                                  Item input,
-                                                  Item output) {
-        NonNullList<Ingredient> ingredients =
-                NonNullList.withSize(9, Ingredient.of(input));
-        return new ShapedRecipe(id, "", CraftingBookCategory.MISC, 3, 3,
-                ingredients, new ItemStack(output));
-    }
-
+    private static final ResourceLocation CRAFTING = ResourceLocation.parse("minecraft:crafting");
     private record Fixture(ServerLevel level, ServerPlayer player) {}
 
-    private static final class OptedInRecipe extends ShapelessRecipe
-            implements StableBatchRecipe {
-        private int assembleCalls;
+    @BeforeAll static void configureEnvironment() { RsiTestKit.initModConfigs(); }
 
-        private OptedInRecipe(ResourceLocation id) {
-            super(id, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE),
-                    NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE)));
-        }
-
-        @Override
-        public ItemStack assemble(CraftingContainer container, RegistryAccess registryAccess) {
-            assembleCalls++;
-            return super.assemble(container, registryAccess);
-        }
-
-        private int assembleCalls() {
-            return assembleCalls;
-        }
+    private static List<ItemStack> bag(ItemStack... s) { return new ArrayList<>(List.of(s)); }
+    private static ResolutionStep step(ResourceLocation rid, int execs) { return new ResolutionStep(rid, ModType.GENERIC, CRAFTING, List.of(), List.of(), false, execs); }
+    private static ShapedRecipe comp(ResourceLocation rid, Item in, Item out) { return new ShapedRecipe(rid, "", CraftingBookCategory.MISC, 3, 3, NonNullList.withSize(9, Ingredient.of(in)), new ItemStack(out)); }
+    private static ShapelessRecipe oakPlanks(ResourceLocation rid, Ingredient logs) { return new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.OAK_PLANKS, 4), NonNullList.withSize(1, logs)); }
+    private static FlatCraftExecutor.Context ctx(Fixture f, ResourceLocation rid, ResourceLocation tgt, ItemStack out, FlatCraftExecutor.Host h, Map<String, ItemStack> locks) {
+        return new FlatCraftExecutor.Context(f.level(), CraftLogContext.create(UUID.randomUUID(), rid), tgt, out, h, locks);
+    }
+    private static StableRecipeBatch.Result execDetailed(Fixture f, ResourceLocation rid, int execs, List<ItemStack> inv) {
+        return StableRecipeBatch.tryExecuteDetailed(f.level(), step(rid, execs), f.player(), inv, ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), Map.of()));
+    }
+    private static StableRecipeBatch.Outcome exec(Fixture f, ResourceLocation rid, int execs, List<ItemStack> inv) { return execDetailed(f, rid, execs, inv).outcome(); }
+    private static Fixture fixture(Map<? extends ResourceLocation, ? extends CraftingRecipe> recs) {
+        var env = RsiTestKit.mockEnv();
+        when(env.server().getTickCount()).thenReturn(1);
+        recs.forEach((id, r) -> doReturn(Optional.of(r)).when(env.recipes()).byKey(id));
+        return new Fixture(env.level(), env.player());
+    }
+    private static void assertSingle(List<ItemStack> inv, Item item, int count) {
+        assertEquals(1, inv.size()); assertTrue(inv.get(0).is(item)); assertEquals(count, inv.get(0).getCount());
     }
 
-    private static final class StatefulToolRecipe extends ShapelessRecipe
-            implements StableBatchRecipe {
-        private StatefulToolRecipe(ResourceLocation id) {
-            super(id, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE),
-                    NonNullList.of(Ingredient.of(Items.IRON_SWORD)));
-        }
+    @Test void batchesConsecutiveCompressionStepsWithLongIntermediateCounts() {
+        ResourceLocation t1 = id("compressed_stone_1"), t2 = id("compressed_stone_2"), t3 = id("compressed_stone_3");
+        Fixture f = fixture(Map.of(t1, comp(t1, Items.COBBLESTONE, Items.STONE), t2, comp(t2, Items.STONE, Items.DEEPSLATE), t3, comp(t3, Items.DEEPSLATE, Items.BEDROCK)));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 729));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, t1, 81, inv));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, t2, 9, inv));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, t3, 1, inv));
+        assertSingle(inv, Items.BEDROCK, 1);
+    }
 
-        @Override
-        public NonNullList<ItemStack> getRemainingItems(CraftingContainer container) {
-            NonNullList<ItemStack> remainders =
-                    NonNullList.withSize(container.getContainerSize(), ItemStack.EMPTY);
-            ItemStack tool = container.getItem(0).copy();
-            if (!tool.isEmpty()) tool.setDamageValue(tool.getDamageValue() + 1);
-            remainders.set(0, tool);
-            return remainders;
+    @Test void keepsLargeIntermediateOutputAsOneAggregatedVirtualStack() {
+        ResourceLocation t1 = id("large_compressed_stone");
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 9000));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(fixture(Map.of(t1, comp(t1, Items.COBBLESTONE, Items.STONE))), t1, 1000, inv));
+        assertSingle(inv, Items.STONE, 1000);
+    }
+
+    @Test void aggregatesBillionsOfStableWorkbenchExecutionsWithoutPerCraftLooping() {
+        ResourceLocation rid = id("billion_stone"); int execs = 2_100_000_000;
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE), NonNullList.withSize(1, Ingredient.of(Items.COBBLESTONE)))));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, execs));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, execs, inv));
+        assertSingle(inv, Items.STONE, execs);
+    }
+
+    @Test void compressesAssignedStockBeyondTheItemStackLimitWithoutLosingMaterials() {
+        ResourceLocation rid = id("large_copper_compression"); int execs = Integer.MAX_VALUE;
+        List<ItemStack> inv = new ArrayList<>();
+        for (int i = 0; i < 9; i++) inv.add(new ItemStack(Items.COPPER_BLOCK, Integer.MAX_VALUE));
+        inv.add(new ItemStack(Items.COPPER_BLOCK, 17));
+        var res = execDetailed(fixture(Map.of(rid, comp(rid, Items.COPPER_BLOCK, Items.RAW_COPPER_BLOCK))), rid, execs, inv);
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, res.outcome(), res.detail()); assertEquals(2, inv.size());
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.COPPER_BLOCK) && s.getCount() == 17));
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.RAW_COPPER_BLOCK) && s.getCount() == execs));
+    }
+
+    @Test void compressesIntermediateMaterialsSplitAcrossVirtualStacks() {
+        ResourceLocation rid = id("large_intermediate_compression"); int execs = Integer.MAX_VALUE / 9 + 1;
+        var inv = bag(new ItemStack(Items.COBBLESTONE, Integer.MAX_VALUE), new ItemStack(Items.COBBLESTONE, (int) (9L * execs - Integer.MAX_VALUE)));
+        var res = execDetailed(fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE))), rid, execs, inv);
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, res.outcome(), res.detail()); assertSingle(inv, Items.STONE, execs);
+    }
+
+    @Test void executesSelfAmplifyingSeedStagesWithoutCollapsingToPerCraftLoops() {
+        ResourceLocation rid = id("amplifying_stage");
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND, 2),
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.DIAMOND), Ingredient.of(Items.REDSTONE)))));
+        var inv = bag(new ItemStack(Items.DIAMOND, 1), new ItemStack(Items.REDSTONE, 7));
+        for (int n : new int[] {1, 2, 4}) assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, n, inv));
+        assertSingle(inv, Items.DIAMOND, 8);
+    }
+
+    @Test void preservesMultiItemRecipeYieldAcrossEveryWoodPlankCraft() {
+        ResourceLocation rid = id("test_planks");
+        NonNullList<Ingredient> ins = NonNullList.withSize(9, Ingredient.EMPTY); ins.set(0, Ingredient.of(Items.OAK_LOG));
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.OAK_PLANKS, 4), ins)));
+        var inv = bag(new ItemStack(Items.OAK_LOG, 3));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 3, inv)); assertSingle(inv, Items.OAK_PLANKS, 12);
+    }
+
+    @Test void batchesTenThousandPlankCraftsUsingOnlyTheLockedWood() {
+        ResourceLocation rid = ResourceLocation.parse("minecraft:oak_planks"); Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture f = fixture(Map.of(rid, oakPlanks(rid, logs))); ResolutionStep s = step(rid, 10_000);
+        var locks = Map.of(MaterialLocks.key(rid, logs), new ItemStack(Items.OAK_WOOD));
+        ItemStack tgt = new ItemStack(Items.OAK_PLANKS); var host = mock(FlatCraftExecutor.Host.class);
+        var inv = bag(new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 10_000));
+        var budget = new VanillaCraftingTickBudget(24);
+        assertEquals(s.executions(), AsyncCraftChain.claimGraphVanillaExecutions(budget.allowance(8), s.executions(), StableRecipeBatch.isEligible(f.level(), s, tgt, locks)));
+        assertEquals(1, budget.used());
+        assertTrue(FlatCraftExecutor.execute(s, f.player(), inv, ctx(f, rid, rid, tgt, host, locks)));
+        verify(host).onCrafted(any(ItemStack.class), eq(40_000L));
+        assertEquals(2, inv.size()); assertTrue(inv.get(0).is(Items.OAK_LOG)); assertEquals(10_000, inv.get(0).getCount());
+        assertTrue(inv.get(1).is(Items.OAK_PLANKS)); assertEquals(40_000, inv.get(1).getCount());
+    }
+
+    @Test void doesNotUseAlternativeLogsWhenLockedWoodIsShort() {
+        ResourceLocation rid = ResourceLocation.parse("minecraft:oak_planks"); Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture f = fixture(Map.of(rid, oakPlanks(rid, logs)));
+        var locks = Map.of(MaterialLocks.key(rid, logs), new ItemStack(Items.OAK_WOOD));
+        var inv = bag(new ItemStack(Items.OAK_LOG, 10_000), new ItemStack(Items.OAK_WOOD, 7));
+        var res = FlatCraftExecutor.executeDetailed(step(rid, 10_000), f.player(), inv, ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), locks));
+        assertEquals(FlatCraftExecutor.Status.DEFERRED, res.status()); assertEquals(CraftFailureCode.WAITING_MATERIALS, res.failureCode());
+        assertTrue(res.detail().contains("available=7 candidate=minecraft:oak_wood"));
+        assertEquals(2, inv.size()); assertTrue(inv.get(0).is(Items.OAK_LOG)); assertEquals(10_000, inv.get(0).getCount());
+        assertTrue(inv.get(1).is(Items.OAK_WOOD)); assertEquals(7, inv.get(1).getCount());
+    }
+
+    @Test void invalidMaterialLockDoesNotClaimBatchBudgetOrExecute() {
+        ResourceLocation rid = ResourceLocation.parse("minecraft:oak_planks"); Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.OAK_WOOD);
+        Fixture f = fixture(Map.of(rid, oakPlanks(rid, logs))); ResolutionStep s = step(rid, 10);
+        var locks = Map.of(MaterialLocks.key(rid, logs), new ItemStack(Items.BIRCH_LOG));
+        var inv = bag(new ItemStack(Items.OAK_LOG, 10));
+        assertFalse(StableRecipeBatch.isEligible(f.level(), s, null, locks));
+        assertThrows(IllegalArgumentException.class, () -> FlatCraftExecutor.executeDetailed(s, f.player(), inv, ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), locks)));
+        assertSingle(inv, Items.OAK_LOG, 10);
+    }
+
+    @Test void finalTargetAndItsMaterialLockDoNotDisableStableBatchingForUpstreamTiers() {
+        ResourceLocation t1 = id("target_chain_1"), t2 = id("target_chain_2");
+        ShapedRecipe r1 = comp(t1, Items.COBBLESTONE, Items.STONE), r2 = comp(t2, Items.STONE, Items.DEEPSLATE);
+        Fixture f = fixture(Map.of(t1, r1, t2, r2)); ResolutionStep s1 = step(t1, 81), s2 = step(t2, 9);
+        ItemStack tgt = new ItemStack(Items.DEEPSLATE);
+        var locks = Map.of(MaterialLocks.key(t2, r2.getIngredients().get(0)), new ItemStack(Items.STONE));
+        var c = ctx(f, t2, t2, tgt, mock(FlatCraftExecutor.Host.class), locks);
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 729));
+        assertTrue(StableRecipeBatch.isEligible(f.level(), s1, tgt, locks));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, StableRecipeBatch.tryExecute(f.level(), s1, f.player(), inv, c));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, StableRecipeBatch.tryExecute(f.level(), s2, f.player(), inv, c));
+        assertSingle(inv, Items.DEEPSLATE, 9);
+    }
+
+    @Test void stableBatchRunsForGenericNodeInMixedExecutionGraph() {
+        ResourceLocation rid = id("mixed_graph_generic_node"); Fixture f = fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE)));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 243));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, StableRecipeBatch.tryExecute(f.level(), step(rid, 27), f.player(), inv,
+                ctx(f, rid, id("machine_terminal"), null, mock(FlatCraftExecutor.Host.class), Map.of())));
+        assertSingle(inv, Items.STONE, 27);
+    }
+
+    @Test void acceptsRuntimeNbtVariantForPlainItemIngredient() {
+        ResourceLocation rid = id("nbt_agnostic_input");
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND), NonNullList.withSize(1, Ingredient.of(Items.IRON_SWORD)))));
+        ItemStack sw = new ItemStack(Items.IRON_SWORD); sw.getOrCreateTag().putString("runtime_marker", "kept");
+        var inv = bag(sw);
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 1, inv));
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.DIAMOND) && s.getCount() == 1));
+    }
+
+    @Test void rejectsCraftingRecipeSubclassesUsedByDynamicRecipeSystems() {
+        ResourceLocation rid = id("dynamic_recipe");
+        var dyn = new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE), NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE))) {
+            @Override public ItemStack assemble(CraftingContainer c, RegistryAccess r) { return new ItemStack(Items.STONE); }
+        };
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 9));
+        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, exec(fixture(Map.of(rid, dyn)), rid, 1, inv));
+        assertEquals(9, inv.get(0).getCount());
+    }
+
+    @Test void statefulToolRemainderFallsBackToPerExecutionDamage() {
+        ResourceLocation rid = id("stateful_tool_recipe");
+        var inv = bag(new ItemStack(Items.IRON_SWORD));
+        assertEquals(StableRecipeBatch.Outcome.NOT_APPLICABLE, exec(fixture(Map.of(rid, new StatefulToolRecipe(rid))), rid, 64, inv));
+        assertSingle(inv, Items.IRON_SWORD, 1); assertEquals(0, inv.get(0).getDamageValue());
+    }
+
+    @Test void acceptsExplicitlyDeclaredStableRecipeImplementations() {
+        ResourceLocation rid = id("opted_in_compression"); var rec = new OptedInRecipe(rid);
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 90));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(fixture(Map.of(rid, rec)), rid, 10, inv));
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.STONE) && s.getCount() == 10)); assertEquals(1, rec.assembleCalls);
+    }
+
+    @Test void choosesOneConcreteVariantForTagLikeIngredients() {
+        ResourceLocation rid = id("alternative_compression");
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.DEEPSLATE), NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE, Items.STONE)))));
+        var inv = bag(new ItemStack(Items.STONE, 90));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 10, inv));
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.DEEPSLATE) && s.getCount() == 10));
+        assertTrue(inv.stream().noneMatch(s -> s.is(Items.STONE)));
+    }
+
+    @Test void canCombineConcreteVariantsForTagLikeIngredients() {
+        ResourceLocation rid = id("mixed_alternative_compression");
+        var f = fixture(Map.of(rid, new ShapelessRecipe(rid, "", CraftingBookCategory.MISC, new ItemStack(Items.DEEPSLATE), NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE, Items.STONE)))));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 45), new ItemStack(Items.STONE, 45));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 10, inv)); assertSingle(inv, Items.DEEPSLATE, 10);
+    }
+
+    @Test void flatExecutorUsesStableBatchPathInsteadOfPerCraftLoop() {
+        ResourceLocation rid = id("executor_compression"); Fixture f = fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE)));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 9000));
+        assertTrue(FlatCraftExecutor.execute(step(rid, 1000), f.player(), inv, ctx(f, rid, rid, null, mock(FlatCraftExecutor.Host.class), Map.of())));
+        assertSingle(inv, Items.STONE, 1000);
+    }
+
+    @Test void emptyAssignmentNeverFallsBackToPublicInventory() {
+        ResourceLocation rid = id("assigned_stock_only"); Fixture f = fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE)));
+        Inventory pub = new Inventory(f.player()); pub.items.set(0, new ItemStack(Items.COBBLESTONE, 9));
+        when(f.player().getInventory()).thenReturn(pub);
+        var stock = new ArrayList<ItemStack>();
+        var res = FlatCraftExecutor.executeDetailed(step(rid, 1), f.player(), stock,
+                new FlatCraftExecutor.Context(f.level(), CraftLogContext.create(UUID.randomUUID(), rid), rid, null, mock(FlatCraftExecutor.Host.class)));
+        assertEquals(FlatCraftExecutor.Status.DEFERRED, res.status()); assertEquals(CraftFailureCode.WAITING_MATERIALS, res.failureCode());
+        assertTrue(stock.isEmpty()); assertEquals(9, pub.items.get(0).getCount());
+    }
+
+    @Test void defersPartialStableStockSoTheNextTickCanRecheckIt() {
+        ResourceLocation rid = id("partial_stable_stock"); var inv = bag(new ItemStack(Items.COBBLESTONE, 512));
+        assertEquals(StableRecipeBatch.Outcome.DEFERRED, exec(fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE))), rid, 1024, inv));
+        assertSingle(inv, Items.COBBLESTONE, 512);
+    }
+
+    @Test void defersWhenRepeatedIngredientSlotsShareTheSameShortStock() {
+        ResourceLocation rid = id("shared_slot_stock"); var inv = bag(new ItemStack(Items.COBBLESTONE, 8));
+        assertEquals(StableRecipeBatch.Outcome.DEFERRED, exec(fixture(Map.of(rid, comp(rid, Items.COBBLESTONE, Items.STONE))), rid, 1, inv));
+        assertSingle(inv, Items.COBBLESTONE, 8);
+    }
+
+    @Test void preservesEmptyShapedRecipeSlotsDuringBatchAssembly() {
+        ResourceLocation rid = id("sparse_compression");
+        var f = fixture(Map.of(rid, new ShapedRecipe(rid, "", CraftingBookCategory.MISC, 3, 1,
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.COBBLESTONE), Ingredient.EMPTY), new ItemStack(Items.STONE))));
+        var inv = bag(new ItemStack(Items.COBBLESTONE, 300));
+        assertEquals(StableRecipeBatch.Outcome.SUCCESS, exec(f, rid, 100, inv)); assertEquals(2, inv.size());
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.STONE) && s.getCount() == 100));
+        assertTrue(inv.stream().anyMatch(s -> s.is(Items.COBBLESTONE) && s.getCount() == 200));
+    }
+
+    private static final class OptedInRecipe extends ShapelessRecipe implements StableBatchRecipe {
+        int assembleCalls;
+        OptedInRecipe(ResourceLocation id) { super(id, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE), NonNullList.withSize(9, Ingredient.of(Items.COBBLESTONE))); }
+        @Override public ItemStack assemble(CraftingContainer c, RegistryAccess r) { assembleCalls++; return super.assemble(c, r); }
+    }
+
+    private static final class StatefulToolRecipe extends ShapelessRecipe implements StableBatchRecipe {
+        StatefulToolRecipe(ResourceLocation id) { super(id, "", CraftingBookCategory.MISC, new ItemStack(Items.STONE), NonNullList.of(Ingredient.of(Items.IRON_SWORD))); }
+        @Override public NonNullList<ItemStack> getRemainingItems(CraftingContainer c) {
+            var rem = NonNullList.withSize(c.getContainerSize(), ItemStack.EMPTY); ItemStack tool = c.getItem(0).copy();
+            if (!tool.isEmpty()) tool.setDamageValue(tool.getDamageValue() + 1); rem.set(0, tool); return rem;
         }
     }
 }

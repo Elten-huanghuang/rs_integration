@@ -1,77 +1,44 @@
 package com.huanghuang.rsintegration.crafting;
-import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
-import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
-import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
-import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.electronwill.nightconfig.core.CommentedConfig;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
-import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRSModule;
-import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRecipeHandler;
-import com.huanghuang.rsintegration.mods.farmersdelight.MinersDelightCopperPotSupport;
-import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeHandler;
-import com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistBatchDelegate;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRSModule;
-import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.FluidUtil;
-import net.minecraftforge.common.util.LazyOptional;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex.*;
+import com.huanghuang.rsintegration.crafting.consumption.*;
+import com.huanghuang.rsintegration.crafting.fluid.*;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.graph.*;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.planning.*;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.*;
 import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
-import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator;
-import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
-import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
-import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.mods.untileternity.EndCraftingRecipeHandler;
-import com.huanghuang.rsintegration.mods.untileternity.UntilEternityRSModule;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.mods.farmersdelight.*;
+import com.huanghuang.rsintegration.mods.farmingforblockheads.*;
+import com.huanghuang.rsintegration.mods.ironsspellbooks.*;
+import com.huanghuang.rsintegration.mods.untileternity.*;
+import com.huanghuang.rsintegration.recipe.*;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
+import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.huanghuang.rsintegration.util.ModIds;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.NonNullList;
+import net.minecraft.core.*;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.ShapelessRecipe;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.material.Fluids;
-import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.fluids.*;
 import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
-import vectorwing.farmersdelight.common.crafting.CookingPotRecipe;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -79,183 +46,118 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
+import vectorwing.farmersdelight.common.crafting.CookingPotRecipe;
 
-import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
+import java.util.function.*;
 
+import static com.huanghuang.rsintegration.testutil.RsiTestKit.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RecipeIndexBuildSessionTest extends BootstrapTest {
-    @Test
-    void publishedMarketOfferCanPayForAnIntermediateRecipe() throws Exception {
+
+    @BeforeAll static void loadModTypes() { RsiTestKit.initModConfigs(); }
+
+    @Test void publishedMarketOfferCanPayForAnIntermediateRecipe() throws Exception {
         withServer((level, manager) -> {
-            var output = new ItemStack(Items.WHEAT_SEEDS, 4);
-            var price = new ItemStack(Items.EMERALD, 3);
+            ItemStack output = new ItemStack(Items.WHEAT_SEEDS, 4), price = new ItemStack(Items.EMERALD, 3);
             var market = new MarketRecipeWrapper(UUID.randomUUID(), output, price);
-            var handler = new MarketRecipeHandler();
             var registry = new VirtualRecipeCatalogs();
             registry.register("market", 0, capture -> VirtualRecipeCatalogs.entries(
-                    () -> List.of(market).iterator(), recipe -> capture.addDeterministicEntry(
-                            new RecipeCatalogEntry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
-                                    ResourceLocation.parse("farmingforblockheads:market")), output)));
-            var seeds = ImmutableRecipeGraphProjector.material(output, true);
-            var payment = ImmutableRecipeGraphProjector.material(price, true);
+                    () -> List.of(market).iterator(), r -> capture.addDeterministicEntry(
+                            new RecipeCatalogEntry(r, ModType.FARMINGFORBLOCKHEADS_MARKET, id("farmingforblockheads:market")), output)));
+            MaterialRef seeds = matOf(output), payment = matOf(price);
             try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(market))
-                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-                var session = newSession(level, registry);
-                assertTrue(session.advance(Long.MAX_VALUE));
-                var result = RecipeIndex.finalizeBuild(session.input());
-                assertTrue(RecipeIndex.publishBuildResult(session, result));
+                claim(handlers, market, new MarketRecipeHandler());
+                var result = publishSession(level, registry);
                 assertSame(market, registry.published(level, market.getId()));
                 var node = result.graph().recipesById().get(market.getId());
                 assertNotNull(node);
-                var parentOutput = ImmutableRecipeGraphProjector.material(new ItemStack(Items.BREAD), true);
-                var parent = new RecipeNode(ResourceLocation.parse("test:market_parent"), parentOutput,
-                        1, List.of(new IngredientRef(List.of(seeds), 4)));
-                var graph = new ImmutableRecipeGraph(Map.of(seeds, List.of(node), parentOutput, List.of(parent)));
-                var roots = List.of(new IngredientRef(List.of(parentOutput), 1));
-                assertFalse(PureRecipePlanner.resolve(graph, Map.of(payment, 2L), roots, 32).feasible());
-                assertTrue(PureRecipePlanner.resolve(graph, Map.of(payment, 3L), roots, 32).feasible());
+                var parentOut = matOf(new ItemStack(Items.BREAD));
+                var g = graph(node, new RecipeNode(id("market_parent"), parentOut, 1, List.of(ing(4, seeds))));
+                var roots = List.of(ing(1, parentOut));
+                assertFalse(PureRecipePlanner.resolve(g, Map.of(payment, 2L), roots, 32).feasible());
+                assertTrue(PureRecipePlanner.resolve(g, Map.of(payment, 3L), roots, 32).feasible());
             }
         });
     }
 
-    @Test
-    void malformedRecipeCannotPreventPublishingTheFollowingRecipe() throws Exception {
+    @Test void malformedRecipeCannotPreventPublishingTheFollowingRecipe() throws Exception {
         withServer((level, manager) -> {
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            Recipe<?> broken = recipe("bad_type");
+            Recipe<?> broken = recipe("bad_type"), valid = recipe("valid_after_bad");
             when(broken.getType()).thenThrow(new IllegalArgumentException("坏配方类型"));
-            Recipe<?> valid = recipe("valid_after_bad");
             var handler = mock(ModRecipeHandler.class);
             when(handler.modType(valid)).thenReturn(ModType.GENERIC);
             when(handler.getResultItem(valid, RegistryAccess.EMPTY)).thenReturn(new ItemStack(Items.APPLE));
             when(handler.indexPrimaryOutput(valid)).thenReturn(true);
             doReturn(List.of(broken, valid)).when(manager).getRecipes();
             try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(valid))
-                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                claim(handlers, valid, handler);
                 var session = newSession(level, new VirtualRecipeCatalogs());
                 assertTrue(session.advance(Long.MAX_VALUE));
                 assertEquals(1, session.skippedInvalid);
                 assertTrue(RecipeIndex.publishBuildResult(session, RecipeIndex.finalizeBuild(session.input())));
                 assertTrue(RecipeIndex.get(level).getOrDefault(Items.APPLE, List.of()).stream()
-                        .anyMatch(entry -> entry.recipe().getId().equals(valid.getId())));
+                        .anyMatch(e -> e.recipe().getId().equals(valid.getId())));
             }
         });
     }
 
-    @Test
-    void publishedCatalogKeepsTheFirstSourceAndDiscardsFailedOrStaleGenerations() throws Exception {
+    @Test void publishedCatalogKeepsTheFirstSourceAndDiscardsFailedOrStaleGenerations() throws Exception {
         withServer((level, manager) -> {
-            var nativeId = ironRecipe("native");
-            var winner = ironRecipe("duplicate");
-            var duplicate = ironRecipe("duplicate");
-            var failed = ironRecipe("discarded");
-            var survivor = ironRecipe("survivor");
+            IronSpellBooksRecipe nativeId = ironRecipe("native"), winner = ironRecipe("duplicate"),
+                    duplicate = ironRecipe("duplicate"), failed = ironRecipe("discarded"), survivor = ironRecipe("survivor");
             var registry = new VirtualRecipeCatalogs();
-            registry.register("later", 30, capture -> budget -> {
-                addVirtual(capture, duplicate);
-                addVirtual(capture, survivor);
-                return true;
-            });
-            registry.register("broken", 20, capture -> budget -> {
-                addVirtual(capture, failed);
-                throw new IllegalStateException("failed after producing an entry");
-            });
-            registry.register("unavailable", 25, capture -> {
-                throw new LinkageError("failed while opening the source");
-            });
-            registry.register("first", 10, capture -> budget -> {
-                addVirtual(capture, nativeId);
-                addVirtual(capture, winner);
-                return true;
-            });
+            registry.register("later", 30, c -> b -> { addVirtual(c, duplicate); addVirtual(c, survivor); return true; });
+            registry.register("broken", 20, c -> b -> { addVirtual(c, failed); throw new IllegalStateException("failed after producing an entry"); });
+            registry.register("unavailable", 25, c -> { throw new LinkageError("failed while opening the source"); });
+            registry.register("first", 10, c -> b -> { addVirtual(c, nativeId); addVirtual(c, winner); return true; });
             var session = newSession(level, registry);
-            session.phase = RecipeIndex.BuildPhase.SOURCES;
+            session.phase = BuildPhase.SOURCES;
             session.seen.add(nativeId.getId());
-            while (!session.advance(4, new AtomicLong()::getAndIncrement)) {
-                assertNull(registry.published(level, winner.getId()));
-            }
+            while (!session.advance(4, tickClock())) assertNull(registry.published(level, winner.getId()));
             var result = RecipeIndex.finalizeBuild(session.input());
             assertTrue(RecipeIndex.publishBuildResult(session, result));
             assertNull(registry.published(level, nativeId.getId()));
             assertSame(winner, registry.published(level, winner.getId()));
             assertSame(survivor, registry.published(level, survivor.getId()));
             assertNull(registry.published(level, failed.getId()));
-            assertEquals(List.of(winner, survivor), result.index().get(Items.PAPER).stream()
-                    .map(RecipeCatalogEntry::recipe).toList());
+            assertEquals(List.of(winner, survivor), result.index().get(Items.PAPER).stream().map(RecipeCatalogEntry::recipe).toList());
             registry.invalidate();
             assertNull(registry.published(level, survivor.getId()));
             assertFalse(RecipeIndex.publishBuildResult(session, result));
 
-            var latest = newSession(level, registry);
-            assertTrue(latest.advance(Long.MAX_VALUE));
-            assertTrue(RecipeIndex.publishBuildResult(latest, RecipeIndex.finalizeBuild(latest.input())));
+            publishSession(level, registry);
             assertSame(winner, registry.published(level, winner.getId()));
             CraftPlanningRevision.bump();
             assertNull(registry.published(level, winner.getId()));
         });
     }
 
-    private static void addVirtual(VirtualRecipeCatalogs.Capture capture, Recipe<?> recipe) {
-        capture.entries().computeIfAbsent(Items.PAPER, ignored -> new ArrayList<>()).add(
-                new RecipeCatalogEntry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:virtual")));
-    }
-
-    @Test
-    void ironSourceYieldsBeforeIndexingCompletedRecipesOneAtATime() throws Exception {
-        boolean loaded = RSIntegrationConfig.COMMON_SPEC.isLoaded();
-        if (!loaded) {
-            CommentedConfig config = CommentedConfig.inMemory();
-            RSIntegrationConfig.COMMON_SPEC.correct(config);
-            RSIntegrationConfig.COMMON_SPEC.setConfig(config);
-        }
-        try {
-            assertIronSourceYields();
-        } finally {
-            if (!loaded) RSIntegrationConfig.COMMON_SPEC.setConfig(null);
-        }
-    }
-
-    private static void assertIronSourceYields() throws Exception {
+    @Test void ironSourceYieldsBeforeIndexingCompletedRecipesOneAtATime() throws Exception {
         withServer((level, manager) -> {
             var registry = new VirtualRecipeCatalogs();
             IronSpellBooksRSModule.registerCatalog(registry);
-            RecipeIndex.BuildSession session = newSession(level, registry);
-            session.phase = RecipeIndex.BuildPhase.SOURCES;
+            var session = newSession(level, registry);
+            session.phase = BuildPhase.SOURCES;
             when(ModList.get().isLoaded(ModIds.IRONS_SPELLBOOKS)).thenReturn(true);
-            var first = ironRecipe("first");
-            var second = ironRecipe("second");
-            try (var catalogs = mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class, (mock, context) -> {
-                when(mock.advance(any(BooleanSupplier.class))).thenReturn(false, true);
-                when(mock.spellRecipes()).thenReturn(List.of(first));
-                when(mock.alchemistRecipes()).thenReturn(List.of(second));
-            })) {
-                assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+            IronSpellBooksRecipe first = ironRecipe("first"), second = ironRecipe("second");
+            try (var catalogs = mockIronCatalog(List.of(first), List.of(second), false, true)) {
+                assertFalse(session.advance(1, tickClock()));
                 assertEquals(1, catalogs.constructed().size());
-                assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+                assertFalse(session.advance(1, tickClock()));
                 assertTrue(session.seen.isEmpty());
-                assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
+                assertFalse(session.advance(1, tickClock()));
                 assertTrue(session.seen.isEmpty());
                 int slices = 0;
-                while (session.seen.isEmpty()) {
-                    assertFalse(session.advance(1, new AtomicLong()::getAndIncrement));
-                    assertTrue(++slices < 15);
-                }
+                while (session.seen.isEmpty()) { assertFalse(session.advance(1, tickClock())); assertTrue(++slices < 15); }
                 assertEquals(Set.of(first.getId()), session.seen);
-                while (!session.advance(1, new AtomicLong()::getAndIncrement)) assertTrue(++slices < 40);
+                while (!session.advance(1, tickClock())) assertTrue(++slices < 40);
                 assertEquals(Set.of(first.getId(), second.getId()), session.seen);
                 assertNull(registry.published(level, first.getId()));
                 assertTrue(RecipeIndex.publishBuildResult(session, RecipeIndex.finalizeBuild(session.input())));
@@ -265,237 +167,155 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         });
     }
 
-    private static IronSpellBooksRecipe ironRecipe(String path) {
-        var recipe = mock(IronSpellBooksRecipe.class);
-        when(recipe.getId()).thenReturn(new ResourceLocation("test", path));
-        when(recipe.machine()).thenReturn(IronSpellBooksRecipe.Machine.SCROLL_FORGE);
-        when(recipe.getResultItem(any())).thenReturn(new ItemStack(Items.PAPER));
-        when(recipe.getIngredients()).thenReturn(NonNullList.create());
-        return recipe;
-    }
-
-    @Test
-    void legendaryInkBottlingIsCoveredAndReplaysAsACauldronStep() throws Exception {
+    @Test void legendaryInkBottlingIsCoveredAndReplaysAsACauldronStep() throws Exception {
         withServer((level, manager) -> {
             IronSpellBooksRSModule.INSTANCE.registerModType();
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            ResourceLocation inkId = new ResourceLocation("irons_spellbooks:legendary_ink");
+            var inkId = id("irons_spellbooks:legendary_ink");
             var inkFluid = InkFluidTestFixtures.ink("legendary_ink", 250);
             var inkItem = ForgeRegistries.ITEMS.getValue(inkId);
-            var bottle = InkFluidTestFixtures.bottleRecipe(new ResourceLocation("rs_integration",
-                    "irons_spellbooks/alchemist/bottle/irons_spellbooks/alchemist_cauldron/empty_legendary_ink"),
+            var bottle = InkFluidTestFixtures.bottleRecipe(
+                    id("rs_integration:irons_spellbooks/alchemist/bottle/irons_spellbooks/alchemist_cauldron/empty_legendary_ink"),
                     inkFluid, new ItemStack(inkItem));
-            var potion = InkFluidTestFixtures.bottleRecipe(new ResourceLocation("test:potion_bottling"),
+            var potion = InkFluidTestFixtures.bottleRecipe(id("potion_bottling"),
                     new FluidStack(Fluids.WATER, 250), new ItemStack(Items.POTION));
-            Ingredient inkInput = Ingredient.of(inkItem);
-            var target = new ShapelessRecipe(new ResourceLocation("test:ink_consumer"), "",
-                    CraftingBookCategory.MISC, new ItemStack(Items.NETHER_STAR),
-                    NonNullList.of(Ingredient.EMPTY, inkInput));
+            var inkInput = Ingredient.of(inkItem);
+            var target = shapeless("ink_consumer", new ItemStack(Items.NETHER_STAR), inkInput);
             doReturn(List.of(target)).when(manager).getRecipes();
             var registry = new VirtualRecipeCatalogs();
             IronSpellBooksRSModule.registerCatalog(registry);
-            RecipeIndex.BuildSession session = newSession(level, registry);
-            try (var catalogs = mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class,
-                    (catalog, context) -> {
-                        when(catalog.advance(any(BooleanSupplier.class))).thenReturn(true);
-                        when(catalog.spellRecipes()).thenReturn(List.of());
-                        when(catalog.alchemistRecipes()).thenReturn(List.of(bottle, potion));
-                    })) {
-                assertTrue(session.advance(Long.MAX_VALUE));
+            BuildResult result;
+            try (var ignored = mockIronCatalog(List.of(), List.of(bottle, potion), true)) {
+                result = buildSession(level, registry);
             }
-            var result = RecipeIndex.finalizeBuild(session.input());
-            var graph = result.graph();
-            var node = graph.recipesById().get(bottle.getId());
+            var g = result.graph();
+            var node = g.recipesById().get(bottle.getId());
             assertNotNull(node);
             assertEquals(IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE, node.modTypeId());
-            assertEquals(new ResourceLocation("irons_spellbooks:alchemist_cauldron"), node.recipeTypeId());
-            assertNotNull(graph.recipesById().get(target.getId()));
-            var potionNode = graph.recipesById().get(potion.getId());
+            assertEquals(id("irons_spellbooks:alchemist_cauldron"), node.recipeTypeId());
+            assertNotNull(g.recipesById().get(target.getId()));
+            var potionNode = g.recipesById().get(potion.getId());
             assertNotNull(potionNode);
             assertEquals(IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE, potionNode.modTypeId());
-            assertFalse(result.incompatibleOutputs().contains(new ResourceLocation("minecraft:potion")));
+            assertFalse(result.incompatibleOutputs().contains(id("minecraft:potion")));
             assertFalse(result.incompatibleOutputs().contains(inkId));
 
             var tokenItem = InkFluidTestFixtures.tokenItem();
-            StackKey ink = StackKey.of(FluidTokenItem.token(tokenItem, inkFluid), true);
-            StackKey wrongInk = StackKey.of(FluidTokenItem.token(tokenItem,
-                    InkFluidTestFixtures.ink("epic_ink", 500)), true);
-            StackKey glass = StackKey.of(new ItemStack(Items.GLASS_BOTTLE), true);
-            Map<StackKey, Long> stock = Map.of(ink, 500L, glass, 2L);
-            PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, target.getId(),
-                    stock, Map.of(), graph, "storage", "machines", false);
-            CompletableFuture<AsyncPurePlanningService.RoutedPlan> answer = new CompletableFuture<>();
-            try (var coordinator = new AsyncPlanningCoordinator(1, 1)) {
-                new AsyncPurePlanningService(coordinator).submitRouted(snapshot,
-                        AsyncPurePlanningService.RouteInputs.fromItems(snapshot.availableItems(), 128,
-                                Set.of(), Set.of(), result.incompatibleOutputs()),
-                        2, Runnable::run, 30, 10_000, 1_000, 5_000,
-                        answer::complete, answer::completeExceptionally);
-                var routed = answer.get(10, TimeUnit.SECONDS);
-                assertEquals(PurePlanningCoverage.Status.COMPLETE, routed.coverage().status());
-                assertNotNull(routed.plan());
-                assertTrue(routed.plan().feasible());
-                var execution = PurePlanGraphAdapter.toInputGraph(routed.plan(), stock,
-                        List.of(ScaledIngredientSpec.of(new IngredientSpec(inkInput, 1), 2)));
-                CraftPlanValidator.validate(execution);
-                assertEquals(1, execution.nodes().size());
-                var step = execution.nodes().get(0);
-                assertEquals(bottle.getId(), step.recipeId());
-                assertEquals(2, step.executions());
-                assertInstanceOf(IronAlchemistBatchDelegate.class,
-                        com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry.createDelegate(ModType.byId(step.modTypeId())));
-                assertEquals(500L, step.inputs().get(0).quantity());
-                assertTrue(FluidTokenItem.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
-                assertEquals(2L, step.inputs().get(1).quantity());
-                assertTrue(step.inputs().get(1).displayHint().is(Items.GLASS_BOTTLE));
-            }
-            var roots = List.of(new IngredientRef(List.of(node.output()), 2));
-            for (var insufficient : List.of(
-                    Map.of(wrongInk, 500L, glass, 2L),
-                    Map.of(ink, 499L, glass, 2L),
-                    Map.of(ink, 500L, glass, 1L))) {
-                assertFalse(PureRecipePlanner.resolve(graph,
-                        ImmutableRecipeGraphProjector.projectAvailability(insufficient), roots, 30).feasible());
+            StackKey ink = StackKey.of(FluidTokenItem.token(tokenItem, inkFluid), true),
+                    wrongInk = StackKey.of(FluidTokenItem.token(tokenItem, InkFluidTestFixtures.ink("epic_ink", 500)), true),
+                    glass = StackKey.of(new ItemStack(Items.GLASS_BOTTLE), true);
+            var stock = Map.of(ink, 500L, glass, 2L);
+            var routed = routePlan(snapshot(target.getId(), stock, g), stock, result.incompatibleOutputs(), 2, 30, 10_000, 1_000, 5_000);
+            assertEquals(PurePlanningCoverage.Status.COMPLETE, routed.coverage().status());
+            assertNotNull(routed.plan());
+            assertTrue(routed.plan().feasible());
+            var execution = PurePlanGraphAdapter.toInputGraph(routed.plan(), stock,
+                    List.of(ScaledIngredientSpec.of(new IngredientSpec(inkInput, 1), 2)));
+            CraftPlanValidator.validate(execution);
+            assertEquals(1, execution.nodes().size());
+            var step = execution.nodes().get(0);
+            assertEquals(bottle.getId(), step.recipeId());
+            assertEquals(2, step.executions());
+            assertInstanceOf(IronAlchemistBatchDelegate.class, BatchDelegateRegistry.createDelegate(ModType.byId(step.modTypeId())));
+            assertEquals(500L, step.inputs().get(0).quantity());
+            assertTrue(FluidTokenItem.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
+            assertEquals(2L, step.inputs().get(1).quantity());
+            assertTrue(step.inputs().get(1).displayHint().is(Items.GLASS_BOTTLE));
+
+            var roots = List.of(ing(2, node.output()));
+            for (var bad : List.of(Map.of(wrongInk, 500L, glass, 2L), Map.of(ink, 499L, glass, 2L), Map.of(ink, 500L, glass, 1L))) {
+                assertFalse(PureRecipePlanner.resolve(g, ImmutableRecipeGraphProjector.projectAvailability(bad), roots, 30).feasible());
             }
         });
     }
 
-    @ParameterizedTest
-    @EnumSource(IronSpellBooksRecipe.Machine.class)
+    @ParameterizedTest @EnumSource(IronSpellBooksRecipe.Machine.class)
     void ironCatalogProjectsDeterministicRecipesForEachWorkstation(IronSpellBooksRecipe.Machine machine) throws Exception {
         withServer((level, manager) -> {
             IronSpellBooksRSModule.INSTANCE.registerModType();
             when(ModList.get().isLoaded(ModIds.IRONS_SPELLBOOKS)).thenReturn(true);
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            var id = ResourceLocation.parse("test:iron_workstation");
+            var recipeId = id("iron_workstation");
             var recipe = mock(IronSpellBooksRecipe.class);
-            when(recipe.getId()).thenReturn(id);
+            ItemStack paper = new ItemStack(Items.PAPER), book = new ItemStack(Items.BOOK);
+            when(recipe.getId()).thenReturn(recipeId);
             when(recipe.machine()).thenReturn(machine);
-            var paper = new ItemStack(Items.PAPER);
-            var book = new ItemStack(Items.BOOK);
             when(recipe.inputs()).thenReturn(List.of(paper));
             when(recipe.inputIngredients()).thenReturn(List.of(Ingredient.of(Items.PAPER)));
             when(recipe.getIngredients()).thenReturn(NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
             when(recipe.getResultItem(any())).thenReturn(book);
             var registry = new VirtualRecipeCatalogs();
             IronSpellBooksRSModule.registerCatalog(registry);
-            var session = newSession(level, registry);
-            try (var catalogs = mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class,
-                    (catalog, context) -> {
-                        when(catalog.advance(any(BooleanSupplier.class))).thenReturn(true);
-                        when(catalog.spellRecipes()).thenReturn(machine == IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON
-                                ? List.of() : List.of(recipe));
-                        when(catalog.alchemistRecipes()).thenReturn(machine == IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON
-                                ? List.of(recipe) : List.of());
-                    })) {
-                assertTrue(session.advance(Long.MAX_VALUE));
+            boolean cauldron = machine == IronSpellBooksRecipe.Machine.ALCHEMIST_CAULDRON;
+            BuildResult result;
+            try (var ignored = mockIronCatalog(cauldron ? List.of() : List.of(recipe), cauldron ? List.of(recipe) : List.of(), true)) {
+                result = buildSession(level, registry);
             }
-            var result = RecipeIndex.finalizeBuild(session.input());
             var type = switch (machine) {
                 case SCROLL_FORGE -> IronSpellBooksRSModule.SCROLL_FORGE_TYPE;
                 case ARCANE_ANVIL -> IronSpellBooksRSModule.ARCANE_ANVIL_TYPE;
                 case ALCHEMIST_CAULDRON -> IronSpellBooksRSModule.ALCHEMIST_CAULDRON_TYPE;
             };
-            var stock = Map.of(StackKey.of(paper, true), 1L);
-            var plan = PureRecipePlanner.resolve(result.graph(), ImmutableRecipeGraphProjector.projectAvailability(stock),
-                    List.of(new IngredientRef(List.of(ImmutableRecipeGraphProjector.material(book, true)), 1L)), 100);
-            assertTrue(plan.feasible());
-            var graph = PurePlanGraphAdapter.toInputGraph(plan, stock,
-                    List.of(new ScaledIngredientSpec(Ingredient.of(Items.BOOK), 1L, InputConsumption.consumed())));
-            CraftPlanValidator.validate(graph);
+            var graph = planValidatedGraph(result.graph(), Map.of(StackKey.of(paper, true), 1L), book, 1L, Items.BOOK);
             assertEquals(type, graph.nodes().get(0).modTypeId());
-            assertEquals(id, graph.nodes().get(0).recipeId());
+            assertEquals(recipeId, graph.nodes().get(0).recipeId());
         });
     }
 
-    @Test
-    void copperPotMirrorPlansTheConvertedOutputWithItsOwnContainerAndMachine() throws Exception {
+    @Test void copperPotMirrorPlansTheConvertedOutputWithItsOwnContainerAndMachine() throws Exception {
         withServer((level, manager) -> {
             when(ModList.get().isLoaded(ModIds.MINERS_DELIGHT)).thenReturn(true);
             FarmersDelightRSModule.INSTANCE.registerModType();
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            var original = new ItemStack(Items.MUSHROOM_STEW);
-            var converted = new ItemStack(Items.RABBIT_STEW, 2);
-            var copperCup = new ItemStack(Items.GLASS_BOTTLE, 2);
-            var recipe = spy(new CookingPotRecipe(ResourceLocation.parse("farmersdelight:test_copper_mirror"),
-                    "", null, NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.CARROT)),
-                    original, new ItemStack(Items.BOWL), 0F, 200));
+            ItemStack converted = new ItemStack(Items.RABBIT_STEW, 2), copperCup = new ItemStack(Items.GLASS_BOTTLE, 2);
+            var recipe = spy(new CookingPotRecipe(id("farmersdelight:test_copper_mirror"), "", null,
+                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.CARROT)),
+                    new ItemStack(Items.MUSHROOM_STEW), new ItemStack(Items.BOWL), 0F, 200));
             doReturn(null).when(recipe).getSerializer();
             doReturn(null).when(recipe).getType();
             doReturn(List.of(recipe)).when(manager).getRecipes();
-            var handler = new FarmersDelightRecipeHandler();
             try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS);
                  var copper = mockStatic(MinersDelightCopperPotSupport.class, CALLS_REAL_METHODS)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
-                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-                copper.when(() -> MinersDelightCopperPotSupport.convertResult(any(ItemStack.class)))
-                        .thenReturn(converted);
-                copper.when(() -> MinersDelightCopperPotSupport.requiredContainer(recipe, RegistryAccess.EMPTY))
-                        .thenReturn(copperCup);
-                var session = newSession(level, new VirtualRecipeCatalogs());
-                assertTrue(session.advance(Long.MAX_VALUE));
-                var result = RecipeIndex.finalizeBuild(session.input());
-                var ref = ImmutableRecipeGraphProjector.material(converted, true);
-                var roots = List.of(new IngredientRef(List.of(ref), 2L));
-                var food = StackKey.of(new ItemStack(Items.CARROT), true);
-                var cups = StackKey.of(copperCup, true);
-                var bowls = StackKey.of(new ItemStack(Items.BOWL), true);
+                claim(handlers, recipe, new FarmersDelightRecipeHandler());
+                copper.when(() -> MinersDelightCopperPotSupport.convertResult(any(ItemStack.class))).thenReturn(converted);
+                copper.when(() -> MinersDelightCopperPotSupport.requiredContainer(recipe, RegistryAccess.EMPTY)).thenReturn(copperCup);
+                var result = buildSession(level, new VirtualRecipeCatalogs());
+                StackKey food = StackKey.of(new ItemStack(Items.CARROT), true),
+                        cups = StackKey.of(copperCup, true), bowls = StackKey.of(new ItemStack(Items.BOWL), true);
                 assertFalse(PureRecipePlanner.resolve(result.graph(),
                         ImmutableRecipeGraphProjector.projectAvailability(Map.of(food, 1L, bowls, 2L)),
-                        roots, 100).feasible());
-                var stock = Map.of(food, 1L, cups, 2L);
-                var plan = PureRecipePlanner.resolve(result.graph(),
-                        ImmutableRecipeGraphProjector.projectAvailability(stock), roots, 100);
-                assertTrue(plan.feasible());
-                var graph = PurePlanGraphAdapter.toInputGraph(plan, stock,
-                        List.of(new ScaledIngredientSpec(
-                                Ingredient.of(converted.getItem()), 2L, InputConsumption.consumed())));
-                CraftPlanValidator.validate(graph);
+                        List.of(ing(2L, matOf(converted))), 100).feasible());
+                var graph = planValidatedGraph(result.graph(), Map.of(food, 1L, cups, 2L), converted, 2L, converted.getItem());
                 assertEquals(ModIds.ID_MD_COPPER_POT, graph.nodes().get(0).modTypeId());
-                assertTrue(graph.nodes().get(0).inputs().stream().anyMatch(input ->
-                        input.displayHint().is(Items.GLASS_BOTTLE) && input.quantity() == 2L));
+                assertTrue(graph.nodes().get(0).inputs().stream().anyMatch(i -> i.displayHint().is(Items.GLASS_BOTTLE) && i.quantity() == 2L));
             }
         });
     }
 
-    @ParameterizedTest
-    @EnumSource(TerminalMode.class)
+    @ParameterizedTest @EnumSource(TerminalMode.class)
     void terminalCatalogEntryNeverProvidesGuaranteedRecursiveSupply(TerminalMode mode) throws Exception {
         withServer((level, manager) -> {
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            var recipe = mock(Recipe.class);
-            var id = ResourceLocation.parse("test:selected_terminal");
-            when(recipe.getId()).thenReturn(id);
+            var recipe = recipe("selected_terminal");
             doReturn(List.of(recipe)).when(manager).getRecipes();
             var output = new ItemStack(Items.DIAMOND);
-            var ref = ImmutableRecipeGraphProjector.material(output, true);
-            var raw = ImmutableRecipeGraphProjector.material(new ItemStack(Items.IRON_INGOT), true);
+            MaterialRef ref = matOf(output), raw = matOf(new ItemStack(Items.IRON_INGOT));
             var handler = mock(ModRecipeHandler.class);
             when(handler.terminalMode(recipe)).thenReturn(mode);
             when(handler.modType(recipe)).thenReturn(ModType.GENERIC);
             when(handler.indexPrimaryOutput(recipe)).thenReturn(true);
-            when(handler.projectImmutableRecipes(recipe)).thenReturn(List.of(
-                    new RecipeNode(id, ref, 1L, List.of(new IngredientRef(List.of(raw), 1L)))));
+            var rid = recipe.getId();
+            when(handler.projectImmutableRecipes(recipe)).thenReturn(List.of(new RecipeNode(rid, ref, 1L, List.of(ing(1L, raw)))));
             try (var handlers = mockStatic(ModRecipeHandlers.class, CALLS_REAL_METHODS)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
-                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
-                handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
-                        .thenReturn(output);
-                var session = newSession(level, new VirtualRecipeCatalogs());
-                assertTrue(session.advance(Long.MAX_VALUE));
-                var result = RecipeIndex.finalizeBuild(session.input());
+                claim(handlers, recipe, handler);
+                handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY)).thenReturn(output);
+                var result = buildSession(level, new VirtualRecipeCatalogs());
                 assertSame(recipe, result.index().get(Items.DIAMOND).get(0).recipe());
-                assertFalse(result.graph().recipesById().containsKey(id));
-                assertFalse(PureRecipePlanner.resolve(result.graph(), Map.of(raw, 1L),
-                        List.of(new IngredientRef(List.of(ref), 1L)), 100).feasible());
+                assertFalse(result.graph().recipesById().containsKey(recipe.getId()));
+                assertFalse(PureRecipePlanner.resolve(result.graph(), Map.of(raw, 1L), List.of(ing(1L, ref)), 100).feasible());
             }
         });
     }
 
-    @Test
-    void budgetBoundaryDoesNotWarnAndRealOverrunsAreReportedOnce() {
-        var overruns = new RecipeIndex.CaptureOverruns();
-        Logger logger = mock(Logger.class);
+    @Test void budgetBoundaryDoesNotWarnAndRealOverrunsAreReportedOnce() {
+        var overruns = new CaptureOverruns();
+        var logger = mock(Logger.class);
         for (int i = 0; i < 100; i++) overruns.record("vanilla brewing", 8_999_999L);
         overruns.report(logger);
         verifyNoInteractions(logger);
@@ -506,42 +326,26 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         verifyNoInteractions(logger);
         overruns.report(logger);
         overruns.report(logger);
-        verify(logger).warn("[RecipeCatalog] {} capture units exceeded the {}ms tick budget by at least 1ms; "
-                        + "slowest: {} ({}ms)", 3L, 8L, "vanilla brewing", 52L);
+        verify(logger).warn("[RecipeCatalog] {} capture units exceeded the {}ms tick budget by at least 1ms; slowest: {} ({}ms)",
+                3L, 8L, "vanilla brewing", 52L);
         verifyNoMoreInteractions(logger);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "alkahestry/crafting/netherrack",
-            "alkahestry/charging/redstone",
-            "alkahestry/drain/redstone"
-    })
+    @ParameterizedTest @ValueSource(strings = {"alkahestry/crafting/netherrack", "alkahestry/charging/redstone", "alkahestry/drain/redstone"})
     void alkahestryRecipesNeverEnterRecursiveCatalogOrGraph(String path) throws Exception {
         withServer((level, manager) -> {
-            ShapelessRecipe excluded = new ShapelessRecipe(
-                    new ResourceLocation("reliquary", path), "", CraftingBookCategory.MISC,
-                    new ItemStack(Items.NETHERRACK, 9),
-                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.REDSTONE)));
-            // 普通配方与书本身的制作配方仍然保留。
-            ShapelessRecipe ordinary = new ShapelessRecipe(
-                    new ResourceLocation("reliquary", "alkahestry_tome"), "",
-                    CraftingBookCategory.MISC, new ItemStack(Items.BOOK),
-                    NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.PAPER)));
+            var excluded = shapeless("reliquary:" + path, new ItemStack(Items.NETHERRACK, 9), Ingredient.of(Items.REDSTONE));
+            var ordinary = shapeless("reliquary:alkahestry_tome", new ItemStack(Items.BOOK), Ingredient.of(Items.PAPER));
             doReturn(List.of(excluded, ordinary)).when(manager).getRecipes();
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
             try (var handlers = mockStatic(ModRecipeHandlers.class)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(ordinary))
-                        .thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
+                claim(handlers, ordinary, null);
                 handlers.when(() -> ModRecipeHandlers.tryGetResultItem(ordinary, RegistryAccess.EMPTY))
                         .thenReturn(ordinary.getResultItem(RegistryAccess.EMPTY));
                 assertFalse(RecipeIndex.isBackgroundProjectable(excluded));
-                RecipeIndex.BuildSession session = newSession(level);
-                session.advance(2L, new AtomicLong()::getAndIncrement);
-                RecipeIndex.BuildResult result = RecipeIndex.finalizeBuild(new RecipeIndex.BuildInput(
-                        session.index, session.projected, session.catalystRoutes,
-                        session.catalystOutputs, session.catalystRecipes, session.scrolls,
-                        session.producersByOutput));
+                var session = newSession(level);
+                session.advance(2L, tickClock());
+                var result = RecipeIndex.finalizeBuild(new BuildInput(session.index, session.projected, session.catalystRoutes,
+                        session.catalystOutputs, session.catalystRecipes, session.scrolls, session.producersByOutput));
                 assertEquals(Set.of(Items.BOOK), result.index().keySet());
                 assertEquals(Set.of(ordinary.getId()), result.graph().recipesById().keySet());
                 assertTrue(result.catalystRecipes().isEmpty());
@@ -550,30 +354,25 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         });
     }
 
-    @Test
-    void fluidSourceYieldsAndOnlyPublishesWithCurrentGeneration() throws Exception {
+    @Test void fluidSourceYieldsAndOnlyPublishesWithCurrentGeneration() throws Exception {
         withServer((level, manager) -> {
             var tokenItem = InkFluidTestFixtures.tokenItem();
             try (var tokens = mockStatic(FluidTokenItem.class, CALLS_REAL_METHODS);
                  var capabilities = mockStatic(FluidUtil.class, CALLS_REAL_METHODS)) {
-                tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(call ->
-                        FluidTokenItem.token(tokenItem, call.getArgument(0)));
+                tokens.when(() -> FluidTokenItem.token(any(FluidStack.class))).thenAnswer(c -> FluidTokenItem.token(tokenItem, c.getArgument(0)));
                 capabilities.when(() -> FluidUtil.getFluidHandler(any(ItemStack.class))).thenReturn(LazyOptional.empty());
                 var registry = new VirtualRecipeCatalogs();
                 FluidContainerCatalog.registerCatalog(registry);
-                RecipeIndex.BuildSession session = newSession(level, registry);
-                session.phase = RecipeIndex.BuildPhase.SOURCES;
-                assertFalse(session.advance(2, new AtomicLong()::getAndIncrement));
+                var session = newSession(level, registry);
+                session.phase = BuildPhase.SOURCES;
+                assertFalse(session.advance(2, tickClock()));
                 assertEquals("fluid containers", session.catalogs.activeSource());
                 int slices = 0;
-                while (!session.advance(128, new AtomicLong()::getAndIncrement)) {
-                    assertTrue(++slices < 10_000);
-                }
+                while (!session.advance(128, tickClock())) assertTrue(++slices < 10_000);
                 assertTrue(slices > 1);
                 var result = RecipeIndex.finalizeBuild(session.input());
                 var published = result.index().values().stream().flatMap(List::stream)
-                        .map(RecipeCatalogEntry::recipe).filter(FluidContainerRecipe.class::isInstance)
-                        .findFirst().orElseThrow();
+                        .map(RecipeCatalogEntry::recipe).filter(FluidContainerRecipe.class::isInstance).findFirst().orElseThrow();
                 assertNull(registry.published(level, published.getId()));
                 assertTrue(RecipeIndex.publishBuildResult(session, result));
                 assertSame(published, registry.published(level, published.getId()));
@@ -584,41 +383,22 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             }
         });
     }
-    @BeforeAll
-    static void loadModTypes() {
-        CommentedConfig config = CommentedConfig.inMemory();
-        RSIntegrationConfig.SERVER_SPEC.correct(config);
-        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
-        FMLJavaModLoadingContext context = mock(FMLJavaModLoadingContext.class);
-        when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
-        try (var loading = mockStatic(FMLJavaModLoadingContext.class)) {
-            loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            // 初始化与现有规划测试一致的模组类型，不启动 Forge 服务端。
-            assertNotNull(RSIntegrationMod.LOGGER);
-        }
-    }
 
-    @Test
-    void blockingWarmUpRejectsOtherThreadsBeforeReadingWorld() {
-        ServerLevel level = mock(ServerLevel.class);
-        MinecraftServer server = mock(MinecraftServer.class);
+    @Test void blockingWarmUpRejectsOtherThreadsBeforeReadingWorld() {
+        var level = mock(ServerLevel.class);
+        var server = mock(MinecraftServer.class);
         try (var lifecycle = mockStatic(ServerLifecycleHooks.class)) {
             lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
             when(server.isSameThread()).thenReturn(false);
-            assertThrows(PlanningThreadContext.MainThreadPlanningRequiredException.class,
-                    () -> RecipeIndex.warmUpBlocking(level));
+            assertThrows(PlanningThreadContext.MainThreadPlanningRequiredException.class, () -> RecipeIndex.warmUpBlocking(level));
             verifyNoInteractions(level);
             assertThrows(PlanningThreadContext.MainThreadPlanningRequiredException.class,
-                    () -> PlanningThreadContext.runInBackground(() -> {
-                        RecipeIndex.warmUpBlocking(level);
-                        return null;
-                    }));
+                    () -> PlanningThreadContext.runInBackground(() -> { RecipeIndex.warmUpBlocking(level); return null; }));
             verifyNoInteractions(level);
         }
     }
 
-    @Test
-    void warmUpOnlySchedulesOneSessionAndBlockingCompatibilityNeverWaits() throws Exception {
+    @Test void warmUpOnlySchedulesOneSessionAndBlockingCompatibilityNeverWaits() throws Exception {
         withServer((level, manager) -> {
             Recipe<?> recipe = mock(Recipe.class);
             doReturn(List.of(recipe)).when(manager).getRecipes();
@@ -626,78 +406,62 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             RecipeIndex.warmUp(level);
             assertFalse(RecipeIndex.isReady(level));
             assertFalse(RecipeIndex.generationBuildFailed());
-            assertThrows(ImmutableRecipeGraphProjector.RecipeGraphUnavailableException.class,
-                    () -> ImmutableRecipeGraphProjector.capture(level));
-            assertThrows(ImmutableRecipeGraphProjector.RecipeGraphUnavailableException.class,
-                    () -> RecipeIndex.get(level));
+            assertThrows(ImmutableRecipeGraphProjector.RecipeGraphUnavailableException.class, () -> ImmutableRecipeGraphProjector.capture(level));
+            assertThrows(ImmutableRecipeGraphProjector.RecipeGraphUnavailableException.class, () -> RecipeIndex.get(level));
             RecipeIndex.warmUpBlocking(level);
             verify(manager, times(1)).getRecipes();
             verifyNoInteractions(recipe);
         });
     }
 
-    @Test
-    void captureStopsAtDeadlineBetweenRecipesAndResumes() throws Exception {
+    @Test void captureStopsAtDeadlineBetweenRecipesAndResumes() throws Exception {
         withServer((level, manager) -> {
-            Recipe<?> first = recipe("first");
-            Recipe<?> second = recipe("second");
-            Recipe<?> third = recipe("third");
+            Recipe<?> first = recipe("first"), second = recipe("second"), third = recipe("third");
             doReturn(List.of(first, second, third)).when(manager).getRecipes();
             try (var handlers = mockStatic(ModRecipeHandlers.class)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(first))
-                        .thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
-                handlers.when(() -> ModRecipeHandlers.claimFor(second))
-                        .thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
-                handlers.when(() -> ModRecipeHandlers.claimFor(third))
-                        .thenReturn(new ModRecipeHandlers.Claim(null, List.of()));
-                RecipeIndex.BuildSession session = newSession(level);
-                AtomicLong clock = new AtomicLong();
-                assertFalse(session.advance(2L, clock::getAndIncrement));
+                for (var r : List.of(first, second, third)) claim(handlers, r, null);
+                var session = newSession(level);
+                assertFalse(session.advance(2L, tickClock()));
                 assertEquals(2, session.seen.size());
                 verify(third, never()).getId();
-                assertFalse(session.advance(1L, new AtomicLong()::getAndIncrement));
+                assertFalse(session.advance(1L, tickClock()));
                 assertEquals(3, session.seen.size());
-                assertEquals(RecipeIndex.BuildPhase.RECIPES, session.phase);
+                assertEquals(BuildPhase.RECIPES, session.phase);
             }
         });
     }
 
-    @Test
-    void finalizedOldRevisionManagerAndEpochNeverReplacePublishedGeneration() throws Exception {
+    @Test void finalizedOldRevisionManagerAndEpochNeverReplacePublishedGeneration() throws Exception {
         withServer((level, manager) -> {
-            RecipeIndex.BuildSession oldRevision = newSession(level);
-            RecipeIndex.BuildResult result = emptyResult();
+            var oldRevision = newSession(level);
+            var result = emptyResult();
             CraftPlanningRevision.bump();
-            RecipeIndex.BuildSession current = newSession(level);
+            var current = newSession(level);
             assertTrue(RecipeIndex.publishBuildResult(current, result));
             assertFalse(RecipeIndex.publishBuildResult(oldRevision, result));
             assertTrue(RecipeIndex.isReady(level));
 
-            RecipeManager replacement = mock(RecipeManager.class);
+            var replacement = mock(RecipeManager.class);
             doReturn(List.of()).when(replacement).getRecipes();
             when(level.getRecipeManager()).thenReturn(replacement);
             assertFalse(RecipeIndex.publishBuildResult(current, result));
             assertFalse(RecipeIndex.isReady(level));
 
-            RecipeIndex.BuildSession oldEpoch = newSession(level);
+            var oldEpoch = newSession(level);
             RecipeIndex.invalidate();
             assertFalse(RecipeIndex.publishBuildResult(oldEpoch, result));
             assertFalse(RecipeIndex.isReady(level));
-            RecipeIndex.BuildSession newest = newSession(level);
-            assertTrue(RecipeIndex.publishBuildResult(newest, result));
+            assertTrue(RecipeIndex.publishBuildResult(newSession(level), result));
             assertFalse(RecipeIndex.publishBuildResult(oldEpoch, result));
             assertTrue(RecipeIndex.isReady(level));
         });
     }
 
-    @Test
-    @Timeout(10)
-    void incompleteBackgroundFinalizeIsPolledWithoutWaiting() throws Exception {
+    @Test @Timeout(10) void incompleteBackgroundFinalizeIsPolledWithoutWaiting() throws Exception {
         withServer((level, manager) -> {
             RecipeIndex.warmUp(level);
-            Field active = RecipeIndex.class.getDeclaredField("activeBuild");
-            active.setAccessible(true);
-            RecipeIndex.BuildSession session = (RecipeIndex.BuildSession) active.get(null);
+            var active = RsiTestKit.findField(RecipeIndex.class, "activeBuild");
+            var session = (BuildSession) active.get(null);
             session.finalized = new CompletableFuture<>();
             RecipeIndex.tickWarmUp(level);
             assertSame(session, active.get(null));
@@ -709,21 +473,15 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         });
     }
 
-    @Test
-    void backgroundFinalizeOnlyCopiesOpaqueRecipeReferencesAndFreezesContainers() throws Exception {
+    @Test void backgroundFinalizeOnlyCopiesOpaqueRecipeReferencesAndFreezesContainers() throws Exception {
         Recipe<?> recipe = mock(Recipe.class);
-        ResourceLocation id = new ResourceLocation("test", "result");
-        var output = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft", "diamond"), "");
-        var node = new ImmutableRecipeGraph.RecipeNode(id, output, 1, List.of());
-        RecipeCatalogEntry entry = new RecipeCatalogEntry(recipe, ModType.GENERIC, id);
-        Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected =
-                new HashMap<>(Map.of(output, List.of(node)));
-        RecipeIndex.BuildInput input = new RecipeIndex.BuildInput(
-                new HashMap<>(Map.of(Items.DIAMOND, List.of(entry))), projected,
-                Map.of(), Set.of(), Set.of(), Map.of(), Map.of(output.itemId(), Set.of(id)));
-        RecipeIndex.BuildResult result = CompletableFuture.supplyAsync(() ->
-                PlanningThreadContext.runInBackground(() -> RecipeIndex.finalizeBuild(input)))
-                .get(5, TimeUnit.SECONDS);
+        var recipeId = id("result");
+        var output = mcMat("diamond");
+        var projected = new HashMap<>(Map.of(output, List.of(new RecipeNode(recipeId, output, 1, List.of()))));
+        var input = new BuildInput(new HashMap<>(Map.of(Items.DIAMOND, List.of(new RecipeCatalogEntry(recipe, ModType.GENERIC, recipeId)))),
+                projected, Map.of(), Set.of(), Set.of(), Map.of(), Map.of(output.itemId(), Set.of(recipeId)));
+        var result = CompletableFuture.supplyAsync(() ->
+                PlanningThreadContext.runInBackground(() -> RecipeIndex.finalizeBuild(input))).get(5, TimeUnit.SECONDS);
         verifyNoInteractions(recipe);
         projected.clear();
         assertEquals(1, result.graph().recipesById().size());
@@ -732,140 +490,155 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         assertThrows(UnsupportedOperationException.class, () -> result.index().get(Items.DIAMOND).clear());
     }
 
-    @Test
-    void oneProjectedProducerDoesNotHideOtherRecipesOrUnprojectedSecondaryOutputs() {
-        ResourceLocation pureId = new ResourceLocation("test:pure");
-        ResourceLocation typedId = new ResourceLocation("test:typed");
-        var output = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft:diamond"), "");
-        ResourceLocation secondary = new ResourceLocation("minecraft:emerald");
-        var node = new ImmutableRecipeGraph.RecipeNode(pureId, output, 1, List.of());
-        var result = RecipeIndex.finalizeBuild(new RecipeIndex.BuildInput(
-                Map.of(), Map.of(output, List.of(node)), Map.of(), Set.of(), Set.of(), Map.of(),
+    @Test void oneProjectedProducerDoesNotHideOtherRecipesOrUnprojectedSecondaryOutputs() {
+        ResourceLocation pureId = id("pure"), typedId = id("typed"), secondary = id("minecraft:emerald");
+        var output = mcMat("diamond");
+        var result = RecipeIndex.finalizeBuild(new BuildInput(Map.of(),
+                Map.of(output, List.of(new RecipeNode(pureId, output, 1, List.of()))),
+                Map.of(), Set.of(), Set.of(), Map.of(),
                 Map.of(output.itemId(), Set.of(pureId, typedId), secondary, Set.of(pureId))));
         assertEquals(Set.of(output.itemId(), secondary), result.incompatibleOutputs());
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @Timeout(30)
+    @ParameterizedTest @ValueSource(booleans = {true, false}) @Timeout(30)
     void endCraftingPartialNbtIsCapturedBeforeLongChainRunsInBackground(boolean matchingStock) throws Exception {
         withServer((level, manager) -> {
             UntilEternityRSModule.INSTANCE.registerModType();
-            CompoundTag required = new CompoundTag();
+            var required = new CompoundTag();
             required.putInt("level", 2);
-            EndCraftingRecipe recipe = spy(new EndCraftingRecipe(new ResourceLocation("test", "end_crafting"),
-                    1, 1, List.of(new EndCraftingIngredient(
-                            Ingredient.of(Items.DIAMOND, Items.EMERALD), required)),
+            var recipe = spy(new EndCraftingRecipe(id("end_crafting"), 1, 1,
+                    List.of(new EndCraftingIngredient(Ingredient.of(Items.DIAMOND, Items.EMERALD), required)),
                     new ItemStack(Items.NETHER_STAR, 4)));
-            // 测试 JVM 没有注册第三方 RecipeType；材料、结果与配方实现均使用真实对象。
             doReturn(RecipeType.CRAFTING).when(recipe).getType();
             doReturn(RecipeSerializer.SHAPED_RECIPE).when(recipe).getSerializer();
             doReturn(List.of(recipe)).when(manager).getRecipes();
-            when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
-            EndCraftingRecipeHandler handler = new EndCraftingRecipeHandler();
+            var handler = new EndCraftingRecipeHandler();
             try (var handlers = mockStatic(ModRecipeHandlers.class)) {
-                handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
-                        .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
+                claim(handlers, recipe, handler);
                 handlers.when(() -> ModRecipeHandlers.tryGetResultItem(recipe, RegistryAccess.EMPTY))
-                        .thenAnswer(call -> handler.getResultItem(recipe, RegistryAccess.EMPTY));
+                        .thenAnswer(c -> handler.getResultItem(recipe, RegistryAccess.EMPTY));
                 assertTrue(RecipeIndex.isBackgroundProjectable(recipe));
-                RecipeIndex.BuildSession session = newSession(level);
-                session.advance(1L, new AtomicLong()::getAndIncrement);
+                var session = newSession(level);
+                session.advance(1L, tickClock());
                 assertEquals(1, session.projected.size());
-                RecipeNode captured = session.projected.values().iterator().next().get(0);
+                var captured = session.projected.values().iterator().next().get(0);
                 assertEquals(NbtMatchMode.PARTIAL, captured.inputs().get(0).nbtMatchMode());
                 assertEquals(2, captured.inputs().get(0).alternatives().size());
                 assertEquals(4, captured.outputCount());
 
-                // 唯一特殊节点位于 1024 层依赖末端；目录探针用默认有限预算，完整搜索继续后台运行。
-                int chainLength = 1024;
-                int repeats = 1000;
-                Map<MaterialRef, List<RecipeNode>> nodes = new HashMap<>(session.projected);
-                MaterialRef previous = captured.output();
-                ResourceLocation targetId = captured.recipeId();
-                for (int index = 0; index < chainLength; index++) {
-                    targetId = new ResourceLocation("test", "long_chain_" + index);
-                    MaterialRef output = new MaterialRef(targetId, "");
-                    nodes.put(output, List.of(new RecipeNode(targetId, output, 1,
-                            List.of(new IngredientRef(List.of(previous), 1)))));
+                int chainLength = 1024, repeats = 1000;
+                var nodes = new HashMap<>(session.projected);
+                var previous = captured.output();
+                var targetId = captured.recipeId();
+                for (int i = 0; i < chainLength; i++) {
+                    targetId = id("long_chain_" + i);
+                    var output = new MaterialRef(targetId, "");
+                    nodes.put(output, List.of(new RecipeNode(targetId, output, 1, List.of(ing(1, previous)))));
                     previous = output;
                 }
-                CompoundTag actual = required.copy();
+                var actual = required.copy();
                 actual.putString("owner", "test");
                 if (!matchingStock) actual.putInt("level", 1);
-                Map<StackKey, Long> stock = Map.of(
-                        new StackKey(Items.EMERALD, actual.toString()), (long) repeats / 4);
-                PlanningSnapshot snapshot = new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, targetId,
-                        stock, Map.of(), new ImmutableRecipeGraph(nodes), "storage", "machines", false);
-                CompletableFuture<AsyncPurePlanningService.RoutedPlan> answer = new CompletableFuture<>();
+                var stock = Map.of(new StackKey(Items.EMERALD, actual.toString()), (long) repeats / 4);
                 clearInvocations(recipe, level);
-                try (var coordinator = new AsyncPlanningCoordinator(1, 1)) {
-                    new AsyncPurePlanningService(coordinator).submitRouted(snapshot,
-                            AsyncPurePlanningService.RouteInputs.fromItems(stock, 128, Set.of(), Set.of(), Set.of()),
-                            repeats, Runnable::run, chainLength + 2, 100_000, 10_000, 10_000,
-                            answer::complete, answer::completeExceptionally);
-                    var routed = answer.get(15, TimeUnit.SECONDS);
-                    assertNotNull(routed.plan(), "不能因多候选子集 NBT 材料让整条长链回退同步解析");
-                    assertEquals(matchingStock, routed.plan().feasible());
-                    if (matchingStock) {
-                        assertEquals(chainLength, routed.plan().steps().size());
-                        assertEquals(repeats / 4, routed.plan().steps().stream()
-                                .filter(step -> step.recipeId().equals(captured.recipeId())).findFirst().orElseThrow().batches());
-                    }
+                var routed = routePlan(snapshot(targetId, stock, new ImmutableRecipeGraph(nodes)),
+                        stock, Set.of(), repeats, chainLength + 2, 100_000, 10_000, 10_000);
+                assertNotNull(routed.plan(), "不能因多候选子集 NBT 材料让整条长链回退同步解析");
+                assertEquals(matchingStock, routed.plan().feasible());
+                if (matchingStock) {
+                    assertEquals(chainLength, routed.plan().steps().size());
+                    assertEquals(repeats / 4, routed.plan().steps().stream()
+                            .filter(s -> s.recipeId().equals(captured.recipeId())).findFirst().orElseThrow().batches());
                 }
                 verifyNoInteractions(recipe, level);
             }
         });
     }
 
-    private static Recipe<?> recipe(String name) {
-        Recipe<?> recipe = mock(Recipe.class);
-        when(recipe.getId()).thenReturn(new ResourceLocation("test", name));
-        return recipe;
+    // ── Local Builders & Fixtures ──
+
+    private static MaterialRef matOf(ItemStack s) { return ImmutableRecipeGraphProjector.material(s, true); }
+    private static LongSupplier tickClock() { return new AtomicLong()::getAndIncrement; }
+    private static ShapelessRecipe shapeless(String rid, ItemStack out, Ingredient... ins) { return new ShapelessRecipe(id(rid), "", CraftingBookCategory.MISC, out, NonNullList.of(Ingredient.EMPTY, ins)); }
+    private static BuildResult emptyResult() { return RecipeIndex.finalizeBuild(new BuildInput(Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Map.of(), Map.of())); }
+    private static PlanningSnapshot snapshot(ResourceLocation targetId, Map<StackKey, Long> stock, ImmutableRecipeGraph g) { return new PlanningSnapshot(UUID.randomUUID(), 1L, 1L, targetId, stock, Map.of(), g, "storage", "machines", false); }
+    private static void addVirtual(VirtualRecipeCatalogs.Capture c, Recipe<?> r) { c.entries().computeIfAbsent(Items.PAPER, i -> new ArrayList<>()).add(new RecipeCatalogEntry(r, ModType.GENERIC, id("virtual"))); }
+    private static BuildSession newSession(ServerLevel level, VirtualRecipeCatalogs reg) throws Exception { return new BuildSession(level, RsiTestKit.findField(RecipeIndex.class, "buildEpoch").getLong(null), reg); }
+    private static BuildSession newSession(ServerLevel level) throws Exception { return new BuildSession(level, RsiTestKit.findField(RecipeIndex.class, "buildEpoch").getLong(null)); }
+
+    private static BuildResult buildSession(ServerLevel level, VirtualRecipeCatalogs registry) throws Exception {
+        var session = newSession(level, registry);
+        assertTrue(session.advance(Long.MAX_VALUE));
+        return RecipeIndex.finalizeBuild(session.input());
     }
 
-    private static RecipeIndex.BuildSession newSession(ServerLevel level, VirtualRecipeCatalogs registry)
-            throws Exception {
-        Field epoch = RecipeIndex.class.getDeclaredField("buildEpoch");
-        epoch.setAccessible(true);
-        return new RecipeIndex.BuildSession(level, epoch.getLong(null), registry);
+    private static BuildResult publishSession(ServerLevel level, VirtualRecipeCatalogs registry) throws Exception {
+        var session = newSession(level, registry);
+        assertTrue(session.advance(Long.MAX_VALUE));
+        var result = RecipeIndex.finalizeBuild(session.input());
+        assertTrue(RecipeIndex.publishBuildResult(session, result));
+        return result;
     }
 
-    private static RecipeIndex.BuildSession newSession(ServerLevel level) throws Exception {
-        Field epoch = RecipeIndex.class.getDeclaredField("buildEpoch");
-        epoch.setAccessible(true);
-        return new RecipeIndex.BuildSession(level, epoch.getLong(null));
+    private static CraftPlanGraph planValidatedGraph(ImmutableRecipeGraph g, Map<StackKey, Long> stock, ItemStack out, long qty, Item outItem) {
+        var plan = PureRecipePlanner.resolve(g, ImmutableRecipeGraphProjector.projectAvailability(stock), List.of(ing(qty, matOf(out))), 100);
+        assertTrue(plan.feasible());
+        var graph = PurePlanGraphAdapter.toInputGraph(plan, stock, List.of(new ScaledIngredientSpec(Ingredient.of(outItem), qty, InputConsumption.consumed())));
+        CraftPlanValidator.validate(graph);
+        return graph;
     }
 
-    private static RecipeIndex.BuildResult emptyResult() {
-        return RecipeIndex.finalizeBuild(new RecipeIndex.BuildInput(
-                Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Map.of(), Map.of()));
+    private static void claim(MockedStatic<ModRecipeHandlers> handlers, Recipe<?> recipe, ModRecipeHandler handler) {
+        handlers.when(() -> ModRecipeHandlers.claimFor(recipe))
+                .thenReturn(new ModRecipeHandlers.Claim(handler, handler == null ? List.of() : List.of(handler)));
     }
 
-    private static void withServer(ServerWork work) throws Exception {
-        MinecraftServer server = mock(MinecraftServer.class);
-        ServerLevel level = mock(ServerLevel.class);
-        RecipeManager manager = mock(RecipeManager.class);
-        when(server.isSameThread()).thenReturn(true);
-        when(level.getServer()).thenReturn(server);
-        when(level.getRecipeManager()).thenReturn(manager);
-        doReturn(List.of()).when(manager).getRecipes();
-        ModList mods = mock(ModList.class);
-        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
-             var modList = mockStatic(ModList.class)) {
-            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
-            modList.when(ModList::get).thenReturn(mods);
-            RecipeIndex.invalidate();
-            try {
-                work.run(level, manager);
-            } finally {
-                RecipeIndex.invalidate();
-            }
+    private static MockedConstruction<IronSpellBooksRecipeCatalog.IncrementalCatalog> mockIronCatalog(
+            List<IronSpellBooksRecipe> spells, List<IronSpellBooksRecipe> alchemists, Boolean first, Boolean... rest) {
+        return mockConstruction(IronSpellBooksRecipeCatalog.IncrementalCatalog.class, (c, ctx) -> {
+            when(c.advance(any(BooleanSupplier.class))).thenReturn(first, rest);
+            when(c.spellRecipes()).thenReturn(spells);
+            when(c.alchemistRecipes()).thenReturn(alchemists);
+        });
+    }
+
+    private static AsyncPurePlanningService.RoutedPlan routePlan(PlanningSnapshot snap, Map<StackKey, Long> stock,
+            Set<ResourceLocation> incompat, int repeats, int depth, int steps, int search, int timeoutMs) throws Exception {
+        var answer = new CompletableFuture<AsyncPurePlanningService.RoutedPlan>();
+        try (var coord = new AsyncPlanningCoordinator(1, 1)) {
+            new AsyncPurePlanningService(coord).submitRouted(snap,
+                    AsyncPurePlanningService.RouteInputs.fromItems(stock, 128, Set.of(), Set.of(), incompat),
+                    repeats, Runnable::run, depth, steps, search, timeoutMs, answer::complete, answer::completeExceptionally);
+            return answer.get(15, TimeUnit.SECONDS);
         }
     }
 
-    @FunctionalInterface
-    private interface ServerWork {
-        void run(ServerLevel level, RecipeManager manager) throws Exception;
+    private static IronSpellBooksRecipe ironRecipe(String path) {
+        var r = mock(IronSpellBooksRecipe.class);
+        when(r.getId()).thenReturn(id(path));
+        when(r.machine()).thenReturn(IronSpellBooksRecipe.Machine.SCROLL_FORGE);
+        when(r.getResultItem(any())).thenReturn(new ItemStack(Items.PAPER));
+        when(r.getIngredients()).thenReturn(NonNullList.create());
+        return r;
     }
+
+    private static Recipe<?> recipe(String name) {
+        Recipe<?> r = mock(Recipe.class);
+        when(r.getId()).thenReturn(id(name));
+        return r;
+    }
+
+    private static void withServer(ServerWork work) throws Exception {
+        var env = RsiTestKit.mockEnv();
+        doReturn(List.of()).when(env.recipes()).getRecipes();
+        try (var lifecycle = mockStatic(ServerLifecycleHooks.class);
+             var modList = mockStatic(ModList.class)) {
+            lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(env.server());
+            modList.when(ModList::get).thenReturn(mock(ModList.class));
+            RecipeIndex.invalidate();
+            try { work.run(env.level(), env.recipes()); } finally { RecipeIndex.invalidate(); }
+        }
+    }
+
+    @FunctionalInterface private interface ServerWork { void run(ServerLevel level, RecipeManager manager) throws Exception; }
 }

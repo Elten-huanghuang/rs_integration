@@ -1,1649 +1,1002 @@
 package com.huanghuang.rsintegration.crafting.planning;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.MaterialUse;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.Production;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.Random;
+import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlannerCapacityTest extends BootstrapTest {
-    @Test
-    void nbtMatchViewsTrackNewVariantsReservationsAndFailedBranchRestoration() {
-        MaterialRef pattern = new MaterialRef(id("view_item"), "{family:1}");
-        MaterialRef rare = new MaterialRef(id("view_item"), "{family:1,kind:\"rare\"}");
-        MaterialRef common = new MaterialRef(id("view_item"), "{family:1,kind:\"common\"}");
-        MaterialRef created = new MaterialRef(id("view_item"), "{family:1,kind:\"created\"}");
-        MaterialRef raw = material("view_raw");
-        MaterialRef target = material("view_target");
-        IngredientRef broad = new IngredientRef(List.of(pattern, pattern, rare), 1, NbtMatchMode.PARTIAL);
-        RecipeNode supply = recipe("view_supply", created, 2, need(raw, 1));
-        RecipeNode good = recipe("view_good", target, 1, broad);
-        RecipeNode bad = recipe("view_bad", target, 1, need(created, 1), need(common, 2));
-        RecipeNode commonSupply = recipe("view_common_supply", common, 1, need(raw, 1));
+    private record Scenario(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock, List<IngredientRef> roots) {}
+
+    private static ResourceLocation id(String name) { return ResourceLocation.fromNamespaceAndPath("capacity_test", name); }
+    private static MaterialRef mat(String name) { return new MaterialRef(id(name), ""); }
+    private static MaterialRef mat(String name, String snbt) { return new MaterialRef(id(name), snbt); }
+    private static IngredientRef need(MaterialRef m, long c) { return new IngredientRef(List.of(m), c); }
+    private static IngredientRef any(MaterialRef m, long c) { return new IngredientRef(List.of(m), c, NbtMatchMode.ANY); }
+    private static IngredientRef anyOf(long c, MaterialRef... ms) { return new IngredientRef(List.of(ms), c, NbtMatchMode.ANY); }
+    private static IngredientRef partial(MaterialRef m, long c) { return new IngredientRef(List.of(m), c, NbtMatchMode.PARTIAL); }
+    private static RecipeNode rec(String name, MaterialRef out, long count, IngredientRef... ins) { return new RecipeNode(id(name), out, count, List.of(ins)); }
+    private static RecipeNode withSide(RecipeNode r, MaterialRef side) {
+        return new RecipeNode(r.recipeId(), r.output(), r.outputCount(), r.inputs(), r.modTypeId(), r.recipeTypeId(),
+                r.magicCosts(), false, false, Map.of(r.output(), r.outputCount(), side, 1L));
+    }
+    private static RecipeNode copyWithId(RecipeNode r, ResourceLocation newId) {
+        return new RecipeNode(newId, r.output(), r.outputCount(), r.inputs(), r.modTypeId(), r.recipeTypeId(),
+                r.magicCosts(), r.hasFluidOutputs(), r.dynamicIdentityTargetable(), r.guaranteedOutputs());
+    }
+    private static long batchesOf(PureRecipePlanner.Result r, String name) {
+        ResourceLocation target = id(name);
+        return r.steps().stream().filter(s -> s.recipeId().equals(target)).mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
+    }
+    private static long countOf(PureRecipePlanner.Result r, String name) {
+        ResourceLocation target = id(name);
+        return r.steps().stream().filter(s -> s.recipeId().equals(target)).count();
+    }
+    private static PureRecipePlanner.Result plan(Scenario s, int maxSteps) {
+        var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), maxSteps, 200_000, 8_192);
+        assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+        return r;
+    }
+    private static DeterministicRecipePlanner.Plan aggregate(Scenario s, int maxSteps) {
+        return DeterministicRecipePlanner.tryPlan(s.graph(), s.stock(), s.roots(), Set.of(), Map.of(), PlanningPreferences.empty(), maxSteps, 200_000, () -> {});
+    }
+    private static void assertFlow(Scenario s, PureRecipePlanner.Result r) { RsiTestKit.assertPlannerFlow(s.stock(), r); }
+
+    @Test void nbtMatchViewsTrackNewVariantsReservationsAndFailedBranchRestoration() {
+        MaterialRef pat = mat("view_item", "{family:1}"), rare = mat("view_item", "{family:1,kind:\"rare\"}"),
+                common = mat("view_item", "{family:1,kind:\"common\"}"), created = mat("view_item", "{family:1,kind:\"created\"}"),
+                raw = mat("view_raw"), target = mat("view_target");
+        IngredientRef broad = new IngredientRef(List.of(pat, pat, rare), 1, NbtMatchMode.PARTIAL);
+        RecipeNode supply = rec("view_supply", created, 2, need(raw, 1)), good = rec("view_good", target, 1, broad),
+                bad = rec("view_bad", target, 1, need(created, 1), need(common, 2)), commonSup = rec("view_common_supply", common, 1, need(raw, 1));
         Map<MaterialRef, Long> stock = Map.of(raw, 1L, common, 1L, rare, 1L);
         var graph = new ImmutableRecipeGraph(Map.of(target, List.of(good), created, List.of(supply)));
         Scenario produced = new Scenario(graph, stock, List.of(need(target, 1), need(created, 1), broad, need(rare, 1)));
-        var result = plan(produced, 3);
-        assertFlow(produced, result);
-        assertTrue(result.remaining().isEmpty());
-        assertEquals(2, result.steps().size());
+        var res = plan(produced, 3);
+        assertFlow(produced, res); assertTrue(res.remaining().isEmpty()); assertEquals(2, res.steps().size());
 
-        // 两个输入各自可达，但先生产 created 会耗尽 common 补产需要的同一份原料。
-        var alternate = new ImmutableRecipeGraph(Map.of(target, List.of(bad, good), created, List.of(supply),
-                common, List.of(commonSupply)));
-        Scenario rollback = new Scenario(alternate, stock, List.of(need(target, 1), need(rare, 1)));
-        var preferences = new PlanningPreferences(Map.of(target.itemId().toString(), new RecipeChoice.Normal(bad.recipeId())), Map.of(), Set.of());
-        var recovered = PureRecipePlanner.resolve(alternate, stock, rollback.roots(), 20, 10_000, 8192,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), preferences);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, recovered.status());
-        assertTrue(recovered.backtracks() > 0);
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(good.recipeId(), 1)), recovered.steps());
-        assertEquals(Map.of(raw, 1L), recovered.remaining());
-        assertFlow(rollback, recovered);
+        var alt = new ImmutableRecipeGraph(Map.of(target, List.of(bad, good), created, List.of(supply), common, List.of(commonSup)));
+        Scenario rollback = new Scenario(alt, stock, List.of(need(target, 1), need(rare, 1)));
+        var prefs = new PlanningPreferences(Map.of(target.itemId().toString(), new RecipeChoice.Normal(bad.recipeId())), Map.of(), Set.of());
+        var recRes = PureRecipePlanner.resolve(alt, stock, rollback.roots(), 20, 10_000, 8192, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), prefs);
+        assertEquals(PureRecipePlanner.Status.SUCCESS, recRes.status());
+        assertTrue(recRes.backtracks() > 0);
+        assertEquals(List.of(new PureRecipePlanner.PlannedStep(good.recipeId(), 1)), recRes.steps());
+        assertEquals(Map.of(raw, 1L), recRes.remaining());
+        assertFlow(rollback, recRes);
 
-        var insufficient = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of()),
-                Map.of(rare, 1L, common, 1L, MaterialRef.fluid(id("view_item")), 100L), List.of(broad.withCount(3)), 10);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, insufficient.status());
-        Scenario catalyst = new Scenario(new ImmutableRecipeGraph(Map.of()), stock,
-                List.of(new IngredientRef(broad.alternatives(), 2, NbtMatchMode.PARTIAL, DemandRole.CATALYST), broad, need(rare, 1)));
-        // 同一终端不能同时消耗并借用同一实物；增加两件才满足两个槽位。
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, PureRecipePlanner.resolve(
-                catalyst.graph(), catalyst.stock(), catalyst.roots(), 10).status());
-        var stockedCatalyst = new Scenario(catalyst.graph(),
-                Map.of(raw, 1L, common, 2L, rare, 2L), catalyst.roots());
-        assertFlow(stockedCatalyst, plan(stockedCatalyst, 10));
+        var insuff = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of()), Map.of(rare, 1L, common, 1L, MaterialRef.fluid(id("view_item")), 100L), List.of(broad.withCount(3)), 10);
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, insuff.status());
+        Scenario cat = new Scenario(new ImmutableRecipeGraph(Map.of()), stock, List.of(new IngredientRef(broad.alternatives(), 2, NbtMatchMode.PARTIAL, DemandRole.CATALYST), broad, need(rare, 1)));
+        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, PureRecipePlanner.resolve(cat.graph(), cat.stock(), cat.roots(), 10).status());
+        Scenario stockedCat = new Scenario(cat.graph(), Map.of(raw, 1L, common, 2L, rare, 2L), cat.roots());
+        assertFlow(stockedCat, plan(stockedCat, 10));
     }
 
-    @Test
-    void cachedNbtTotalsRemainExactAfterSaturatedSupplyAndReservedConsumption() {
-        MaterialRef pattern = new MaterialRef(id("huge_view"), "{family:1}");
-        MaterialRef first = new MaterialRef(id("huge_view"), "{family:1,v:1}");
-        MaterialRef second = new MaterialRef(id("huge_view"), "{family:1,v:2}");
-        IngredientRef broad = new IngredientRef(List.of(pattern), Long.MAX_VALUE, NbtMatchMode.PARTIAL);
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(Map.of()), Map.of(first, Long.MAX_VALUE, second, 1L),
-                List.of(broad, need(first, 1)));
-        var result = plan(scenario, 10);
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
+    @Test void cachedNbtTotalsRemainExactAfterSaturatedSupplyAndReservedConsumption() {
+        MaterialRef pat = mat("huge_view", "{family:1}"), first = mat("huge_view", "{family:1,v:1}"), second = mat("huge_view", "{family:1,v:2}");
+        Scenario s = new Scenario(new ImmutableRecipeGraph(Map.of()), Map.of(first, Long.MAX_VALUE, second, 1L), List.of(partial(pat, Long.MAX_VALUE), need(first, 1)));
+        var r = plan(s, 10);
+        assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
     }
 
-    @Test
-    void branchingSnapshotsKeepDeepSearchAndMaterialFlowAcrossInputOrders() {
+    @Test void branchingSnapshotsKeepDeepSearchAndMaterialFlowAcrossInputOrders() {
         for (int depth : new int[] {64, 256, 1000, 2000}) {
-            for (int candidates : new int[] {2, 6}) {
-                for (boolean tokenFirst : new boolean[] {true, false}) {
-                    Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
+            for (int cands : new int[] {2, 6}) {
+                for (boolean tokFirst : new boolean[] {true, false}) {
+                    Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
                     Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-                    MaterialRef previous = material("snapshot_raw");
-                    stock.put(previous, 1L);
+                    MaterialRef prev = mat("snapshot_raw"); stock.put(prev, 1L);
                     for (int i = 0; i < depth; i++) {
-                        MaterialRef output = material("snapshot_" + i);
-                        IngredientRef dependency = new IngredientRef(List.of(previous), 1, NbtMatchMode.PARTIAL);
+                        MaterialRef out = mat("snapshot_" + i);
+                        IngredientRef dep = partial(prev, 1);
                         List<RecipeNode> choices = new ArrayList<>();
-                        for (int candidate = 0; candidate < candidates; candidate++) {
-                            MaterialRef token = material("snapshot_token_" + i + "_" + candidate);
-                            stock.put(token, 1L);
-                            choices.add(tokenFirst ? recipe("snapshot_" + i + "_" + candidate, output, 1, need(token, 1), dependency)
-                                    : recipe("snapshot_" + i + "_" + candidate, output, 1, dependency, need(token, 1)));
+                        for (int c = 0; c < cands; c++) {
+                            MaterialRef tok = mat("snapshot_token_" + i + "_" + c); stock.put(tok, 1L);
+                            choices.add(tokFirst ? rec("snapshot_" + i + "_" + c, out, 1, need(tok, 1), dep) : rec("snapshot_" + i + "_" + c, out, 1, dep, need(tok, 1)));
                         }
-                        recipes.put(output, choices);
-                        previous = output;
+                        recs.put(out, choices); prev = out;
                     }
-                    Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), stock,
-                            List.of(new IngredientRef(List.of(previous), 1, NbtMatchMode.PARTIAL)));
-                    var result = PureRecipePlanner.resolve(scenario.graph(), stock, scenario.roots(), depth, 262_144, 8192);
-                    assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-                    assertEquals(depth, result.steps().size());
-                    assertTrue(result.expandedStates() <= 4 * depth + 10);
-                    assertFlow(scenario, result);
+                    Scenario s = new Scenario(new ImmutableRecipeGraph(recs), stock, List.of(partial(prev, 1)));
+                    var r = PureRecipePlanner.resolve(s.graph(), stock, s.roots(), depth, 262_144, 8192);
+                    assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+                    assertEquals(depth, r.steps().size());
+                    assertTrue(r.expandedStates() <= 4 * depth + 10);
+                    assertFlow(s, r);
                 }
             }
         }
     }
 
-    @Test
-    void sharedFailureSnapshotsStillHitAndAgreeWithDisabledMemoOnRandomDags() {
-        int hits = 0, cachedStates = 0, uncachedStates = 0;
+    @Test void sharedFailureSnapshotsStillHitAndAgreeWithDisabledMemoOnRandomDags() {
+        int hits = 0, cachedSt = 0, uncachedSt = 0;
         for (int seed = 0; seed < 30; seed++) {
-            Random random = new Random(seed);
-            List<MaterialRef> materials = new ArrayList<>();
+            Random rnd = new Random(seed);
+            List<MaterialRef> mats = new ArrayList<>();
             Map<MaterialRef, Long> stock = new LinkedHashMap<>();
             for (int i = 0; i < 4; i++) {
-                MaterialRef raw = material("random_raw_" + i);
-                materials.add(raw);
-                long count = random.nextInt(6);
-                if (count > 0) stock.put(raw, count);
+                MaterialRef raw = mat("random_raw_" + i); mats.add(raw);
+                long cnt = rnd.nextInt(6); if (cnt > 0) stock.put(raw, cnt);
             }
-            Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
+            Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
             for (int i = 0; i < 12; i++) {
-                MaterialRef output = material("random_" + i);
-                List<RecipeNode> choices = new ArrayList<>();
-                for (int candidate = 0; candidate < 1 + random.nextInt(3); candidate++) {
-                    List<IngredientRef> inputs = new ArrayList<>();
-                    for (int input = 0; input < 1 + random.nextInt(2); input++) inputs.add(new IngredientRef(
-                            List.of(materials.get(random.nextInt(materials.size()))), 1 + random.nextInt(2), NbtMatchMode.PARTIAL));
-                    choices.add(new RecipeNode(id("random_" + i + "_" + candidate), output, 1 + random.nextInt(2), inputs));
+                MaterialRef out = mat("random_" + i);
+                List<RecipeNode> cs = new ArrayList<>();
+                for (int c = 0; c < 1 + rnd.nextInt(3); c++) {
+                    List<IngredientRef> ins = new ArrayList<>();
+                    for (int k = 0; k < 1 + rnd.nextInt(2); k++) ins.add(partial(mats.get(rnd.nextInt(mats.size())), 1 + rnd.nextInt(2)));
+                    cs.add(new RecipeNode(id("random_" + i + "_" + c), out, 1 + rnd.nextInt(2), ins));
                 }
-                recipes.put(output, choices); materials.add(output);
+                recs.put(out, cs); mats.add(out);
             }
-            Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), stock,
-                    List.of(need(materials.get(materials.size() - 1), 1), need(materials.get(materials.size() - 2), 1)));
-            var cached = PureRecipePlanner.resolve(scenario.graph(), stock, scenario.roots(), 65_536, 262_144, 8192);
-            var uncached = PureRecipePlanner.resolve(scenario.graph(), stock, scenario.roots(), 65_536, 262_144, 0);
+            Scenario s = new Scenario(new ImmutableRecipeGraph(recs), stock, List.of(need(mats.get(mats.size() - 1), 1), need(mats.get(mats.size() - 2), 1)));
+            var cached = PureRecipePlanner.resolve(s.graph(), stock, s.roots(), 65_536, 262_144, 8192);
+            var uncached = PureRecipePlanner.resolve(s.graph(), stock, s.roots(), 65_536, 262_144, 0);
             assertEquals(uncached.status(), cached.status(), "seed=" + seed);
-            if (cached.feasible()) { assertFlow(scenario, cached); assertFlow(scenario, uncached); }
-            else assertEquals(stock, cached.remaining());
-            hits += cached.memoHits(); cachedStates += cached.expandedStates(); uncachedStates += uncached.expandedStates();
+            if (cached.feasible()) { assertFlow(s, cached); assertFlow(s, uncached); } else assertEquals(stock, cached.remaining());
+            hits += cached.memoHits(); cachedSt += cached.expandedStates(); uncachedSt += uncached.expandedStates();
         }
-        assertTrue(hits > 0, "严格失败键仍必须实际命中");
-        assertTrue(cachedStates < uncachedStates, "失败缓存仍应减少重复搜索");
+        assertTrue(hits > 0); assertTrue(cachedSt < uncachedSt);
     }
 
-    @Test
-    void coProductDeferralScalesWithinConfiguredStateBudgets() {
+    @Test void coProductDeferralScalesWithinConfiguredStateBudgets() {
         for (int count : new int[] {64, 256, 512, 1024, 2048}) {
-            MaterialRef raw = material("deferral_raw");
-            Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-            List<IngredientRef> roots = new ArrayList<>();
-            List<IngredientRef> primaryDemands = new ArrayList<>();
+            MaterialRef raw = mat("deferral_raw");
+            Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+            List<IngredientRef> roots = new ArrayList<>(), prims = new ArrayList<>();
             for (int i = 0; i < count; i++) {
-                MaterialRef primary = material("deferral_primary_" + i);
-                MaterialRef side = material("deferral_side_" + i);
-                recipes.put(primary, List.of(withSide(recipe("deferral_" + i, primary, 1, need(raw, 1)), side)));
-                roots.add(need(side, 1));
-                primaryDemands.add(need(primary, 1));
+                MaterialRef p = mat("deferral_primary_" + i), side = mat("deferral_side_" + i);
+                recs.put(p, List.of(withSide(rec("deferral_" + i, p, 1, need(raw, 1)), side)));
+                roots.add(need(side, 1)); prims.add(need(p, 1));
             }
-            roots.addAll(primaryDemands);
-            Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), Map.of(raw, (long) count), roots);
-            int budget = count <= 512 ? 65_536 : 262_144;
-            var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), roots, count, budget, 8192);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), "count=" + count);
-            assertEquals(count, result.steps().size());
-            assertEquals(0, result.backtracks());
-            assertTrue(result.expandedStates() < 40 * count + 128, "副产物结构探测必须近似线性");
-            assertFlow(scenario, result);
-            System.out.println("COPRODUCT_FIXED count=" + count + " states=" + result.expandedStates());
+            roots.addAll(prims);
+            Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(raw, (long) count), roots);
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), roots, count, count <= 512 ? 65_536 : 262_144, 8192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status(), "count=" + count);
+            assertEquals(count, r.steps().size()); assertEquals(0, r.backtracks());
+            assertTrue(r.expandedStates() < 40 * count + 128);
+            assertFlow(s, r);
         }
     }
 
-    @Test
-    void transitiveMissingRoutesAndCraftedAuxiliaryKeepSparseGraphsCompact() {
-        for (int levels : new int[] {10, 100, 200, 500}) {
+    @Test void transitiveMissingRoutesAndCraftedAuxiliaryKeepSparseGraphsCompact() {
+        for (int lvls : new int[] {10, 100, 200, 500}) {
             for (boolean crafted : new boolean[] {false, true}) {
-                Scenario original = reviewedLayers(levels, true, true, false);
-                Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(original.graph().recipesByOutput());
-                Map<MaterialRef, Long> stock = new LinkedHashMap<>(original.stock());
+                Scenario orig = reviewedLayers(lvls, true, true, false);
+                Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(orig.graph().recipesByOutput());
+                Map<MaterialRef, Long> stock = new LinkedHashMap<>(orig.stock());
                 if (crafted) {
-                    recipes.put(material("fuel"), List.of(recipe("fuel", material("fuel"), 16L,
-                            need(material("fuel_raw"), 1L))));
-                    long fuel = stock.remove(material("fuel"));
-                    stock.put(material("fuel_raw"), fuel / 16L + (fuel % 16L == 0 ? 0 : 1));
-                } else {
-                    recipes.put(material("absent"), List.of(recipe("absent", material("absent"), 1L,
-                            need(material("missing_raw"), 1L))));
-                }
-                Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), stock, original.roots());
-                var result = PureRecipePlanner.resolve(scenario.graph(), stock, scenario.roots(), 4096, 65_536, 8192);
-                assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), "levels=" + levels + " crafted=" + crafted);
-                assertEquals(2 * levels + (crafted ? 2 : 1), result.steps().size());
-                assertEquals(0, result.backtracks());
+                    recs.put(mat("fuel"), List.of(rec("fuel", mat("fuel"), 16L, need(mat("fuel_raw"), 1L))));
+                    long f = stock.remove(mat("fuel")); stock.put(mat("fuel_raw"), (f + 15L) / 16L);
+                } else recs.put(mat("absent"), List.of(rec("absent", mat("absent"), 1L, need(mat("missing_raw"), 1L))));
+                Scenario s = new Scenario(new ImmutableRecipeGraph(recs), stock, orig.roots());
+                var r = PureRecipePlanner.resolve(s.graph(), stock, s.roots(), 4096, 65_536, 8192);
+                assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+                assertEquals(2 * lvls + (crafted ? 2 : 1), r.steps().size()); assertEquals(0, r.backtracks());
                 if (crafted) {
-                    long fuelUse = result.steps().stream().filter(step -> !step.recipeId().equals(id("fuel"))
-                                    && !step.recipeId().equals(id("root")))
-                            .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
-                    assertEquals(1, result.steps().stream().filter(step -> step.recipeId().equals(id("fuel"))).count());
-                    long batches = result.steps().stream().filter(step -> step.recipeId().equals(id("fuel")))
-                            .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
-                    assertEquals((fuelUse + 15L) / 16L, batches);
-                    assertEquals(batches * 16L - fuelUse, result.remaining().getOrDefault(material("fuel"), 0L));
+                    long fUse = r.steps().stream().filter(st -> !st.recipeId().equals(id("fuel")) && !st.recipeId().equals(id("root"))).mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
+                    assertEquals(1, countOf(r, "fuel"));
+                    long b = batchesOf(r, "fuel");
+                    assertEquals((fUse + 15L) / 16L, b);
+                    assertEquals(b * 16L - fUse, r.remaining().getOrDefault(mat("fuel"), 0L));
                 }
-                assertFlow(scenario, result);
+                assertFlow(s, r);
             }
         }
     }
 
-    @Test
-    void craftedCommonSupplyAndDistinctRoutesCanRollBackAfterConsumersFinish() {
-        MaterialRef fuel = material("fuel");
-        MaterialRef raw = material("raw");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef partA = material("part_a");
-        MaterialRef partB = material("part_b");
-        MaterialRef shared = material("shared");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                fuel, List.of(recipe("fuel", fuel, 16L, need(raw, 1L))),
-                partA, List.of(recipe("part_a", partA, 1L, need(rare, 1L))),
-                partB, List.of(recipe("part_b", partB, 1L, need(common, 1L))),
-                shared, List.of(recipe("a_shared", shared, 3L, need(fuel, 1L), need(partA, 1L)),
-                        recipe("b_shared", shared, 2L, need(fuel, 1L), need(partB, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 1L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 1L, rare, 1L, common, 1L),
-                List.of(need(left, 1L), need(right, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 5);
-        assertEquals(5, result.steps().size());
-        assertTrue(result.backtracks() > 0);
-        assertFalse(result.steps().stream().anyMatch(step -> step.recipeId().equals(id("a_shared"))));
-        assertEquals(Map.of(fuel, 15L), result.remaining());
-        assertFlow(scenario, result);
+    @Test void craftedCommonSupplyAndDistinctRoutesCanRollBackAfterConsumersFinish() {
+        MaterialRef fuel = mat("fuel"), raw = mat("raw"), rare = mat("rare"), common = mat("common"),
+                pA = mat("part_a"), pB = mat("part_b"), shared = mat("shared"), left = mat("left"), right = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                fuel, List.of(rec("fuel", fuel, 16L, need(raw, 1L))), pA, List.of(rec("part_a", pA, 1L, need(rare, 1L))),
+                pB, List.of(rec("part_b", pB, 1L, need(common, 1L))),
+                shared, List.of(rec("a_shared", shared, 3L, need(fuel, 1L), need(pA, 1L)), rec("b_shared", shared, 2L, need(fuel, 1L), need(pB, 1L))),
+                left, List.of(rec("left", left, 1L, need(shared, 1L))), right, List.of(rec("right", right, 1L, need(shared, 1L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 1L, rare, 1L, common, 1L), List.of(need(left, 1L), need(right, 1L), partial(rare, 1L)));
+        var r = plan(s, 5);
+        assertEquals(5, r.steps().size()); assertTrue(r.backtracks() > 0);
+        assertEquals(0, countOf(r, "a_shared")); assertEquals(Map.of(fuel, 15L), r.remaining());
+        assertFlow(s, r);
     }
 
-    @Test
-    void transitiveHintsIncludeAlternativeProducersCoProductsAndSeededCycles() {
-        MaterialRef raw = material("raw");
-        MaterialRef middle = material("middle");
-        MaterialRef side = material("side");
-        MaterialRef joint = material("joint");
-        MaterialRef cycleA = material("cycle_a");
-        MaterialRef cycleB = material("cycle_b");
-        RecipeNode missing = recipe("missing", middle, 1L, need(material("missing_raw"), 1L));
-        RecipeNode alternative = recipe("alternative", middle, 1L, need(raw, 1L));
-        RecipeNode coProduct = withSide(recipe("joint", joint, 1L, need(middle, 1L)), side);
-        RecipeNode usesSide = recipe("cycle_a", cycleA, 1L, need(cycleB, 1L), need(side, 1L));
-        RecipeNode returnsSeed = recipe("cycle_b", cycleB, 2L, need(cycleA, 1L));
-        var graph = new ImmutableRecipeGraph(Map.of(middle, List.of(missing, alternative), joint, List.of(coProduct),
-                cycleA, List.of(usesSide), cycleB, List.of(returnsSeed)));
-        var withoutSeed = new PureRecipePlanner.SeededReachability(graph, Map.of(raw, 1L), () -> {});
-        assertFalse(withoutSeed.canReach(missing));
-        assertTrue(withoutSeed.canReach(alternative));
-        assertTrue(withoutSeed.canReach(coProduct));
-        assertFalse(withoutSeed.canReach(usesSide));
-        var seeded = new PureRecipePlanner.SeededReachability(graph, Map.of(raw, 1L, cycleB, 1L), () -> {});
-        assertTrue(seeded.canReach(usesSide));
-        assertTrue(seeded.canReach(returnsSeed));
-        // 同结构换库存后重新评估，上一份可达提示不能污染新请求。
-        var empty = new PureRecipePlanner.SeededReachability(graph, Map.of(cycleB, 1L), () -> {});
-        assertFalse(empty.canReach(alternative));
-        assertFalse(empty.canReach(usesSide));
+    @Test void transitiveHintsIncludeAlternativeProducersCoProductsAndSeededCycles() {
+        MaterialRef raw = mat("raw"), mid = mat("middle"), side = mat("side"), joint = mat("joint"), cA = mat("cycle_a"), cB = mat("cycle_b");
+        RecipeNode miss = rec("missing", mid, 1L, need(mat("missing_raw"), 1L)), alt = rec("alternative", mid, 1L, need(raw, 1L)),
+                co = withSide(rec("joint", joint, 1L, need(mid, 1L)), side), useS = rec("cycle_a", cA, 1L, need(cB, 1L), need(side, 1L)),
+                retS = rec("cycle_b", cB, 2L, need(cA, 1L));
+        var g = new ImmutableRecipeGraph(Map.of(mid, List.of(miss, alt), joint, List.of(co), cA, List.of(useS), cB, List.of(retS)));
+        var noSeed = new PureRecipePlanner.SeededReachability(g, Map.of(raw, 1L), () -> {});
+        assertFalse(noSeed.canReach(miss)); assertTrue(noSeed.canReach(alt)); assertTrue(noSeed.canReach(co)); assertFalse(noSeed.canReach(useS));
+        var seeded = new PureRecipePlanner.SeededReachability(g, Map.of(raw, 1L, cB, 1L), () -> {});
+        assertTrue(seeded.canReach(useS)); assertTrue(seeded.canReach(retS));
+        var empty = new PureRecipePlanner.SeededReachability(g, Map.of(cB, 1L), () -> {});
+        assertFalse(empty.canReach(alt)); assertFalse(empty.canReach(useS));
         AtomicInteger work = new AtomicInteger();
-        assertThrows(CancellationException.class, () -> new PureRecipePlanner.SeededReachability(graph,
-                Map.of(raw, 1L), () -> { if (work.incrementAndGet() == 10) throw new CancellationException(); }).canReach(usesSide));
+        assertThrows(CancellationException.class, () -> new PureRecipePlanner.SeededReachability(g, Map.of(raw, 1L),
+                () -> { if (work.incrementAndGet() == 10) throw new CancellationException(); }).canReach(useS));
         assertEquals(10, work.get());
     }
 
-    @Test
-    void craftedAuxiliaryWithDistinctProductionInputsStillSplitsSixAndFour() {
-        MaterialRef fuel = material("fuel");
-        MaterialRef raw = material("raw");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef partA = material("part_a");
-        MaterialRef partB = material("part_b");
-        MaterialRef shared = material("shared");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                fuel, List.of(recipe("fuel", fuel, 16L, need(raw, 1L))),
-                partA, List.of(recipe("part_a", partA, 1L, need(rare, 1L))),
-                partB, List.of(recipe("part_b", partB, 1L, need(common, 1L))),
-                shared, List.of(recipe("a_shared", shared, 1L, need(fuel, 1L), need(partA, 1L)),
-                        recipe("b_shared", shared, 1L, need(fuel, 1L), need(partB, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 5L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 5L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 1L, rare, 6L, common, 4L),
-                List.of(need(left, 1L), need(right, 1L)));
-        var result = plan(scenario, 20);
-        assertEquals(6L, result.steps().stream().filter(step -> step.recipeId().equals(id("a_shared")))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertEquals(4L, result.steps().stream().filter(step -> step.recipeId().equals(id("b_shared")))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertEquals(Map.of(fuel, 6L), result.remaining());
-        assertFlow(scenario, result);
+    @Test void craftedAuxiliaryWithDistinctProductionInputsStillSplitsSixAndFour() {
+        MaterialRef fuel = mat("fuel"), raw = mat("raw"), rare = mat("rare"), common = mat("common"),
+                pA = mat("part_a"), pB = mat("part_b"), shared = mat("shared"), left = mat("left"), right = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                fuel, List.of(rec("fuel", fuel, 16L, need(raw, 1L))), pA, List.of(rec("part_a", pA, 1L, need(rare, 1L))),
+                pB, List.of(rec("part_b", pB, 1L, need(common, 1L))),
+                shared, List.of(rec("a_shared", shared, 1L, need(fuel, 1L), need(pA, 1L)), rec("b_shared", shared, 1L, need(fuel, 1L), need(pB, 1L))),
+                left, List.of(rec("left", left, 1L, need(shared, 5L))), right, List.of(rec("right", right, 1L, need(shared, 5L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 1L, rare, 6L, common, 4L), List.of(need(left, 1L), need(right, 1L)));
+        var r = plan(s, 20);
+        assertEquals(6L, batchesOf(r, "a_shared")); assertEquals(4L, batchesOf(r, "b_shared"));
+        assertEquals(Map.of(fuel, 6L), r.remaining()); assertFlow(s, r);
     }
 
-    @Test
-    void differentYieldSharedLayersMixFiniteStockWithoutEnumeratingRouteCombinations() {
-        for (int levels : new int[] {10, 50, 100, 200, 500, 1000}) {
-            Scenario scenario = reviewedLayers(levels, false, false, true);
-            var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                    4096, 65_536, 8192);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-            assertEquals(2 * levels + 1, result.steps().size());
-            assertEquals(8 * levels + 2, result.materialFlow().events().size());
-            assertTrue(result.expandedStates() < 60 * levels);
-            assertEquals(0L, result.remaining().getOrDefault(material("token_a"), 0L));
-            assertEquals(0L, result.remaining().getOrDefault(material("token_b"), 0L));
-            assertFlow(scenario, result);
+    @Test void differentYieldSharedLayersMixFiniteStockWithoutEnumeratingRouteCombinations() {
+        for (int lvls : new int[] {10, 50, 100, 200, 500, 1000}) {
+            Scenario s = reviewedLayers(lvls, false, false, true);
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 4096, 65_536, 8192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+            assertEquals(2 * lvls + 1, r.steps().size()); assertEquals(8 * lvls + 2, r.materialFlow().events().size());
+            assertTrue(r.expandedStates() < 60 * lvls);
+            assertEquals(0L, r.remaining().getOrDefault(mat("token_a"), 0L));
+            assertEquals(0L, r.remaining().getOrDefault(mat("token_b"), 0L));
+            assertFlow(s, r);
         }
     }
 
-    @Test
-    void oneStepCraftedRouteInputsDoNotConsumeTheSharedAggregationBudget() {
-        for (int levels : new int[] {10, 100, 1000}) {
+    @Test void oneStepCraftedRouteInputsDoNotConsumeTheSharedAggregationBudget() {
+        for (int lvls : new int[] {10, 100, 1000}) {
             for (boolean split : new boolean[] {false, true}) {
-                Scenario scenario = craftedRouteTokens(levels, split);
-                var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                        4096, 65_536, 8192);
-                assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(),
-                        "levels=" + levels + ", split=" + split);
-                assertTrue(result.expandedStates() < 65_536,
-                        "路线提示不能耗尽普通搜索额度；levels=" + levels + ", split=" + split);
-                assertTrue(result.steps().size() <= 4 * levels + 1,
-                        "步骤记录应维持在构图规模内；levels=" + levels + ", split=" + split);
-                assertFlow(scenario, result);
+                Scenario s = craftedRouteTokens(lvls, split);
+                var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 4096, 65_536, 8192);
+                assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+                assertTrue(r.expandedStates() < 65_536); assertTrue(r.steps().size() <= 4 * lvls + 1);
+                assertFlow(s, r);
             }
         }
     }
 
-    @Test
-    void stockedCommonAuxiliaryDoesNotHideSparseSharedProduction() {
-        for (int levels : new int[] {20, 50, 100, 200, 500}) {
-            for (boolean auxiliary : new boolean[] {false, true}) {
-                Scenario scenario = reviewedLayers(levels, true, auxiliary, false);
-                var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                        4096, 65_536, 8192);
-                assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-                assertEquals(2 * levels + 1, result.steps().size());
-                assertTrue(result.expandedStates() < 40 * levels);
-                assertFlow(scenario, result);
+    @Test void stockedCommonAuxiliaryDoesNotHideSparseSharedProduction() {
+        for (int lvls : new int[] {20, 50, 100, 200, 500}) {
+            for (boolean aux : new boolean[] {false, true}) {
+                Scenario s = reviewedLayers(lvls, true, aux, false);
+                var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 4096, 65_536, 8192);
+                assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+                assertEquals(2 * lvls + 1, r.steps().size()); assertTrue(r.expandedStates() < 40 * lvls);
+                assertFlow(s, r);
             }
         }
     }
 
-    @Test
-    void unsuccessfulRouteProbesLeaveBudgetForOrdinaryInventoryAllocation() {
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef rareIntermediate = material("rare_intermediate");
-        MaterialRef rareRaw = material("rare_raw");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        // 两步供料确保走深层路线探测，避免被纯库存或一步供料的快速路径跳过。
-        recipes.put(rare, List.of(recipe("rare", rare, 1L, need(rareIntermediate, 1L))));
-        recipes.put(rareIntermediate, List.of(recipe("rare_intermediate", rareIntermediate, 1L, need(rareRaw, 1L))));
+    @Test void unsuccessfulRouteProbesLeaveBudgetForOrdinaryInventoryAllocation() {
+        MaterialRef rare = mat("rare"), common = mat("common"), rareMid = mat("rare_intermediate"), rareRaw = mat("rare_raw");
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        recs.put(rare, List.of(rec("rare", rare, 1L, need(rareMid, 1L))));
+        recs.put(rareMid, List.of(rec("rare_intermediate", rareMid, 1L, need(rareRaw, 1L))));
         List<IngredientRef> roots = new ArrayList<>();
-        for (int index = 0; index < 20; index++) {
-            MaterialRef output = material("choice_" + index);
-            recipes.put(output, List.of(recipe("a_" + index, output, 2L, need(rare, 1L)),
-                    recipe("b_" + index, output, 2L, need(common, 1L))));
-            roots.add(need(output, 2L));
+        for (int i = 0; i < 20; i++) {
+            MaterialRef out = mat("choice_" + i);
+            recs.put(out, List.of(rec("a_" + i, out, 2L, need(rare, 1L)), rec("b_" + i, out, 2L, need(common, 1L))));
+            roots.add(need(out, 2L));
         }
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), Map.of(rareRaw, 10L, common, 10L), roots);
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(rareRaw, 10L, common, 10L), roots);
         for (int budget : new int[] {4096, 65_536}) {
-            var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(), 64, budget, 8192);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-            assertEquals(20L, result.steps().stream().filter(step ->
-                    step.recipeId().getPath().startsWith("a_") || step.recipeId().getPath().startsWith("b_")).count());
-            assertTrue(result.expandedStates() >= budget / 2, "必须实际用完探测份额并计入工作量");
-            assertTrue(result.expandedStates() < budget);
-            assertTrue(result.backtracks() > 0);
-            assertTrue(result.remaining().isEmpty());
-            assertFlow(scenario, result);
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 64, budget, 8192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+            assertEquals(20L, r.steps().stream().filter(st -> st.recipeId().getPath().startsWith("a_") || st.recipeId().getPath().startsWith("b_")).count());
+            assertTrue(r.expandedStates() >= budget / 2); assertTrue(r.expandedStates() < budget);
+            assertTrue(r.backtracks() > 0); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void commonInputLowerBoundStillSuppliesExtraBatchesAndPreservesSurplus() {
-        MaterialRef raw = material("raw");
-        MaterialRef upstream = material("upstream");
-        MaterialRef output = material("output");
-        MaterialRef tokenA = material("token_a");
-        MaterialRef tokenB = material("token_b");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                upstream, List.of(recipe("upstream", upstream, 2L, need(raw, 1L))),
-                output, List.of(recipe("a_output", output, 2L, need(upstream, 1L), need(tokenA, 1L)),
-                        recipe("b_output", output, 3L, need(upstream, 1L), need(tokenB, 1L))),
-                left, List.of(recipe("left", left, 1L, need(output, 3L))),
-                right, List.of(recipe("right", right, 1L, need(output, 2L)))));
-        // 同一结构分别测试全用低产量路线、多路线分摊，以及先消费已有产物。
-        for (var stock : List.of(Map.of(raw, 2L, tokenA, 3L), Map.of(raw, 1L, tokenA, 1L, tokenB, 1L),
-                Map.of(raw, 1L, tokenA, 2L, output, 1L))) {
-            Scenario scenario = new Scenario(graph, stock, List.of(need(left, 1L), need(right, 1L)));
-            var result = plan(scenario, 10);
-            assertFlow(scenario, result);
-            long lowBatches = result.steps().stream().filter(step -> step.recipeId().equals(id("a_output")))
-                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
-            assertEquals(stock.get(tokenA).longValue(), lowBatches);
-            assertEquals(stock.containsKey(tokenB) ? 1L : 0L, result.steps().stream()
-                    .filter(step -> step.recipeId().equals(id("b_output")))
-                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-            assertEquals(stock.get(tokenA) == 3L ? Map.of(upstream, 1L, output, 1L) : Map.of(), result.remaining());
+    @Test void commonInputLowerBoundStillSuppliesExtraBatchesAndPreservesSurplus() {
+        MaterialRef raw = mat("raw"), up = mat("upstream"), out = mat("output"), tA = mat("token_a"), tB = mat("token_b"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                up, List.of(rec("upstream", up, 2L, need(raw, 1L))),
+                out, List.of(rec("a_output", out, 2L, need(up, 1L), need(tA, 1L)), rec("b_output", out, 3L, need(up, 1L), need(tB, 1L))),
+                l, List.of(rec("left", l, 1L, need(out, 3L))), r, List.of(rec("right", r, 1L, need(out, 2L)))));
+        for (var stock : List.of(Map.of(raw, 2L, tA, 3L), Map.of(raw, 1L, tA, 1L, tB, 1L), Map.of(raw, 1L, tA, 2L, out, 1L))) {
+            Scenario s = new Scenario(g, stock, List.of(need(l, 1L), need(r, 1L)));
+            var res = plan(s, 10); assertFlow(s, res);
+            assertEquals(stock.get(tA).longValue(), batchesOf(res, "a_output"));
+            assertEquals(stock.containsKey(tB) ? 1L : 0L, batchesOf(res, "b_output"));
+            assertEquals(stock.get(tA) == 3L ? Map.of(up, 1L, out, 1L) : Map.of(), res.remaining());
         }
     }
 
-    @Test
-    void differentYieldCommonSupplyRollsBackAfterLaterScarceMaterialConflict() {
-        MaterialRef raw = material("raw");
-        MaterialRef upstream = material("upstream");
-        MaterialRef shared = material("shared");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                upstream, List.of(recipe("upstream", upstream, 2L, need(raw, 1L))),
-                shared, List.of(recipe("a_shared", shared, 3L, need(upstream, 1L), need(rare, 1L)),
-                        recipe("b_shared", shared, 2L, need(upstream, 1L), need(common, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 1L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 1L, rare, 1L, common, 1L),
-                List.of(need(left, 1L), need(right, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 4);
-        assertEquals(4, result.steps().size());
-        assertTrue(result.backtracks() > 0);
-        assertFalse(result.steps().stream().anyMatch(step -> step.recipeId().equals(id("a_shared"))));
-        assertEquals(Map.of(upstream, 1L), result.remaining());
-        assertFlow(scenario, result);
+    @Test void differentYieldCommonSupplyRollsBackAfterLaterScarceMaterialConflict() {
+        MaterialRef raw = mat("raw"), up = mat("upstream"), sh = mat("shared"), rare = mat("rare"), com = mat("common"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                up, List.of(rec("upstream", up, 2L, need(raw, 1L))),
+                sh, List.of(rec("a_shared", sh, 3L, need(up, 1L), need(rare, 1L)), rec("b_shared", sh, 2L, need(up, 1L), need(com, 1L))),
+                l, List.of(rec("left", l, 1L, need(sh, 1L))), r, List.of(rec("right", r, 1L, need(sh, 1L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 1L, rare, 1L, com, 1L), List.of(need(l, 1L), need(r, 1L), partial(rare, 1L)));
+        var res = plan(s, 4);
+        assertEquals(4, res.steps().size()); assertTrue(res.backtracks() > 0);
+        assertEquals(0, countOf(res, "a_shared")); assertEquals(Map.of(up, 1L), res.remaining()); assertFlow(s, res);
     }
 
-    private static Scenario reviewedLayers(int levels, boolean sparse, boolean auxiliary, boolean split) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef raw = material("raw");
-        MaterialRef fuel = material("fuel");
-        MaterialRef left = raw;
-        MaterialRef right = raw;
-        for (int level = 1; level <= levels; level++) {
-            MaterialRef nextLeft = material("left_" + level);
-            MaterialRef nextRight = material("right_" + level);
-            for (MaterialRef output : List.of(nextLeft, nextRight)) {
-                List<IngredientRef> first = sparse && level % 10 != 0
-                        ? new ArrayList<>(List.of(need(output.equals(nextLeft) ? left : right, 1L)))
-                        : new ArrayList<>(List.of(need(left, 1L), need(right, 1L)));
-                List<IngredientRef> second = sparse
-                        ? new ArrayList<>(List.of(need(material("absent"), 1L))) : new ArrayList<>(first);
-                if (sparse) {
-                    if (auxiliary) { first.add(need(fuel, 1L)); second.add(need(fuel, 1L)); }
-                } else {
-                    first.add(need(material("token_a"), 1L));
-                    second.add(need(material("token_b"), 1L));
-                }
-                String name = output.itemId().getPath();
-                recipes.put(output, List.of(new RecipeNode(id(name + "_a"), output, sparse ? 1L : 2L, first),
-                        new RecipeNode(id(name + "_b"), output, sparse ? 1L : 3L, second)));
-            }
-            left = nextLeft;
-            right = nextRight;
-        }
-        MaterialRef root = material("root");
-        recipes.put(root, List.of(recipe("root", root, 1L, need(left, 1L), need(right, 1L))));
-        long quantity = sparse ? 1L << (levels / 10 + 1) : 4L;
-        return new Scenario(new ImmutableRecipeGraph(recipes),
-                sparse ? Map.of(raw, quantity, fuel, quantity * Math.max(4L, levels * 2L))
-                        : Map.of(raw, quantity, material("token_a"), split ? levels : levels * 4L,
-                                material("token_b"), split ? levels : levels * 4L), List.of(need(root, 1L)));
+    @Test void allSharedProducersCanBeAmbiguousIncludingRequestedRoots() {
+        Scenario orig = nonEquivalentLayers(14, true, true);
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(orig.graph().recipesByOutput()); recs.remove(mat("root"));
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), orig.stock(), List.of(need(mat("left_14"), 1L), need(mat("right_14"), 1L)));
+        var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 65_536, 8192);
+        assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+        assertTrue(r.steps().size() <= 56); assertTrue(r.expandedStates() < 2_100); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
     }
 
-    private static Scenario craftedRouteTokens(int levels, boolean split) {
-        Scenario original = reviewedLayers(levels, false, false, split);
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(original.graph().recipesByOutput());
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>(original.stock());
-        for (String side : List.of("a", "b")) {
-            MaterialRef token = material("token_" + side);
-            MaterialRef rawToken = material("token_raw_" + side);
-            recipes.put(token, List.of(recipe("make_token_" + side, token, 1L, need(rawToken, 1L))));
-            stock.put(rawToken, stock.remove(token));
-        }
-        return new Scenario(new ImmutableRecipeGraph(recipes), stock, original.roots());
-    }
-
-    @Test
-    void allSharedProducersCanBeAmbiguousIncludingRequestedRoots() {
-        Scenario original = nonEquivalentLayers(14, true, true);
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(original.graph().recipesByOutput());
-        recipes.remove(material("root"));
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), original.stock(),
-                List.of(need(material("left_14"), 1L), need(material("right_14"), 1L)));
-        var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                65_536, 65_536, 8192);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertTrue(result.steps().size() <= 56);
-        assertTrue(result.expandedStates() < 2_100);
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
-    }
-
-    @Test
-    void sharedRouteCompilationHonorsCancellationAndSearchBudget() {
-        Scenario scenario = nonEquivalentLayers(14, false, false);
-        var limited = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(), 65_536, 50, 8192);
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, limited.status());
-        assertEquals(scenario.stock(), limited.remaining());
-        assertTrue(limited.steps().isEmpty());
-        var cache = new DeterministicRecipePlanner.CompilationCache(
-                scenario.graph(), Map.of(), PlanningPreferences.empty(), 65_536);
-            var routes = cache.routes(material -> scenario.graph().recipesByOutput().getOrDefault(material, List.of()),
-                    budgetCheck -> new PureRecipePlanner.SeededReachability(
-                            scenario.graph(), scenario.stock(), budgetCheck));
-        AtomicInteger visited = new AtomicInteger();
+    @Test void sharedRouteCompilationHonorsCancellationAndSearchBudget() {
+        Scenario s = nonEquivalentLayers(14, false, false);
+        var lim = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 50, 8192);
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, lim.status()); assertEquals(s.stock(), lim.remaining()); assertTrue(lim.steps().isEmpty());
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 65_536);
+        var routes = cache.routes(m -> s.graph().recipesByOutput().getOrDefault(m, List.of()), bc -> new PureRecipePlanner.SeededReachability(s.graph(), s.stock(), bc));
+        AtomicInteger vis = new AtomicInteger();
         try {
-            assertThrows(CancellationException.class, () -> routes.prepare(scenario.stock(), scenario.roots(),
-                    Set.of(), 65_536, 65_536, () -> {
-                        if (visited.incrementAndGet() == 30) Thread.currentThread().interrupt();
-                        PlanningThreadContext.throwIfCancelled();
-                    }));
-            assertEquals(30, visited.get());
-        } finally {
-            Thread.interrupted();
-        }
-        // 取消发生在新路线编译过程中；下次求解不能继承半成品库存或选择。
-        assertFlow(scenario, plan(scenario, 29));
+            assertThrows(CancellationException.class, () -> routes.prepare(s.stock(), s.roots(), Set.of(), 65_536, 65_536, () -> {
+                if (vis.incrementAndGet() == 30) Thread.currentThread().interrupt();
+                PlanningThreadContext.throwIfCancelled();
+            }));
+            assertEquals(30, vis.get());
+        } finally { Thread.interrupted(); }
+        assertFlow(s, plan(s, 29));
     }
 
-    @Test
-    void branchLocalRoutesCanChangeAfterAnAggregatedPlanHasCompleted() {
-        MaterialRef shared = material("shared");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("a_shared", shared, 3L, need(rare, 1L)),
-                        recipe("b_shared", shared, 2L, need(common, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 1L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 1L)))));
-        // PARTIAL 将后续需求留在聚合段之外，必须撤销整个成功段后换一组选路。
-        Scenario scenario = new Scenario(graph, Map.of(rare, 1L, common, 1L),
-                List.of(need(left, 1L), need(right, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 3);
-        assertEquals(3, result.steps().size());
-        assertEquals(id("b_shared"), result.steps().get(0).recipeId());
-        assertTrue(result.backtracks() > 0);
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
+    @Test void branchLocalRoutesCanChangeAfterAnAggregatedPlanHasCompleted() {
+        MaterialRef sh = mat("shared"), rare = mat("rare"), com = mat("common"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("a_shared", sh, 3L, need(rare, 1L)), rec("b_shared", sh, 2L, need(com, 1L))),
+                l, List.of(rec("left", l, 1L, need(sh, 1L))), r, List.of(rec("right", r, 1L, need(sh, 1L)))));
+        Scenario s = new Scenario(g, Map.of(rare, 1L, com, 1L), List.of(need(l, 1L), need(r, 1L), partial(rare, 1L)));
+        var res = plan(s, 3);
+        assertEquals(3, res.steps().size()); assertEquals(id("b_shared"), res.steps().get(0).recipeId());
+        assertTrue(res.backtracks() > 0); assertTrue(res.remaining().isEmpty()); assertFlow(s, res);
     }
 
-    @Test
-    void nonEquivalentRoutesAcrossEverySharedLayerStayCompact() {
-        for (int levels : new int[] {10, 12, 14, 20}) {
-            for (boolean bothUsable : new boolean[] {false, true}) {
-                Scenario scenario = nonEquivalentLayers(levels, bothUsable, false);
-                var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                        65_536, 65_536, 8192);
-                assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-                assertEquals(2 * levels + 1, result.steps().size());
-                assertEquals(4 * levels + 1, scenario.graph().recipesById().size());
-                assertTrue(result.expandedStates() < 150 * levels, result.toString());
-                assertEquals(0, result.backtracks());
-                assertFlow(scenario, result);
+    @Test void nonEquivalentRoutesAcrossEverySharedLayerStayCompact() {
+        for (int lvls : new int[] {10, 12, 14, 20}) {
+            for (boolean both : new boolean[] {false, true}) {
+                Scenario s = nonEquivalentLayers(lvls, both, false);
+                var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 65_536, 8192);
+                assertEquals(PureRecipePlanner.Status.SUCCESS, r.status(), r.toString());
+                assertEquals(2 * lvls + 1, r.steps().size()); assertEquals(4 * lvls + 1, s.graph().recipesById().size());
+                assertTrue(r.expandedStates() < 150 * lvls, r.toString()); assertEquals(0, r.backtracks()); assertFlow(s, r);
             }
         }
     }
 
-    @Test
-    void manyNonEquivalentLayersMixLimitedRoutesWithoutReexpandingSharedInputs() {
-        for (int levels : new int[] {10, 12, 14}) {
-            Scenario scenario = nonEquivalentLayers(levels, true, true);
-            var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                    65_536, 65_536, 8192);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-            assertTrue(result.steps().size() <= 4 * levels + 1, result.toString());
-            assertTrue(result.remaining().isEmpty(), result.toString());
-            assertFlow(scenario, result);
+    @Test void manyNonEquivalentLayersMixLimitedRoutesWithoutReexpandingSharedInputs() {
+        for (int lvls : new int[] {10, 12, 14}) {
+            Scenario s = nonEquivalentLayers(lvls, true, true);
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 65_536, 8192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status(), r.toString());
+            assertTrue(r.steps().size() <= 4 * lvls + 1); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void splitSixAndFourAggregatesCommonUpstreamBeforeEitherRouteConsumesIt() {
-        Scenario scenario = sharedRoutes(10, false);
-        var result = plan(scenario, 20);
-        assertEquals(13, result.steps().size());
-        assertEquals(1, result.steps().stream().filter(step -> step.recipeId().equals(id("upstream"))).count());
-        assertEquals(5L, result.steps().get(0).batches());
-        assertEquals(6L, result.steps().stream().filter(step -> step.recipeId().equals(id("a_shared")))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertEquals(4L, result.steps().stream().filter(step -> step.recipeId().equals(id("b_shared")))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
+    @Test void splitSixAndFourAggregatesCommonUpstreamBeforeEitherRouteConsumesIt() {
+        Scenario s = sharedRoutes(10, false);
+        var r = plan(s, 20);
+        assertEquals(13, r.steps().size()); assertEquals(1, countOf(r, "upstream")); assertEquals(5L, r.steps().get(0).batches());
+        assertEquals(6L, batchesOf(r, "a_shared")); assertEquals(4L, batchesOf(r, "b_shared"));
+        assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
     }
 
-    @Test
-    void sharedRouteSelectionRollsBackAcrossCompletedConsumers() {
-        Scenario scenario = sharedRoutes(6, true);
-        var result = plan(scenario, 10);
-        assertEquals(8, result.steps().size());
-        assertTrue(result.backtracks() > 6, result.toString());
-        assertFalse(result.steps().stream().anyMatch(step -> step.recipeId().equals(id("a_shared"))));
-        assertEquals(6L, result.steps().stream().filter(step -> step.recipeId().equals(id("b_shared")))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
+    @Test void sharedRouteSelectionRollsBackAcrossCompletedConsumers() {
+        Scenario s = sharedRoutes(6, true);
+        var r = plan(s, 10);
+        assertEquals(8, r.steps().size()); assertTrue(r.backtracks() > 6);
+        assertEquals(0, countOf(r, "a_shared")); assertEquals(6L, batchesOf(r, "b_shared"));
+        assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
     }
 
-    @Test
-    void routeChoicesDoNotSurviveInventoryChangesAndRoundOnlyCombinedDemand() {
-        MaterialRef raw = material("raw");
-        MaterialRef upstream = material("upstream");
-        MaterialRef shared = material("shared");
-        MaterialRef tokenA = material("token_a");
-        MaterialRef tokenB = material("token_b");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                upstream, List.of(recipe("upstream", upstream, 2L, need(raw, 1L))),
-                shared, List.of(recipe("a_shared", shared, 3L, need(upstream, 1L), need(tokenA, 1L)),
-                        recipe("b_shared", shared, 4L, need(upstream, 2L), need(tokenB, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 1L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 1L)))));
-        var roots = List.of(need(left, 1L), need(right, 1L));
-        var cache = new DeterministicRecipePlanner.CompilationCache(graph, Map.of(), PlanningPreferences.empty(), 65_536);
+    @Test void routeChoicesDoNotSurviveInventoryChangesAndRoundOnlyCombinedDemand() {
+        MaterialRef raw = mat("raw"), up = mat("upstream"), sh = mat("shared"), tA = mat("token_a"), tB = mat("token_b"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                up, List.of(rec("upstream", up, 2L, need(raw, 1L))),
+                sh, List.of(rec("a_shared", sh, 3L, need(up, 1L), need(tA, 1L)), rec("b_shared", sh, 4L, need(up, 2L), need(tB, 1L))),
+                l, List.of(rec("left", l, 1L, need(sh, 1L))), r, List.of(rec("right", r, 1L, need(sh, 1L)))));
+        var roots = List.of(need(l, 1L), need(r, 1L));
+        var cache = new DeterministicRecipePlanner.CompilationCache(g, Map.of(), PlanningPreferences.empty(), 65_536);
         for (boolean useA : new boolean[] {true, false, true}) {
-            var stock = Map.of(raw, 1L, useA ? tokenA : tokenB, 1L);
+            var stock = Map.of(raw, 1L, useA ? tA : tB, 1L);
             assertNotNull(cache.prepare(stock, roots, Set.of(), 10, 65_536, () -> {}));
-            var routes = cache.routes(material -> graph.recipesByOutput().getOrDefault(material, List.of()),
-                    budgetCheck -> new PureRecipePlanner.SeededReachability(graph, stock, budgetCheck));
-            var prepared = routes.prepare(stock, roots, Set.of(), 10, 65_536, () -> {});
-            if (prepared.plan() == null) prepared = routes.prepare(stock, roots, Set.of(), 10, 65_536, () -> {});
-            assertNotNull(prepared.plan());
-            Scenario scenario = new Scenario(graph, stock, roots);
-            var result = plan(scenario, 10);
-            assertEquals(4, result.steps().size());
-            assertEquals(1L, result.steps().stream().filter(step -> step.recipeId().equals(id(useA ? "a_shared" : "b_shared")))
-                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-            assertEquals(useA ? Map.of(shared, 1L, upstream, 1L) : Map.of(shared, 2L), result.remaining());
-            assertFlow(scenario, result);
+            var routes = cache.routes(m -> g.recipesByOutput().getOrDefault(m, List.of()), bc -> new PureRecipePlanner.SeededReachability(g, stock, bc));
+            var prep = routes.prepare(stock, roots, Set.of(), 10, 65_536, () -> {});
+            if (prep.plan() == null) prep = routes.prepare(stock, roots, Set.of(), 10, 65_536, () -> {});
+            assertNotNull(prep.plan());
+            Scenario s = new Scenario(g, stock, roots);
+            var res = plan(s, 10);
+            assertEquals(4, res.steps().size()); assertEquals(1L, batchesOf(res, useA ? "a_shared" : "b_shared"));
+            assertEquals(useA ? Map.of(sh, 1L, up, 1L) : Map.of(sh, 2L), res.remaining()); assertFlow(s, res);
         }
     }
 
-    private static Scenario sharedRoutes(int consumers, boolean laterConflict) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef raw = material("raw");
-        MaterialRef upstream = material("upstream");
-        MaterialRef shared = material("shared");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        recipes.put(upstream, List.of(recipe("upstream", upstream, 2L, need(raw, 1L))));
-        recipes.put(shared, List.of(recipe("a_shared", shared, 1L, need(upstream, 1L), need(rare, 1L)),
-                recipe("b_shared", shared, 1L, need(upstream, 1L), need(common, 1L))));
-        List<IngredientRef> roots = new ArrayList<>();
-        for (int index = 0; index < consumers; index++) {
-            MaterialRef output = material("consumer_" + index);
-            recipes.put(output, List.of(recipe("consumer_" + index, output, 1L, need(shared, 1L))));
-            roots.add(need(output, 1L));
-        }
-        if (laterConflict) roots.add(new IngredientRef(List.of(rare), 6L, NbtMatchMode.PARTIAL));
-        return new Scenario(new ImmutableRecipeGraph(recipes),
-                Map.of(raw, consumers / 2L, rare, 6L, common, laterConflict ? 6L : 4L), roots);
-    }
-
-    private static Scenario nonEquivalentLayers(int levels, boolean bothUsable, boolean split) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef raw = material("raw");
-        MaterialRef left = raw;
-        MaterialRef right = raw;
-        for (int level = 1; level <= levels; level++) {
-            MaterialRef nextLeft = material("left_" + level);
-            MaterialRef nextRight = material("right_" + level);
-            for (MaterialRef output : List.of(nextLeft, nextRight)) {
-                String name = output.itemId().getPath();
-                RecipeNode first = bothUsable
-                        ? recipe(name + "_a", output, 1L, need(left, 1L), need(right, 1L), need(material("token_a"), 1L))
-                        : recipe(name + "_a", output, 1L, need(left, 1L), need(right, 1L));
-                RecipeNode second = bothUsable
-                        ? recipe(name + "_b", output, 1L, need(left, 1L), need(right, 1L), need(material("token_b"), 1L))
-                        : recipe(name + "_b", output, 1L, need(material("unavailable_raw"), 1L));
-                recipes.put(output, List.of(first, second));
-            }
-            left = nextLeft;
-            right = nextRight;
-        }
-        MaterialRef root = material("root");
-        recipes.put(root, List.of(recipe("root", root, 1L, need(left, 1L), need(right, 1L))));
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        long quantity = 1L << (levels + 1);
-        stock.put(raw, quantity);
-        if (bothUsable) {
-            stock.put(material("token_a"), split ? (quantity - 2L) / 2L : quantity);
-            stock.put(material("token_b"), split ? (quantity - 2L) / 2L : quantity);
-        }
-        return new Scenario(new ImmutableRecipeGraph(recipes), stock, List.of(need(root, 1L)));
-    }
-
-    @Test
-    void localComplexBoundaryKeepsTheOuterCoProductGraphAggregated() {
-        for (boolean partial : new boolean[] {false, true}) {
-            Scenario original = layered(14, 1, true);
-            Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(original.graph().recipesByOutput());
-            MaterialRef bottom = material("left_1");
-            RecipeNode first = recipes.get(bottom).get(0);
-            if (partial) {
-                recipes.put(bottom, List.of(new RecipeNode(first.recipeId(), bottom, 1L,
-                        List.of(new IngredientRef(List.of(material("raw")), 2L, NbtMatchMode.PARTIAL)),
-                        first.modTypeId(), first.recipeTypeId(), first.magicCosts(), false, false, first.guaranteedOutputs())));
-            } else {
-                recipes.put(bottom, List.of(first,
-                        withSide(recipe("unavailable", bottom, 1L, need(material("absent"), 2L)), material("left_1_side"))));
-            }
-            Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), original.stock(), original.roots());
-            var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                    65_536, 65_536, 8_192);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-            assertEquals(29, result.steps().size());
-            assertEquals(86, result.materialFlow().events().size());
-            assertTrue(result.expandedStates() < 2_000);
-            assertFlow(scenario, result);
+    @Test void localComplexBoundaryKeepsTheOuterCoProductGraphAggregated() {
+        for (boolean part : new boolean[] {false, true}) {
+            Scenario orig = layered(14, 1, true);
+            Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(orig.graph().recipesByOutput());
+            MaterialRef bot = mat("left_1"); RecipeNode f = recs.get(bot).get(0);
+            recs.put(bot, part
+                    ? List.of(new RecipeNode(f.recipeId(), bot, 1L, List.of(partial(mat("raw"), 2L)), f.modTypeId(), f.recipeTypeId(), f.magicCosts(), false, false, f.guaranteedOutputs()))
+                    : List.of(f, withSide(rec("unavailable", bot, 1L, need(mat("absent"), 2L)), mat("left_1_side"))));
+            Scenario s = new Scenario(new ImmutableRecipeGraph(recs), orig.stock(), orig.roots());
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 65_536, 8_192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+            assertEquals(29, r.steps().size()); assertEquals(86, r.materialFlow().events().size()); assertTrue(r.expandedStates() < 2_000); assertFlow(s, r);
         }
     }
 
-    @Test
-    void localBoundaryKeepsSplitRoutesAndReevaluatesStock() {
-        Scenario original = shared(10, 1L, 1L, 0L);
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        original.graph().recipesByOutput().forEach((material, candidates) ->
-                recipes.put(material, List.of(withSide(candidates.get(0), material(material.itemId().getPath() + "_side")))));
-        MaterialRef shared = material("shared");
-        RecipeNode first = recipes.get(shared).get(0);
-        RecipeNode second = withSide(recipe("second", shared, 1L, need(material("other_raw"), 1L)), material("shared_side"));
-        recipes.put(shared, List.of(first, second));
-        var graph = new ImmutableRecipeGraph(recipes);
-        var cache = new DeterministicRecipePlanner.CompilationCache(graph, Map.of(), PlanningPreferences.empty(), 65_536);
-        for (var stock : List.of(Map.of(material("raw"), 6L, material("other_raw"), 4L),
-                Map.of(material("raw"), 10L), Map.of(material("other_raw"), 10L))) {
-            assertNotNull(cache.prepare(stock, original.roots(), Set.of(), 20, 65_536, () -> {}));
-            Scenario scenario = new Scenario(graph, stock, original.roots());
-            var result = plan(scenario, 20);
-            long firstBatches = result.steps().stream().filter(step -> step.recipeId().equals(first.recipeId()))
-                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
-            long secondBatches = result.steps().stream().filter(step -> step.recipeId().equals(second.recipeId()))
-                    .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
-            assertEquals(stock.getOrDefault(material("raw"), 0L), firstBatches);
-            assertEquals(stock.getOrDefault(material("other_raw"), 0L), secondBatches);
-            assertEquals(10L, result.remaining().get(material("shared_side")));
-            assertTrue(result.steps().size() <= 12);
-            assertFlow(scenario, result);
+    @Test void localBoundaryKeepsSplitRoutesAndReevaluatesStock() {
+        Scenario orig = shared(10, 1L, 1L, 0L);
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        orig.graph().recipesByOutput().forEach((m, cs) -> recs.put(m, List.of(withSide(cs.get(0), mat(m.itemId().getPath() + "_side")))));
+        MaterialRef sh = mat("shared"); RecipeNode f = recs.get(sh).get(0);
+        RecipeNode sec = withSide(rec("second", sh, 1L, need(mat("other_raw"), 1L)), mat("shared_side"));
+        recs.put(sh, List.of(f, sec));
+        var g = new ImmutableRecipeGraph(recs);
+        var cache = new DeterministicRecipePlanner.CompilationCache(g, Map.of(), PlanningPreferences.empty(), 65_536);
+        for (var stock : List.of(Map.of(mat("raw"), 6L, mat("other_raw"), 4L), Map.of(mat("raw"), 10L), Map.of(mat("other_raw"), 10L))) {
+            assertNotNull(cache.prepare(stock, orig.roots(), Set.of(), 20, 65_536, () -> {}));
+            Scenario s = new Scenario(g, stock, orig.roots()); var r = plan(s, 20);
+            assertEquals(stock.getOrDefault(mat("raw"), 0L), batchesOf(r, f.recipeId().getPath()));
+            assertEquals(stock.getOrDefault(mat("other_raw"), 0L), batchesOf(r, sec.recipeId().getPath()));
+            assertEquals(10L, r.remaining().get(mat("shared_side"))); assertTrue(r.steps().size() <= 12); assertFlow(s, r);
         }
     }
 
-    @Test
-    void localBoundaryChoiceRollsBackAfterCoProductConsumersFinish() {
-        MaterialRef shared = material("shared");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("a_rare", shared, 2L, need(rare, 1L)),
-                        recipe("b_common", shared, 2L, need(common, 1L))),
-                left, List.of(withSide(recipe("left", left, 1L, need(shared, 1L)), material("left_side"))),
-                right, List.of(withSide(recipe("right", right, 1L, need(shared, 1L)), material("right_side")))));
-        Scenario scenario = new Scenario(graph, Map.of(rare, 1L, common, 1L),
-                List.of(need(left, 1L), need(right, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 3);
-        assertEquals(id("b_common"), result.steps().get(0).recipeId());
-        assertTrue(result.backtracks() > 0);
-        assertEquals(Map.of(material("left_side"), 1L, material("right_side"), 1L), result.remaining());
-        assertFlow(scenario, result);
+    @Test void localBoundaryChoiceRollsBackAfterCoProductConsumersFinish() {
+        MaterialRef sh = mat("shared"), rare = mat("rare"), com = mat("common"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("a_rare", sh, 2L, need(rare, 1L)), rec("b_common", sh, 2L, need(com, 1L))),
+                l, List.of(withSide(rec("left", l, 1L, need(sh, 1L)), mat("left_side"))),
+                r, List.of(withSide(rec("right", r, 1L, need(sh, 1L)), mat("right_side")))));
+        Scenario s = new Scenario(g, Map.of(rare, 1L, com, 1L), List.of(need(l, 1L), need(r, 1L), partial(rare, 1L)));
+        var res = plan(s, 3);
+        assertEquals(id("b_common"), res.steps().get(0).recipeId()); assertTrue(res.backtracks() > 0);
+        assertEquals(Map.of(mat("left_side"), 1L, mat("right_side"), 1L), res.remaining()); assertFlow(s, res);
     }
 
-    @Test
-    void boundarySafetyIncludesCurrentlyUnavailableAlternativeWithCoProductInput() {
-        MaterialRef raw = material("raw");
-        MaterialRef output = material("output");
-        MaterialRef side = material("side");
-        MaterialRef boundary = material("boundary");
-        RecipeNode producer = new RecipeNode(id("producer"), output, 1L, List.of(need(raw, 1L)),
-                "generic", id("crafting"), List.of(), false, false, Map.of(output, 1L, side, 2L));
-        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(producer),
-                boundary, List.of(recipe("missing", boundary, 1L, need(material("absent"), 1L)),
-                        recipe("uses_side", boundary, 1L, need(side, 1L)))));
-        for (var roots : List.of(List.of(need(output, 1L), need(boundary, 1L), need(side, 1L)),
-                List.of(need(side, 1L), need(boundary, 1L), need(output, 1L)))) {
-            Scenario scenario = new Scenario(graph, Map.of(raw, 1L), roots);
-            var result = PureRecipePlanner.resolve(graph, scenario.stock(), roots, 3);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), roots + " " + result);
-            assertEquals(2, result.steps().size());
-            assertTrue(result.remaining().isEmpty());
-            assertFlow(scenario, result);
+    @Test void boundarySafetyIncludesCurrentlyUnavailableAlternativeWithCoProductInput() {
+        MaterialRef raw = mat("raw"), out = mat("output"), side = mat("side"), bnd = mat("boundary");
+        RecipeNode prod = new RecipeNode(id("producer"), out, 1L, List.of(need(raw, 1L)), "generic", id("crafting"), List.of(), false, false, Map.of(out, 1L, side, 2L));
+        var g = new ImmutableRecipeGraph(Map.of(out, List.of(prod), bnd, List.of(rec("missing", bnd, 1L, need(mat("absent"), 1L)), rec("uses_side", bnd, 1L, need(side, 1L)))));
+        for (var roots : List.of(List.of(need(out, 1L), need(bnd, 1L), need(side, 1L)), List.of(need(side, 1L), need(bnd, 1L), need(out, 1L)))) {
+            Scenario s = new Scenario(g, Map.of(raw, 1L), roots);
+            var r = PureRecipePlanner.resolve(g, s.stock(), roots, 3);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status()); assertEquals(2, r.steps().size()); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void layeredSharedGraphStaysCompactWithCoProductsAndEquivalentRoutes() {
-        for (int levels : new int[] {10, 12, 14}) {
-            for (int alternatives : new int[] {1, 2}) {
-                for (boolean coProducts : new boolean[] {false, true}) {
-                    Scenario scenario = layered(levels, alternatives, coProducts);
-                    var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                            65_536, 65_536, 8_192);
-                    assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-                    assertEquals(2 * levels + 1, result.steps().size());
-                    assertEquals(2 * levels * alternatives + 1, scenario.graph().recipesById().size());
-                    assertEquals(6 * levels + 2, result.materialFlow().events().size());
-                    assertTrue(result.expandedStates() < 40 * (2 * levels + 1));
-                    assertEquals(0, result.backtracks());
-                    assertFlow(scenario, result);
-                }
-            }
+    @Test void layeredSharedGraphStaysCompactWithCoProductsAndEquivalentRoutes() {
+        for (int lvls : new int[] {10, 12, 14}) for (int alts : new int[] {1, 2}) for (boolean co : new boolean[] {false, true}) {
+            Scenario s = layered(lvls, alts, co);
+            var r = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 65_536, 65_536, 8_192);
+            assertEquals(PureRecipePlanner.Status.SUCCESS, r.status());
+            assertEquals(2 * lvls + 1, r.steps().size()); assertEquals(2 * lvls * alts + 1, s.graph().recipesById().size());
+            assertEquals(6 * lvls + 2, r.materialFlow().events().size()); assertTrue(r.expandedStates() < 40 * (2 * lvls + 1));
+            assertEquals(0, r.backtracks()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void wideSharedGraphsAggregateThousandsOfCoProductAndEquivalentProducers() {
-        for (int consumers : new int[] {3_000, 10_000}) {
-            Scenario original = shared(consumers, 3L, 2L, 1L);
-            Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-            original.graph().recipesByOutput().forEach((output, candidates) -> {
-                RecipeNode first = withSide(candidates.get(0), material(output.itemId().getPath() + "_side"));
-                recipes.put(output, List.of(first, copyWithId(first, id(first.recipeId().getPath() + "_other"))));
+    @Test void wideSharedGraphsAggregateThousandsOfCoProductAndEquivalentProducers() {
+        for (int cons : new int[] {3_000, 10_000}) {
+            Scenario orig = shared(cons, 3L, 2L, 1L);
+            Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+            orig.graph().recipesByOutput().forEach((o, cs) -> {
+                RecipeNode f = withSide(cs.get(0), mat(o.itemId().getPath() + "_side"));
+                recs.put(o, List.of(f, copyWithId(f, id(f.recipeId().getPath() + "_other"))));
             });
-            Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), original.stock(), original.roots());
-            var result = plan(scenario, consumers + 1);
-            assertEquals(consumers + 1, result.steps().size());
-            assertEquals(2 * (consumers + 1), scenario.graph().recipesById().size());
-            assertEquals(3 * consumers + 2, result.materialFlow().events().size());
-            assertEquals(3L * consumers / 2L, result.steps().get(0).batches());
-            assertEquals(1L, result.remaining().get(material("shared")));
-            assertEquals(0, result.backtracks());
-            assertFlow(scenario, result);
+            Scenario s = new Scenario(new ImmutableRecipeGraph(recs), orig.stock(), orig.roots());
+            var r = plan(s, cons + 1);
+            assertEquals(cons + 1, r.steps().size()); assertEquals(2 * (cons + 1), s.graph().recipesById().size());
+            assertEquals(3 * cons + 2, r.materialFlow().events().size()); assertEquals(3L * cons / 2L, r.steps().get(0).batches());
+            assertEquals(1L, r.remaining().get(mat("shared"))); assertEquals(0, r.backtracks()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void coProductOverlapAndHiddenBoundaryDependenciesUseSearch() {
-        MaterialRef raw = material("raw");
-        MaterialRef main = material("main");
-        MaterialRef side = material("side");
-        RecipeNode producer = withSide(recipe("joint", main, 1L, need(raw, 1L)), side);
-        var graph = new ImmutableRecipeGraph(Map.of(main, List.of(producer)));
-        for (var roots : List.of(List.of(need(side, 3L), need(main, 3L)),
-                List.of(need(main, 3L), need(side, 3L)))) {
-            Scenario scenario = new Scenario(graph, Map.of(raw, 3L), roots);
-            assertNull(aggregate(scenario, 4));
-            var result = plan(scenario, 4);
-            assertEquals(1, result.steps().size());
-            assertTrue(result.remaining().isEmpty());
-            assertFlow(scenario, result);
+    @Test void coProductOverlapAndHiddenBoundaryDependenciesUseSearch() {
+        MaterialRef raw = mat("raw"), main = mat("main"), side = mat("side"), target = mat("target");
+        RecipeNode prod = withSide(rec("joint", main, 1L, need(raw, 1L)), side);
+        var g = new ImmutableRecipeGraph(Map.of(main, List.of(prod)));
+        for (var roots : List.of(List.of(need(side, 3L), need(main, 3L)), List.of(need(main, 3L), need(side, 3L)))) {
+            Scenario s = new Scenario(g, Map.of(raw, 3L), roots);
+            assertNull(aggregate(s, 4));
+            var r = plan(s, 4); assertEquals(1, r.steps().size()); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
-        MaterialRef target = material("target");
-        RecipeNode hidden = recipe("hidden", target, 1L,
-                new IngredientRef(List.of(side), 1L, NbtMatchMode.PARTIAL));
-        Scenario hiddenUse = new Scenario(new ImmutableRecipeGraph(Map.of(main, List.of(producer),
-                target, List.of(hidden))), Map.of(raw, 1L), List.of(need(main, 1L), need(target, 1L)));
-        assertNull(aggregate(hiddenUse, 4));
-        assertFlow(hiddenUse, plan(hiddenUse, 4));
+        Scenario hid = new Scenario(new ImmutableRecipeGraph(Map.of(main, List.of(prod), target, List.of(rec("hidden", target, 1L, partial(side, 1L))))),
+                Map.of(raw, 1L), List.of(need(main, 1L), need(target, 1L)));
+        assertNull(aggregate(hid, 4)); assertFlow(hid, plan(hid, 4));
     }
 
-    @Test
-    void twentyThousandIndependentProducersKeepOneRecordPerRecipe() {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        List<IngredientRef> roots = new ArrayList<>();
-        MaterialRef raw = material("raw");
-        for (int index = 0; index < 20_000; index++) {
-            MaterialRef output = material("wide_" + index);
-            recipes.put(output, List.of(recipe("wide_" + index, output, 1L, need(raw, 1L))));
-            roots.add(need(output, 1L));
+    @Test void twentyThousandIndependentProducersKeepOneRecordPerRecipe() {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        List<IngredientRef> roots = new ArrayList<>(); MaterialRef raw = mat("raw");
+        for (int i = 0; i < 20_000; i++) { MaterialRef o = mat("wide_" + i); recs.put(o, List.of(rec("wide_" + i, o, 1L, need(raw, 1L)))); roots.add(need(o, 1L)); }
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(raw, 20_000L), roots);
+        var r = plan(s, 20_000);
+        assertEquals(20_000, r.steps().size()); assertEquals(60_000, r.materialFlow().events().size());
+        assertEquals(0, r.backtracks()); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
+    }
+
+    @Test void equivalentSubsetCannotHideAnotherRouteNeededForSplitProduction() {
+        MaterialRef fRaw = mat("first_raw"), sRaw = mat("second_raw"), out = mat("output");
+        RecipeNode f = withSide(rec("first", out, 1L, need(fRaw, 1L)), mat("side"));
+        RecipeNode eq = copyWithId(f, id("first_other")), sec = withSide(rec("second", out, 1L, need(sRaw, 1L)), mat("side"));
+        Scenario s = new Scenario(new ImmutableRecipeGraph(Map.of(out, List.of(f, eq, sec))), Map.of(fRaw, 6L, sRaw, 4L), List.of(need(out, 10L)));
+        assertNull(aggregate(s, 10));
+        var r = plan(s, 10);
+        assertEquals(6L, r.steps().stream().filter(st -> !st.recipeId().equals(sec.recipeId())).mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
+        assertEquals(4L, batchesOf(r, "second")); assertEquals(Map.of(mat("side"), 10L), r.remaining()); assertFlow(s, r);
+    }
+
+    @Test void differentCoProductsAndNbtFamilyOverlapRemainBoundaries() {
+        MaterialRef raw = mat("raw"), out = mat("output"), side = mat("side");
+        RecipeNode f = withSide(rec("first", out, 1L, need(raw, 1L)), side), sec = withSide(rec("second", out, 1L, need(raw, 1L)), mat("other_side"));
+        assertNull(aggregate(new Scenario(new ImmutableRecipeGraph(Map.of(out, List.of(f, sec))), Map.of(raw, 1L), List.of(need(out, 1L))), 4));
+        Scenario s = new Scenario(new ImmutableRecipeGraph(Map.of(out, List.of(withSide(rec("tagged", out, 1L, need(raw, 1L)), mat("side", "{variant:1}"))))),
+                Map.of(raw, 1L), List.of(any(side, 1L), need(out, 1L)));
+        assertNull(aggregate(s, 4));
+        var r = plan(s, 4); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
+    }
+
+    @Test void failedCompactCoProductBranchRestoresEveryOutput() {
+        MaterialRef tgt = mat("target"), rare = mat("rare"), com = mat("common"), l = mat("left"), r = mat("right"), side = mat("side");
+        var g = new ImmutableRecipeGraph(Map.of(
+                tgt, List.of(rec("a_target", tgt, 1L, need(l, 1L)), rec("b_target", tgt, 1L, need(r, 1L))),
+                l, List.of(withSide(rec("left", l, 1L, need(rare, 1L)), side)), r, List.of(withSide(rec("right", r, 1L, need(com, 1L)), side))));
+        Scenario s = new Scenario(g, Map.of(rare, 1L, com, 1L), List.of(need(tgt, 1L), partial(rare, 1L)));
+        var res = plan(s, 4);
+        assertTrue(res.backtracks() > 0); assertEquals(Map.of(side, 1L), res.remaining());
+        assertEquals(id("b_target"), res.steps().get(1).recipeId()); assertFlow(s, res);
+    }
+
+    @Test void coProductProgramReevaluatesStockAndDoesNotCacheShortage() {
+        Scenario s = layered(12, 2, true);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 65_536);
+        assertNull(cache.prepare(Map.of(), s.roots(), Set.of(), 100, 65_536, () -> {}).plan());
+        var ok = cache.prepare(s.stock(), s.roots(), Set.of(), 100, 65_536, () -> {});
+        assertNotNull(ok.plan()); assertEquals(25, ok.plan().steps().size());
+        assertNull(cache.prepare(Map.of(mat("raw"), 1L), s.roots(), Set.of(), 100, 65_536, () -> {}).plan());
+        assertNotNull(cache.prepare(s.stock(), s.roots(), Set.of(), 100, 65_536, () -> {}).plan());
+    }
+
+    @Test void equivalentRoutesRespectPreferenceExclusionAndForcedChoice() {
+        MaterialRef out = mat("output"); RecipeNode f = rec("a", out, 1L, need(mat("raw"), 1L)), sec = copyWithId(f, id("b"));
+        var g = new ImmutableRecipeGraph(Map.of(out, List.of(sec, f))); var stock = Map.of(mat("raw"), 1L); var roots = List.of(need(out, 1L));
+        for (var prefs : List.of(new PlanningPreferences(Map.of(out.itemId().toString(), new RecipeChoice.Normal(sec.recipeId())), Map.of(), Set.of()),
+                new PlanningPreferences(Map.of(), Map.of(), Set.of(f.recipeId())))) {
+            var p = DeterministicRecipePlanner.tryPlan(g, stock, roots, Set.of(), Map.of(), prefs, 2, 100, () -> {});
+            assertNotNull(p); assertEquals(sec.recipeId(), p.steps().get(0).recipeId());
         }
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), Map.of(raw, 20_000L), roots);
-        var result = plan(scenario, 20_000);
-        assertEquals(20_000, result.steps().size());
-        assertEquals(60_000, result.materialFlow().events().size());
-        assertEquals(0, result.backtracks());
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
+        var forced = DeterministicRecipePlanner.tryPlan(g, stock, roots, Set.of(), Map.of(out.itemId(), sec.recipeId()), PlanningPreferences.empty(), 2, 100, () -> {});
+        assertEquals(sec.recipeId(), forced.steps().get(0).recipeId());
     }
 
-    @Test
-    void equivalentSubsetCannotHideAnotherRouteNeededForSplitProduction() {
-        MaterialRef firstRaw = material("first_raw");
-        MaterialRef secondRaw = material("second_raw");
-        MaterialRef output = material("output");
-        RecipeNode first = withSide(recipe("first", output, 1L, need(firstRaw, 1L)), material("side"));
-        RecipeNode equivalent = copyWithId(first, id("first_other"));
-        RecipeNode second = withSide(recipe("second", output, 1L, need(secondRaw, 1L)), material("side"));
-        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(first, equivalent, second)));
-        Scenario scenario = new Scenario(graph, Map.of(firstRaw, 6L, secondRaw, 4L), List.of(need(output, 10L)));
-        assertNull(aggregate(scenario, 10));
-        var result = plan(scenario, 10);
-        assertEquals(6L, result.steps().stream().filter(step -> !step.recipeId().equals(second.recipeId()))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertEquals(4L, result.steps().stream().filter(step -> step.recipeId().equals(second.recipeId()))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum());
-        assertEquals(Map.of(material("side"), 10L), result.remaining());
-        assertFlow(scenario, result);
-    }
-
-    @Test
-    void differentCoProductsAndNbtFamilyOverlapRemainBoundaries() {
-        MaterialRef raw = material("raw");
-        MaterialRef output = material("output");
-        MaterialRef side = material("side");
-        RecipeNode first = withSide(recipe("first", output, 1L, need(raw, 1L)), side);
-        RecipeNode second = withSide(recipe("second", output, 1L, need(raw, 1L)), material("other_side"));
-        assertNull(aggregate(new Scenario(new ImmutableRecipeGraph(Map.of(output, List.of(first, second))),
-                Map.of(raw, 1L), List.of(need(output, 1L))), 4));
-        MaterialRef tagged = new MaterialRef(side.itemId(), "{variant:1}");
-        RecipeNode taggedProducer = withSide(recipe("tagged", output, 1L, need(raw, 1L)), tagged);
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(Map.of(output, List.of(taggedProducer))),
-                Map.of(raw, 1L), List.of(any(side, 1L), need(output, 1L)));
-        assertNull(aggregate(scenario, 4));
-        var result = plan(scenario, 4);
-        assertTrue(result.remaining().isEmpty());
-        assertFlow(scenario, result);
-    }
-
-    @Test
-    void failedCompactCoProductBranchRestoresEveryOutput() {
-        MaterialRef target = material("target");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        MaterialRef side = material("side");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                target, List.of(recipe("a_target", target, 1L, need(left, 1L)),
-                        recipe("b_target", target, 1L, need(right, 1L))),
-                left, List.of(withSide(recipe("left", left, 1L, need(rare, 1L)), side)),
-                right, List.of(withSide(recipe("right", right, 1L, need(common, 1L)), side))));
-        Scenario scenario = new Scenario(graph, Map.of(rare, 1L, common, 1L),
-                List.of(need(target, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 4);
-        assertTrue(result.backtracks() > 0);
-        assertEquals(Map.of(side, 1L), result.remaining());
-        assertEquals(id("b_target"), result.steps().get(1).recipeId());
-        assertFlow(scenario, result);
-    }
-
-    @Test
-    void coProductProgramReevaluatesStockAndDoesNotCacheShortage() {
-        Scenario scenario = layered(12, 2, true);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 65_536);
-        assertNull(cache.prepare(Map.of(), scenario.roots(), Set.of(), 100, 65_536, () -> {}).plan());
-        var success = cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 100, 65_536, () -> {});
-        assertNotNull(success.plan());
-        assertEquals(25, success.plan().steps().size());
-        assertNull(cache.prepare(Map.of(material("raw"), 1L), scenario.roots(), Set.of(), 100, 65_536, () -> {}).plan());
-        assertNotNull(cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 100, 65_536, () -> {}).plan());
-    }
-
-    @Test
-    void equivalentRoutesRespectPreferenceExclusionAndForcedChoice() {
-        MaterialRef output = material("output");
-        RecipeNode first = recipe("a", output, 1L, need(material("raw"), 1L));
-        RecipeNode second = copyWithId(first, id("b"));
-        var graph = new ImmutableRecipeGraph(Map.of(output, List.of(second, first)));
-        var stock = Map.of(material("raw"), 1L);
-        var roots = List.of(need(output, 1L));
-        for (PlanningPreferences preferences : List.of(
-                new PlanningPreferences(Map.of(output.itemId().toString(), new RecipeChoice.Normal(second.recipeId())), Map.of(), Set.of()),
-                new PlanningPreferences(Map.of(), Map.of(), Set.of(first.recipeId())))) {
-            var plan = DeterministicRecipePlanner.tryPlan(graph, stock, roots, Set.of(), Map.of(), preferences, 2, 100, () -> {});
-            assertNotNull(plan);
-            assertEquals(second.recipeId(), plan.steps().get(0).recipeId());
-        }
-        var forced = DeterministicRecipePlanner.tryPlan(graph, stock, roots, Set.of(),
-                Map.of(output.itemId(), second.recipeId()), PlanningPreferences.empty(), 2, 100, () -> {});
-        assertEquals(second.recipeId(), forced.steps().get(0).recipeId());
-    }
-
-    private static Scenario layered(int levels, int alternatives, boolean coProducts) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef left = material("raw");
-        MaterialRef right = left;
-        for (int level = 1; level <= levels; level++) {
-            MaterialRef nextLeft = material("left_" + level);
-            MaterialRef nextRight = material("right_" + level);
-            for (MaterialRef output : List.of(nextLeft, nextRight)) {
-                RecipeNode first = recipe(output.itemId().getPath(), output, 1L, need(left, 1L), need(right, 1L));
-                if (coProducts) first = withSide(first, material(output.itemId().getPath() + "_side"));
-                recipes.put(output, alternatives == 1 ? List.of(first)
-                        : List.of(first, copyWithId(first, id(first.recipeId().getPath() + "_other"))));
-            }
-            left = nextLeft;
-            right = nextRight;
-        }
-        MaterialRef root = material("root");
-        recipes.put(root, List.of(recipe("root", root, 1L, need(left, 1L), need(right, 1L))));
-        return new Scenario(new ImmutableRecipeGraph(recipes), Map.of(material("raw"), 1L << (levels + 1)),
-                List.of(need(root, 1L)));
-    }
-
-    private static RecipeNode withSide(RecipeNode recipe, MaterialRef side) {
-        return new RecipeNode(recipe.recipeId(), recipe.output(), recipe.outputCount(), recipe.inputs(),
-                recipe.modTypeId(), recipe.recipeTypeId(), recipe.magicCosts(), false, false,
-                Map.of(recipe.output(), recipe.outputCount(), side, 1L));
-    }
-
-    private static RecipeNode copyWithId(RecipeNode recipe, ResourceLocation id) {
-        return new RecipeNode(id, recipe.output(), recipe.outputCount(), recipe.inputs(),
-                recipe.modTypeId(), recipe.recipeTypeId(), recipe.magicCosts(), recipe.hasFluidOutputs(),
-                recipe.dynamicIdentityTargetable(), recipe.guaranteedOutputs());
-    }
-
-    @Test
-    void partiallyStockedChainDoesNotRecompileEveryLayer() {
-        Scenario scenario = chain(1000, 1L, false);
+    @Test void partiallyStockedChainDoesNotRecompileEveryLayer() {
+        Scenario s = chain(1000, 1L, false);
         Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        scenario.graph().recipesByOutput().keySet().forEach(material -> stock.put(material, 1L));
-        stock.put(material("raw"), 2L);
-        var roots = List.of(need(scenario.roots().get(0).alternatives().get(0), 1002L));
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 10000);
-        var prepared = cache.prepare(stock, roots, Set.of(), 1000, 10000, () -> {});
-        assertNotNull(prepared);
-        assertNotNull(prepared.plan());
-        assertEquals(2, cache.compilationCount());
-        assertEquals(1000, prepared.plan().steps().size());
-        assertTrue(prepared.plan().remaining().isEmpty());
-        assertFlow(new Scenario(scenario.graph(), stock, roots), plan(new Scenario(scenario.graph(), stock, roots), 1000));
+        s.graph().recipesByOutput().keySet().forEach(m -> stock.put(m, 1L)); stock.put(mat("raw"), 2L);
+        var roots = List.of(need(s.roots().get(0).alternatives().get(0), 1002L));
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 10000);
+        var prep = cache.prepare(stock, roots, Set.of(), 1000, 10000, () -> {});
+        assertNotNull(prep); assertNotNull(prep.plan()); assertEquals(2, cache.compilationCount());
+        assertEquals(1000, prep.plan().steps().size()); assertTrue(prep.plan().remaining().isEmpty());
+        Scenario s2 = new Scenario(s.graph(), stock, roots); assertFlow(s2, plan(s2, 1000));
     }
 
-    @Test
-    void stockedIntermediateDoesNotCompileItsTenThousandRecipeAncestors() {
-        Scenario scenario = chain(10_000, 1L, false);
-        MaterialRef ready = scenario.roots().get(0).alternatives().get(0);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 65_536);
+    @Test void stockedIntermediateDoesNotCompileItsTenThousandRecipeAncestors() {
+        Scenario s = chain(10_000, 1L, false);
+        MaterialRef ready = s.roots().get(0).alternatives().get(0);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 65_536);
         int[] work = {0};
-        cache.prepare(Map.of(ready, 1L), scenario.roots(), Set.of(), 10_000, 65_536, () -> work[0]++);
-        assertTrue(work[0] < 100, "已有中间产物不应展开其整条生产链，实际探测次数=" + work[0]);
+        cache.prepare(Map.of(ready, 1L), s.roots(), Set.of(), 10_000, 65_536, () -> work[0]++);
+        assertTrue(work[0] < 100, "work=" + work[0]);
     }
 
-    @Test
-    void depletedStockBoundaryExpandsAgainAndStillSharesConsumerDemand() {
-        Scenario scenario = chain(20, 1L, false);
-        MaterialRef ready = scenario.roots().get(0).alternatives().get(0);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 10_000);
-        cache.prepare(Map.of(ready, 2L), scenario.roots(), Set.of(), 20, 10_000, () -> {});
-        var supplied = cache.prepare(Map.of(ready, 1L, material("raw"), 2L),
-                List.of(need(ready, 3L)), Set.of(), 20, 10_000, () -> {});
-        assertNotNull(supplied);
-        assertNotNull(supplied.plan());
-        assertEquals(20, supplied.plan().steps().size());
-        assertTrue(supplied.plan().steps().stream().allMatch(step -> step.batches() == 2L));
-        assertTrue(supplied.plan().remaining().isEmpty());
+    @Test void depletedStockBoundaryExpandsAgainAndStillSharesConsumerDemand() {
+        Scenario s = chain(20, 1L, false);
+        MaterialRef ready = s.roots().get(0).alternatives().get(0);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 10_000);
+        cache.prepare(Map.of(ready, 2L), s.roots(), Set.of(), 20, 10_000, () -> {});
+        var sup = cache.prepare(Map.of(ready, 1L, mat("raw"), 2L), List.of(need(ready, 3L)), Set.of(), 20, 10_000, () -> {});
+        assertNotNull(sup); assertNotNull(sup.plan()); assertEquals(20, sup.plan().steps().size());
+        assertTrue(sup.plan().steps().stream().allMatch(st -> st.batches() == 2L)); assertTrue(sup.plan().remaining().isEmpty());
     }
 
-    @Test
-    void tenThousandRecipeChainWithTagBoundaryDoesNotFallBackAtEveryAncestor() {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef raw = material("tagged_chain_raw");
-        MaterialRef previous = material("tagged_chain_0");
-        recipes.put(previous, List.of(recipe("tagged_chain_0", previous, 1L,
-                new IngredientRef(List.of(raw, material("missing_raw")), 1L, NbtMatchMode.ANY))));
-        for (int index = 1; index < 10_000; index++) {
-            MaterialRef output = material("tagged_chain_" + index);
-            recipes.put(output, List.of(recipe("tagged_chain_" + index, output, 1L, any(previous, 1L))));
-            previous = output;
-        }
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), Map.of(raw, 50_000_000L),
-                List.of(any(previous, 50_000_000L)));
-        var result = plan(scenario, 10_000);
-        assertEquals(10_000, result.steps().size());
-        assertTrue(result.steps().stream().allMatch(step -> step.batches() == 50_000_000L));
-        assertEquals(0, result.backtracks());
-        assertFlow(scenario, result);
+    @Test void tenThousandRecipeChainWithTagBoundaryDoesNotFallBackAtEveryAncestor() {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        MaterialRef raw = mat("tagged_chain_raw"), prev = mat("tagged_chain_0");
+        recs.put(prev, List.of(rec("tagged_chain_0", prev, 1L, anyOf(1L, raw, mat("missing_raw")))));
+        for (int i = 1; i < 10_000; i++) { MaterialRef o = mat("tagged_chain_" + i); recs.put(o, List.of(rec("tagged_chain_" + i, o, 1L, any(prev, 1L)))); prev = o; }
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(raw, 50_000_000L), List.of(any(prev, 50_000_000L)));
+        var r = plan(s, 10_000);
+        assertEquals(10_000, r.steps().size()); assertTrue(r.steps().stream().allMatch(st -> st.batches() == 50_000_000L));
+        assertEquals(0, r.backtracks()); assertFlow(s, r);
     }
 
-    @Test
-    void multipleComplexBoundariesCanShareAProducedIntermediate() {
-        MaterialRef raw = material("raw");
-        MaterialRef shared = material("shared");
-        MaterialRef boundaryA = material("boundary_a");
-        MaterialRef boundaryB = material("boundary_b");
-        MaterialRef target = material("target");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("shared", shared, 2L, need(raw, 1L))),
-                boundaryA, List.of(recipe("boundary_a", boundaryA, 1L,
-                        new IngredientRef(List.of(shared, material("absent_a")), 1L, NbtMatchMode.ANY))),
-                boundaryB, List.of(recipe("boundary_b", boundaryB, 1L,
-                        new IngredientRef(List.of(shared, material("absent_b")), 1L, NbtMatchMode.ANY))),
-                target, List.of(recipe("target", target, 1L, need(boundaryA, 1L), need(boundaryB, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 1L), List.of(need(target, 1L)));
-        var result = plan(scenario, 4);
-        assertEquals(4, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void multipleComplexBoundariesCanShareAProducedIntermediate() {
+        MaterialRef raw = mat("raw"), sh = mat("shared"), bA = mat("boundary_a"), bB = mat("boundary_b"), tgt = mat("target");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("shared", sh, 2L, need(raw, 1L))),
+                bA, List.of(rec("boundary_a", bA, 1L, anyOf(1L, sh, mat("absent_a")))),
+                bB, List.of(rec("boundary_b", bB, 1L, anyOf(1L, sh, mat("absent_b")))),
+                tgt, List.of(rec("target", tgt, 1L, need(bA, 1L), need(bB, 1L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 1L), List.of(need(tgt, 1L)));
+        var r = plan(s, 4); assertEquals(4, r.steps().size()); assertFlow(s, r);
     }
 
-    @Test
-    void boundaryDependencyAcrossScheduledRootsFallsBackWithoutPoisoningSearch() {
-        MaterialRef raw = material("raw");
-        MaterialRef intermediate = material("intermediate");
-        MaterialRef boundary = material("boundary");
-        MaterialRef target = material("target");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                intermediate, List.of(recipe("intermediate", intermediate, 1L, need(raw, 1L))),
-                boundary, List.of(recipe("boundary", boundary, 1L,
-                        new IngredientRef(List.of(intermediate, material("absent")), 1L, NbtMatchMode.ANY))),
-                target, List.of(recipe("target", target, 1L, need(boundary, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 2L),
-                List.of(need(target, 1L), need(intermediate, 1L)));
-        var result = plan(scenario, 4);
-        assertEquals(4, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void boundaryDependencyAcrossScheduledRootsFallsBackWithoutPoisoningSearch() {
+        MaterialRef raw = mat("raw"), mid = mat("intermediate"), bnd = mat("boundary"), tgt = mat("target");
+        var g = new ImmutableRecipeGraph(Map.of(
+                mid, List.of(rec("intermediate", mid, 1L, need(raw, 1L))),
+                bnd, List.of(rec("boundary", bnd, 1L, anyOf(1L, mid, mat("absent")))),
+                tgt, List.of(rec("target", tgt, 1L, need(bnd, 1L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 2L), List.of(need(tgt, 1L), need(mid, 1L)));
+        var r = plan(s, 4); assertEquals(4, r.steps().size()); assertFlow(s, r);
     }
 
-    @Test
-    void stockedFirstRootCannotReuseInitialPreparationForADifferentSuffix() {
-        MaterialRef stored = material("stored");
-        MaterialRef raw = material("raw");
-        MaterialRef boundary = material("boundary");
-        MaterialRef target = material("target");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                boundary, List.of(recipe("boundary", boundary, 1L,
-                        new IngredientRef(List.of(raw, material("absent")), 1L, NbtMatchMode.ANY))),
-                target, List.of(recipe("target", target, 1L, need(boundary, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(stored, 1L, raw, 1L),
-                List.of(need(stored, 1L), need(target, 1L)));
-        assertFlow(scenario, plan(scenario, 2));
+    @Test void stockedFirstRootCannotReuseInitialPreparationForADifferentSuffix() {
+        MaterialRef st = mat("stored"), raw = mat("raw"), bnd = mat("boundary"), tgt = mat("target");
+        var g = new ImmutableRecipeGraph(Map.of(
+                bnd, List.of(rec("boundary", bnd, 1L, anyOf(1L, raw, mat("absent")))),
+                tgt, List.of(rec("target", tgt, 1L, need(bnd, 1L)))));
+        Scenario s = new Scenario(g, Map.of(st, 1L, raw, 1L), List.of(need(st, 1L), need(tgt, 1L)));
+        assertFlow(s, plan(s, 2));
     }
 
-    @Test
-    void sharedTagBoundaryIsProducedOnceForAllConsumersAtAnyQuantity() {
-        MaterialRef raw = material("boundary_raw");
-        MaterialRef shared = material("boundary_shared");
-        MaterialRef left = material("boundary_left");
-        MaterialRef right = material("boundary_right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("boundary_shared", shared, 4L,
-                        new IngredientRef(List.of(raw, material("absent_variant")), 1L, NbtMatchMode.ANY))),
-                left, List.of(recipe("boundary_left", left, 1L, need(shared, 3L))),
-                right, List.of(recipe("boundary_right", right, 1L, need(shared, 3L)))));
+    @Test void sharedTagBoundaryIsProducedOnceForAllConsumersAtAnyQuantity() {
+        MaterialRef raw = mat("boundary_raw"), sh = mat("boundary_shared"), l = mat("boundary_left"), r = mat("boundary_right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("boundary_shared", sh, 4L, anyOf(1L, raw, mat("absent_variant")))),
+                l, List.of(rec("boundary_left", l, 1L, need(sh, 3L))), r, List.of(rec("boundary_right", r, 1L, need(sh, 3L)))));
         int states = -1;
-        for (long amount : new long[] {1L, 50_000_000L}) {
-            long batches = (6L * amount + 3L) / 4L;
-            Scenario scenario = new Scenario(graph, Map.of(raw, batches),
-                    List.of(need(left, amount), need(right, amount)));
-            var result = plan(scenario, 3);
-            assertEquals(3, result.steps().size());
-            assertEquals(new PureRecipePlanner.PlannedStep(id("boundary_shared"), batches), result.steps().get(0));
-            if (states >= 0) assertEquals(states, result.expandedStates());
-            states = result.expandedStates();
-            assertFlow(scenario, result);
+        for (long amt : new long[] {1L, 50_000_000L}) {
+            long b = (6L * amt + 3L) / 4L;
+            Scenario s = new Scenario(g, Map.of(raw, b), List.of(need(l, amt), need(r, amt)));
+            var res = plan(s, 3);
+            assertEquals(3, res.steps().size()); assertEquals(new PureRecipePlanner.PlannedStep(id("boundary_shared"), b), res.steps().get(0));
+            if (states >= 0) assertEquals(states, res.expandedStates());
+            states = res.expandedStates(); assertFlow(s, res);
         }
     }
 
-    @Test
-    void compilationIsReusedWhileStockQuantitiesAndAncestorsAreReevaluated() {
-        Scenario scenario = chain(20, 1L, false);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 10_000);
-        var missing = cache.prepare(Map.of(), scenario.roots(), Set.of(), 20, 10_000, () -> {});
-        assertNotNull(missing);
-        assertNull(missing.plan());
-        var supplied = cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 20, 10_000, () -> {});
-        assertNotNull(supplied.plan());
-        assertEquals(20, supplied.plan().steps().size());
-        var scaled = cache.prepare(Map.of(material("raw"), 50_000_000L),
-                List.of(scenario.roots().get(0).withCount(50_000_000L)), Set.of(), 20, 10_000, () -> {});
-        assertTrue(scaled.plan().steps().stream().allMatch(step -> step.batches() == 50_000_000L));
-        var ancestorBlocked = cache.prepare(scenario.stock(), scenario.roots(), Set.of(material("chain_10")),
-                20, 10_000, () -> {});
-        assertNull(ancestorBlocked.plan());
-        assertTrue(ancestorBlocked.schedule().stream().anyMatch(entry ->
-                entry instanceof DeterministicRecipePlanner.Boundary boundary
-                        && boundary.ingredient().alternatives().contains(material("chain_10"))));
-        assertNotNull(cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 20, 10_000, () -> {}).plan());
+    @Test void compilationIsReusedWhileStockQuantitiesAndAncestorsAreReevaluated() {
+        Scenario s = chain(20, 1L, false);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 10_000);
+        var miss = cache.prepare(Map.of(), s.roots(), Set.of(), 20, 10_000, () -> {});
+        assertNotNull(miss); assertNull(miss.plan());
+        var sup = cache.prepare(s.stock(), s.roots(), Set.of(), 20, 10_000, () -> {});
+        assertNotNull(sup.plan()); assertEquals(20, sup.plan().steps().size());
+        var scaled = cache.prepare(Map.of(mat("raw"), 50_000_000L), List.of(s.roots().get(0).withCount(50_000_000L)), Set.of(), 20, 10_000, () -> {});
+        assertTrue(scaled.plan().steps().stream().allMatch(st -> st.batches() == 50_000_000L));
+        var anc = cache.prepare(s.stock(), s.roots(), Set.of(mat("chain_10")), 20, 10_000, () -> {});
+        assertNull(anc.plan());
+        assertTrue(anc.schedule().stream().anyMatch(e -> e instanceof DeterministicRecipePlanner.Boundary b && b.ingredient().alternatives().contains(mat("chain_10"))));
+        assertNotNull(cache.prepare(s.stock(), s.roots(), Set.of(), 20, 10_000, () -> {}).plan());
         assertEquals(1, cache.compilationCount());
     }
 
-    @Test
-    void zeroCacheCapacityStillPlansWithoutRetainingPrograms() {
-        Scenario scenario = chain(20, 1L, false);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 0);
-        var first = cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 20, 10_000, () -> {});
-        var second = cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 20, 10_000, () -> {});
-        assertEquals(first.plan(), second.plan());
+    @Test void zeroCacheCapacityStillPlansWithoutRetainingPrograms() {
+        Scenario s = chain(20, 1L, false);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 0);
+        assertEquals(cache.prepare(s.stock(), s.roots(), Set.of(), 20, 10_000, () -> {}).plan(),
+                cache.prepare(s.stock(), s.roots(), Set.of(), 20, 10_000, () -> {}).plan());
         assertEquals(2, cache.compilationCount());
     }
 
-    @Test
-    void boundarySupplyPreservesExactNbtAndDoesNotCreateSyntheticConsumption() {
-        MaterialRef raw = material("raw");
-        MaterialRef shared = material("shared");
-        MaterialRef tagged = new MaterialRef(shared.itemId(), "{variant:1}");
-        MaterialRef flexible = material("flexible");
-        MaterialRef exact = material("exact");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("a_shared", shared, 1L, need(raw, 1L)),
-                        recipe("b_shared", shared, 1L, need(material("absent"), 1L))),
-                flexible, List.of(recipe("flexible", flexible, 1L, any(shared, 1L))),
-                exact, List.of(recipe("exact", exact, 1L, need(shared, 1L)))));
-        for (var roots : List.of(List.of(need(flexible, 2L), need(exact, 1L)),
-                List.of(need(exact, 1L), need(flexible, 2L)))) {
-            Scenario scenario = new Scenario(graph, Map.of(raw, 1L, tagged, 2L), roots);
-            var result = plan(scenario, 3);
-            assertTrue(result.remaining().isEmpty());
-            assertFlow(scenario, result);
+    @Test void boundarySupplyPreservesExactNbtAndDoesNotCreateSyntheticConsumption() {
+        MaterialRef raw = mat("raw"), sh = mat("shared"), tagged = mat("shared", "{variant:1}"), flex = mat("flexible"), exact = mat("exact");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("a_shared", sh, 1L, need(raw, 1L)), rec("b_shared", sh, 1L, need(mat("absent"), 1L))),
+                flex, List.of(rec("flexible", flex, 1L, any(sh, 1L))), exact, List.of(rec("exact", exact, 1L, need(sh, 1L)))));
+        for (var roots : List.of(List.of(need(flex, 2L), need(exact, 1L)), List.of(need(exact, 1L), need(flex, 2L)))) {
+            Scenario s = new Scenario(g, Map.of(raw, 1L, tagged, 2L), roots);
+            var r = plan(s, 3); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void boundaryChoiceCanBacktrackAfterCompiledConsumersHaveFinished() {
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef shared = material("shared");
-        MaterialRef left = material("left");
-        MaterialRef right = material("right");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                shared, List.of(recipe("a_rare", shared, 2L, need(rare, 1L)),
-                        recipe("b_common", shared, 2L, need(common, 1L))),
-                left, List.of(recipe("left", left, 1L, need(shared, 1L))),
-                right, List.of(recipe("right", right, 1L, need(shared, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(rare, 1L, common, 1L),
-                List.of(need(left, 1L), need(right, 1L),
-                        new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 3);
-        assertEquals(id("b_common"), result.steps().get(0).recipeId());
-        assertEquals(3, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void boundaryChoiceCanBacktrackAfterCompiledConsumersHaveFinished() {
+        MaterialRef rare = mat("rare"), com = mat("common"), sh = mat("shared"), l = mat("left"), r = mat("right");
+        var g = new ImmutableRecipeGraph(Map.of(
+                sh, List.of(rec("a_rare", sh, 2L, need(rare, 1L)), rec("b_common", sh, 2L, need(com, 1L))),
+                l, List.of(rec("left", l, 1L, need(sh, 1L))), r, List.of(rec("right", r, 1L, need(sh, 1L)))));
+        Scenario s = new Scenario(g, Map.of(rare, 1L, com, 1L), List.of(need(l, 1L), need(r, 1L), partial(rare, 1L)));
+        var res = plan(s, 3);
+        assertEquals(id("b_common"), res.steps().get(0).recipeId()); assertEquals(3, res.steps().size()); assertFlow(s, res);
     }
 
-    @Test
-    void boundaryCannotProduceAnUnseededAncestorButCanUseAStoredTagAlternative() {
-        MaterialRef blank = material("blank_rune");
-        MaterialRef scarlet = material("scarlet_rune");
-        MaterialRef lightning = material("lightning_rune");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                blank, List.of(recipe("blank", blank, 1L,
-                        new IngredientRef(List.of(scarlet, lightning), 1L, NbtMatchMode.ANY))),
-                scarlet, List.of(recipe("scarlet", scarlet, 1L, need(blank, 1L)))));
-        var unseeded = PureRecipePlanner.resolve(graph, Map.of(), List.of(need(scarlet, 1L)), 10);
-        assertFalse(unseeded.feasible());
-        Scenario seeded = new Scenario(graph, Map.of(lightning, 1L), List.of(need(scarlet, 1L)));
-        assertFlow(seeded, plan(seeded, 2));
+    @Test void boundaryCannotProduceAnUnseededAncestorButCanUseAStoredTagAlternative() {
+        MaterialRef blank = mat("blank_rune"), scarlet = mat("scarlet_rune"), lightning = mat("lightning_rune");
+        var g = new ImmutableRecipeGraph(Map.of(
+                blank, List.of(rec("blank", blank, 1L, anyOf(1L, scarlet, lightning))),
+                scarlet, List.of(rec("scarlet", scarlet, 1L, need(blank, 1L)))));
+        assertFalse(PureRecipePlanner.resolve(g, Map.of(), List.of(need(scarlet, 1L)), 10).feasible());
+        Scenario s = new Scenario(g, Map.of(lightning, 1L), List.of(need(scarlet, 1L)));
+        assertFlow(s, plan(s, 2));
     }
 
-    @Test
-    void cachedProgramDoesNotRememberInsufficientStepBudget() {
-        Scenario scenario = chain(20, 1L, false);
-        var cache = new DeterministicRecipePlanner.CompilationCache(scenario.graph(), Map.of(),
-                PlanningPreferences.empty(), 10_000);
-        assertNull(cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 19, 10_000, () -> {}));
-        assertNotNull(cache.prepare(scenario.stock(), scenario.roots(), Set.of(), 20, 10_000, () -> {}).plan());
+    @Test void cachedProgramDoesNotRememberInsufficientStepBudget() {
+        Scenario s = chain(20, 1L, false);
+        var cache = new DeterministicRecipePlanner.CompilationCache(s.graph(), Map.of(), PlanningPreferences.empty(), 10_000);
+        assertNull(cache.prepare(s.stock(), s.roots(), Set.of(), 19, 10_000, () -> {}));
+        assertNotNull(cache.prepare(s.stock(), s.roots(), Set.of(), 20, 10_000, () -> {}).plan());
         assertEquals(1, cache.compilationCount());
     }
 
-    @Test
-    void anyChainAggregatesFiftyMillionWithoutQuantityExpansion() {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef previous = material("raw");
-        for (int index = 0; index < 10_000; index++) {
-            MaterialRef output = material("any_" + index);
-            recipes.put(output, List.of(recipe("any_" + index, output, 1L, any(previous, 1L))));
-            previous = output;
-        }
+    @Test void anyChainAggregatesFiftyMillionWithoutQuantityExpansion() {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); MaterialRef prev = mat("raw");
+        for (int i = 0; i < 10_000; i++) { MaterialRef o = mat("any_" + i); recs.put(o, List.of(rec("any_" + i, o, 1L, any(prev, 1L)))); prev = o; }
         int states = -1;
-        for (long amount : new long[] {1L, 50_000_000L}) {
-            Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes),
-                    Map.of(material("raw"), amount), List.of(any(previous, amount)));
-            var result = plan(scenario, 10_000);
-            assertEquals(10_000, result.steps().size());
-            if (states >= 0) assertEquals(states, result.expandedStates());
-            states = result.expandedStates();
-            assertEquals(0, result.backtracks());
-            assertFlow(scenario, result);
+        for (long amt : new long[] {1L, 50_000_000L}) {
+            Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(mat("raw"), amt), List.of(any(prev, amt)));
+            var r = plan(s, 10_000); assertEquals(10_000, r.steps().size());
+            if (states >= 0) assertEquals(states, r.expandedStates());
+            states = r.expandedStates(); assertEquals(0, r.backtracks()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void anyVariantsLeaveTaglessStockForExactDemandInEitherOrder() {
-        MaterialRef raw = material("raw");
-        MaterialRef taggedA = new MaterialRef(raw.itemId(), "{variant:1}");
-        MaterialRef taggedB = new MaterialRef(raw.itemId(), "{variant:2}");
-        MaterialRef flexible = material("flexible");
-        MaterialRef exact = material("exact");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                flexible, List.of(recipe("flexible", flexible, 1L, any(raw, 1L))),
-                exact, List.of(recipe("exact", exact, 1L, need(raw, 1L)))));
-        for (var roots : List.of(List.of(any(flexible, 7L), need(exact, 3L)),
-                List.of(need(exact, 3L), any(flexible, 7L)))) {
-            Scenario scenario = new Scenario(graph, Map.of(raw, 3L, taggedA, 2L, taggedB, 5L), roots);
-            assertNotNull(aggregate(scenario, 2));
-            var result = plan(scenario, 2);
-            assertTrue(result.remaining().isEmpty());
-            assertFlow(scenario, result);
+    @Test void anyVariantsLeaveTaglessStockForExactDemandInEitherOrder() {
+        MaterialRef raw = mat("raw"), tA = mat("raw", "{variant:1}"), tB = mat("raw", "{variant:2}"), flex = mat("flexible"), exact = mat("exact");
+        var g = new ImmutableRecipeGraph(Map.of(flex, List.of(rec("flexible", flex, 1L, any(raw, 1L))), exact, List.of(rec("exact", exact, 1L, need(raw, 1L)))));
+        for (var roots : List.of(List.of(any(flex, 7L), need(exact, 3L)), List.of(need(exact, 3L), any(flex, 7L)))) {
+            Scenario s = new Scenario(g, Map.of(raw, 3L, tA, 2L, tB, 5L), roots);
+            assertNotNull(aggregate(s, 2)); var r = plan(s, 2); assertTrue(r.remaining().isEmpty()); assertFlow(s, r);
         }
     }
 
-    @Test
-    void anyDoesNotHideAnotherNbtProducer() {
-        MaterialRef raw = material("raw");
-        MaterialRef output = material("output");
-        MaterialRef tagged = new MaterialRef(output.itemId(), "{variant:1}");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                output, List.of(recipe("missing", output, 1L, need(material("missing"), 1L))),
-                tagged, List.of(recipe("tagged", tagged, 1L, any(raw, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(raw, 10L), List.of(any(output, 10L)));
-        assertNull(aggregate(scenario, 2));
-        var result = plan(scenario, 2);
-        assertEquals(id("tagged"), result.steps().get(0).recipeId());
-        assertFlow(scenario, result);
+    @Test void anyDoesNotHideAnotherNbtProducer() {
+        MaterialRef raw = mat("raw"), out = mat("output"), tagged = mat("output", "{variant:1}");
+        var g = new ImmutableRecipeGraph(Map.of(out, List.of(rec("missing", out, 1L, need(mat("missing"), 1L))), tagged, List.of(rec("tagged", tagged, 1L, any(raw, 1L)))));
+        Scenario s = new Scenario(g, Map.of(raw, 10L), List.of(any(out, 10L)));
+        assertNull(aggregate(s, 2));
+        var r = plan(s, 2); assertEquals(id("tagged"), r.steps().get(0).recipeId()); assertFlow(s, r);
     }
 
-    @Test
-    void complexBoundaryStillAggregatesSharedSubgraph() {
-        Scenario shared = shared(2, 3L, 4L, 0L);
-        MaterialRef target = material("target");
-        MaterialRef choice = material("choice");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(shared.graph().recipesByOutput());
-        recipes.put(target, List.of(recipe("target", target, 1L,
-                any(material("consumer_0"), 1L), any(material("consumer_1"), 1L),
-                new IngredientRef(List.of(choice, material("absent_choice")), 1L, NbtMatchMode.ANY))));
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes),
-                Map.of(material("raw"), 2L, choice, 1L), List.of(any(target, 1L)));
-        assertNull(aggregate(scenario, 4));
-        var result = plan(scenario, 4);
-        var producers = result.steps().stream().filter(step -> step.recipeId().equals(id("shared"))).toList();
-        assertEquals(1, producers.size());
-        assertEquals(2L, producers.get(0).batches());
-        assertEquals(4, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void complexBoundaryStillAggregatesSharedSubgraph() {
+        Scenario sh = shared(2, 3L, 4L, 0L); MaterialRef tgt = mat("target"), ch = mat("choice");
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(sh.graph().recipesByOutput());
+        recs.put(tgt, List.of(rec("target", tgt, 1L, any(mat("consumer_0"), 1L), any(mat("consumer_1"), 1L), anyOf(1L, ch, mat("absent_choice")))));
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(mat("raw"), 2L, ch, 1L), List.of(any(tgt, 1L)));
+        assertNull(aggregate(s, 4));
+        var r = plan(s, 4);
+        assertEquals(1, countOf(r, "shared")); assertEquals(2L, batchesOf(r, "shared")); assertEquals(4, r.steps().size()); assertFlow(s, r);
     }
 
-    @Test
-    void failedAggregatedBranchRestoresInventoryAndFlow() {
-        MaterialRef target = material("target");
-        MaterialRef intermediate = material("intermediate");
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef commonIntermediate = material("common_intermediate");
-        var graph = new ImmutableRecipeGraph(Map.of(
-                target, List.of(recipe("a_rare", target, 1L, any(intermediate, 1L)),
-                        recipe("b_common", target, 1L, any(commonIntermediate, 1L))),
-                intermediate, List.of(recipe("intermediate", intermediate, 1L, any(rare, 1L))),
-                commonIntermediate, List.of(recipe("common_intermediate", commonIntermediate, 1L, any(common, 1L)))));
-        Scenario scenario = new Scenario(graph, Map.of(rare, 1L, common, 1L),
-                List.of(any(target, 1L), new IngredientRef(List.of(rare), 1L, NbtMatchMode.PARTIAL)));
-        var result = plan(scenario, 4);
-        assertEquals(2, result.steps().size());
-        assertEquals(id("b_common"), result.steps().get(1).recipeId());
-        assertTrue(result.backtracks() > 0);
-        assertFlow(scenario, result);
+    @Test void failedAggregatedBranchRestoresInventoryAndFlow() {
+        MaterialRef tgt = mat("target"), mid = mat("intermediate"), rare = mat("rare"), com = mat("common"), comMid = mat("common_intermediate");
+        var g = new ImmutableRecipeGraph(Map.of(
+                tgt, List.of(rec("a_rare", tgt, 1L, any(mid, 1L)), rec("b_common", tgt, 1L, any(comMid, 1L))),
+                mid, List.of(rec("intermediate", mid, 1L, any(rare, 1L))), comMid, List.of(rec("common_intermediate", comMid, 1L, any(com, 1L)))));
+        Scenario s = new Scenario(g, Map.of(rare, 1L, com, 1L), List.of(any(tgt, 1L), partial(rare, 1L)));
+        var r = plan(s, 4);
+        assertEquals(2, r.steps().size()); assertEquals(id("b_common"), r.steps().get(1).recipeId()); assertTrue(r.backtracks() > 0); assertFlow(s, r);
     }
 
-    @Test
-    void laterMultipleProducerBoundaryDoesNotDisableEarlierSharedConsumers() {
-        Scenario shared = shared(2, 3L, 4L, 0L);
-        MaterialRef target = material("target");
-        MaterialRef choice = material("choice");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(shared.graph().recipesByOutput());
-        recipes.put(choice, List.of(recipe("choice_a", choice, 1L, need(material("raw"), 1L)),
-                recipe("choice_b", choice, 1L, need(material("missing"), 1L))));
-        recipes.put(target, List.of(recipe("target", target, 1L,
-                any(material("consumer_0"), 1L), any(material("consumer_1"), 1L), any(choice, 1L))));
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes),
-                Map.of(material("raw"), 2L, choice, 1L), List.of(any(target, 1L)));
-        // 多生产者边界已有足量库存时，整段现在可以直接聚合。
-        assertNotNull(aggregate(scenario, 4));
-        var result = plan(scenario, 4);
-        assertEquals(1, result.steps().stream().filter(step -> step.recipeId().equals(id("shared"))).count());
-        assertEquals(4, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void laterMultipleProducerBoundaryDoesNotDisableEarlierSharedConsumers() {
+        Scenario sh = shared(2, 3L, 4L, 0L); MaterialRef tgt = mat("target"), ch = mat("choice");
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(sh.graph().recipesByOutput());
+        recs.put(ch, List.of(rec("choice_a", ch, 1L, need(mat("raw"), 1L)), rec("choice_b", ch, 1L, need(mat("missing"), 1L))));
+        recs.put(tgt, List.of(rec("target", tgt, 1L, any(mat("consumer_0"), 1L), any(mat("consumer_1"), 1L), any(ch, 1L))));
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), Map.of(mat("raw"), 2L, ch, 1L), List.of(any(tgt, 1L)));
+        assertNotNull(aggregate(s, 4));
+        var r = plan(s, 4); assertEquals(1, countOf(r, "shared")); assertEquals(4, r.steps().size()); assertFlow(s, r);
     }
 
-    private static IngredientRef any(MaterialRef material, long count) {
-        return new IngredientRef(List.of(material), count, NbtMatchMode.ANY);
-    }
-
-    @Test
-    void tenThousandRecipeChainKeepsQuantitiesAggregated() {
-        Scenario chain = chain(10_000, 1L, false);
-        int states = -1;
-        for (long amount : new long[] {1L, 10_000_000L, 50_000_000L}) {
-            Scenario scaled = new Scenario(chain.graph(), Map.of(material("raw"), amount),
-                    List.of(chain.roots().get(0).withCount(amount)));
-            var result = plan(scaled, 10_000);
-            assertEquals(10_000, result.steps().size());
-            assertTrue(result.steps().stream().allMatch(step -> step.batches() == amount));
-            if (states != -1) assertEquals(states, result.expandedStates());
-            states = result.expandedStates();
-            assertFlow(scaled, result);
+    @Test void tenThousandRecipeChainKeepsQuantitiesAggregated() {
+        Scenario ch = chain(10_000, 1L, false); int states = -1;
+        for (long amt : new long[] {1L, 10_000_000L, 50_000_000L}) {
+            Scenario s = new Scenario(ch.graph(), Map.of(mat("raw"), amt), List.of(ch.roots().get(0).withCount(amt)));
+            var r = plan(s, 10_000);
+            assertEquals(10_000, r.steps().size()); assertTrue(r.steps().stream().allMatch(st -> st.batches() == amt));
+            if (states != -1) assertEquals(states, r.expandedStates());
+            states = r.expandedStates(); assertFlow(s, r);
         }
     }
 
-    @Test
-    void generalSearchCompletesDeepChainWithoutAggregation() {
-        Scenario scenario = chain(2_000, 1L, true);
-        assertNull(aggregate(scenario, 2_000));
-        var result = plan(scenario, 2_000);
-        assertEquals(2_000, result.steps().size());
-        assertFlow(scenario, result);
+    @Test void generalSearchCompletesDeepChainWithoutAggregation() {
+        Scenario s = chain(2_000, 1L, true);
+        assertNull(aggregate(s, 2_000));
+        var r = plan(s, 2_000); assertEquals(2_000, r.steps().size()); assertFlow(s, r);
     }
 
-    @Test
-    void generalSearchCompletesWideGraphAndStockOnlyRequests() {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        List<IngredientRef> roots = new ArrayList<>();
+    @Test void generalSearchCompletesWideGraphAndStockOnlyRequests() {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); Map<MaterialRef, Long> stock = new LinkedHashMap<>(); List<IngredientRef> roots = new ArrayList<>();
         for (int i = 0; i < 3_000; i++) {
-            MaterialRef raw = material("raw_" + i);
-            MaterialRef output = material("wide_" + i);
-            stock.put(raw, 1L);
-            recipes.put(output, List.of(recipe("wide_" + i, output, 1L, need(raw, 1L))));
-            roots.add(new IngredientRef(List.of(output), 1L, NbtMatchMode.PARTIAL));
+            MaterialRef raw = mat("raw_" + i), out = mat("wide_" + i); stock.put(raw, 1L);
+            recs.put(out, List.of(rec("wide_" + i, out, 1L, need(raw, 1L)))); roots.add(partial(out, 1L));
         }
-        Scenario wide = new Scenario(new ImmutableRecipeGraph(recipes), stock, roots);
-        assertNull(aggregate(wide, 3_000));
-        assertFlow(wide, plan(wide, 3_000));
-        Scenario stocked = new Scenario(new ImmutableRecipeGraph(Map.of()), stock,
-                stock.keySet().stream().map(item -> need(item, 1L)).toList());
+        Scenario wide = new Scenario(new ImmutableRecipeGraph(recs), stock, roots);
+        assertNull(aggregate(wide, 3_000)); assertFlow(wide, plan(wide, 3_000));
+        Scenario stocked = new Scenario(new ImmutableRecipeGraph(Map.of()), stock, stock.keySet().stream().map(m -> need(m, 1L)).toList());
         assertFlow(stocked, plan(stocked, 1));
     }
 
-    @Test
-    void sharedIntermediateIsProducedOnceForTenThousandConsumers() {
-        Scenario scenario = shared(10_000, 1L, 1L, 0L);
-        var result = plan(scenario, 10_001);
-        assertEquals(10_001, result.steps().size());
-        var producers = result.steps().stream().filter(step -> step.recipeId().equals(id("shared"))).toList();
-        assertEquals(1, producers.size());
-        assertEquals(10_000L, producers.get(0).batches());
-        assertFlow(scenario, result);
+    @Test void sharedIntermediateIsProducedOnceForTenThousandConsumers() {
+        Scenario s = shared(10_000, 1L, 1L, 0L);
+        var r = plan(s, 10_001);
+        assertEquals(10_001, r.steps().size()); assertEquals(1, countOf(r, "shared")); assertEquals(10_000L, batchesOf(r, "shared")); assertFlow(s, r);
     }
 
-    @Test
-    void aggregateRoundingUsesExistingStockAndPreservesLeftovers() {
-        Scenario scenario = shared(3, 5L, 4L, 2L);
-        var result = plan(scenario, 4);
-        // 三个消费者共需 15 件，中间件已有 2 件，每批生产 4 件，需 4 批。
-        assertEquals(4L, result.steps().get(0).batches());
-        assertEquals(3L, result.remaining().get(material("shared")));
-        assertFlow(scenario, result);
+    @Test void aggregateRoundingUsesExistingStockAndPreservesLeftovers() {
+        Scenario s = shared(3, 5L, 4L, 2L);
+        var r = plan(s, 4);
+        assertEquals(4L, r.steps().get(0).batches()); assertEquals(3L, r.remaining().get(mat("shared"))); assertFlow(s, r);
     }
 
-    @Test
-    void smallSharedGraphAlsoAggregatesWithoutHiddenSizeThreshold() {
-        Scenario scenario = shared(2, 1L, 1L, 0L);
-        assertNotNull(aggregate(scenario, 3));
-        var result = plan(scenario, 3);
-        assertEquals(3, result.steps().size());
-        assertEquals(2L, result.steps().get(0).batches());
-        assertFlow(scenario, result);
+    @Test void smallSharedGraphAlsoAggregatesWithoutHiddenSizeThreshold() {
+        Scenario s = shared(2, 1L, 1L, 0L);
+        assertNotNull(aggregate(s, 3));
+        var r = plan(s, 3); assertEquals(3, r.steps().size()); assertEquals(2L, r.steps().get(0).batches()); assertFlow(s, r);
     }
 
-    @Test
-    void rollbackAcrossHundredsOfCompletedTasksRestoresStockAndFlow() {
-        MaterialRef rare = material("rare");
-        MaterialRef common = material("common");
-        MaterialRef target = material("target");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        recipes.put(target, List.of(recipe("a_spends_rare", target, 1L, need(rare, 1L)),
-                recipe("b_spends_common", target, 1L, need(common, 1L))));
-        List<IngredientRef> roots = new ArrayList<>(List.of(need(target, 1L)));
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>(Map.of(rare, 1L, common, 1L));
-        for (int i = 0; i < 700; i++) {
-            MaterialRef stored = material("stored_" + i);
-            roots.add(need(stored, 1L));
-            stock.put(stored, 1L);
-        }
+    @Test void rollbackAcrossHundredsOfCompletedTasksRestoresStockAndFlow() {
+        MaterialRef rare = mat("rare"), com = mat("common"), tgt = mat("target");
+        Map<MaterialRef, List<RecipeNode>> recs = Map.of(tgt, List.of(rec("a_spends_rare", tgt, 1L, need(rare, 1L)), rec("b_spends_common", tgt, 1L, need(com, 1L))));
+        List<IngredientRef> roots = new ArrayList<>(List.of(need(tgt, 1L)));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>(Map.of(rare, 1L, com, 1L));
+        for (int i = 0; i < 700; i++) { MaterialRef st = mat("stored_" + i); roots.add(need(st, 1L)); stock.put(st, 1L); }
         roots.add(need(rare, 1L));
-        Scenario scenario = new Scenario(new ImmutableRecipeGraph(recipes), stock, roots);
-        var result = plan(scenario, 1);
-        assertTrue(result.backtracks() > 700);
-        assertEquals(id("b_spends_common"), result.steps().get(0).recipeId());
-        assertFlow(scenario, result);
+        Scenario s = new Scenario(new ImmutableRecipeGraph(recs), stock, roots);
+        var r = plan(s, 1);
+        assertTrue(r.backtracks() > 700); assertEquals(id("b_spends_common"), r.steps().get(0).recipeId()); assertFlow(s, r);
     }
 
-    @Test
-    void unsupportedSemanticsFallBackWithoutChangingInventory() {
-        Scenario scenario = shared(2, 1L, 1L, 0L);
-        var root = scenario.roots().get(0);
-        for (IngredientRef unsupported : List.of(
-                new IngredientRef(root.alternatives(), 1L, NbtMatchMode.PARTIAL),
+    @Test void unsupportedSemanticsFallBackWithoutChangingInventory() {
+        Scenario s = shared(2, 1L, 1L, 0L); var root = s.roots().get(0);
+        for (var unsup : List.of(new IngredientRef(root.alternatives(), 1L, NbtMatchMode.PARTIAL),
                 new IngredientRef(root.alternatives(), 1L, NbtMatchMode.EXACT, DemandRole.CATALYST),
                 new IngredientRef(root.alternatives(), 1L, NbtMatchMode.EXACT, DemandRole.CONSUMED, false))) {
-            assertNull(aggregate(new Scenario(scenario.graph(), scenario.stock(), List.of(unsupported)), 10));
+            assertNull(aggregate(new Scenario(s.graph(), s.stock(), List.of(unsup)), 10));
         }
-        MaterialRef shared = material("shared");
-        Map<MaterialRef, List<RecipeNode>> cyclic = new LinkedHashMap<>(scenario.graph().recipesByOutput());
-        cyclic.put(material("raw"), List.of(recipe("cycle", material("raw"), 1L, need(shared, 1L))));
-        // 库存已满足 raw 时不必遍历其循环生产者；耗尽库存后仍须拒绝无种子循环。
-        Scenario stocked = new Scenario(new ImmutableRecipeGraph(cyclic), scenario.stock(), scenario.roots());
-        assertNotNull(aggregate(stocked, 10));
-        assertFlow(stocked, plan(stocked, 10));
-        assertNull(aggregate(new Scenario(new ImmutableRecipeGraph(cyclic), Map.of(), scenario.roots()), 10));
+        Map<MaterialRef, List<RecipeNode>> cyc = new LinkedHashMap<>(s.graph().recipesByOutput());
+        cyc.put(mat("raw"), List.of(rec("cycle", mat("raw"), 1L, need(mat("shared"), 1L))));
+        Scenario stocked = new Scenario(new ImmutableRecipeGraph(cyc), s.stock(), s.roots());
+        assertNotNull(aggregate(stocked, 10)); assertFlow(stocked, plan(stocked, 10));
+        assertNull(aggregate(new Scenario(new ImmutableRecipeGraph(cyc), Map.of(), s.roots()), 10));
     }
 
-    @Test
-    void forcedExcludedAndNoRecipeChoicesApplyToAggregation() {
-        Scenario scenario = shared(2, 1L, 1L, 0L);
-        MaterialRef shared = material("shared");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>(scenario.graph().recipesByOutput());
-        recipes.put(shared, List.of(recipe("shared", shared, 1L, need(material("raw"), 1L)),
-                recipe("other", shared, 1L, need(material("absent"), 1L))));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(recipes);
-        var selected = DeterministicRecipePlanner.tryPlan(graph, scenario.stock(), scenario.roots(), Set.of(),
-                Map.of(shared.itemId(), id("shared")), PlanningPreferences.empty(), 10, 1_000, () -> {});
-        assertNotNull(selected);
-        assertNull(DeterministicRecipePlanner.tryPlan(graph, scenario.stock(), scenario.roots(), Set.of(),
-                Map.of(shared.itemId(), id("other")), PlanningPreferences.empty(), 10, 1_000, () -> {}));
-        assertNull(DeterministicRecipePlanner.tryPlan(scenario.graph(), scenario.stock(), scenario.roots(), Set.of(shared),
-                Map.of(), PlanningPreferences.empty(), 10, 1_000, () -> {}));
-        assertNull(DeterministicRecipePlanner.tryPlan(scenario.graph(), scenario.stock(), scenario.roots(), Set.of(),
-                Map.of(), new PlanningPreferences(Map.of(), Map.of(), Set.of(id("shared"))), 10, 1_000, () -> {}));
-        assertNull(DeterministicRecipePlanner.tryPlan(scenario.graph(), scenario.stock(), scenario.roots(), Set.of(),
-                Map.of(), new PlanningPreferences(Map.of(shared.itemId().toString(), RecipeChoice.NoRecipe.INSTANCE),
-                        Map.of(), Set.of()), 10, 1_000, () -> {}));
+    @Test void forcedExcludedAndNoRecipeChoicesApplyToAggregation() {
+        Scenario s = shared(2, 1L, 1L, 0L); MaterialRef sh = mat("shared");
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(s.graph().recipesByOutput());
+        recs.put(sh, List.of(rec("shared", sh, 1L, need(mat("raw"), 1L)), rec("other", sh, 1L, need(mat("absent"), 1L))));
+        var g = new ImmutableRecipeGraph(recs);
+        assertNotNull(DeterministicRecipePlanner.tryPlan(g, s.stock(), s.roots(), Set.of(), Map.of(sh.itemId(), id("shared")), PlanningPreferences.empty(), 10, 1_000, () -> {}));
+        assertNull(DeterministicRecipePlanner.tryPlan(g, s.stock(), s.roots(), Set.of(), Map.of(sh.itemId(), id("other")), PlanningPreferences.empty(), 10, 1_000, () -> {}));
+        assertNull(DeterministicRecipePlanner.tryPlan(s.graph(), s.stock(), s.roots(), Set.of(sh), Map.of(), PlanningPreferences.empty(), 10, 1_000, () -> {}));
+        assertNull(DeterministicRecipePlanner.tryPlan(s.graph(), s.stock(), s.roots(), Set.of(), Map.of(), new PlanningPreferences(Map.of(), Map.of(), Set.of(id("shared"))), 10, 1_000, () -> {}));
+        assertNull(DeterministicRecipePlanner.tryPlan(s.graph(), s.stock(), s.roots(), Set.of(), Map.of(), new PlanningPreferences(Map.of(sh.itemId().toString(), RecipeChoice.NoRecipe.INSTANCE), Map.of(), Set.of()), 10, 1_000, () -> {}));
     }
 
-    @Test
-    void budgetsStillStopLargePlansWithoutReturningPartialSuccess() {
-        Scenario scenario = chain(1_000, 1L, false);
-        var states = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                1_000, 10, 100);
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, states.status());
-        assertEquals(scenario.stock(), states.remaining());
-        var steps = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                999, 100_000, 100);
-        assertEquals(PureRecipePlanner.Status.STEP_LIMIT, steps.status());
-        var timed = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                1_000, 100_000, 100, 1L, () -> 2L);
-        assertEquals(PureRecipePlanner.Status.TIME_LIMIT, timed.status());
+    @Test void budgetsStillStopLargePlansWithoutReturningPartialSuccess() {
+        Scenario s = chain(1_000, 1L, false);
+        var states = PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 1_000, 10, 100);
+        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, states.status()); assertEquals(s.stock(), states.remaining());
+        assertEquals(PureRecipePlanner.Status.STEP_LIMIT, PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 999, 100_000, 100).status());
+        assertEquals(PureRecipePlanner.Status.TIME_LIMIT, PureRecipePlanner.resolve(s.graph(), s.stock(), s.roots(), 1_000, 100_000, 100, 1L, () -> 2L).status());
     }
 
-    @Test
-    void aggregationRejectsOverflowInsteadOfSaturatingTheDemand() {
-        Scenario scenario = shared(2, Long.MAX_VALUE, 1L, 0L);
-        assertNull(aggregate(scenario, 10));
+    @Test void aggregationRejectsOverflowInsteadOfSaturatingTheDemand() {
+        assertNull(aggregate(shared(2, Long.MAX_VALUE, 1L, 0L), 10));
     }
 
-    private static Scenario chain(int length, long amount, boolean general) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef previous = material("raw");
-        for (int i = 0; i < length; i++) {
-            MaterialRef output = material("chain_" + i);
-            recipes.put(output, List.of(recipe("chain_" + i, output, 1L,
-                    new IngredientRef(List.of(previous), 1L, general ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT))));
-            previous = output;
-        }
-        return new Scenario(new ImmutableRecipeGraph(recipes), Map.of(material("raw"), amount),
-                List.of(new IngredientRef(List.of(previous), amount, general ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT)));
-    }
+    // ── Shared Scenario Factories ───────────────────────────────
 
-    private static Scenario shared(int consumers, long perConsumer, long outputCount, long existing) {
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        MaterialRef shared = material("shared");
-        recipes.put(shared, List.of(recipe("shared", shared, outputCount, need(material("raw"), 1L))));
-        List<IngredientRef> roots = new ArrayList<>();
-        for (int i = 0; i < consumers; i++) {
-            MaterialRef output = material("consumer_" + i);
-            recipes.put(output, List.of(recipe("consumer_" + i, output, 1L, need(shared, perConsumer))));
-            roots.add(need(output, 1L));
-        }
-        Map<MaterialRef, Long> stock = new HashMap<>(Map.of(material("raw"), Long.MAX_VALUE));
-        if (existing > 0L) stock.put(shared, existing);
-        return new Scenario(new ImmutableRecipeGraph(recipes), stock, roots);
-    }
-
-    private static PureRecipePlanner.Result plan(Scenario scenario, int maxSteps) {
-        var result = PureRecipePlanner.resolve(scenario.graph(), scenario.stock(), scenario.roots(),
-                maxSteps, 200_000, 8_192);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        return result;
-    }
-
-    private static DeterministicRecipePlanner.Plan aggregate(Scenario scenario, int maxSteps) {
-        return DeterministicRecipePlanner.tryPlan(scenario.graph(), scenario.stock(), scenario.roots(),
-                Set.of(), Map.of(), PlanningPreferences.empty(), maxSteps, 200_000, () -> {});
-    }
-
-    /** 独立重放库存与每个配方端口，检查成功图不漏扣、重复扣料或引用未产出的材料。 */
-    private static void assertFlow(Scenario scenario, PureRecipePlanner.Result result) {
-        Map<MaterialRef, Long> stock = new HashMap<>(scenario.stock());
-        Map<Integer, Map<Integer, IngredientRef>> ports = new HashMap<>();
-        Map<Integer, IngredientRef> roots = new HashMap<>();
-        for (var event : result.materialFlow().events()) {
-            if (event instanceof MaterialUse use) {
-                assertEquals(use.demand().count(), use.materials().values().stream().mapToLong(Long::longValue).sum());
-                use.materials().forEach((material, count) -> {
-                    assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material, use.demand()),
-                            "分配的具体材料必须符合原始需求");
-                    long left = stock.getOrDefault(material, 0L) - count;
-                    assertTrue(left >= 0L, material.toString());
-                    if (use.demand().role() != DemandRole.CATALYST) {
-                        if (left == 0L) stock.remove(material); else stock.put(material, left);
-                    }
-                });
-                Map<Integer, IngredientRef> target = use.consumer() < 0 ? roots
-                        : ports.computeIfAbsent(use.consumer(), ignored -> new HashMap<>());
-                assertNull(target.put(use.port(), use.demand()));
-            } else {
-                Production production = (Production) event;
-                var inputs = PureDemandNormalizer.mergeEquivalent(production.recipe().inputs());
-                var supplied = ports.remove(production.node());
-                assertEquals(inputs.size(), supplied == null ? 0 : supplied.size());
-                for (int port = 0; port < inputs.size(); port++) {
-                    long count = inputs.get(port).role() == DemandRole.CATALYST ? inputs.get(port).count()
-                            : Math.multiplyExact(inputs.get(port).count(), production.batches());
-                    assertEquals(inputs.get(port).withCount(count),
-                            supplied.get(port));
-                }
-                production.recipe().guaranteedOutputs().forEach((material, count) ->
-                        stock.merge(material, Math.multiplyExact(count, production.batches()), Math::addExact));
+    private static Scenario reviewedLayers(int lvls, boolean sparse, boolean aux, boolean split) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        MaterialRef raw = mat("raw"), fuel = mat("fuel"), left = raw, right = raw;
+        for (int lvl = 1; lvl <= lvls; lvl++) {
+            MaterialRef nl = mat("left_" + lvl), nr = mat("right_" + lvl);
+            for (MaterialRef out : List.of(nl, nr)) {
+                List<IngredientRef> f = sparse && lvl % 10 != 0 ? new ArrayList<>(List.of(need(out.equals(nl) ? left : right, 1L))) : new ArrayList<>(List.of(need(left, 1L), need(right, 1L)));
+                List<IngredientRef> s = sparse ? new ArrayList<>(List.of(need(mat("absent"), 1L))) : new ArrayList<>(f);
+                if (sparse) { if (aux) { f.add(need(fuel, 1L)); s.add(need(fuel, 1L)); } }
+                else { f.add(need(mat("token_a"), 1L)); s.add(need(mat("token_b"), 1L)); }
+                String name = out.itemId().getPath();
+                recs.put(out, List.of(new RecipeNode(id(name + "_a"), out, sparse ? 1L : 2L, f), new RecipeNode(id(name + "_b"), out, sparse ? 1L : 3L, s)));
             }
+            left = nl; right = nr;
         }
-        assertTrue(ports.isEmpty());
-        assertEquals(result.materialFlow().roots().size(), roots.size());
-        for (int port = 0; port < roots.size(); port++) assertEquals(result.materialFlow().roots().get(port), roots.get(port));
-        assertEquals(result.remaining(), stock);
+        MaterialRef root = mat("root");
+        recs.put(root, List.of(rec("root", root, 1L, need(left, 1L), need(right, 1L))));
+        long qty = sparse ? 1L << (lvls / 10 + 1) : 4L;
+        return new Scenario(new ImmutableRecipeGraph(recs),
+                sparse ? Map.of(raw, qty, fuel, qty * Math.max(4L, lvls * 2L))
+                        : Map.of(raw, qty, mat("token_a"), split ? lvls : lvls * 4L, mat("token_b"), split ? lvls : lvls * 4L),
+                List.of(need(root, 1L)));
     }
 
-    private static RecipeNode recipe(String name, MaterialRef output, long count, IngredientRef... inputs) {
-        return new RecipeNode(id(name), output, count, List.of(inputs));
+    private static Scenario craftedRouteTokens(int lvls, boolean split) {
+        Scenario orig = reviewedLayers(lvls, false, false, split);
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(orig.graph().recipesByOutput());
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>(orig.stock());
+        for (String side : List.of("a", "b")) {
+            MaterialRef tok = mat("token_" + side), rTok = mat("token_raw_" + side);
+            recs.put(tok, List.of(rec("make_token_" + side, tok, 1L, need(rTok, 1L))));
+            stock.put(rTok, stock.remove(tok));
+        }
+        return new Scenario(new ImmutableRecipeGraph(recs), stock, orig.roots());
     }
 
-    private static IngredientRef need(MaterialRef material, long count) {
-        return new IngredientRef(List.of(material), count);
+    private static Scenario sharedRoutes(int cons, boolean laterConflict) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        MaterialRef raw = mat("raw"), up = mat("upstream"), sh = mat("shared"), rare = mat("rare"), com = mat("common");
+        recs.put(up, List.of(rec("upstream", up, 2L, need(raw, 1L))));
+        recs.put(sh, List.of(rec("a_shared", sh, 1L, need(up, 1L), need(rare, 1L)), rec("b_shared", sh, 1L, need(up, 1L), need(com, 1L))));
+        List<IngredientRef> roots = new ArrayList<>();
+        for (int i = 0; i < cons; i++) { MaterialRef o = mat("consumer_" + i); recs.put(o, List.of(rec("consumer_" + i, o, 1L, need(sh, 1L)))); roots.add(need(o, 1L)); }
+        if (laterConflict) roots.add(partial(rare, 6L));
+        return new Scenario(new ImmutableRecipeGraph(recs), Map.of(raw, cons / 2L, rare, 6L, com, laterConflict ? 6L : 4L), roots);
     }
 
-    private static MaterialRef material(String name) { return new MaterialRef(id(name), ""); }
-    private static ResourceLocation id(String name) { return new ResourceLocation("capacity_test", name); }
-    private record Scenario(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock, List<IngredientRef> roots) {}
+    private static Scenario nonEquivalentLayers(int lvls, boolean both, boolean split) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        MaterialRef raw = mat("raw"), left = raw, right = raw;
+        for (int lvl = 1; lvl <= lvls; lvl++) {
+            MaterialRef nl = mat("left_" + lvl), nr = mat("right_" + lvl);
+            for (MaterialRef out : List.of(nl, nr)) {
+                String n = out.itemId().getPath();
+                RecipeNode f = both ? rec(n + "_a", out, 1L, need(left, 1L), need(right, 1L), need(mat("token_a"), 1L)) : rec(n + "_a", out, 1L, need(left, 1L), need(right, 1L));
+                RecipeNode s = both ? rec(n + "_b", out, 1L, need(left, 1L), need(right, 1L), need(mat("token_b"), 1L)) : rec(n + "_b", out, 1L, need(mat("unavailable_raw"), 1L));
+                recs.put(out, List.of(f, s));
+            }
+            left = nl; right = nr;
+        }
+        MaterialRef root = mat("root"); recs.put(root, List.of(rec("root", root, 1L, need(left, 1L), need(right, 1L))));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>(); long q = 1L << (lvls + 1); stock.put(raw, q);
+        if (both) { stock.put(mat("token_a"), split ? (q - 2L) / 2L : q); stock.put(mat("token_b"), split ? (q - 2L) / 2L : q); }
+        return new Scenario(new ImmutableRecipeGraph(recs), stock, List.of(need(root, 1L)));
+    }
+
+    private static Scenario layered(int lvls, int alts, boolean co) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        MaterialRef left = mat("raw"), right = left;
+        for (int lvl = 1; lvl <= lvls; lvl++) {
+            MaterialRef nl = mat("left_" + lvl), nr = mat("right_" + lvl);
+            for (MaterialRef out : List.of(nl, nr)) {
+                RecipeNode f = rec(out.itemId().getPath(), out, 1L, need(left, 1L), need(right, 1L));
+                if (co) f = withSide(f, mat(out.itemId().getPath() + "_side"));
+                recs.put(out, alts == 1 ? List.of(f) : List.of(f, copyWithId(f, id(f.recipeId().getPath() + "_other"))));
+            }
+            left = nl; right = nr;
+        }
+        MaterialRef root = mat("root"); recs.put(root, List.of(rec("root", root, 1L, need(left, 1L), need(right, 1L))));
+        return new Scenario(new ImmutableRecipeGraph(recs), Map.of(mat("raw"), 1L << (lvls + 1)), List.of(need(root, 1L)));
+    }
+
+    private static Scenario chain(int len, long amt, boolean general) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); MaterialRef prev = mat("raw");
+        for (int i = 0; i < len; i++) {
+            MaterialRef o = mat("chain_" + i);
+            recs.put(o, List.of(rec("chain_" + i, o, 1L, new IngredientRef(List.of(prev), 1L, general ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT))));
+            prev = o;
+        }
+        return new Scenario(new ImmutableRecipeGraph(recs), Map.of(mat("raw"), amt),
+                List.of(new IngredientRef(List.of(prev), amt, general ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT)));
+    }
+
+    private static Scenario shared(int cons, long perCons, long outCnt, long existing) {
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); MaterialRef sh = mat("shared");
+        recs.put(sh, List.of(rec("shared", sh, outCnt, need(mat("raw"), 1L))));
+        List<IngredientRef> roots = new ArrayList<>();
+        for (int i = 0; i < cons; i++) { MaterialRef o = mat("consumer_" + i); recs.put(o, List.of(rec("consumer_" + i, o, 1L, need(sh, perCons)))); roots.add(need(o, 1L)); }
+        Map<MaterialRef, Long> stock = new HashMap<>(Map.of(mat("raw"), Long.MAX_VALUE));
+        if (existing > 0L) stock.put(sh, existing);
+        return new Scenario(new ImmutableRecipeGraph(recs), stock, roots);
+    }
 }

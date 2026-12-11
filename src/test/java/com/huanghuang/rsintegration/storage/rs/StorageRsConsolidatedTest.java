@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.rs;
 
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageItemChangeListener;
@@ -9,25 +9,17 @@ import com.huanghuang.rsintegration.storage.StorageSnapshotStatus;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskAmountResolver;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.storage.IStorage;
+import com.refinedmods.refinedstorage.api.storage.cache.IStorageCache;
 import com.refinedmods.refinedstorage.api.storage.cache.IStorageCacheListener;
+import com.refinedmods.refinedstorage.api.storage.cache.InvalidateCause;
 import com.refinedmods.refinedstorage.api.util.Action;
 import com.refinedmods.refinedstorage.api.util.IStackList;
 import com.refinedmods.refinedstorage.api.util.StackListEntry;
 import com.refinedmods.refinedstorage.api.util.StackListResult;
 import com.refinedmods.refinedstorage.apiimpl.util.ItemStackList;
-import java.io.IOException;
-import java.lang.reflect.Field;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.item.Item;
@@ -37,299 +29,189 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.registries.RegistryObject;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
-import org.mockito.MockedStatic;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** 合并同包小型回归测试，减少碎片测试类数量。 */
 class StorageRsConsolidatedTest {
-    @Nested
-    class ConnectionRebuildScopeTest {
-        @Test
-        void separatesItemFluidNetworksAndConsecutiveRebuilds() {
-            Object items = new Object();
-            Object fluids = new Object();
-            ConnectionRebuildScope.execute(items, fluids, () -> {
-                assertFalse(ConnectionRebuildScope.alreadyRebuilt(items));
-                ConnectionRebuildScope.record(items, true);
-                assertTrue(ConnectionRebuildScope.alreadyRebuilt(items));
-                assertFalse(ConnectionRebuildScope.alreadyRebuilt(fluids));
-                assertFalse(ConnectionRebuildScope.alreadyRebuilt(new Object()));
-                ConnectionRebuildScope.record(fluids, true);
-                assertTrue(ConnectionRebuildScope.alreadyRebuilt(fluids));
-                ConnectionRebuildScope.record(items, false);
-                assertFalse(ConnectionRebuildScope.alreadyRebuilt(items));
+    private static INetwork rsNet(IStackList<ItemStack> items) {
+        INetwork net = mock(INetwork.class, RETURNS_DEEP_STUBS);
+        when(net.canRun()).thenReturn(true);
+        when(net.getItemStorageCache().getList()).thenReturn(items);
+        return net;
+    }
+
+    @Nested class ConnectionRebuildScopeTest {
+        @Test void separatesItemFluidNetworksAndConsecutiveRebuilds() {
+            Object i = new Object(), f = new Object();
+            ConnectionRebuildScope.execute(i, f, () -> {
+                assertFalse(ConnectionRebuildScope.alreadyRebuilt(i));
+                ConnectionRebuildScope.record(i, true); assertTrue(ConnectionRebuildScope.alreadyRebuilt(i));
+                assertFalse(ConnectionRebuildScope.alreadyRebuilt(f)); assertFalse(ConnectionRebuildScope.alreadyRebuilt(new Object()));
+                ConnectionRebuildScope.record(f, true); assertTrue(ConnectionRebuildScope.alreadyRebuilt(f));
+                ConnectionRebuildScope.record(i, false); assertFalse(ConnectionRebuildScope.alreadyRebuilt(i));
             });
-            assertFalse(ConnectionRebuildScope.alreadyRebuilt(fluids));
-            ConnectionRebuildScope.execute(items, fluids, () -> assertFalse(ConnectionRebuildScope.alreadyRebuilt(fluids)));
+            assertFalse(ConnectionRebuildScope.alreadyRebuilt(f));
+            ConnectionRebuildScope.execute(i, f, () -> assertFalse(ConnectionRebuildScope.alreadyRebuilt(f)));
         }
 
-        @Test
-        void nestedRebuildInvalidatesOuterCompletionAndRestoresContext() {
-            Object items = new Object();
-            Object fluids = new Object();
-            ConnectionRebuildScope.execute(items, fluids, () -> {
-                ConnectionRebuildScope.record(items, true);
-                assertThrows(IllegalStateException.class, () ->
-                        ConnectionRebuildScope.execute(new Object(), new Object(), () -> {
-                            assertFalse(ConnectionRebuildScope.alreadyRebuilt(items));
-                            throw new IllegalStateException("模拟嵌套重建失败");
-                        }));
-                assertFalse(ConnectionRebuildScope.alreadyRebuilt(items));
-                ConnectionRebuildScope.record(items, true);
-                assertTrue(ConnectionRebuildScope.alreadyRebuilt(items));
+        @Test void nestedRebuildInvalidatesOuterCompletionAndRestoresContext() {
+            Object i = new Object(), f = new Object();
+            ConnectionRebuildScope.execute(i, f, () -> {
+                ConnectionRebuildScope.record(i, true);
+                assertThrows(IllegalStateException.class, () -> ConnectionRebuildScope.execute(new Object(), new Object(), () -> {
+                    assertFalse(ConnectionRebuildScope.alreadyRebuilt(i)); throw new IllegalStateException("nested fail");
+                }));
+                assertFalse(ConnectionRebuildScope.alreadyRebuilt(i));
+                ConnectionRebuildScope.record(i, true); assertTrue(ConnectionRebuildScope.alreadyRebuilt(i));
             });
-            assertThrows(IllegalStateException.class, () -> ConnectionRebuildScope.execute(items, fluids, () -> {
-                ConnectionRebuildScope.record(items, true);
-                throw new IllegalStateException("模拟重建失败");
-            }));
-            assertFalse(ConnectionRebuildScope.alreadyRebuilt(items));
+            assertThrows(IllegalStateException.class, () -> ConnectionRebuildScope.execute(i, f, () -> { ConnectionRebuildScope.record(i, true); throw new IllegalStateException("fail"); }));
+            assertFalse(ConnectionRebuildScope.alreadyRebuilt(i));
         }
 
-        @Test
-        void sessionsDoNotLeakToAnotherThread() {
-            Object items = new Object();
-            ConnectionRebuildScope.execute(items, new Object(), () -> {
-                ConnectionRebuildScope.record(items, true);
-                AtomicBoolean observed = new AtomicBoolean(true);
-                Thread worker = new Thread(() -> observed.set(ConnectionRebuildScope.alreadyRebuilt(items)));
-                worker.start();
-                try {
-                    worker.join();
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(interrupted);
-                }
-                assertFalse(observed.get());
-                assertTrue(ConnectionRebuildScope.alreadyRebuilt(items));
+        @Test void sessionsDoNotLeakToAnotherThread() throws InterruptedException {
+            Object i = new Object();
+            ConnectionRebuildScope.execute(i, new Object(), () -> {
+                ConnectionRebuildScope.record(i, true); AtomicBoolean obs = new AtomicBoolean(true);
+                Thread t = new Thread(() -> obs.set(ConnectionRebuildScope.alreadyRebuilt(i))); t.start();
+                try { t.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+                assertFalse(obs.get()); assertTrue(ConnectionRebuildScope.alreadyRebuilt(i));
             });
         }
     }
 
-    @Nested
-    class GridTransferPolicyTest {
-        @Test
-        void onlyExpandsFullSnapshotsAndNeverReducesExistingLimits() {
-            String prefix = "com.refinedmods.refinedstorage.network.grid.";
-            for (String name : new String[]{"GridItemUpdateMessage", "GridFluidUpdateMessage",
-                    "PortableGridItemUpdateMessage", "PortableGridFluidUpdateMessage"}) {
-                assertEquals(100, GridTransferPolicy.limit(prefix + name, 10, true, 100));
-                assertEquals(10, GridTransferPolicy.limit(prefix + name, 10, false, 100));
-                assertEquals(300, GridTransferPolicy.limit(prefix + name, 300, true, 100));
-                assertEquals(2000, GridTransferPolicy.limit(prefix + name, 10, true, Integer.MAX_VALUE));
-                assertEquals(10, GridTransferPolicy.limit(prefix + name, 10, true, -1));
+    @Nested class GridTransferPolicyTest {
+        @Test void onlyExpandsFullSnapshotsAndNeverReducesExistingLimits() {
+            String p = "com.refinedmods.refinedstorage.network.grid.";
+            for (String n : List.of("GridItemUpdateMessage", "GridFluidUpdateMessage", "PortableGridItemUpdateMessage", "PortableGridFluidUpdateMessage")) {
+                assertEquals(100, GridTransferPolicy.limit(p + n, 10, true, 100));
+                assertEquals(10, GridTransferPolicy.limit(p + n, 10, false, 100));
+                assertEquals(300, GridTransferPolicy.limit(p + n, 300, true, 100));
+                assertEquals(2000, GridTransferPolicy.limit(p + n, 10, true, Integer.MAX_VALUE));
+                assertEquals(10, GridTransferPolicy.limit(p + n, 10, true, -1));
             }
-            assertEquals(10, GridTransferPolicy.limit(prefix + "GridItemExtractMessage", 10, true, 100));
-            assertEquals(10, GridTransferPolicy.limit(prefix + "GridItemDeltaMessage", 10, true, 100));
+            assertEquals(10, GridTransferPolicy.limit(p + "GridItemExtractMessage", 10, true, 100));
+            assertEquals(10, GridTransferPolicy.limit(p + "GridItemDeltaMessage", 10, true, 100));
         }
     }
 
-    @Nested
-    class NativeRefinedStorageFluidTest extends BootstrapTest {
-        @Test
-        void fluidSnapshotCombinesNativeIdentitiesWithExactDiskAmounts() {
-            INetwork network = network();
-            FluidStack water = new FluidStack(Fluids.WATER, Integer.MAX_VALUE);
-            FrozenKey waterKey = FrozenKey.fluid(water);
-            FrozenKey lavaKey = FrozenKey.fluid(new FluidStack(Fluids.LAVA, 1));
-            when(network.getFluidStorageCache().getList().getStacks())
-                    .thenReturn(List.of(new StackListEntry<>(water)));
-            try (MockedStatic<UnifiedDiskAmountResolver> amounts =
-                         mockStatic(UnifiedDiskAmountResolver.class, CALLS_REAL_METHODS)) {
-                amounts.when(() -> UnifiedDiskAmountResolver.snapshot(network, FrozenKey.Kind.FLUID))
-                        .thenReturn(Map.of(waterKey, 99_845_381_177_416L, lavaKey, Long.MAX_VALUE));
-                amounts.when(() -> UnifiedDiskAmountResolver.exactAmount(network, waterKey))
-                        .thenReturn(99_845_381_177_416L);
-                amounts.when(() -> UnifiedDiskAmountResolver.exactAmount(network, lavaKey))
-                        .thenReturn(Long.MAX_VALUE);
-                NativeRefinedStorageDriver driver = new NativeRefinedStorageDriver(network);
-
-                List<FluidStack> snapshot = driver.snapshotFluids();
-
-                assertEquals(2, snapshot.size());
-                assertEquals(waterKey, FrozenKey.queryFluid(snapshot.get(0)));
-                assertEquals(99_845_381_177_416L,
-                        driver.exactStoredFluidAmount(snapshot.get(0), snapshot.get(0).getAmount()));
-                assertEquals(lavaKey, FrozenKey.queryFluid(snapshot.get(1)));
-                assertEquals(Long.MAX_VALUE,
-                        driver.exactStoredFluidAmount(snapshot.get(1), snapshot.get(1).getAmount()));
-                assertEquals(Integer.MAX_VALUE, water.getAmount());
+    @Nested class NativeRefinedStorageFluidTest extends BootstrapTest {
+        @Test void fluidSnapshotCombinesNativeIdentitiesWithExactDiskAmounts() {
+            INetwork net = rsNet(new ItemStackList());
+            FluidStack w = new FluidStack(Fluids.WATER, Integer.MAX_VALUE);
+            FrozenKey wk = FrozenKey.fluid(w), lk = FrozenKey.fluid(new FluidStack(Fluids.LAVA, 1));
+            when(net.getFluidStorageCache().getList().getStacks()).thenReturn(List.of(new StackListEntry<>(w)));
+            try (var amts = mockStatic(UnifiedDiskAmountResolver.class, CALLS_REAL_METHODS)) {
+                amts.when(() -> UnifiedDiskAmountResolver.snapshot(net, FrozenKey.Kind.FLUID)).thenReturn(Map.of(wk, 99_845_381_177_416L, lk, Long.MAX_VALUE));
+                amts.when(() -> UnifiedDiskAmountResolver.exactAmount(net, wk)).thenReturn(99_845_381_177_416L);
+                amts.when(() -> UnifiedDiskAmountResolver.exactAmount(net, lk)).thenReturn(Long.MAX_VALUE);
+                var d = new NativeRefinedStorageDriver(net); var snap = d.snapshotFluids();
+                assertEquals(2, snap.size()); assertEquals(wk, FrozenKey.queryFluid(snap.get(0)));
+                assertEquals(99_845_381_177_416L, d.exactStoredFluidAmount(snap.get(0), snap.get(0).getAmount()));
+                assertEquals(lk, FrozenKey.queryFluid(snap.get(1)));
+                assertEquals(Long.MAX_VALUE, d.exactStoredFluidAmount(snap.get(1), snap.get(1).getAmount()));
+                assertEquals(Integer.MAX_VALUE, w.getAmount());
             }
         }
 
-        @Test
-        void nativeWaterAppearsInFullAndNarrowSnapshotsAndExtractsAsFluid() throws Exception {
-            Item tokenItem = InkFluidTestFixtures.tokenItem();
-            Field value = RegistryObject.class.getDeclaredField("value");
-            value.setAccessible(true);
-            Object original = value.get(ModItems.ALCHEMIST_INK_FLUID);
-            value.set(ModItems.ALCHEMIST_INK_FLUID, tokenItem);
+        @Test void nativeWaterAppearsInFullAndNarrowSnapshotsAndExtractsAsFluid() {
+            Item tok = InkFluidTestFixtures.tokenItem(); Object orig = RsiTestKit.getField(ModItems.ALCHEMIST_INK_FLUID, "value");
+            RsiTestKit.setField(ModItems.ALCHEMIST_INK_FLUID, "value", tok);
             try {
-                INetwork network = network();
-                FluidStack water = new FluidStack(Fluids.WATER, 2000);
-                FluidStack lava = new FluidStack(Fluids.LAVA, 500);
-                when(network.getFluidStorageCache().getList().getStacks()).thenReturn(List.of(
-                        new StackListEntry<>(water), new StackListEntry<>(lava)));
-                var driver = new NativeRefinedStorageDriver(network);
-                ItemStack requested = FluidTokenItem.token(new FluidStack(Fluids.WATER, 1));
-                var ingredient = StrictNBTIngredient.of(requested);
-                for (Set<Item> types : List.of(Set.<Item>of(), Set.of(tokenItem))) {
-                    var read = driver.snapshotItems(types.isEmpty() ? null : types);
-                    var snapshot = RefinedStorageSnapshotMapper.map(read).snapshot().orElseThrow();
-                    var match = snapshot.match(ingredient);
-                    assertTrue(match.successful());
-                    assertEquals(1, match.items().size());
-                    assertEquals(2000, match.items().get(0).amount());
+                INetwork net = rsNet(new ItemStackList());
+                when(net.getFluidStorageCache().getList().getStacks()).thenReturn(List.of(new StackListEntry<>(new FluidStack(Fluids.WATER, 2000)), new StackListEntry<>(new FluidStack(Fluids.LAVA, 500))));
+                var d = new NativeRefinedStorageDriver(net);
+                ItemStack req = FluidTokenItem.token(new FluidStack(Fluids.WATER, 1)); var ing = StrictNBTIngredient.of(req);
+                for (Set<Item> types : List.of(Set.<Item>of(), Set.of(tok))) {
+                    var m = RefinedStorageSnapshotMapper.map(d.snapshotItems(types.isEmpty() ? null : types)).snapshot().orElseThrow().match(ing);
+                    assertTrue(m.successful()); assertEquals(1, m.items().size()); assertEquals(2000, m.items().get(0).amount());
                 }
-                assertTrue(driver.snapshotItems(Set.of(Items.WATER_BUCKET)).items().isEmpty());
-                when(network.extractFluid(any(FluidStack.class), eq(750), eq(Action.PERFORM)))
-                        .thenReturn(new FluidStack(Fluids.WATER, 750));
-                assertEquals(750, driver.extract(requested, 750, false).getCount());
-                verify(network, never()).extractItem(any(), anyInt(), any());
-            } finally {
-                value.set(ModItems.ALCHEMIST_INK_FLUID, original);
-            }
+                assertTrue(d.snapshotItems(Set.of(Items.WATER_BUCKET)).items().isEmpty());
+                when(net.extractFluid(any(FluidStack.class), eq(750), eq(Action.PERFORM))).thenReturn(new FluidStack(Fluids.WATER, 750));
+                assertEquals(750, d.extract(req, 750, false).getCount()); verify(net, never()).extractItem(any(), anyInt(), any());
+            } finally { RsiTestKit.setField(ModItems.ALCHEMIST_INK_FLUID, "value", orig); }
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
+        @Test @SuppressWarnings("unchecked")
         void fluidChangesPublishAbsoluteCountsAndSubscriptionClosesBothListeners() {
-            INetwork network = network();
-            StorageItemChangeListener listener = mock(StorageItemChangeListener.class);
-            var subscription = new NativeRefinedStorageDriver(network).subscribeItemChanges(listener).orElseThrow();
-            ArgumentCaptor<IStorageCacheListener<FluidStack>> fluidListener = ArgumentCaptor.forClass(IStorageCacheListener.class);
-            verify(network.getFluidStorageCache()).addListener(fluidListener.capture());
-            FluidStack water = new FluidStack(Fluids.WATER, 1000);
-            when(network.getFluidStorageCache().getList().getEntry(any(), anyInt()))
-                    .thenReturn(new StackListEntry<>(water));
-            StackListResult<FluidStack> changed = mock(StackListResult.class);
-            when(changed.getStack()).thenReturn(new FluidStack(Fluids.WATER, 250));
-            fluidListener.getValue().onChanged(changed);
-            verify(listener).onFluidChanged(argThat(stack -> stack.getFluid() == Fluids.WATER
-                    && stack.getAmount() == 1), eq(1000L));
-            when(network.getFluidStorageCache().getList().getEntry(any(), anyInt())).thenReturn(null);
-            fluidListener.getValue().onChanged(changed);
-            verify(listener).onFluidChanged(any(), eq(0L));
-            verify(listener, never()).onInvalidated();
-            assertTrue(subscription.isValid());
-            subscription.close();
-            subscription.close();
-            assertFalse(subscription.isValid());
-            verify(network.getFluidStorageCache()).removeListener(fluidListener.getValue());
-            verify(network.getItemStorageCache()).removeListener(any());
-        }
-
-        private static INetwork network() {
-            INetwork network = mock(INetwork.class, RETURNS_DEEP_STUBS);
-            when(network.canRun()).thenReturn(true);
-            when(network.getItemStorageCache().getList()).thenReturn(new ItemStackList());
-            return network;
+            INetwork net = rsNet(new ItemStackList()); var l = mock(StorageItemChangeListener.class);
+            var sub = new NativeRefinedStorageDriver(net).subscribeItemChanges(l).orElseThrow();
+            var cap = ArgumentCaptor.forClass(IStorageCacheListener.class); verify(net.getFluidStorageCache()).addListener(cap.capture());
+            when(net.getFluidStorageCache().getList().getEntry(any(), anyInt())).thenReturn(new StackListEntry<>(new FluidStack(Fluids.WATER, 1000)));
+            StackListResult<FluidStack> ch = mock(StackListResult.class); when(ch.getStack()).thenReturn(new FluidStack(Fluids.WATER, 250));
+            cap.getValue().onChanged(ch); verify(l).onFluidChanged(argThat(s -> s.getFluid() == Fluids.WATER && s.getAmount() == 1), eq(1000L));
+            when(net.getFluidStorageCache().getList().getEntry(any(), anyInt())).thenReturn(null);
+            cap.getValue().onChanged(ch); verify(l).onFluidChanged(any(), eq(0L)); verify(l, never()).onInvalidated();
+            assertTrue(sub.isValid()); sub.close(); sub.close(); assertFalse(sub.isValid());
+            verify(net.getFluidStorageCache()).removeListener(cap.getValue()); verify(net.getItemStorageCache()).removeListener(any());
         }
     }
 
-    @Nested
-    class NativeRefinedStorageIndexTest extends BootstrapTest {
-        @Test
-        void singleTypeUsesLiveNativeBucketAndRetainsAllNbtVariantsInOrder() {
-            ItemStackList list = spy(new ItemStackList());
-            ItemStack first = named("first", 2);
-            ItemStack second = named("second", 3);
-            list.getStacks(first).add(new StackListEntry<>(first));
-            list.getStacks(first).add(new StackListEntry<>(second));
+    @Nested class NativeRefinedStorageIndexTest extends BootstrapTest {
+        private static ItemStack named(String v, int c) { ItemStack s = new ItemStack(Items.IRON_INGOT, c); s.getOrCreateTag().putString("variant", v); return s; }
+
+        @Test void singleTypeUsesLiveNativeBucketAndRetainsAllNbtVariantsInOrder() {
+            ItemStackList list = spy(new ItemStackList()); ItemStack f = named("first", 2), s = named("second", 3);
+            list.getStacks(f).add(new StackListEntry<>(f)); list.getStacks(f).add(new StackListEntry<>(s));
             list.getStacks(new ItemStack(Items.GOLD_INGOT)).add(new StackListEntry<>(new ItemStack(Items.GOLD_INGOT, 50)));
-            var driver = driver(list);
-            clearInvocations(list);
-            var snapshot = driver.snapshotItems(Set.of(Items.IRON_INGOT));
-            assertEquals(List.of("first", "second"), snapshot.items().stream()
-                    .map(stack -> stack.getTag().getString("variant")).toList());
-            verify(list, never()).getStacks();
-            verify(list).getStacks(any(ItemStack.class));
-            first.setCount(1);
-            second.getOrCreateTag().putInt("charge", 17);
-            var fresh = driver.snapshotItems(Set.of(Items.IRON_INGOT)).items();
-            assertEquals(1, fresh.get(0).getCount());
-            assertEquals(17, fresh.get(1).getTag().getInt("charge"));
-            assertEquals(2, snapshot.items().get(0).getCount());
-            list.clear();
-            assertTrue(driver.snapshotItems(Set.of(Items.IRON_INGOT)).items().isEmpty());
+            var d = new NativeRefinedStorageDriver(rsNet(list)); clearInvocations(list);
+            var snap = d.snapshotItems(Set.of(Items.IRON_INGOT));
+            assertEquals(List.of("first", "second"), snap.items().stream().map(st -> st.getTag().getString("variant")).toList());
+            verify(list, never()).getStacks(); verify(list).getStacks(any(ItemStack.class));
+            f.setCount(1); s.getOrCreateTag().putInt("charge", 17);
+            var fresh = d.snapshotItems(Set.of(Items.IRON_INGOT)).items();
+            assertEquals(1, fresh.get(0).getCount()); assertEquals(17, fresh.get(1).getTag().getInt("charge")); assertEquals(2, snap.items().get(0).getCount());
+            list.clear(); assertTrue(d.snapshotItems(Set.of(Items.IRON_INGOT)).items().isEmpty());
         }
 
-        @Test
-        void multiTypeQueryKeepsNativeGlobalOrder() {
+        @Test void multiTypeQueryKeepsNativeGlobalOrder() {
             ItemStackList list = spy(new ItemStackList());
             list.getStacks(new ItemStack(Items.GOLD_INGOT)).add(new StackListEntry<>(new ItemStack(Items.GOLD_INGOT)));
             list.getStacks(named("first", 2)).add(new StackListEntry<>(named("first", 2)));
             list.getStacks(named("second", 3)).add(new StackListEntry<>(named("second", 3)));
-            var expected = list.getStacks().stream().map(entry -> entry.getStack().save(new net.minecraft.nbt.CompoundTag())).toList();
+            var exp = list.getStacks().stream().map(e -> e.getStack().save(new CompoundTag())).toList();
             clearInvocations(list);
-            var actual = driver(list).snapshotItems(Set.of(Items.GOLD_INGOT, Items.IRON_INGOT));
-            assertEquals(expected, actual.items().stream().map(stack -> stack.save(new net.minecraft.nbt.CompoundTag())).toList());
-            verify(list).getStacks();
-            verify(list, never()).getStacks(any(ItemStack.class));
+            var act = new NativeRefinedStorageDriver(rsNet(list)).snapshotItems(Set.of(Items.GOLD_INGOT, Items.IRON_INGOT));
+            assertEquals(exp, act.items().stream().map(st -> st.save(new CompoundTag())).toList());
+            verify(list).getStacks(); verify(list, never()).getStacks(any(ItemStack.class));
         }
 
-        @Test
-        @SuppressWarnings("unchecked")
+        @Test @SuppressWarnings("unchecked")
         void customStackListFallsBackToItsFullEnumeration() {
             IStackList<ItemStack> list = mock(IStackList.class);
-            when(list.getStacks()).thenReturn(List.of(new StackListEntry<>(named("first", 2)),
-                    new StackListEntry<>(new ItemStack(Items.GOLD_INGOT, 10))));
-            assertEquals(1, driver(list).snapshotItems(Set.of(Items.IRON_INGOT)).items().size());
-            verify(list).getStacks();
-            verify(list, never()).getStacks(any(ItemStack.class));
-        }
-
-        private static NativeRefinedStorageDriver driver(IStackList<ItemStack> list) {
-            INetwork network = mock(INetwork.class, RETURNS_DEEP_STUBS);
-            when(network.canRun()).thenReturn(true);
-            when(network.getItemStorageCache().getList()).thenReturn(list);
-            return new NativeRefinedStorageDriver(network);
-        }
-
-        private static ItemStack named(String variant, int count) {
-            ItemStack stack = new ItemStack(Items.IRON_INGOT, count);
-            stack.getOrCreateTag().putString("variant", variant);
-            return stack;
+            when(list.getStacks()).thenReturn(List.of(new StackListEntry<>(named("first", 2)), new StackListEntry<>(new ItemStack(Items.GOLD_INGOT, 10))));
+            assertEquals(1, new NativeRefinedStorageDriver(rsNet(list)).snapshotItems(Set.of(Items.IRON_INGOT)).items().size());
+            verify(list).getStacks(); verify(list, never()).getStacks(any(ItemStack.class));
         }
     }
 
-    @Nested
-    class RefinedStorageItemKeysTest extends BootstrapTest {
-        @Test
-        void identityMatchesRsItemAndTagSemantics() {
-            ItemStack one = new ItemStack(Items.DIAMOND, 1);
-            ItemStack many = new ItemStack(Items.DIAMOND, 64);
-
+    @Nested class RefinedStorageItemKeysTest extends BootstrapTest {
+        @Test void identityMatchesRsItemAndTagSemantics() {
+            ItemStack one = new ItemStack(Items.DIAMOND, 1), many = new ItemStack(Items.DIAMOND, 64);
             assertEquals(RefinedStorageItemKeys.fromStack(one), RefinedStorageItemKeys.fromStack(many));
-
             many.getOrCreateTag().putString("variant", "tagged");
             assertNotEquals(RefinedStorageItemKeys.fromStack(one), RefinedStorageItemKeys.fromStack(many));
-            assertNotEquals(RefinedStorageItemKeys.fromStack(one),
-                    RefinedStorageItemKeys.fromStack(new ItemStack(Items.GOLD_INGOT)));
+            assertNotEquals(RefinedStorageItemKeys.fromStack(one), RefinedStorageItemKeys.fromStack(new ItemStack(Items.GOLD_INGOT)));
         }
 
-        @Test
-        void nullAndEmptyTagsFollowNativeStackTagEquality() {
-            ItemStack withoutTag = new ItemStack(Items.DIAMOND);
-            ItemStack emptyTag = new ItemStack(Items.DIAMOND);
-            emptyTag.setTag(new CompoundTag());
-
-            assertEquals(ItemStack.isSameItemSameTags(withoutTag, emptyTag),
-                    RefinedStorageItemKeys.fromStack(withoutTag)
-                            .equals(RefinedStorageItemKeys.fromStack(emptyTag)));
+        @Test void nullAndEmptyTagsFollowNativeStackTagEquality() {
+            ItemStack a = new ItemStack(Items.DIAMOND), b = new ItemStack(Items.DIAMOND); b.setTag(new CompoundTag());
+            assertEquals(ItemStack.isSameItemSameTags(a, b), RefinedStorageItemKeys.fromStack(a).equals(RefinedStorageItemKeys.fromStack(b)));
         }
     }
 
-    @Nested
-    class RefinedStoragePermissionRulesTest {
-        @Test
-        void viewRequiresAtLeastOneItemFacingPermission() {
+    @Nested class RefinedStoragePermissionRulesTest {
+        @Test void viewRequiresAtLeastOneItemFacingPermission() {
             assertFalse(RefinedStoragePermissionRules.canView(() -> false, () -> false, () -> false));
             assertTrue(RefinedStoragePermissionRules.canView(() -> true, () -> false, () -> false));
             assertTrue(RefinedStoragePermissionRules.canView(() -> false, () -> true, () -> false));
@@ -337,184 +219,106 @@ class StorageRsConsolidatedTest {
         }
     }
 
-    @Nested
-    class RefinedStorageSnapshotMapperTest extends BootstrapTest {
-        @Test
-        void nullAndUnavailableResponsesRemainDistinct() {
-            var invalid = RefinedStorageSnapshotMapper.map(null);
-            assertEquals(StorageSnapshotStatus.INVALID_RESPONSE, invalid.status());
-            assertEquals(StorageDiagnosticCode.INVALID_NATIVE_RESPONSE, invalid.diagnosticCode());
-            assertEquals(StorageSnapshotStatus.UNAVAILABLE,
-                    RefinedStorageSnapshotMapper.map(RefinedStorageSnapshotRead.unavailable()).status());
+    @Nested class RefinedStorageSnapshotMapperTest extends BootstrapTest {
+        @Test void nullAndUnavailableResponsesRemainDistinct() {
+            var inv = RefinedStorageSnapshotMapper.map(null);
+            assertEquals(StorageSnapshotStatus.INVALID_RESPONSE, inv.status());
+            assertEquals(StorageDiagnosticCode.INVALID_NATIVE_RESPONSE, inv.diagnosticCode());
+            assertEquals(StorageSnapshotStatus.UNAVAILABLE, RefinedStorageSnapshotMapper.map(RefinedStorageSnapshotRead.unavailable()).status());
         }
 
-        @Test
-        void nanFoodIdentityDoesNotHideOtherMaterials() {
-            ItemStack malformed = new ItemStack(Items.BREAD);
-            CompoundTag dish = new CompoundTag();
-            dish.putFloat("nutrition", Float.NaN);
-            malformed.getOrCreateTag().put("dish_attribute", dish);
-            ItemStack iron = new ItemStack(Items.IRON_INGOT, 4);
-            ItemStack gold = new ItemStack(Items.GOLD_INGOT, 2);
+        @Test void nanFoodIdentityDoesNotHideOtherMaterials() {
+            ItemStack bad = new ItemStack(Items.BREAD); CompoundTag d = new CompoundTag(); d.putFloat("nutrition", Float.NaN); bad.getOrCreateTag().put("dish_attribute", d);
             List<ItemStack> skipped = new ArrayList<>();
-
-            var result = RefinedStorageSnapshotMapper.map(
-                    RefinedStorageSnapshotRead.available(List.of(iron, malformed, gold)),
-                    (stack, failure) -> {
-                        assertTrue(failure.getMessage().contains("NaN"));
-                        skipped.add(stack);
-                    });
-
-            assertEquals(StorageSnapshotStatus.SUCCESS, result.status());
-            assertEquals(List.of(Items.IRON_INGOT, Items.GOLD_INGOT), result.snapshot().orElseThrow()
-                    .items().stream().map(item -> item.stack().getItem()).toList());
-            assertEquals(List.of(4L, 2L), result.snapshot().orElseThrow()
-                    .items().stream().map(item -> item.amount()).toList());
-            assertEquals(1, skipped.size());
-            assertTrue(Float.isNaN(malformed.getTag().getCompound("dish_attribute").getFloat("nutrition")));
+            var r = RefinedStorageSnapshotMapper.map(RefinedStorageSnapshotRead.available(List.of(new ItemStack(Items.IRON_INGOT, 4), bad, new ItemStack(Items.GOLD_INGOT, 2))),
+                    (s, f) -> { assertTrue(f.getMessage().contains("NaN")); skipped.add(s); });
+            assertEquals(StorageSnapshotStatus.SUCCESS, r.status());
+            assertEquals(List.of(Items.IRON_INGOT, Items.GOLD_INGOT), r.snapshot().orElseThrow().items().stream().map(i -> i.stack().getItem()).toList());
+            assertEquals(List.of(4L, 2L), r.snapshot().orElseThrow().items().stream().map(i -> i.amount()).toList());
+            assertEquals(1, skipped.size()); assertTrue(Float.isNaN(bad.getTag().getCompound("dish_attribute").getFloat("nutrition")));
         }
 
-        @Test
-        void validResponsesProduceAnImmutableSnapshot() {
-            ItemStack source = new ItemStack(Items.DIAMOND, 3);
-            RefinedStorageSnapshotRead read = RefinedStorageSnapshotRead.available(List.of(source));
-            source.setCount(1);
-            read.items().get(0).setCount(2);
-            var result = RefinedStorageSnapshotMapper.map(read);
-
-            assertEquals(StorageSnapshotStatus.SUCCESS, result.status());
-            assertEquals(3, result.snapshot().orElseThrow().items().get(0).amount());
+        @Test void validResponsesProduceAnImmutableSnapshot() {
+            ItemStack s = new ItemStack(Items.DIAMOND, 3); var read = RefinedStorageSnapshotRead.available(List.of(s));
+            s.setCount(1); read.items().get(0).setCount(2);
+            var r = RefinedStorageSnapshotMapper.map(read);
+            assertEquals(StorageSnapshotStatus.SUCCESS, r.status()); assertEquals(3, r.snapshot().orElseThrow().items().get(0).amount());
         }
 
-        @Test
-        void wideBackendAmountReplacesTheNativeIntCacheValue() {
-            ItemStack source = new ItemStack(Items.DIAMOND, Integer.MAX_VALUE);
+        @Test void wideBackendAmountReplacesTheNativeIntCacheValue() {
             long exact = Integer.MAX_VALUE + 5_000_000_000L;
-
-            var result = RefinedStorageSnapshotMapper.map(
-                    RefinedStorageSnapshotRead.available(List.of(source)),
-                    stack -> exact,
-                    (stack, failure) -> { });
-
-            assertEquals(exact, result.snapshot().orElseThrow().items().get(0).amount());
+            var r = RefinedStorageSnapshotMapper.map(RefinedStorageSnapshotRead.available(List.of(new ItemStack(Items.DIAMOND, Integer.MAX_VALUE))), s -> exact, (s, f) -> {});
+            assertEquals(exact, r.snapshot().orElseThrow().items().get(0).amount());
         }
     }
 
-    @Nested
-    class StorageCacheChangeBatchTest {
-        @Test
-        void nestedPickupFlushesEachTouchedCacheOnce() {
-            Cache first = new Cache();
-            Cache second = new Cache();
-            int inserted = StorageCacheChangeBatch.call(() -> {
-                assertTrue(StorageCacheChangeBatch.defer(first));
-                assertTrue(StorageCacheChangeBatch.defer(first));
-                return StorageCacheChangeBatch.call(() -> {
-                    assertTrue(StorageCacheChangeBatch.defer(second));
-                    assertFalse(StorageCacheChangeBatch.defer(null));
-                    return 3;
-                });
+    @Nested class StorageCacheChangeBatchTest {
+        @Test void nestedPickupFlushesEachTouchedCacheOnce() {
+            Cache c1 = new Cache(), c2 = new Cache();
+            int n = StorageCacheChangeBatch.call(() -> {
+                assertTrue(StorageCacheChangeBatch.defer(c1)); assertTrue(StorageCacheChangeBatch.defer(c1));
+                return StorageCacheChangeBatch.call(() -> { assertTrue(StorageCacheChangeBatch.defer(c2)); assertFalse(StorageCacheChangeBatch.defer(null)); return 3; });
             });
-            assertEquals(3, inserted);
-            assertEquals(1, first.flushes);
-            assertEquals(1, second.flushes);
-            assertFalse(StorageCacheChangeBatch.defer(first));
+            assertEquals(3, n); assertEquals(1, c1.flushes); assertEquals(1, c2.flushes); assertFalse(StorageCacheChangeBatch.defer(c1));
         }
 
-        private static final class Cache implements com.refinedmods.refinedstorage.api.storage.cache.IStorageCache<Object> {
-            private int flushes;
-
+        private static final class Cache implements IStorageCache<Object> {
+            int flushes;
             @Override public void flush() { flushes++; }
-            @Override public void invalidate(com.refinedmods.refinedstorage.api.storage.cache.InvalidateCause cause) {}
-            @Override public void add(Object stack, int size, boolean rebuilding, boolean batched) {}
-            @Override public void remove(Object stack, int size, boolean batched) {}
-            @Override public void addListener(com.refinedmods.refinedstorage.api.storage.cache.IStorageCacheListener<Object> listener) {}
-            @Override public void removeListener(com.refinedmods.refinedstorage.api.storage.cache.IStorageCacheListener<Object> listener) {}
+            @Override public void invalidate(InvalidateCause c) {}
+            @Override public void add(Object s, int n, boolean r, boolean b) {}
+            @Override public void remove(Object s, int n, boolean b) {}
+            @Override public void addListener(IStorageCacheListener<Object> l) {}
+            @Override public void removeListener(IStorageCacheListener<Object> l) {}
             @Override public void reAttachListeners() {}
             @Override public void sort() {}
-            @Override public com.refinedmods.refinedstorage.api.util.IStackList<Object> getList() { return null; }
-            @Override public com.refinedmods.refinedstorage.api.util.IStackList<Object> getCraftablesList() { return null; }
-            @Override public java.util.List<com.refinedmods.refinedstorage.api.storage.IStorage<Object>> getStorages() { return java.util.List.of(); }
+            @Override public IStackList<Object> getList() { return null; }
+            @Override public IStackList<Object> getCraftablesList() { return null; }
+            @Override public List<IStorage<Object>> getStorages() { return List.of(); }
         }
     }
 
-    @Nested
-    class VerifiedDataWriterTest extends BootstrapTest {
+    @Nested class VerifiedDataWriterTest extends BootstrapTest {
         @TempDir Path directory;
+        private static final class Fixture extends SavedData {
+            int calls;
+            @Override public CompoundTag save(CompoundTag t) { calls++; t.putInt("amount", Integer.MAX_VALUE); return t; }
+        }
 
-        @Test
-        void cleanDataSkipsSerializationAndDirtyDataRoundTrips() throws IOException {
-            Fixture data = new Fixture();
-            Path file = directory.resolve("storage.dat");
-            VerifiedDataWriter.save(data, file.toFile());
-            assertEquals(0, data.calls);
-            assertFalse(Files.exists(file));
-            data.setDirty();
-            VerifiedDataWriter.save(data, file.toFile());
-            assertFalse(data.isDirty());
-            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(file.toFile()).getCompound("data").getInt("amount"));
+        @Test void cleanDataSkipsSerializationAndDirtyDataRoundTrips() throws IOException {
+            Fixture d = new Fixture(); Path f = directory.resolve("storage.dat");
+            VerifiedDataWriter.save(d, f.toFile()); assertEquals(0, d.calls); assertFalse(Files.exists(f));
+            d.setDirty(); VerifiedDataWriter.save(d, f.toFile()); assertFalse(d.isDirty());
+            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(f.toFile()).getCompound("data").getInt("amount"));
             assertFalse(Files.exists(directory.resolve("storage.dat.temp")));
         }
 
-        @Test
-        void failedReplacementRetainsOldDataDirtyFlagAndRetryableTemporaryFile() throws IOException {
-            Path file = directory.resolve("storage.dat");
-            Files.writeString(file, "上一版文件");
-            Fixture data = new Fixture();
-            data.setDirty();
-            VerifiedDataWriter.save(data, file.toFile(), (source, target, atomic) -> {
-                throw new IOException("模拟文件被占用");
-            });
-            assertTrue(data.isDirty());
-            assertEquals("上一版文件", Files.readString(file));
-            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(directory.resolve("storage.dat.temp").toFile())
-                    .getCompound("data").getInt("amount"));
-            VerifiedDataWriter.save(data, file.toFile());
-            assertFalse(data.isDirty());
+        @Test void failedReplacementRetainsOldDataDirtyFlagAndRetryableTemporaryFile() throws IOException {
+            Path f = directory.resolve("storage.dat"); Files.writeString(f, "上一版文件"); Fixture d = new Fixture(); d.setDirty();
+            VerifiedDataWriter.save(d, f.toFile(), (src, tgt, atomic) -> { throw new IOException("busy"); });
+            assertTrue(d.isDirty()); assertEquals("上一版文件", Files.readString(f));
+            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(directory.resolve("storage.dat.temp").toFile()).getCompound("data").getInt("amount"));
+            VerifiedDataWriter.save(d, f.toFile()); assertFalse(d.isDirty());
         }
 
-        @Test
-        void unsupportedAtomicMoveCreatesBackupBeforeReplacement() throws IOException {
-            Path file = directory.resolve("storage.dat");
-            Files.writeString(file, "上一版文件");
-            Fixture data = new Fixture();
-            data.setDirty();
-            AtomicInteger attempts = new AtomicInteger();
-            VerifiedDataWriter.save(data, file.toFile(), (source, target, atomic) -> {
-                attempts.incrementAndGet();
-                if (atomic) throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "模拟文件系统");
+        @Test void unsupportedAtomicMoveCreatesBackupBeforeReplacement() throws IOException {
+            Path f = directory.resolve("storage.dat"); Files.writeString(f, "上一版文件"); Fixture d = new Fixture(); d.setDirty();
+            AtomicInteger tries = new AtomicInteger();
+            VerifiedDataWriter.save(d, f.toFile(), (src, tgt, atomic) -> {
+                tries.incrementAndGet();
+                if (atomic) throw new AtomicMoveNotSupportedException(src.toString(), tgt.toString(), "fs");
                 assertEquals("上一版文件", Files.readString(directory.resolve("storage.dat.bak")));
-                Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(src, tgt, StandardCopyOption.REPLACE_EXISTING);
             });
-            assertEquals(2, attempts.get());
-            assertFalse(data.isDirty());
-            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(file.toFile()).getCompound("data").getInt("amount"));
+            assertEquals(2, tries.get()); assertFalse(d.isDirty());
+            assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(f.toFile()).getCompound("data").getInt("amount"));
         }
 
-        @Test
-        void serializationFailureDoesNotReplaceOldFile() throws IOException {
-            Path file = directory.resolve("storage.dat");
-            Files.writeString(file, "上一版文件");
-            SavedData data = new SavedData() {
-                @Override public CompoundTag save(CompoundTag tag) {
-                    throw new IllegalStateException("模拟序列化失败");
-                }
-            };
-            data.setDirty();
-            VerifiedDataWriter.save(data, file.toFile());
-            assertTrue(data.isDirty());
-            assertEquals("上一版文件", Files.readString(file));
-        }
-
-        private static final class Fixture extends SavedData {
-            private int calls;
-
-            @Override public CompoundTag save(CompoundTag tag) {
-                calls++;
-                tag.putInt("amount", Integer.MAX_VALUE);
-                return tag;
-            }
+        @Test void serializationFailureDoesNotReplaceOldFile() throws IOException {
+            Path f = directory.resolve("storage.dat"); Files.writeString(f, "上一版文件");
+            SavedData d = new SavedData() { @Override public CompoundTag save(CompoundTag t) { throw new IllegalStateException("fail"); } };
+            d.setDirty(); VerifiedDataWriter.save(d, f.toFile());
+            assertTrue(d.isDirty()); assertEquals("上一版文件", Files.readString(f));
         }
     }
-
 }

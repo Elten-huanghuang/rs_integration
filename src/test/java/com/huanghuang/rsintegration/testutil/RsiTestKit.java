@@ -1,27 +1,61 @@
 package com.huanghuang.rsintegration.testutil;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
+import com.huanghuang.rsintegration.crafting.planning.PureDemandNormalizer;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 /**
  * Shared test utilities, deterministic wire-format capture helpers, and seeded
@@ -256,5 +290,213 @@ public final class RsiTestKit {
         stock.put(taggedB, (long) rnd.nextInt(3));
         return new PlannerCase(idx, "nbt_alt", new ImmutableRecipeGraph(byOut), stock,
                 List.of(ing(1 + rnd.nextInt(3), out)));
+    }
+
+    // ── P6 Shared Test Infrastructure (Config, Reflection, MockEnv, Planner DSL) ──
+
+    /** Initializes in-memory SERVER/COMMON/CLIENT ForgeConfigSpecs and RSIntegrationMod class under a mocked FML context. */
+    public static void initModConfigs() {
+        for (var spec : List.of(RSIntegrationConfig.SERVER_SPEC, RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.CLIENT_SPEC)) {
+            CommentedConfig cfg = CommentedConfig.inMemory();
+            spec.correct(cfg);
+            spec.setConfig(cfg);
+        }
+        FMLJavaModLoadingContext ctx = mock(FMLJavaModLoadingContext.class);
+        when(ctx.getModEventBus()).thenReturn(mock(IEventBus.class));
+        try (MockedStatic<FMLJavaModLoadingContext> loading = mockStatic(FMLJavaModLoadingContext.class)) {
+            loading.when(FMLJavaModLoadingContext::get).thenReturn(ctx);
+            Class.forName(RSIntegrationMod.class.getName());
+        } catch (ClassNotFoundException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    public static Field findField(Class<?> type, String name) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {}
+        }
+        throw new AssertionError("No field '" + name + "' on " + type.getName());
+    }
+
+    public static void setField(Object target, String name, Object value) {
+        try { findField(target.getClass(), name).set(target, value); }
+        catch (IllegalAccessException e) { throw new AssertionError(e); }
+    }
+
+    public static void setStaticField(Class<?> type, String name, Object value) {
+        try { findField(type, name).set(null, value); }
+        catch (IllegalAccessException e) { throw new AssertionError(e); }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> T getStaticField(Class<?> type, String name) {
+        try { return (T) findField(type, name).get(null); }
+        catch (IllegalAccessException e) { throw new AssertionError(e); }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> T getField(Object target, String name) {
+        try { return (T) findField(target.getClass(), name).get(target); }
+        catch (IllegalAccessException e) { throw new AssertionError(e); }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> T callStatic(Class<?> type, String name, Object... args) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
+                if (paramsMatch(m.getParameterTypes(), args)) {
+                    m.setAccessible(true);
+                    try { return (T) m.invoke(null, args); }
+                    catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                }
+            }
+        }
+        throw new AssertionError("No matching static method '" + name + "' on " + type.getName());
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> T call(Object target, String name, Object... args) {
+        for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
+                if (paramsMatch(m.getParameterTypes(), args)) {
+                    m.setAccessible(true);
+                    try { return (T) m.invoke(target, args); }
+                    catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                }
+            }
+        }
+        throw new AssertionError("No matching method '" + name + "' on " + target.getClass().getName());
+    }
+
+    private static boolean paramsMatch(Class<?>[] types, Object[] args) {
+        for (int i = 0; i < types.length; i++) {
+            Object a = args[i];
+            if (a == null) { if (types[i].isPrimitive()) return false; continue; }
+            Class<?> t = types[i];
+            if (t.isPrimitive()) {
+                if (t == int.class && a instanceof Integer) continue;
+                if (t == long.class && a instanceof Long) continue;
+                if (t == boolean.class && a instanceof Boolean) continue;
+                if (t == double.class && a instanceof Double) continue;
+                if (t == float.class && a instanceof Float) continue;
+                return false;
+            }
+            if (!t.isInstance(a)) return false;
+        }
+        return true;
+    }
+
+    /** Pre-wired MinecraftServer + ServerLevel + ServerPlayer + Inventory + InventoryMenu + RecipeManager mock bundle. */
+    public record MockEnv(
+            MinecraftServer server,
+            ServerLevel level,
+            ServerPlayer player,
+            UUID playerId,
+            Inventory inventory,
+            RecipeManager recipes,
+            InventoryMenu menu
+    ) {
+        public MockEnv withBlockEntity(BlockPos pos, BlockEntity be) {
+            when(level.hasChunkAt(pos)).thenReturn(true);
+            when(level.getBlockEntity(pos)).thenReturn(be);
+            return this;
+        }
+
+        public MockEnv withOverworld() {
+            when(server.overworld()).thenReturn(level);
+            when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
+            return this;
+        }
+
+        public LinkedBlockingQueue<Runnable> withCallbackQueue() {
+            LinkedBlockingQueue<Runnable> q = new LinkedBlockingQueue<>();
+            doAnswer(c -> { q.add(c.getArgument(0)); return null; }).when(server).execute(any(Runnable.class));
+            doAnswer(c -> { q.add(c.getArgument(0)); return null; }).when(server).tell(any());
+            return q;
+        }
+    }
+
+    public static MockEnv mockEnv() { return mockEnv("rsi_test"); }
+
+    public static MockEnv mockEnv(String playerName) {
+        MinecraftServer server = mock(MinecraftServer.class);
+        ServerLevel level = mock(ServerLevel.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        RecipeManager recipes = mock(RecipeManager.class);
+        InventoryMenu menu = mock(InventoryMenu.class);
+        UUID playerId = UUID.randomUUID();
+        Inventory inv = new Inventory(player);
+
+        when(server.isSameThread()).thenReturn(true);
+        when(level.getServer()).thenReturn(server);
+        when(level.getRecipeManager()).thenReturn(recipes);
+        when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
+        when(level.dimension()).thenReturn(Level.OVERWORLD);
+        when(player.getUUID()).thenReturn(playerId);
+        when(player.getGameProfile()).thenReturn(new GameProfile(playerId, playerName));
+        when(player.getServer()).thenReturn(server);
+        when(player.serverLevel()).thenReturn(level);
+        when(player.level()).thenReturn(level);
+        when(player.getInventory()).thenReturn(inv);
+        when(player.blockPosition()).thenReturn(BlockPos.ZERO);
+        setField(player, "server", server);
+        setField(player, "inventoryMenu", menu);
+        player.containerMenu = menu;
+        return new MockEnv(server, level, player, playerId, inv, recipes, menu);
+    }
+
+    public static MaterialRef mcMat(String path) { return new MaterialRef(ResourceLocation.fromNamespaceAndPath("minecraft", path), ""); }
+    public static MaterialRef fluidMat(String path) { return MaterialRef.fluid(id(path)); }
+    public static IngredientRef partialIng(long count, MaterialRef... alts) { return new IngredientRef(List.of(alts), count, NbtMatchMode.PARTIAL); }
+    public static IngredientRef catalyst(long count, MaterialRef... alts) { return new IngredientRef(List.of(alts), count, NbtMatchMode.EXACT, DemandRole.CATALYST); }
+    public static IngredientRef durability(long count, MaterialRef... alts) { return new IngredientRef(List.of(alts), count, NbtMatchMode.EXACT, DemandRole.DURABILITY); }
+    public static RecipeNode smithing(String name, MaterialRef output, IngredientRef... inputs) {
+        return new RecipeNode(id(name), output, 1, List.of(inputs), "smithing", ResourceLocation.fromNamespaceAndPath("minecraft", "smithing"));
+    }
+
+    /** Independently replays stock and recipe ports against a PureRecipePlanner material flow to verify conservation. */
+    public static void assertPlannerFlow(Map<MaterialRef, Long> initialStock, PureRecipePlanner.Result result) {
+        Map<MaterialRef, Long> stock = new HashMap<>(initialStock);
+        Map<Integer, Map<Integer, IngredientRef>> ports = new HashMap<>();
+        Map<Integer, IngredientRef> roots = new HashMap<>();
+        for (var event : result.materialFlow().events()) {
+            if (event instanceof PureRecipePlanner.MaterialUse use) {
+                assertEquals(use.demand().count(), use.materials().values().stream().mapToLong(Long::longValue).sum());
+                use.materials().forEach((material, count) -> {
+                    assertTrue(ImmutableRecipeGraphProjector.matchesIngredient(material, use.demand()),
+                            "allocated material must satisfy original demand");
+                    long left = stock.getOrDefault(material, 0L) - count;
+                    assertTrue(left >= 0L, material.toString());
+                    if (use.demand().role() != DemandRole.CATALYST) {
+                        if (left == 0L) stock.remove(material); else stock.put(material, left);
+                    }
+                });
+                Map<Integer, IngredientRef> target = use.consumer() < 0 ? roots
+                        : ports.computeIfAbsent(use.consumer(), ignored -> new HashMap<>());
+                assertNull(target.put(use.port(), use.demand()));
+            } else {
+                PureRecipePlanner.Production prod = (PureRecipePlanner.Production) event;
+                List<IngredientRef> inputs = callStatic(PureDemandNormalizer.class, "mergeEquivalent", prod.recipe().inputs());
+                var supplied = ports.remove(prod.node());
+                assertEquals(inputs.size(), supplied == null ? 0 : supplied.size());
+                for (int port = 0; port < inputs.size(); port++) {
+                    long count = inputs.get(port).role() == DemandRole.CATALYST ? inputs.get(port).count()
+                            : Math.multiplyExact(inputs.get(port).count(), prod.batches());
+                    assertEquals(inputs.get(port).withCount(count), supplied.get(port));
+                }
+                prod.recipe().guaranteedOutputs().forEach((material, count) ->
+                        stock.merge(material, Math.multiplyExact(count, prod.batches()), Math::addExact));
+            }
+        }
+        assertTrue(ports.isEmpty());
+        assertEquals(result.materialFlow().roots().size(), roots.size());
+        for (int port = 0; port < roots.size(); port++) assertEquals(result.materialFlow().roots().get(port), roots.get(port));
+        assertEquals(result.remaining(), stock);
     }
 }
