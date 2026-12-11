@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerHooks;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.feature.experience.ExperienceBottleSupport;
 import net.minecraft.core.RegistryAccess;
@@ -11,6 +12,14 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 /** 终端优先使用实际装瓶配方，包含流体名与物品名不同的药剂。 */
 public final class AlchemistBottleSupport {
+    static {
+        register();
+    }
+
+    public static void register() {
+        FluidContainerHooks.registerBottlePredicate(AlchemistBottleSupport::canBottle);
+    }
+
     private AlchemistBottleSupport() { }
 
     public static ItemStack bottle(FluidStack fluid) {

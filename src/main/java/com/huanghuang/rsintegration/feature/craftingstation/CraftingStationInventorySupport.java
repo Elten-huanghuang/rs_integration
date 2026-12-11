@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.craftingstation;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.grid.IGrid;
 import com.refinedmods.refinedstorage.api.network.grid.INetworkAwareGrid;
@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 内嵌工作站共享的网络/背包物品转移和九格矩阵清理。 */
-final class CraftingStationInventorySupport {
+public final class CraftingStationInventorySupport {
     private CraftingStationInventorySupport() {}
 
     static ItemStack extract(
@@ -50,7 +50,7 @@ final class CraftingStationInventorySupport {
                 CraftStorageEndpoints.fromResolvedNetwork(network), player, stack, false);
         var remainder = result.remainder();
         if (remainder.isEmpty()) {
-            RSIntegrationMod.LOGGER.error("[RSI-工作站] 退料写回结果不确定，不重复返还：{}（{}）",
+            RsiCore.LOGGER.error("[RSI-工作站] 退料写回结果不确定，不重复返还：{}（{}）",
                     stack, result.diagnosticCode());
             return;
         }

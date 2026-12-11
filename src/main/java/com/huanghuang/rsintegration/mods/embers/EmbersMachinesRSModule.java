@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.embers;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -42,8 +43,8 @@ public final class EmbersMachinesRSModule implements IModIntegration {
             case "boiling" -> "BoilingRecipe";
             default -> "StampingRecipe";
         };
-        ModType.register(id, new String[]{implementation}, new String[]{blockName},
-                new String[]{id}, ModType.delegateSupplier(delegateClass))
+        BatchDelegateRegistry.register(id, new String[]{implementation}, new String[]{blockName},
+                new String[]{id}, BatchDelegateRegistry.delegateSupplier(delegateClass))
                 .rejectPureProjection("余烬机器与外部流体罐、印模和物理产物共用状态");
         ModType.configureJei(id,
                 new String[][]{{"embers:" + jeiName, id}},
@@ -71,5 +72,7 @@ public final class EmbersMachinesRSModule implements IModIntegration {
     }
 
     @Override public void registerNetworkPackets() {}
-    @Override public void initCommon() {}
+    @Override public void initCommon() {
+        EmbersMachineHints.register();
+    }
 }

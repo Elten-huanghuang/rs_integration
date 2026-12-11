@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
+import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.api.RSICraftingMaterialSources.*;
 import com.huanghuang.rsintegration.api.RSIPlanExtensions;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
@@ -27,7 +29,6 @@ import java.util.UUID;
 /** 将扩展材料源快照转换为规划数据，并管理其共享额度。 */
 public final class RegisteredMaterialSources {
     public static final String QUOTE_CHANGED = "rsi.plan.failure.material_quote_changed";
-    private static final Map<ResourceLocation, Registration> SOURCES = new TreeMap<>();
     private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
 
     private RegisteredMaterialSources() {}
@@ -58,18 +59,22 @@ public final class RegisteredMaterialSources {
         }
     }
 
-    public static synchronized boolean register(ResourceLocation id, RSIPlanExtensions.Source toggle, Source source) {
-        return SOURCES.putIfAbsent(Objects.requireNonNull(id),
-                new Registration(Objects.requireNonNull(toggle), Objects.requireNonNull(source))) == null;
+    public static boolean register(ResourceLocation id, RSIPlanExtensions.Source toggle, Source source) {
+        return RSICraftingMaterialSources.register(id, toggle, source);
     }
 
-    public static synchronized boolean hasEnabled(MaterialSourceSelection selection) {
+    public static boolean hasEnabled(MaterialSourceSelection selection) {
         var enabled = switches(selection);
-        return SOURCES.values().stream().anyMatch(registration -> enabled.contains(registration.toggle()));
+        return registrations().stream().anyMatch(entry -> enabled.contains(entry.getValue().toggle()));
     }
 
-    private static synchronized List<Map.Entry<ResourceLocation, Registration>> registrations() {
-        return SOURCES.entrySet().stream().map(entry -> Map.entry(entry.getKey(), entry.getValue())).toList();
+    private static List<Map.Entry<ResourceLocation, Registration>> registrations() {
+        return ApiServiceRegistry.sortedSnapshot(RSICraftingMaterialSources.class, Object[].class)
+                .entrySet().stream()
+                .map(entry -> Map.entry(entry.getKey(),
+                        new Registration((RSIPlanExtensions.Source) entry.getValue()[0],
+                                (Source) entry.getValue()[1])))
+                .toList();
     }
 
     private static EnumSet<RSIPlanExtensions.Source> switches(MaterialSourceSelection selection) {
@@ -118,7 +123,7 @@ public final class RegisteredMaterialSources {
                     offers.computeIfAbsent(key, ignored -> new ArrayList<>()).add(stock);
                 });
             } catch (RuntimeException | LinkageError failure) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Materials] Source {} snapshot failed", entry.getKey(), failure);
+                RsiCore.LOGGER.warn("[RSI-Materials] Source {} snapshot failed", entry.getKey(), failure);
             }
         }
         return new StockSnapshot(balances, offers);
@@ -133,15 +138,14 @@ public final class RegisteredMaterialSources {
 
     static Optional<Reservation> reserve(ResourceLocation id, Context context, Allocation requested,
                                          List<Allocation> earlier) {
-        Registration registration;
-        synchronized (RegisteredMaterialSources.class) {
-            registration = SOURCES.get(id);
-        }
+        Object[] raw = ApiServiceRegistry.sortedSnapshot(RSICraftingMaterialSources.class, Object[].class).get(id);
+        Registration registration = raw == null ? null
+                : new Registration((RSIPlanExtensions.Source) raw[0], (Source) raw[1]);
         if (registration == null || !context.enabledSources().contains(registration.toggle())) return Optional.empty();
         try {
             return Objects.requireNonNull(registration.source().reserve(context, requested, List.copyOf(earlier)));
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Materials] Source {} reservation failed", id, failure);
+            RsiCore.LOGGER.warn("[RSI-Materials] Source {} reservation failed", id, failure);
             return Optional.empty();
         }
     }
@@ -238,7 +242,8 @@ public final class RegisteredMaterialSources {
             Map<StackKey, Long> allocated = new HashMap<>();
             for (Share share : planned) {
                 if (!budget.retain(share)) return false;
-                allocated.merge(share.key(), share.count(), MaterialSources::saturatedAdd);
+                allocated.merge(share.key(), share.count(),
+                        (left, right) -> right <= 0 ? left : (left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right));
             }
             for (var entry : required.entrySet()) {
                 long shortfall = Math.max(0, entry.getValue() - physical.getOrDefault(entry.getKey(), 0L));

@@ -3,9 +3,8 @@ import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.LogSampler;
-import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StorageSnapshot;
@@ -61,7 +60,7 @@ public final class MaterialSources {
                                        String source) {
         if (amount <= 0) {
             if (amount < 0 && OVERFLOW_LOGS.allow("negative:" + key.item())) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Materials] rejected negative external quantity: source={} item={} amount={} nbt={}",
                         source, ForgeRegistries.ITEMS.getKey(key.item()), amount, key.tag());
             }
@@ -72,7 +71,7 @@ public final class MaterialSources {
         counts.put(key, after);
         if (after == Long.MAX_VALUE
                 && OVERFLOW_LOGS.allow("saturated:" + key.item())) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Materials] quantity saturated for planning: source={} item={} amount={} existing={} planningCount={} limit={}",
                     source, ForgeRegistries.ITEMS.getKey(key.item()), amount, before, after,
                     Long.MAX_VALUE);
@@ -107,7 +106,7 @@ public final class MaterialSources {
                         }
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] backpack inventory scan failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] backpack inventory scan failed", e); }
         }
         return map;
     }
@@ -149,7 +148,7 @@ public final class MaterialSources {
         if (endpoint == null || !MaterialSourceSelection.current().storageNetwork()) {
             return new AvailabilityLoad(available, true);
         }
-        var snapshotResult = TaskFluidAccess.withNativeStock(endpoint, player, null, endpoint.snapshot(player));
+        var snapshotResult = NetworkFluidStock.withNativeStock(endpoint, player, null, endpoint.snapshot(player));
         if (!snapshotResult.successful()) return new AvailabilityLoad(available, false);
         snapshotResult.snapshot().ifPresent(snapshot -> snapshot.items().forEach(item ->
                 mergeAvailable(available, StackKey.of(item.stack(), true), item.amount(),
@@ -162,7 +161,7 @@ public final class MaterialSources {
                 mergeAvailable(available, StackKey.of(filled, true), derived, "derived_container");
             }
         }
-        if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
+        if (RsiCore.LOGGER.isDebugEnabled()) {
             long exact = 0L;
             for (var entry : available.entrySet()) {
                 var id = ForgeRegistries.ITEMS.getKey(entry.getKey().item());
@@ -171,7 +170,7 @@ public final class MaterialSources {
                     exact = saturatedAdd(exact, entry.getValue());
                 }
             }
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Materials] snapshot status={} storedItems={} availableKeys={} demon_heart={}",
                     snapshotResult.status(),
                     snapshotResult.snapshot().map(s -> s.items().size()).orElse(0),
@@ -187,26 +186,7 @@ public final class MaterialSources {
         }
     }
 
-    /** 用正式取料的口径只读确认缺口。外部报价及读取失败交给正式取料处理。 */
-    public static Optional<String> describeKnownInitialShortage(ServerPlayer player,
-            @Nullable CraftStorageEndpoint endpoint, CraftPlanGraph graph, MaterialSourceSelection sources) {
-        var plan = InitialMaterialPlan.from(graph);
-        var required = new LinkedHashMap<>(plan.materials());
-        required.keySet().removeAll(plan.sourceShares().keySet());
-        if (required.isEmpty()) return Optional.empty();
-
-        var types = new HashSet<Item>();
-        for (MaterialKey key : required.keySet()) types.add(key.item());
-        try (var scope = sources.enter(); var probe = ExtractionLedger.forAcquisition(types)) {
-            probe.setStorageEndpoint(endpoint);
-            plan.reusable().forEach(probe::preferResonanceFor);
-            for (var entry : required.entrySet()) {
-                var shortage = probe.readPlannedShortage(entry.getKey().toStack(1), entry.getValue(), player);
-                if (shortage != null) return Optional.of(shortage.describe());
-            }
-            return Optional.empty();
-        }
-    }
+    // describeKnownInitialShortage moved to InitialMaterialPlan so MaterialSources stays graph-independent.
 
     /** 确认时只刷新计划实际需要的物品类型与流体。 */
     public static Map<StackKey, Long> listAvailableForTypes(
@@ -223,7 +203,7 @@ public final class MaterialSources {
             return new AvailabilityLoad(available, true);
         }
 
-        StorageSnapshotResult snapshotResult = TaskFluidAccess.withNativeStock(
+        StorageSnapshotResult snapshotResult = NetworkFluidStock.withNativeStock(
                 endpoint, player, itemTypes, endpoint.snapshot(player, Set.copyOf(itemTypes)));
         if (!snapshotResult.successful()) return new AvailabilityLoad(available, false);
         snapshotResult.snapshot().ifPresent(snapshot -> snapshot.items().forEach(item -> {

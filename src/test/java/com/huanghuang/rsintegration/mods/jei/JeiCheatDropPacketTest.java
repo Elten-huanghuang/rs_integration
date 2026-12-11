@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.mods.jei.support.JeiCheatDropPacket;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;

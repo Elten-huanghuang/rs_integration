@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
@@ -19,7 +21,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class PlanningLookupCache {
+public final class PlanningLookupCache {
     private static final int COMPACT_INDEX_THRESHOLD = 4_096;
     // 单次请求可能遇到数千种 NBT；按变体数和字符量限制缓存，避免重复解析拖慢匹配。
     static final Limits DEFAULT_LIMITS = new Limits(8_192, 4 * 1024 * 1024, 4, 65_536);
@@ -361,7 +363,7 @@ final class PlanningLookupCache {
     }
 
     static List<MaterialRef> outputVariants(ImmutableRecipeGraph graph, ResourceLocation itemId) {
-        List<MaterialRef> published = ImmutableRecipeGraphProjector.publishedOutputVariants(graph, itemId);
+        List<MaterialRef> published = PublishedProjectionStore.publishedOutputVariants(graph, itemId);
         if (published != null) return published;
         PlanningLookupCache cache = CURRENT.get();
         return cache == null ? scanOutputs(graph, itemId) : cache.findOutputs(graph, itemId);
@@ -375,7 +377,7 @@ final class PlanningLookupCache {
     static List<ImmutableRecipeGraph.RecipeNode> producers(
             ImmutableRecipeGraph graph, ResourceLocation itemId, Runnable budgetCheck) {
         List<ImmutableRecipeGraph.RecipeNode> published =
-                ImmutableRecipeGraphProjector.publishedProducers(graph, itemId);
+                PublishedProjectionStore.publishedProducers(graph, itemId);
         if (published != null) return published;
         if (CURRENT.get() == null) {
             List<ImmutableRecipeGraph.RecipeNode> selected = new ArrayList<>();
@@ -391,7 +393,7 @@ final class PlanningLookupCache {
     }
 
     static List<MaterialRef> recipeOutputs(ImmutableRecipeGraph graph, ResourceLocation recipeId) {
-        List<MaterialRef> published = ImmutableRecipeGraphProjector.publishedRecipeOutputs(graph, recipeId);
+        List<MaterialRef> published = PublishedProjectionStore.publishedRecipeOutputs(graph, recipeId);
         return published != null ? published : producerIndex(graph).outputs(graph, recipeId);
     }
 
@@ -400,7 +402,7 @@ final class PlanningLookupCache {
     }
 
     static RecipeProducerIndex producerIndex(ImmutableRecipeGraph graph, Runnable budgetCheck) {
-        RecipeProducerIndex published = ImmutableRecipeGraphProjector.publishedProducerIndex(graph);
+        RecipeProducerIndex published = PublishedProjectionStore.publishedProducerIndex(graph);
         if (published != null) return published;
         PlanningLookupCache cache = CURRENT.get();
         RecipeProducerIndex result;
@@ -416,6 +418,7 @@ final class PlanningLookupCache {
         if (result == null) {
             // 构建会检查取消并可能协作让出线程，不能持锁阻塞目录失效或其他请求。
             result = RecipeProducerIndex.build(graph, budgetCheck);
+            recordProducerIndexBuild(result.indexedEdges());
             synchronized (PlanningLookupCache.class) {
                 if (!graph.requestLocal() && generation == producerGeneration) {
                     RecipeProducerIndex concurrent = sharedProducer(graph);

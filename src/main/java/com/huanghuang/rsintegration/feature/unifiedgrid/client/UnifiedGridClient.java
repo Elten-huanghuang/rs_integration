@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.unifiedgrid.client;
 
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.magic.MagicGridItemTransfer;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;

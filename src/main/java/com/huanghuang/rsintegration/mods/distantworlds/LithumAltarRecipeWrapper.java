@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +14,10 @@ import net.minecraft.world.level.Level;
 
 /** Recipe bridge for the non-Recipe Lithum Altar Firon definitions. */
 public final class LithumAltarRecipeWrapper implements Recipe<Container> {
+    static {
+        ModType.registerRecipeClassifier("distant_worlds_lithum_altar",
+                recipe -> recipe instanceof LithumAltarRecipeWrapper ? ModType.byId("distant_worlds_lithum_altar") : null);
+    }
     private final ResourceLocation id;
     private final LithumAltarRecipeDefinition definition;
 

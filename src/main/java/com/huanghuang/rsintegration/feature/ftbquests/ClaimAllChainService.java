@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
 import dev.ftb.mods.ftbquests.quest.reward.Reward;
@@ -56,7 +56,7 @@ public final class ClaimAllChainService {
                 int claimed = claimAvailable(player);
                 job.idleTicks = claimed > 0 ? 0 : job.idleTicks + 1;
             } catch (RuntimeException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Failed to continue claim-all chain for {}",
                         player.getGameProfile().getName(), exception);
                 iterator.remove();

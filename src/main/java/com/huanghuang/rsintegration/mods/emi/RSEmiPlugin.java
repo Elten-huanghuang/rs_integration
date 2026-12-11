@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.emi;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.storage.disk.UnifiedDiskVisibility;
 import dev.emi.emi.api.EmiApi;
@@ -23,12 +23,12 @@ public final class RSEmiPlugin implements EmiPlugin {
     public void register(EmiRegistry registry) {
         ResourceLocation disk = new ResourceLocation("rs_integration", "unified_storage_disk");
         if (!UnifiedDiskVisibility.visible()) registry.removeEmiStacks(stack -> disk.equals(stack.getId()));
-        ResourceLocation huangLoveDoll = new ResourceLocation(RSIntegrationMod.MOD_ID, "huang_love_doll");
+        ResourceLocation huangLoveDoll = new ResourceLocation(RsiCore.MOD_ID, "huang_love_doll");
         registry.removeEmiStacks(stack -> huangLoveDoll.equals(stack.getId()));
         if (RSIntegrationConfig.ENABLE_BOTANIA.get()
                 && ModList.get().isLoaded(ModIds.BOTANIA)) {
             ResourceLocation manaPool = new ResourceLocation("botania", "mana_pool");
-            EmiStack pool = EmiStack.of(new ItemStack(ModItems.RESONANT_MANA_POOL.get()));
+            EmiStack pool = EmiStack.of(new ItemStack(RsiItems.RESONANT_MANA_POOL.get()));
             var manager = EmiApi.getRecipeManager();
             if (manager != null) {
                 for (var category : manager.getCategories()) {
@@ -55,7 +55,7 @@ public final class RSEmiPlugin implements EmiPlugin {
                 hooks.getMethod("registerGridExclusion", EmiRegistry.class)
                         .invoke(null, registry);
             } catch (ReflectiveOperationException exception) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-EMI] Refined Storage exclusion handler unavailable", exception);
             }
         }

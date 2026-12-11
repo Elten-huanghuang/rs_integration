@@ -133,6 +133,7 @@ class AsyncCraftChainPreparationTest {
 
     @Test
     void machinePriorityStillSelectsFastestFurnace() throws Throwable {
+        com.huanghuang.rsintegration.mods.ironfurnaces.IronFurnaceMachinePriority.register();
         try (GraphPreparationFixture fixture = new GraphPreparationFixture(3, 1, true)) {
             String[] keys = {"ironfurnaces_iron_furnace", "ironfurnaces_diamond_furnace",
                     "ironfurnaces_rainbow_furnace"};

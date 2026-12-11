@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.feature.uibackground.client;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundStore;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate.DrawRect;
 import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTemplate.FitMode;

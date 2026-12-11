@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.util;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;

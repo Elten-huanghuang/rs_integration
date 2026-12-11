@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.mods.embers;
 
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -76,7 +76,7 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
                 if (tablet != null && !tablet.isEmpty()) {
                     specs.add(new IngredientSpec(tablet, 1));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
 
         // The exact aspect for each pedestal is seed-dependent and is resolved
@@ -91,7 +91,7 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
                         if (ing != null && !ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
 
         return specs.isEmpty() ? null : specs;

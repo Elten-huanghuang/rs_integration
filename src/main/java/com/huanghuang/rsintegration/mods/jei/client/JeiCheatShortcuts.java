@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.jei.client;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIItemRetrievalInput;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mods.jei.JeiCheatDropPacket;
-import com.huanghuang.rsintegration.mods.jei.JeiStoragePullPacket;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
+import com.huanghuang.rsintegration.mods.jei.support.JeiCheatDropPacket;
+import com.huanghuang.rsintegration.mods.jei.support.JeiStoragePullPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -128,7 +128,7 @@ public final class JeiCheatShortcuts {
         boolean enabled = ClientSyncedConfig.isSynced()
                 ? ClientSyncedConfig.ENABLE_JEI : RSIntegrationConfig.ENABLE_JEI.get();
         if (!enabled) return null;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null || runtime.getIngredientListOverlay().hasKeyboardFocus()) return null;
         try {
             var state = Internal.getClientToggleState();
@@ -144,7 +144,7 @@ public final class JeiCheatShortcuts {
         boolean enabled = ClientSyncedConfig.isSynced()
                 ? ClientSyncedConfig.ENABLE_JEI : RSIntegrationConfig.ENABLE_JEI.get();
         if (!enabled) return null;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null || runtime.getIngredientListOverlay().hasKeyboardFocus()) return null;
         try {
             return Internal.getClientToggleState().isOverlayEnabled() ? runtime : null;
@@ -184,6 +184,6 @@ public final class JeiCheatShortcuts {
     private static void warnCompatibility(Throwable failure) {
         if (compatibilityWarningLogged) return;
         compatibilityWarningLogged = true;
-        RSIntegrationMod.LOGGER.warn("[RSI-JEI] Cheat shortcut unavailable for this JEI runtime", failure);
+        RsiCore.LOGGER.warn("[RSI-JEI] Cheat shortcut unavailable for this JEI runtime", failure);
     }
 }

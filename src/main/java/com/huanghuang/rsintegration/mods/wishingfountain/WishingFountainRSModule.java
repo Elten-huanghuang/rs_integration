@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.wishingfountain;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -13,7 +14,7 @@ import java.util.List;
 
 public final class WishingFountainRSModule implements IModIntegration {
     public static final WishingFountainRSModule INSTANCE = new WishingFountainRSModule();
-    public static final String TYPE_ID = "wishing_fountain";
+    public static final String TYPE_ID = WishingFountainRecipeHandler.TYPE_ID;
 
     private WishingFountainRSModule() {}
 
@@ -29,10 +30,10 @@ public final class WishingFountainRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(TYPE_ID,
+        BatchDelegateRegistry.register(TYPE_ID,
                 new String[]{WishingFountainRecipeHandler.RECIPE_CLASS},
                 new String[]{TYPE_ID}, new String[]{TYPE_ID},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.wishingfountain.WishingFountainBatchDelegate"))
                 .confirmPureProjection(
                         "formed fountain inputs and synchronous output capture are transactionally owned");
@@ -46,6 +47,9 @@ public final class WishingFountainRSModule implements IModIntegration {
 
     @Override
     public void registerBindingTargets() {
+        BindingEventHandler.registerCustomRootPosResolver((level, pos, block, className) ->
+                "io.github.poisonsheep.wishingfountain.block.WFBlock".equals(className)
+                        ? WishingFountainStructure.resolveCorePosition(level, pos) : null);
         BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
                 TYPE_ID, ModType.byId(TYPE_ID), RSIntegrationConfig.ENABLE_WISHING_FOUNTAIN,
                 List.of("io.github.poisonsheep.wishingfountain.block.WFBlock"),
@@ -61,6 +65,6 @@ public final class WishingFountainRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Wishing Fountain RS module common init done.");
+        RsiCore.LOGGER.debug("Wishing Fountain RS module common init done.");
     }
 }

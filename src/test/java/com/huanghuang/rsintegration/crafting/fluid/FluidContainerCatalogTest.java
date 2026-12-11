@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.fluid;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
@@ -747,7 +748,7 @@ class FluidContainerCatalogTest extends BootstrapTest {
     }
 
     static ImmutableRecipeGraph graph(List<FluidContainerRecipe> recipes) {
-        Map<Item, List<RecipeIndex.Entry>> index = new HashMap<>();
+        Map<Item, List<RecipeCatalogEntry>> index = new HashMap<>();
         Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected = new HashMap<>();
         FluidContainerCatalog.publish(recipes, index, new HashSet<>(), projected);
         for (var recipe : recipes) assertTrue(index.get(recipe.output().getItem()).stream()

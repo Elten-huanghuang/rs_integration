@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,11 +17,11 @@ import net.minecraftforge.fml.common.Mod;
  * 标记放在 {@link ServerPlayer#PERSISTED_NBT_TAG} 里，与「跳过人生」送玩偶
  * 用的是同一套持久化位置，死亡不掉。</p>
  */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DollVisionUnlock {
 
     /** 觉醒标记。 */
-    static final String UNLOCKED_KEY = RSIntegrationMod.MOD_ID + ":doll_vision_unlocked";
+    static final String UNLOCKED_KEY = RsiCore.MOD_ID + ":doll_vision_unlocked";
 
     /** 视线判定每 10 tick 做一次就够了，不必逐 tick 扫实体。 */
     private static final int CHECK_INTERVAL_TICKS = 10;

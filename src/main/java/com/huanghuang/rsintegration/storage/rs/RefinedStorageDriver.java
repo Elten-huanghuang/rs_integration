@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
-import com.huanghuang.rsintegration.crafting.TaskOutputReception;
+import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -14,15 +14,29 @@ import java.util.Optional;
 import java.util.List;
 
 /** Replaceable boundary around native RS calls. This interface deliberately exposes no RS types. */
-interface RefinedStorageDriver {
+public interface RefinedStorageDriver {
     boolean isAvailable();
 
-    default void bindOutputReception(TaskOutputReception.Session reception) {}
+    default void bindOutputReception(StorageOutputReception reception) {}
 
     RefinedStorageSnapshotRead snapshotItems();
 
     default List<FluidStack> snapshotFluids() {
         return List.of();
+    }
+
+    @FunctionalInterface
+    interface FluidSnapshotConsumer {
+        void accept(FluidStack stack, long exactAmount);
+    }
+
+    /** 单遍枚举流体与精确数量；默认委托给 snapshotFluids + exactStoredFluidAmount 以兼容测试驱动。 */
+    default void forEachSnapshotFluid(FluidSnapshotConsumer consumer) {
+        for (FluidStack stack : snapshotFluids()) {
+            if (stack == null || stack.isEmpty()) continue;
+            long amount = exactStoredFluidAmount(stack, stack.getAmount());
+            if (amount > 0L) consumer.accept(stack, amount);
+        }
     }
 
     default List<FluidStack> infiniteFluids() {

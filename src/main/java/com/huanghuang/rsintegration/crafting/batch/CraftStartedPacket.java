@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
 import com.huanghuang.rsintegration.crafting.network.CraftClientPacketBridge;
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
 import javax.annotation.Nullable;

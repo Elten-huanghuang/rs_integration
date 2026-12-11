@@ -3,13 +3,13 @@ package com.huanghuang.rsintegration.crafting.batch;
 import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;

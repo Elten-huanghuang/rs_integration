@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.apprenticecodex;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -14,19 +14,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
+    public static final String ESSENCE_SMOKER_TYPE = "apprenticecodex_essence_smoker";
+    public static final String SPELLCASTER_WORKBENCH_TYPE = "apprenticecodex_spellcaster_workbench";
+    static final String ESSENCE_RECIPE =
+            "jp.aquafactory.apprenticecodex.recipe.essencesmoker.EssenceSmokerRecipe";
+    static final String WORKBENCH_RECIPE =
+            "jp.aquafactory.apprenticecodex.recipe.spellcasterworkbench.SpellcasterWorkbenchRecipe";
     static final int ESSENCE_SMOKER_MATERIAL_SLOTS = 8;
     private final boolean essenceSmoker;
     private final String recipeClass;
     private final String typeId;
 
     static ApprenticeCodexRecipeHandler essenceSmoker() {
-        return new ApprenticeCodexRecipeHandler(true, ApprenticeCodexRSModule.ESSENCE_RECIPE,
-                ApprenticeCodexRSModule.ESSENCE_SMOKER_TYPE);
+        return new ApprenticeCodexRecipeHandler(true, ESSENCE_RECIPE, ESSENCE_SMOKER_TYPE);
     }
 
     static ApprenticeCodexRecipeHandler spellcasterWorkbench() {
-        return new ApprenticeCodexRecipeHandler(false, ApprenticeCodexRSModule.WORKBENCH_RECIPE,
-                ApprenticeCodexRSModule.SPELLCASTER_WORKBENCH_TYPE);
+        return new ApprenticeCodexRecipeHandler(false, WORKBENCH_RECIPE, SPELLCASTER_WORKBENCH_TYPE);
     }
 
     private ApprenticeCodexRecipeHandler(boolean essenceSmoker, String recipeClass, String typeId) {
@@ -131,7 +135,7 @@ final class ApprenticeCodexRecipeHandler implements ModRecipeHandler {
             Method method = target.getClass().getMethod(name);
             return method.invoke(target);
         } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ApprenticeCodex] Cannot read {} from {}",
+            RsiCore.LOGGER.warn("[RSI-ApprenticeCodex] Cannot read {} from {}",
                     name, target.getClass().getName(), e);
             return null;
         }

@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.Reserve
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -81,7 +81,7 @@ class InputBufferContractTest extends BootstrapTest {
         assertEquals(OutputContract.Kind.SECONDARY, plan.outputs().get(1).kind());
         assertEquals(OutputContract.Source.WORLD, plan.outputs().get(1).source());
 
-        OutputContract outputContract = OutputContract.fromPlan(plan);
+        OutputContract outputContract = plan.outputContract();
         assertEquals(List.of("product", "byproduct"), outputContract.ports().stream()
                 .map(OutputContract.Port::portId).toList());
         assertEquals(OutputContract.Source.WORLD, outputContract.ports().get(1).source());

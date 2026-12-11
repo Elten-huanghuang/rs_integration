@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.common;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.core;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
 import net.minecraft.world.item.ItemStack;
@@ -147,7 +147,7 @@ public final class UnifiedDiskCore {
             return slot >= 0 ? items.insertExisting(slot, amount, perform)
                     : items.canCreate() ? insert(FrozenKey.item(source), amount, perform) : 0;
         }
-        FrozenKey query = FrozenKey.queryItem(source);
+        FrozenKey query = FrozenKey.ephemeralQueryItem(source);
         int slot = items.exactSlot(query);
         if (slot >= 0) return items.insertExisting(slot, amount, perform);
         return insert(query.freezeItem(source), amount, perform);
@@ -161,7 +161,7 @@ public final class UnifiedDiskCore {
             return slot >= 0 ? fluids.insertExisting(slot, amount, perform)
                     : fluids.canCreate() ? insert(FrozenKey.fluid(source), amount, perform) : 0;
         }
-        FrozenKey query = FrozenKey.queryFluid(source);
+        FrozenKey query = FrozenKey.ephemeralQueryFluid(source);
         int slot = fluids.exactSlot(query);
         if (slot >= 0) return fluids.insertExisting(slot, amount, perform);
         return insert(query.freezeFluid(source), amount, perform);

@@ -1,15 +1,18 @@
 package com.huanghuang.rsintegration.mods.botania;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsContext;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsResult;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsContext;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsResult;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -26,11 +29,11 @@ public final class BotaniaRSModule implements IModIntegration {
     @Override public String modId() { return "botania"; }
 
     @Override public void registerModType() {
-        ModType.register("botania_mana_pool",
+        BatchDelegateRegistry.register("botania_mana_pool",
                 new String[]{"vazkii.botania.common.crafting.ManaInfusionRecipe"},
                 new String[]{"conjuration_catalyst", "alchemy_catalyst", "mana_pool"},
                 new String[]{"conjuration_catalyst", "alchemy_catalyst", "mana_pool"},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.botania.ManaPoolBatchDelegate"));
         configureJei("botania_mana_pool", "botania:mana_pool", "ManaInfusionRecipe", "mana_pool");
         register("botania_apothecary", "PetalsRecipe", "apothecary", "PetalApothecaryBatchDelegate");
@@ -46,14 +49,24 @@ public final class BotaniaRSModule implements IModIntegration {
         register("botania_pure_daisy", "PureDaisyRecipe", "pure_daisy", "PureDaisyBlockConversionDelegate");
         configureJei("botania_pure_daisy", "botania:pure_daisy", "PureDaisyRecipe", "pure_daisy");
 
-        ModType.register("mythicbotany_mana_infuser",
+        BatchDelegateRegistry.register("mythicbotany_mana_infuser",
                 new String[]{"mythicbotany.infuser.InfuserRecipe"},
                 new String[]{"mana_infuser"}, new String[]{"mana_infuser"},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.botania.MythicBotanyManaInfuserBatchDelegate"));
         ModType.configureJei("mythicbotany_mana_infuser",
                 new String[][]{{"mythicbotany:infuser", "mana_infuser"}},
                 new String[][]{{"mythicbotany.infuser.InfuserRecipe", "mana_infuser"}});
+        ModType.registerRecipeClassifier("mythicbotany_infuser", recipe -> {
+            try {
+                ResourceLocation serializerId = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+                if (new ResourceLocation("mythicbotany", "infuser").equals(serializerId)) {
+                    return ModType.findById("mythicbotany_mana_infuser");
+                }
+            } catch (UnsupportedOperationException ignored) {
+            }
+            return null;
+        });
     }
 
     private static void configureJei(String id, String uid, String recipeClass,
@@ -63,10 +76,10 @@ public final class BotaniaRSModule implements IModIntegration {
                 new String[][]{{"vazkii.botania.common.crafting." + recipeClass, bindingFilter}});
     }
     private static void register(String id, String recipeClass, String blockKey, String delegate) {
-        ModType.register(id,
+        BatchDelegateRegistry.register(id,
                 new String[]{"vazkii.botania.common.crafting." + recipeClass},
                 new String[]{blockKey}, new String[]{blockKey},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.botania." + delegate));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.botania." + delegate));
     }
 
     @Override public void registerBindingTargets() {

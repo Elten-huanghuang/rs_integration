@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -11,7 +11,7 @@ import net.minecraft.util.Mth;
 /** 两片镜像小鞘翅，随飞行状态展开和扇动。 */
 final class DollWingRenderer {
     private static final RenderType WING = RenderType.entityCutoutNoCull(
-            ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "textures/block/huang_love_doll_wing.png"));
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "textures/block/huang_love_doll_wing.png"));
     private static final float UNIT = 1F / 16F;
 
     private DollWingRenderer() {}

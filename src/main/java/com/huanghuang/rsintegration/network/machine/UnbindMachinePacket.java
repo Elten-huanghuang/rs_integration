@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSyncBridge;
 import com.huanghuang.rsintegration.network.binding.MachineUnbindService;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
@@ -60,7 +60,7 @@ public final class UnbindMachinePacket {
         else RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.MACHINE, result.message());
         MachineBindingSyncBridge.send(player);
         if (result.success()) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-MachineHub] Player {} removed binding dim={} pos={}",
                     player.getScoreboardName(), dim, pos);
         }

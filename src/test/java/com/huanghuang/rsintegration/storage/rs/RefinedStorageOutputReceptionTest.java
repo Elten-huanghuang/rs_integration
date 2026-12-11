@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.storage.rs;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.mixin.refinedstorage.CraftingTaskOutputWritebackMixin;

@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.client.storage;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.mods.goety.magic.LiquidSoulEnergyTexture;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;

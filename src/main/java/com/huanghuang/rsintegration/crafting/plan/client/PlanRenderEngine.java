@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.ParallelPlan;
@@ -13,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraftforge.fml.ModList;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.UIRenderer;
 import net.minecraft.client.gui.Font;
@@ -26,8 +27,8 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.Map;
 import java.util.ArrayList;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
-import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.MaterialCellStyle;
 
 import javax.annotation.Nullable;
 
@@ -313,85 +314,25 @@ public final class PlanRenderEngine {
     /**
      * 优先解析配方对应绑定机器的真实名称；没有绑定快照时再使用类型标签。
      */
-    private static final Map<String, String> MOD_LABEL_CACHE = new ConcurrentHashMap<>();
-
     public static String formatMachineLabel(PlanStep step) {
-        if (step == null || step.modType() == null) return "?";
-        String bound = findBoundMachineLabel(step.modType().id(), step.recipeId());
-        String base = bound != null ? bound : formatModTypeLabel(step.modType().id());
-        ParallelPlan parallel = step.parallelPlan();
-        if (parallel == null || parallel.workers().isEmpty()) return base;
-        StringBuilder details = new StringBuilder();
-        if (parallel.workerCount() > 1) {
-            details.append(parallel.workerCount()).append("台 ")
-                    .append(parallel.shareSummary());
-        }
-        if (parallel.fuelItems() > 0L) {
-            if (details.length() > 0) details.append(" · ");
-            details.append("燃料×").append(parallel.fuelItems());
-        }
-        if (parallel.catalystItems() > 0L) {
-            if (details.length() > 0) details.append(" · ");
-            details.append("催化×").append(parallel.catalystItems());
-        }
-        if (parallel.durabilityItems() > 0L) {
-            if (details.length() > 0) details.append(" · ");
-            details.append("工具×").append(parallel.durabilityItems());
-        }
-        if (parallel.limitedBy() != null && !parallel.limitedBy().isBlank()) {
-            if (details.length() > 0) details.append(" · ");
-            details.append(formatParallelLimit(parallel.limitedBy()));
-        }
-        return details.length() == 0 ? base : details + " · " + base;
+        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatMachineLabel(step);
     }
 
     /** 将服务端下发的并行限制键（或旧版裸文案）转换为面向玩家的本地化文本。 */
     public static String formatParallelLimit(@Nullable String limitedBy) {
-        if (limitedBy == null || limitedBy.isBlank()) return "";
-        return I18n.exists(limitedBy) ? I18n.get(limitedBy) : limitedBy;
+        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatParallelLimit(limitedBy);
     }
 
     @Nullable
     public static String findBoundMachineLabel(String modTypeId, ResourceLocation recipeId) {
-        ModType type = ModType.findById(modTypeId);
-        Component name = MachineDisplayNameResolver.findDisplayName(type, recipeId);
-        return name == null ? null : name.getString();
+        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.findBoundMachineLabel(modTypeId, recipeId);
     }
 
     public static String formatModTypeLabel(String modTypeId) {
-        // 优先使用显式翻译键。
-        String key = SharedText.machineTypeKey(modTypeId);
-        if (I18n.exists(key)) {
-            return I18n.get(key);
-        }
-        String cached = MOD_LABEL_CACHE.get(modTypeId);
-        if (cached != null) return cached;
-        // 否则使用 Forge 提供的模组名。
-        String forgeName = ModList.get()
-                .getModContainerById(modTypeId)
-                .map(c -> c.getModInfo().getDisplayName())
-                .orElse("");
-        if (!forgeName.isEmpty()) {
-            MOD_LABEL_CACHE.put(modTypeId, forgeName);
-            return forgeName;
-        }
-        // 3. Fallback
-        String fallback = capitalizeWords(modTypeId.replace('_', ' '));
-        MOD_LABEL_CACHE.put(modTypeId, fallback);
-        return fallback;
-    }
-
-    private static String capitalizeWords(String input) {
-        StringBuilder sb = new StringBuilder();
-        boolean cap = true;
-        for (char c : input.toCharArray()) {
-            sb.append(cap ? Character.toUpperCase(c) : c);
-            cap = (c == ' ');
-        }
-        return sb.toString();
+        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatModTypeLabel(modTypeId);
     }
 
     public static String formatCompact(long n) {
-        return CompactQuantityFormat.format(n);
+        return com.huanghuang.rsintegration.crafting.tree.PlanMachineLabels.formatCompact(n);
     }
 }

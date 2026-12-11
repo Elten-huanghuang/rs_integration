@@ -1,22 +1,22 @@
 package com.huanghuang.rsintegration.mods.touhoulittlemaid;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.Capability;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
@@ -70,7 +70,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 capField.setAccessible(true);
                 powerCapToken = capField.get(null);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Failed to resolve power cap token", e);
+                RsiCore.LOGGER.error("[RSI-Batch-TLM] Failed to resolve power cap token", e);
             }
         }
     }
@@ -146,10 +146,10 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             this.myPos = resolved.mainPos();
             this.altar = resolved.mainEntity();
             this.outputCaptureRegion = resolved.bounds();
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Resolved altar binding {} -> main {} (positions={}, capture={})",
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Resolved altar binding {} -> main {} (positions={}, capture={})",
                     boundPos, myPos, resolved.allPositions().size(), outputCaptureRegion);
         } else {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] Could not resolve main altar from bound {}; using bound BE", boundPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-TLM] Could not resolve main altar from bound {}; using bound BE", boundPos);
         }
 
         // Check multiblock formed
@@ -160,7 +160,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 return false;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage state check failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Storage state check failed", e);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.multiblock_incomplete"));
             return false;
         }
@@ -171,12 +171,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         // Resolve recipe
         this.recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
         if (this.recipe == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] validateAndInit: recipe not found {}", recipeId);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] validateAndInit: recipe not found {}", recipeId);
         }
 
         // Verify recipe type -- reject non-altar TLM recipes (e.g. maid crafting)
         if (this.recipe != null && TLMReflection.altarRecipeClass != null && !TLMReflection.altarRecipeClass.isInstance(this.recipe)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] validateAndInit: recipe {} is not an AltarRecipe", recipeId);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] validateAndInit: recipe {} is not an AltarRecipe", recipeId);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.generic.error.wrong_recipe_type_detail",
                     recipeId, "AltarRecipe", this.recipe.getClass().getSimpleName()));
@@ -189,7 +189,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             this.storagePositions = Reflect.invokeExact(posList, "getData",
                     new Class<?>[0]).map(l -> (List<BlockPos>) l).orElse(null);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Failed to get storage positions", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Failed to get storage positions", e);
         }
         if (storagePositions == null || storagePositions.isEmpty()) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.tlm.error.multiblock_incomplete"));
@@ -249,20 +249,20 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                                 Math.max(this.outputCaptureRegion.maxZ, spawnBox.maxZ));
                     }
                     if (count != 8) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] Unexpected altar base count: {} (expected 8), altar={}",
+                        RsiCore.LOGGER.warn("[RSI-Batch-TLM] Unexpected altar base count: {} (expected 8), altar={}",
                                 count, myPos);
                     }
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] CentrePos: altar={} targetY={} count={} sumX={} sumZ={} centre={} spawn={} capture={}",
+                    RsiCore.LOGGER.debug("[RSI-Batch-TLM] CentrePos: altar={} targetY={} count={} sumX={} sumZ={} centre={} spawn={} capture={}",
                             myPos, targetY, count, sumX, sumZ, centrePos, spawnPos, outputCaptureRegion);
                 } else {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] Unexpected altar base count: {} (expected 8), altar={} targetY={}",
+                    RsiCore.LOGGER.warn("[RSI-Batch-TLM] Unexpected altar base count: {} (expected 8), altar={} targetY={}",
                             count, myPos, targetY);
                 }
             } else {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] blockPosList data unavailable/empty for altar {}", myPos);
+                RsiCore.LOGGER.warn("[RSI-Batch-TLM] blockPosList data unavailable/empty for altar {}", myPos);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Failed to compute centrePos, falling back to myPos", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Failed to compute centrePos, falling back to myPos", e);
         }
 
 
@@ -276,7 +276,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (storageBe != null && TLMReflection.altarBEClass.isInstance(storageBe)) {
                 storageBlockEntities.add(storageBe);
             } else {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage block at {} is not a TileEntityAltar", p);
+                RsiCore.LOGGER.debug("[RSI-Batch-TLM] Storage block at {} is not a TileEntityAltar", p);
                 storageBlockEntities.add(null);
             }
         }
@@ -294,7 +294,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         if (powerCost > 0) {
             Float current = readCurrentPower(player);
             if (current != null && current < powerCost) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Power insufficient at bind time: have {} need {}",
+                RsiCore.LOGGER.debug("[RSI-Batch-TLM] Power insufficient at bind time: have {} need {}",
                         current, powerCost);
                 CraftChatNotifier.sendWarn(player, Component.translatable(
                         "rsi.tlm.warn.insufficient_power_bind",
@@ -304,7 +304,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] validateAndInit OK: recipe={}, storageBlocks={}",
+        RsiCore.LOGGER.debug("[RSI-Batch-TLM] validateAndInit OK: recipe={}, storageBlocks={}",
                 recipeId, storageBlockEntities.size());
         return true;
     }
@@ -374,7 +374,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
 
         ServerLevel level = resolveMachineLevel(player);
         if (recipe == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] startSingleOperation: no recipe set");
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] startSingleOperation: no recipe set");
             return false;
         }
 
@@ -384,7 +384,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (!ing.isEmpty()) nonEmptyCount++;
         }
         if (nonEmptyCount > storageBlockEntities.size()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Need {} items but only {} storage blocks",
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Need {} items but only {} storage blocks",
                     nonEmptyCount, storageBlockEntities.size());
             return false;
         }
@@ -396,7 +396,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (ing.isEmpty()) continue;
             ItemStack t = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
             if (t.isEmpty()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Ingredient[{}] extraction failed", i);
+                RsiCore.LOGGER.debug("[RSI-Batch-TLM] Ingredient[{}] extraction failed", i);
                 return false;
             }
             templates.add(t);
@@ -406,7 +406,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         // Phase 2: Commit BEFORE placing — commit failure means no items were
         // physically extracted, so there is nothing to clean up from machine slots.
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Ledger commit failed");
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] Ledger commit failed");
             return false;
         }
         if (!applyReservedPowerTopUp(player)) {
@@ -422,7 +422,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 if (i >= storageBlockEntities.size()) break;
                 Object storageBe = storageBlockEntities.get(i);
                 if (storageBe == null) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage block {} is null", i);
+                    RsiCore.LOGGER.debug("[RSI-Batch-TLM] Storage block {} is null", i);
                     rollbackAll();
                     return false;
                 }
@@ -436,7 +436,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 templateIdx++;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Item placement into handlers failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] Item placement into handlers failed:", e);
             rollbackAll();
             return false;
         }
@@ -451,7 +451,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         // and the output ItemEntity is already spawned. If handlers still have
         // items, altarCraft silently failed (recipe mismatch / insufficient power).
         if (!areAllHandlersEmpty()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] altarCraft did not consume items -- recipe mismatch?");
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] altarCraft did not consume items -- recipe mismatch?");
             rollbackAll();
             return false;
         }
@@ -488,7 +488,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         if (!checkAllHandlersEmpty(player)) return false;
 
         if (materials.size() > storageBlockEntities.size()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] {} materials > {} storage blocks",
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] {} materials > {} storage blocks",
                     materials.size(), storageBlockEntities.size());
             return false;
         }
@@ -502,7 +502,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 if (stack.isEmpty()) continue;
                 Object storageBe = storageBlockEntities.get(i);
                 if (storageBe == null) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage block {} is null", i);
+                    RsiCore.LOGGER.debug("[RSI-Batch-TLM] Storage block {} is null", i);
                     rollbackAll();
                     return false;
                 }
@@ -514,7 +514,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 Reflect.invoke(storageBe, "refresh");
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Material placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] Material placement failed:", e);
             rollbackAll();
             return false;
         }
@@ -526,7 +526,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
 
         // altarCraft is synchronous -- verify it consumed items
         if (!areAllHandlersEmpty()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] altarCraft did not consume items (shared path)");
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] altarCraft did not consume items (shared path)");
             rollbackAll();
             return false;
         }
@@ -602,7 +602,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 ItemStack stack = entity.getItem();
                 if (!stack.isEmpty() && ItemStack.isSameItem(expected, stack)) {
                     entity.discard();
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Collected ItemEntity: {} at {}",
+                    RsiCore.LOGGER.debug("[RSI-Batch-TLM] Collected ItemEntity: {} at {}",
                             stack, outputPos);
                     return stack.copy();
                 }
@@ -616,7 +616,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         // the entity before this compatibility fallback scans the world. That
         // is normal for successful graph execution, so do not report it as a
         // missing-output failure; the graph settles the captured stack itself.
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Output already captured or picked up at {}", outputPos);
+        RsiCore.LOGGER.debug("[RSI-Batch-TLM] Output already captured or picked up at {}", outputPos);
         return ItemStack.EMPTY;
     }
 
@@ -678,7 +678,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
         }
 
         if (current < cost) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Insufficient power: have {} need {}", current, cost);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Insufficient power: have {} need {}", current, cost);
             CraftChatNotifier.sendError(player, Component.translatable(
                     "rsi.tlm.error.insufficient_power",
                     String.format("%.1f", current), String.format("%.1f", cost)));
@@ -745,12 +745,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             powerTopUpApplied = true;
             Float after = readCurrentPower(player);
             if (after != null && after + 1.0e-6f >= readPowerCost()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Added {} stored P-point item(s): {} -> {}",
+                RsiCore.LOGGER.debug("[RSI-Batch-TLM] Added {} stored P-point item(s): {} -> {}",
                         reservedPowerPointItems, powerBeforeTopUp, after);
                 return true;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Failed to apply stored P-points", e);
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] Failed to apply stored P-points", e);
         }
         rollbackPowerTopUp();
         return false;
@@ -773,7 +773,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                     if (set != null) set.invoke(cap, powerBeforeTopUp);
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Failed to restore P-power after rollback", e);
+                RsiCore.LOGGER.error("[RSI-Batch-TLM] Failed to restore P-power after rollback", e);
             }
         }
         if (powerTopUpLedger != null && powerTopUpLedger.isCommitted()) {
@@ -805,7 +805,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (result instanceof Float f) return f;
             if (result instanceof Double d) return d.floatValue();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] readPowerCost failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] readPowerCost failed", e);
         }
         return 0;
     }
@@ -828,7 +828,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (result instanceof Float f) return f;
             if (result instanceof Double d) return d.floatValue();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] readCurrentPower failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] readCurrentPower failed", e);
         }
         return null;
     }
@@ -841,12 +841,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 if (storageBe == null) continue;
                 ItemStackHandler handler = rsi$tlmsGetHandler(storageBe);
                 if (!handler.getStackInSlot(0).isEmpty()) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Storage block {} not empty", i);
+                    RsiCore.LOGGER.debug("[RSI-Batch-TLM] Storage block {} not empty", i);
                     return false;
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Handler empty check failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Handler empty check failed", e);
             return false;
         }
         return true;
@@ -862,7 +862,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 if (!handler.getStackInSlot(0).isEmpty()) return false;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] areAllHandlersEmpty check failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] areAllHandlersEmpty check failed", e);
             return false;
         }
         return true;
@@ -875,7 +875,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             Method altarCraftMethod = Reflect.findMethod(TLMReflection.blockAltarClass, "altarCraft",
                     new Class<?>[]{Level.class, TLMReflection.altarBEClass, Player.class});
             if (altarCraftMethod == null) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] altarCraft method not found");
+                RsiCore.LOGGER.error("[RSI-Batch-TLM] altarCraft method not found");
                 return false;
             }
             if (hook != null) armAltarOutput(hook, level);
@@ -883,10 +883,10 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             return true;
         } catch (InvocationTargetException e) {
             Throwable root = e.getCause() != null ? e.getCause() : e;
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] altarCraft failed", root);
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] altarCraft failed", root);
             return false;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] altarCraft invocation failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-TLM] altarCraft invocation failed:", e);
             return false;
         } finally {
             if (hook != null) hook.rsi$setAltarOutputReceiver(null);
@@ -931,12 +931,12 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                         ((BlockEntity) storageBe).setChanged();
                         Reflect.invoke(storageBe, "refresh");
                     } else {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Skipping clear -- chunk unloaded at {}", storagePositions.get(i));
+                        RsiCore.LOGGER.debug("[RSI-Batch-TLM] Skipping clear -- chunk unloaded at {}", storagePositions.get(i));
                     }
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] Clear handlers failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] Clear handlers failed", e);
         }
     }
 
@@ -1013,7 +1013,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
                 capField.setAccessible(true);
                 powerCapToken = capField.get(null);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-TLM] Failed to resolve power cap token (static)", e);
+                RsiCore.LOGGER.error("[RSI-Batch-TLM] Failed to resolve power cap token (static)", e);
             }
         }
     }
@@ -1026,7 +1026,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (result instanceof Float f) return f;
             if (result instanceof Double d) return d.floatValue();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] staticPowerCost failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] staticPowerCost failed", e);
         }
         return 0;
     }
@@ -1047,7 +1047,7 @@ public final class TlmAltarBatchDelegate extends AbstractBatchDelegate {
             if (result instanceof Float f) return f;
             if (result instanceof Double d) return d.floatValue();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-TLM] staticCurrentPower failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-TLM] staticCurrentPower failed", e);
         }
         return null;
     }

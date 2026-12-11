@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.util;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -98,12 +98,12 @@ public final class Diagnostics {
     /** Dump recent events to the logger (info level). */
     public static void dumpToLog() {
         if (events.isEmpty()) {
-            RSIntegrationMod.LOGGER.info("[RSI-Diag] No events recorded.");
+            RsiCore.LOGGER.info("[RSI-Diag] No events recorded.");
             return;
         }
-        RSIntegrationMod.LOGGER.info("[RSI-Diag] Dumping {} events:", events.size());
+        RsiCore.LOGGER.info("[RSI-Diag] Dumping {} events:", events.size());
         for (Event e : events) {
-            RSIntegrationMod.LOGGER.info("[RSI-Diag]   [{}] {} {}",
+            RsiCore.LOGGER.info("[RSI-Diag]   [{}] {} {}",
                     e.category, e.detail,
                     e.recipeId != null ? "recipe=" + e.recipeId : "");
         }

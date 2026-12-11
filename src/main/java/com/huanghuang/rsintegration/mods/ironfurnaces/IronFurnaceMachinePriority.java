@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
 
+import com.huanghuang.rsintegration.crafting.loadbalancer.MachinePriorityRegistry;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 
 import java.util.Comparator;
@@ -7,8 +8,20 @@ import java.util.Locale;
 
 /** 稳定地按更多熔炉实际等级排序，保证优先使用更快的机器。 */
 public final class IronFurnaceMachinePriority {
+    private static final MachinePriorityRegistry.Policy POLICY = new MachinePriorityRegistry.Policy() {
+        @Override public boolean hasPriority(String blockKey) { return IronFurnaceMachinePriority.hasPriority(blockKey); }
+        @Override public int compare(BoundMachine left, BoundMachine right) { return IronFurnaceMachinePriority.compare(left, right); }
+    };
+
+    static {
+        register();
+    }
 
     private IronFurnaceMachinePriority() {}
+
+    public static void register() {
+        MachinePriorityRegistry.register(POLICY);
+    }
 
     public static Comparator<BoundMachine> comparator() {
         return IronFurnaceMachinePriority::compare;
@@ -23,10 +36,15 @@ public final class IronFurnaceMachinePriority {
         return Integer.compare(rightPriority, leftPriority);
     }
 
+    public static boolean hasPriority(String blockKey) {
+        return blockKey != null && blockKey.length() >= 13
+                && (blockKey.charAt(0) == 'i' || blockKey.charAt(0) == 'I')
+                && blockKey.regionMatches(true, 0, "ironfurnaces_", 0, 13);
+    }
+
     static int priority(String blockKey) {
-        if (blockKey == null) return 0;
+        if (!hasPriority(blockKey)) return 0;
         String key = blockKey.toLowerCase(Locale.ROOT);
-        if (!key.startsWith("ironfurnaces_")) return 0;
         if (key.contains("rainbow")) return 10_000;
         if (key.contains("allthemodium")) return 9_000;
         if (key.contains("vibranium")) return 9_500;

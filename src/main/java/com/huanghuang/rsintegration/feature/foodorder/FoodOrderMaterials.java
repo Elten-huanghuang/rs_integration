@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /** 复用正式的材料分配器生成缺料说明，避免重复槽位和替代材料重复计算库存。 */
-final class FoodOrderMaterials {
+public final class FoodOrderMaterials {
     private static final int MAX_ROWS = 32;
     private static final int MAX_ALTERNATIVE_NAMES = 3;
 

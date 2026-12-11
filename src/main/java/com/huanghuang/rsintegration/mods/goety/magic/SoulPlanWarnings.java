@@ -1,16 +1,15 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsContext;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsResult;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsContext;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsResult;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import net.minecraft.world.item.crafting.Recipe;
 import java.util.List;
 import java.util.ArrayList;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import net.minecraft.network.chat.Component;
@@ -83,7 +82,7 @@ public final class SoulPlanWarnings {
             SoulPlanPreview.Estimate estimate = SoulPlanPreview.estimate(
                     player, planningEndpoint, (int) Math.min(
                             Integer.MAX_VALUE, totalGoetyRitualSouls));
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-Goety] soul plan recipe={} class={} batches={} total={} endpoint={} source={} available={}",
                     context.recipeId(), context.binding().recipe().getClass().getName(),
                     Math.max(1, context.repeatCount()), totalGoetyRitualSouls,

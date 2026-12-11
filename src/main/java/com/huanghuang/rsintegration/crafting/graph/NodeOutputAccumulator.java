@@ -6,7 +6,7 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
@@ -188,10 +188,11 @@ public final class NodeOutputAccumulator {
             IntegrationResourceKey expected,
             IntegrationResourceKey actual
     ) {
+        // 先走 record.equals() 直接比内部只读 CompoundTag，避免精确命中时触发 3 次 identity().copy()。
+        if (expected.equals(actual)) return true;
         return expected.kind() == actual.kind()
                 && expected.id().equals(actual.id())
-                && (expected.identity().isEmpty()
-                || expected.identity().equals(actual.identity()));
+                && expected.identity().isEmpty();
     }
 
     /** Checks prospective outputs without consuming or publishing the live accumulator. */
@@ -212,7 +213,11 @@ public final class NodeOutputAccumulator {
         return probe.isComplete();
     }
     public boolean isComplete() {
-        return shortages().isEmpty();
+        for (OutputDeclaration declaration : declarations) {
+            if (declaration.kind() == OutputKind.DYNAMIC) continue;
+            if (published.get(declaration.id()) < declaration.guaranteedMinimum()) return false;
+        }
+        return true;
     }
 
     public long publishedQuantity(OutputPortId port) {

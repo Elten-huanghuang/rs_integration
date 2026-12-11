@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -32,7 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Server-thread, tick-budgeted one-shot binding scan. */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class NearbyBindingService {
 
     private static final Map<UUID, ScanJob> JOBS = new LinkedHashMap<>();
@@ -287,7 +288,7 @@ public final class NearbyBindingService {
             player.displayClientMessage(Component.translatable(
                     "rsi.binding.nearby.finished", candidates, bound,
                     alreadyBound, denied, invalid), false);
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Bind] Nearby scan player={} candidates={} bound={} alreadyBound={} denied={} invalid={} elapsedMs={}",
                     player.getGameProfile().getName(), candidates, bound, alreadyBound, denied, invalid,
                     (System.nanoTime() - startedNanos) / 1_000_000L);

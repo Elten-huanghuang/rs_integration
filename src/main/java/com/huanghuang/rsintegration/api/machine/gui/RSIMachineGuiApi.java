@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.api.machine.gui;
 
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
 import com.huanghuang.rsintegration.api.RSIIntegrationApi;
-import com.huanghuang.rsintegration.api.RSIIntegrationServices;
 import com.huanghuang.rsintegration.api.RegistrationPhase;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import java.util.Objects;
@@ -23,6 +23,6 @@ public final class RSIMachineGuiApi {
         if (RSIIntegrationApi.get().map(api -> api.phase() != RegistrationPhase.REGISTRATION).orElse(true)) {
             return false;
         }
-        return RSIIntegrationServices.registerMachineGui(type, opener);
+        return ApiServiceRegistry.registerMachineGuiOpener(type, opener);
     }
 }

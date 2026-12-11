@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.Diagnostics;
 import net.minecraft.resources.ResourceLocation;
 import java.util.Locale;
@@ -20,6 +20,10 @@ public final class ExecutionMetrics {
 
     private static final Map<Reason, AtomicLong> BY_REASON = new ConcurrentHashMap<>();
     private static final Map<String, AtomicLong> BY_MOD_TYPE = new ConcurrentHashMap<>();
+
+    static {
+        com.huanghuang.rsintegration.util.metrics.PerformanceMonitor.registerExecutionMetricsSummary(ExecutionMetrics::summary);
+    }
 
     private ExecutionMetrics() {}
 

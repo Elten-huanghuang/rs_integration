@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.malum;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilities;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskAbilityService;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
@@ -29,7 +29,7 @@ public class VoidConduitBlockEntityMixin {
                 ResonanceDiskAbilityService.unlockDiskStack(
                         serverLevel, stack, ResonanceDiskAbilities.MALUM_VOID_FAVOR);
         if (result == ResonanceDiskAbilityService.UnlockResult.UNLOCKED) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Resonance] Resonance disk unlocked Malum void-favor crafting at {}",
                     ((BlockEntity) (Object) this).getBlockPos());
             if (BDResonanceDiskAccess

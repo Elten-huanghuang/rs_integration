@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.goety;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -85,7 +85,7 @@ public final class GoetyDynamicRitualRecipe {
     }
 
     public static boolean isSupported(@Nullable Recipe<?> recipe) {
-        if (recipe == null || !GoetyRecipeHandler.isRitualRecipe(recipe)) return false;
+        if (recipe == null || !"com.Polarice3.Goety.common.crafting.RitualRecipe".equals(recipe.getClass().getName())) return false;
         Object ritual = Reflect.invoke(recipe, GoetyReflection.M_GET_RITUAL).orElse(null);
         boolean enchantRitual = ritual != null
                 && ((GoetyReflection.enchantItemRitualClass != null

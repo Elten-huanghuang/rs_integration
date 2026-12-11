@@ -13,7 +13,7 @@ import javax.annotation.Nullable;
 import java.util.Locale;
 
 /** 没有食物信息模组接管时，使用原版 HUD 图标显示饱食度与实际恢复的饱和度。 */
-record FoodOrderFoodInfo(int nutrition, float saturation) implements ClientTooltipComponent {
+public record FoodOrderFoodInfo(int nutrition, float saturation) implements ClientTooltipComponent {
     private static final ResourceLocation HUD_ICONS = ResourceLocation.parse("minecraft:textures/gui/icons.png");
 
     @Nullable

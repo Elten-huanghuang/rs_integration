@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorErrorAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorAmountsAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorErrorAccessor;
 import com.refinedmods.refinedstorage.api.autocrafting.craftingmonitor.ICraftingMonitorElement;
 
 /** 可配置的状态底色；颜色覆盖整格，文字与数量仍保留各自含义。 */

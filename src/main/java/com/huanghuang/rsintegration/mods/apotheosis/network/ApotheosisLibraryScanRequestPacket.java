@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.apotheosis.network;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryService;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;

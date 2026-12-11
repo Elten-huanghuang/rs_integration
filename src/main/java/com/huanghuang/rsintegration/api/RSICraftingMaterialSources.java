@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -20,7 +19,8 @@ public final class RSICraftingMaterialSources {
 
     /** 在通用初始化阶段注册。优先使用原生库存，再按来源 ID 顺序使用扩展材料源。 */
     public static boolean register(ResourceLocation id, RSIPlanExtensions.Source toggle, Source source) {
-        return RegisteredMaterialSources.register(id, toggle, source);
+        return ApiServiceRegistry.registerSorted(RSICraftingMaterialSources.class, id,
+                new Object[]{Objects.requireNonNull(toggle), Objects.requireNonNull(source)});
     }
 
     public interface Source {

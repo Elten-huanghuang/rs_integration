@@ -40,7 +40,7 @@ public record MachineAutomationBlockTogglePacket(MachineFavoriteKey key) {
                         result == MachineFavoritesSavedData.ToggleResult.ADDED
                                 ? "rsi.machine.automation_blocked"
                                 : "rsi.machine.automation_enabled"), true);
-                MachineNetworkHandler.sendMachineFavoritesSync(player);
+                MachineFavoritesSyncPacket.sendTo(player);
             });
         }
         context.setPacketHandled(true);

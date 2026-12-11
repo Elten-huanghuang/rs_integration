@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
 
-import com.huanghuang.rsintegration.crafting.batch.OperationInputRecovery.Input;
+import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

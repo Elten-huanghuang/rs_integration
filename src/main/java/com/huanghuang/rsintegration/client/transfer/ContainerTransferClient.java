@@ -5,10 +5,10 @@ import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
 import com.huanghuang.rsintegration.network.transfer.ContainerTransferNetworkHandler;
 import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
-import com.huanghuang.rsintegration.storage.ContainerTransferLogic;
+import com.huanghuang.rsintegration.storage.service.ContainerTransferLogic;
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -111,7 +111,7 @@ public final class ContainerTransferClient {
                 "key.categories.rsi"
         );
 
-        RSIntegrationMod.modBus().addListener(
+        RsiCore.modBus().addListener(
                 (RegisterKeyMappingsEvent event) -> {
             event.register(KEY_STORE_ALL);
             event.register(KEY_TOGGLE_MODE);
@@ -141,7 +141,7 @@ public final class ContainerTransferClient {
             }
             currentMode = normalizeMode(currentMode);
         } catch (IOException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Failed to read transfer mode file", e);
+            RsiCore.LOGGER.warn("[RSI] Failed to read transfer mode file", e);
             currentMode = normalizeMode(currentMode);
         }
     }
@@ -156,7 +156,7 @@ public final class ContainerTransferClient {
             };
             Files.writeString(MODE_FILE, value);
         } catch (IOException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Failed to write transfer mode file", e);
+            RsiCore.LOGGER.warn("[RSI] Failed to write transfer mode file", e);
         }
     }
 
@@ -247,7 +247,7 @@ public final class ContainerTransferClient {
             return isAnyTextInputFocused(screen);
         } catch (LinkageError | SecurityException e) {
             // 第三方组件的类信息可能不完整，避免中断键盘事件。
-            RSIntegrationMod.LOGGER.debug("[RSI-Transfer] text-input probe skipped", e);
+            RsiCore.LOGGER.debug("[RSI-Transfer] text-input probe skipped", e);
             return false;
         }
     }
@@ -310,7 +310,7 @@ public final class ContainerTransferClient {
                 if (overlay != null && overlay.hasKeyboardFocus()) return true;
             }
         } catch (LinkageError | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Transfer] JEI focus probe skipped", e);
+            RsiCore.LOGGER.debug("[RSI-Transfer] JEI focus probe skipped", e);
         }
 
         Method emiSearchFocused = resolveEmiSearchFocused();
@@ -318,7 +318,7 @@ public final class ContainerTransferClient {
             try {
                 if (Boolean.TRUE.equals(emiSearchFocused.invoke(null))) return true;
             } catch (ReflectiveOperationException | LinkageError e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Transfer] EMI focus probe skipped", e);
+                RsiCore.LOGGER.debug("[RSI-Transfer] EMI focus probe skipped", e);
             }
         }
 

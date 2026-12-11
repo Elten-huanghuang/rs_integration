@@ -259,7 +259,7 @@ class FluidContainerExecutionTest extends BootstrapTest {
         when(level.getRecipeManager()).thenReturn(manager);
         when(manager.byKey(recipe.getId())).thenReturn(Optional.empty());
         Class<?> resolverClass = Class.forName(
-                "com.huanghuang.rsintegration.crafting.batch.CraftRecipeResolver");
+                "com.huanghuang.rsintegration.crafting.service.CraftRecipeResolver");
         var resolve = resolverClass.getDeclaredMethod(
                 "resolve", ServerLevel.class, recipe.getId().getClass());
         resolve.setAccessible(true);

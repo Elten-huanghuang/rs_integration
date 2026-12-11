@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.autoeat.network;
 
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatPreferences;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatPreferences;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -10,7 +10,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-final class AutoEatSelectionCodec {
+public final class AutoEatSelectionCodec {
     private AutoEatSelectionCodec() {}
 
     static List<ResourceLocation> copy(Collection<ResourceLocation> items) {

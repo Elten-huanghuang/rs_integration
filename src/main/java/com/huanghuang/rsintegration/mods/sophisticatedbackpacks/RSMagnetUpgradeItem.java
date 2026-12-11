@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.sophisticatedbackpacks;
+import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageSession;
@@ -99,7 +100,7 @@ public class RSMagnetUpgradeItem extends MagnetUpgradeItem {
                 String dimKey = tag.getString("RSBlockDimension");
                 BlockPos pos = tag.contains("RSBlockPos") ? BlockPos.of(tag.getLong("RSBlockPos")) : null;
                 tooltip.add(TextBuilder.of(SharedText.STORAGE_NETWORK.text())
-                        .colorFlow(1500L, 0.0F, RSIntegrationMod.RS_FLOW_COLORS).build());
+                        .colorFlow(1500L, 0.0F, RsiCore.RS_FLOW_COLORS).build());
                 String target = reference.backendId().value().equals("refinedstorage") && pos != null
                         ? dimDisplayName(dimKey) + " " + pos.toShortString()
                         : reference.backendId().value() + " #" + reference.networkId();
@@ -196,7 +197,7 @@ public class RSMagnetUpgradeItem extends MagnetUpgradeItem {
                 }
             }
             if (reference == null && player instanceof ServerPlayer serverPlayer) {
-                reference = RSIntegrationMod.STORAGE_BACKENDS.registry()
+                reference = StorageBackendRuntime.global().registry()
                         .resolveDefaultSessionsForPlayer(serverPlayer).stream()
                         .map(StorageSession::reference)
                         .filter(r -> "beyonddimensions".equals(r.backendId().value()))

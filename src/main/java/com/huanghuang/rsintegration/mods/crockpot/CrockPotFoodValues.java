@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.reflection.probes.CrockPotReflection;
 import com.sihenzhang.crockpot.recipe.CrockPotRecipes;
@@ -37,7 +37,8 @@ public final class CrockPotFoodValues {
 
     private CrockPotFoodValues() {}
 
-    private static final int CAT = CrockPotRecipeHandler.CAT_COUNT;
+    static final int CAT_COUNT = 10;
+    private static final int CAT = CAT_COUNT;
 
     private static volatile boolean probed;
     private static volatile Object[] categoryValues;   // FoodCategory.values()
@@ -99,7 +100,7 @@ public final class CrockPotFoodValues {
                     fvIsEmpty = CrockPotReflection.foodValuesClass.getMethod("isEmpty");
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] Food-value reflection probe failed", e);
+                RsiCore.LOGGER.warn("[RSI-CrockPot] Food-value reflection probe failed", e);
             }
             probed = true;
         }
@@ -114,7 +115,7 @@ public final class CrockPotFoodValues {
         try {
             Object fv = getFoodValues.invoke(null, stack, level);
             if (fv == null) {
-                RSIntegrationMod.LOGGER.debug("[RSI-CrockPot] getFoodValues returned null for {}",
+                RsiCore.LOGGER.debug("[RSI-CrockPot] getFoodValues returned null for {}",
                         stack.getHoverName().getString());
                 return null;
             }
@@ -132,7 +133,7 @@ public final class CrockPotFoodValues {
             }
             return result;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] computeFoodValues failed for {}",
+            RsiCore.LOGGER.warn("[RSI-CrockPot] computeFoodValues failed for {}",
                     stack.getHoverName().getString(), e);
             return null;
         }

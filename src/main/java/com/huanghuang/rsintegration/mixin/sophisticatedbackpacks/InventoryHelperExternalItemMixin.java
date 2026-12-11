@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mixin.sophisticatedbackpacks;
 
 
 import com.huanghuang.rsintegration.util.ExternalItemProgressSuppression;
-import com.huanghuang.rsintegration.util.InsertedStackDelta;
+import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
 import com.huanghuang.rsintegration.util.RsOperationPlayerContext;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;

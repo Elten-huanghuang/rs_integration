@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.summoningrituals;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.almostreliable.summoningrituals.recipe.AltarRecipe;
 import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

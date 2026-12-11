@@ -3,13 +3,13 @@ package com.huanghuang.rsintegration.mods.vanilla;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.server.ServerLifecycleHooks;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.ISmithingRecipeAccessor;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
@@ -370,7 +370,7 @@ public final class SmithingRecipeHandler implements ModRecipeHandler {
                     try {
                         Ingredient ing = (Ingredient) f.get(recipe);
                         if (ing != null && !ing.isEmpty()) ingredients.add(ing);
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Smithing] field access failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Smithing] field access failed", e); }
                 }
             }
             clazz = clazz.getSuperclass();

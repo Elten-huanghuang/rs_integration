@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.util.PerformanceMonitor.PlanningLatencyPhase;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor.PlanningLatencyPhase;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;

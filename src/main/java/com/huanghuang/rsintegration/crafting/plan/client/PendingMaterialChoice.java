@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
 
 import net.minecraft.world.item.ItemStack;
 
@@ -7,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** 先试算选材，再保存偏好；失败只撤回本次硬锁，保留此前可用路线。 */
-final class PendingMaterialChoice {
+public final class PendingMaterialChoice {
     private final String key;
     private final ItemStack previous;
     private final ItemStack requested;

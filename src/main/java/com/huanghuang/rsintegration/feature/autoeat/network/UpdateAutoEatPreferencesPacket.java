@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.autoeat.network;
 
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatMode;
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatPreferences;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatPreferences;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.common.util.FakePlayer;

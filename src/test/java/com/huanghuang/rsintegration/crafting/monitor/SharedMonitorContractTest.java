@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
-import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.CraftingUiColors;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressTiming;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;

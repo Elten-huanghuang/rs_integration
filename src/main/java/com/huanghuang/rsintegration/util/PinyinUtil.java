@@ -3,23 +3,20 @@ package com.huanghuang.rsintegration.util;
 import com.ibm.icu.text.Transliterator;
 
 import java.text.Normalizer;
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class PinyinUtil {
 
-    static final int CACHE_LIMIT = 512;
+    static final int CACHE_LIMIT = 8192;
+    private static final int BMP_HAN_START = 0x4E00;
+    private static final int BMP_HAN_END = 0xA000;
+    // 懒加载 BMP 汉字到无声调拼音的平表（仅 ~20,992 槽，仍由 ICU Han-Latin 首次填充以保持 100% 语义等价）。
+    private static final String[] BMP_HAN_PINYIN = new String[BMP_HAN_END - BMP_HAN_START];
 
     private static final ThreadLocal<Transliterator> HAN_TO_LATIN =
             ThreadLocal.withInitial(() -> Transliterator.getInstance("Han-Latin"));
-    private static final Map<String, SearchForms> CACHE =
-            new LinkedHashMap<>(128, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, SearchForms> eldest) {
-                    return size() > CACHE_LIMIT;
-                }
-            };
+    private static final ConcurrentHashMap<String, SearchForms> CACHE = new ConcurrentHashMap<>(256);
 
     private PinyinUtil() {}
 
@@ -33,12 +30,15 @@ public final class PinyinUtil {
         return formsFor(text).initials();
     }
 
+    /** 一次转换同时返回全拼与首字母，避免调用方重复扫描与查表。 */
+    public static SearchForms searchForms(String text) {
+        return formsFor(text);
+    }
+
     private static SearchForms formsFor(String text) {
         if (text == null || text.isEmpty()) return SearchForms.EMPTY;
-        synchronized (CACHE) {
-            SearchForms cached = CACHE.get(text);
-            if (cached != null) return cached;
-        }
+        SearchForms cached = CACHE.get(text);
+        if (cached != null) return cached;
 
         SearchForms forms;
         try {
@@ -48,32 +48,91 @@ public final class PinyinUtil {
             forms = new SearchForms(fallback, fallback);
         }
 
-        synchronized (CACHE) {
-            SearchForms raced = CACHE.get(text);
-            if (raced != null) return raced;
-            CACHE.put(text, forms);
-            return forms;
+        if (CACHE.size() >= CACHE_LIMIT) {
+            CACHE.clear();
         }
+        SearchForms raced = CACHE.putIfAbsent(text, forms);
+        return raced != null ? raced : forms;
     }
 
     private static SearchForms transliterate(String text) {
-        StringBuilder full = new StringBuilder(text.length() * 2);
-        StringBuilder initials = new StringBuilder(text.length());
+        int len = text.length();
+        // 快速路径：纯 ASCII 文本直接做零额外对象的小写转换，且 full 与 initials 共享同一 String。
+        boolean asciiOnly = true;
+        boolean hasUpper = false;
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c >= 128) {
+                asciiOnly = false;
+                break;
+            }
+            if (c >= 'A' && c <= 'Z') hasUpper = true;
+        }
+        if (asciiOnly) {
+            String lower = hasUpper ? asciiLower(text) : text;
+            return new SearchForms(lower, lower);
+        }
 
-        for (int offset = 0; offset < text.length();) {
+        StringBuilder full = new StringBuilder(len * 2);
+        StringBuilder initials = new StringBuilder(len);
+
+        for (int offset = 0; offset < len;) {
+            char ch = text.charAt(offset);
+            if (ch < 128) {
+                char lo = (ch >= 'A' && ch <= 'Z') ? (char) (ch + 32) : ch;
+                full.append(lo);
+                initials.append(lo);
+                offset++;
+                continue;
+            }
+            if (ch >= BMP_HAN_START && ch < BMP_HAN_END) {
+                String syllable = bmpHanPinyin(ch);
+                if (!syllable.isEmpty()) {
+                    full.append(syllable);
+                    char first = syllable.charAt(0);
+                    if (first < 128) {
+                        initials.append(first);
+                    } else {
+                        int firstCp = syllable.codePointAt(0);
+                        if (Character.UnicodeScript.of(firstCp) == Character.UnicodeScript.HAN) {
+                            initials.append(syllable);
+                        } else {
+                            initials.appendCodePoint(firstCp);
+                        }
+                    }
+                }
+                offset++;
+                continue;
+            }
+
             int codePoint = text.codePointAt(offset);
             if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) {
-                String literal = new String(Character.toChars(codePoint)).toLowerCase(Locale.ROOT);
-                full.append(literal);
-                initials.append(literal);
-                offset += Character.charCount(codePoint);
+                int charCount = Character.charCount(codePoint);
+                if (charCount == 1) {
+                    char lower = Character.toLowerCase(ch);
+                    // 特殊 Unicode 字符（如 İ）交由 Locale.ROOT 保持精确一致。
+                    if (ch == '\u0130') {
+                        String literal = text.substring(offset, offset + 1).toLowerCase(Locale.ROOT);
+                        full.append(literal);
+                        initials.append(literal);
+                    } else {
+                        full.append(lower);
+                        initials.append(lower);
+                    }
+                } else {
+                    String literal = text.substring(offset, offset + charCount).toLowerCase(Locale.ROOT);
+                    full.append(literal);
+                    initials.append(literal);
+                }
+                offset += charCount;
                 continue;
             }
 
             int runEnd = offset + Character.charCount(codePoint);
-            while (runEnd < text.length()) {
+            while (runEnd < len) {
                 int next = text.codePointAt(runEnd);
-                if (Character.UnicodeScript.of(next) != Character.UnicodeScript.HAN) break;
+                if ((next >= BMP_HAN_START && next < BMP_HAN_END)
+                        || Character.UnicodeScript.of(next) != Character.UnicodeScript.HAN) break;
                 runEnd += Character.charCount(next);
             }
             appendHanRun(HAN_TO_LATIN.get().transliterate(text.substring(offset, runEnd)),
@@ -81,6 +140,29 @@ public final class PinyinUtil {
             offset = runEnd;
         }
         return new SearchForms(full.toString(), initials.toString());
+    }
+
+    private static String asciiLower(String text) {
+        int len = text.length();
+        char[] chars = new char[len];
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            chars[i] = (c >= 'A' && c <= 'Z') ? (char) (c + 32) : c;
+        }
+        return new String(chars);
+    }
+
+    private static String bmpHanPinyin(char han) {
+        int idx = han - BMP_HAN_START;
+        String cached = BMP_HAN_PINYIN[idx];
+        if (cached != null) return cached;
+        String raw = HAN_TO_LATIN.get().transliterate(String.valueOf(han));
+        StringBuilder full = new StringBuilder(8);
+        StringBuilder ignored = new StringBuilder(4);
+        appendHanRun(raw, full, ignored);
+        String resolved = full.toString().intern();
+        BMP_HAN_PINYIN[idx] = resolved;
+        return resolved;
     }
 
     private static void appendHanRun(String transliterated, StringBuilder full,
@@ -159,18 +241,14 @@ public final class PinyinUtil {
     }
 
     static int cacheSizeForTesting() {
-        synchronized (CACHE) {
-            return CACHE.size();
-        }
+        return CACHE.size();
     }
 
     static void clearCacheForTesting() {
-        synchronized (CACHE) {
-            CACHE.clear();
-        }
+        CACHE.clear();
     }
 
-    private record SearchForms(String full, String initials) {
-        private static final SearchForms EMPTY = new SearchForms("", "");
+    public record SearchForms(String full, String initials) {
+        public static final SearchForms EMPTY = new SearchForms("", "");
     }
 }

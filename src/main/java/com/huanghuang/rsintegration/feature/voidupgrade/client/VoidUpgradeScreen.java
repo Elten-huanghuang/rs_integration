@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.voidupgrade.client;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
@@ -80,7 +80,7 @@ public final class VoidUpgradeScreen extends Screen {
 
     public VoidUpgradeScreen(SaveVoidUpgradeConfigPacket.Target target, int targetSlot,
                              VoidUpgradeConfig config, Screen parent) {
-        super(ModItems.RS_VOID_UPGRADE.get().getDescription());
+        super(RsiItems.RS_VOID_UPGRADE.get().getDescription());
         this.target = target;
         this.targetSlot = targetSlot;
         this.parent = parent;

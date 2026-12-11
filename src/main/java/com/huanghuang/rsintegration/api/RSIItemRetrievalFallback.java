@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.storage.ItemRetrievalFallbacks;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -14,13 +13,15 @@ public final class RSIItemRetrievalFallback {
 
     /** 在模组初始化时注册。同一 ID 只接受一次；按 ID 排序调用，而非初始化顺序。 */
     public static boolean register(ResourceLocation id, Handler handler) {
-        return ItemRetrievalFallbacks.register(id, handler);
+        return ApiServiceRegistry.registerSorted(RSIItemRetrievalFallback.class, id,
+                new Object[]{Objects.requireNonNull(handler), null, Boolean.FALSE});
     }
 
     /** 显式声明支持的交付目标，以及是否能补齐已有匹配物品的快捷栏槽位。 */
     public static boolean register(ResourceLocation id, Set<Destination> destinations, boolean supportsTopUp,
                                    Handler handler) {
-        return ItemRetrievalFallbacks.register(id, destinations, supportsTopUp, handler);
+        return ApiServiceRegistry.registerSorted(RSIItemRetrievalFallback.class, id,
+                new Object[]{Objects.requireNonNull(handler), Set.copyOf(destinations), supportsTopUp});
     }
 
     @FunctionalInterface

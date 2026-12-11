@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.mods.dungeonsdelight;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.farmersdelight.CookingPotBatchDelegate;
-import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRecipeHandler;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -36,7 +35,7 @@ public final class MonsterPotBatchDelegate extends CookingPotBatchDelegate {
             Object value = blockEntity.getClass().getMethod("getInventory").invoke(blockEntity);
             return value instanceof IItemHandler handler ? handler : null;
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-MonsterPot] 无法读取怪物锅库存", exception);
+            RsiCore.LOGGER.debug("[RSI-MonsterPot] 无法读取怪物锅库存", exception);
             return null;
         }
     }

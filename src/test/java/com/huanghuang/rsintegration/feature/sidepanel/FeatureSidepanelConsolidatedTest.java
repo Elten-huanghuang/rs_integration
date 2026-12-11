@@ -1,4 +1,10 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
+import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
+import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelMouseHandler;
+import com.huanghuang.rsintegration.feature.sidepanel.client.SyncHandler;
+import com.huanghuang.rsintegration.feature.sidepanel.model.DisplayListManager;
+import com.huanghuang.rsintegration.feature.sidepanel.model.PanelDataModel;
+import com.huanghuang.rsintegration.feature.sidepanel.model.PanelStack;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;

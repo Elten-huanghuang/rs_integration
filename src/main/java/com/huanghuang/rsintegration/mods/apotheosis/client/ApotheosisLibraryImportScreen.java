@@ -2,9 +2,9 @@ package com.huanghuang.rsintegration.mods.apotheosis.client;
 
 
 import com.huanghuang.rsintegration.util.PinyinUtil;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryModels.EnchantmentInfo;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryModels.Entry;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryModels.EntryStatus;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.EnchantmentInfo;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.Entry;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.EntryStatus;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryImportRequestPacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryImportResultPacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryScanRequestPacket;

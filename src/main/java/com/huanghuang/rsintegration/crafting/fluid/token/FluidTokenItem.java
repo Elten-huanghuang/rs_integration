@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.fluid.token;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -39,7 +39,7 @@ public final class FluidTokenItem extends Item {
     }
 
     public static ItemStack token(FluidStack fluid) {
-        return token(ModItems.ALCHEMIST_INK_FLUID.get(), fluid);
+        return token(RsiItems.ALCHEMIST_INK_FLUID.get(), fluid);
     }
 
     public static ItemStack token(Item item, FluidStack fluid) {
@@ -60,7 +60,7 @@ public final class FluidTokenItem extends Item {
                 || resource.kind()
                 != IntegrationResourceKey.ResourceKind.FLUID
                 || amount <= 0
-                || !ModItems.ALCHEMIST_INK_FLUID.isPresent()) {
+                || !RsiItems.ALCHEMIST_INK_FLUID.isPresent()) {
             return ItemStack.EMPTY;
         }
         var fluid = ForgeRegistries.FLUIDS.getValue(resource.id());

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.storage.StorageCapability;
@@ -9,7 +9,7 @@ import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.storage.StorageSession;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import net.minecraft.nbt.CompoundTag;
@@ -43,7 +43,33 @@ public final class ExperienceWandService {
                 || !player.isAlive() || player.isSpectator()
                 || player.tickCount % 5 != 0) return;
         ExperienceWandAccess.Selection selected = ExperienceWandAccess.selected(player);
-        if (selected != null) selected.use(player, wand -> tick(player, wand));
+        if (selected != null && needsTick(player, selected.stack())) {
+            selected.use(player, wand -> tick(player, wand));
+        }
+    }
+
+    /** 只读预判：无经验需要存取且无待修补装备时跳过共振盘提取与标脏。 */
+    private static boolean needsTick(ServerPlayer player, ItemStack wand) {
+        if (!ExperiencePoints.supported(player) || ExperienceWandData.uncertain(wand) > 0L) return false;
+        if (ExperienceWandData.buffer(wand) > 0L) return true;
+        CompoundTag data = wand.getTag();
+        if (data != null && data.contains(ExperienceWandData.PENDING_TARGET)) return true;
+        ExperienceWandSettings settings = ExperienceWandSettings.fromStack(wand);
+        long current = ExperiencePoints.current(player);
+        long target = ExperiencePoints.forLevel(settings.targetLevel());
+        if (current > target && (settings.mode() == ExperienceWandSettings.Mode.STORE
+                || settings.mode() == ExperienceWandSettings.Mode.KEEP)) return true;
+        if (current < target && (settings.mode() == ExperienceWandSettings.Mode.TAKE
+                || settings.mode() == ExperienceWandSettings.Mode.KEEP)) return true;
+        if (settings.mending()) {
+            for (ItemStack stack : player.getAllSlots()) {
+                if (mendable(stack)) return true;
+            }
+            for (ItemStack stack : CuriosAccess.equippedStacks(player)) {
+                if (mendable(stack)) return true;
+            }
+        }
+        return false;
     }
 
     static ItemStack selected(ServerPlayer player) {
@@ -167,7 +193,7 @@ public final class ExperienceWandService {
             long accepted = accepted(result, offered, StorageOperationMode.PERFORM);
             if (accepted < 0L) {
                 ExperienceWandData.retainUncertain(wand, offered);
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-Experience] 液态经验提交结果不明，已暂停经验杖：{}，{} mB，{}",
                         session.reference(), offered, result.diagnosticCode());
                 return;
@@ -175,7 +201,7 @@ public final class ExperienceWandService {
             ExperienceWandData.buffer(wand, ExperienceWandData.buffer(wand) + offered - accepted);
         } catch (RuntimeException | LinkageError failure) {
             ExperienceWandData.retainUncertain(wand, offered);
-            RSIntegrationMod.LOGGER.error("[RSI-Experience] 液态经验提交结果不明，已暂停经验杖", failure);
+            RsiCore.LOGGER.error("[RSI-Experience] 液态经验提交结果不明，已暂停经验杖", failure);
         }
     }
 

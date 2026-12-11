@@ -2,9 +2,9 @@ package com.huanghuang.rsintegration.mods.ironfurnaces;
 
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.MachineBindingSyncBridge;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -39,7 +39,7 @@ public final class IronFurnaceBindingUpdater {
             for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
                 MachineBindingSyncBridge.send(player);
             }
-            RSIntegrationMod.LOGGER.debug("[RSI-IronFurnaces] Migrated binding at {} {} to {}",
+            RsiCore.LOGGER.debug("[RSI-IronFurnaces] Migrated binding at {} {} to {}",
                     dimension, furnace.getBlockPos(), replacementPrefix);
         }
     }
@@ -69,7 +69,7 @@ public final class IronFurnaceBindingUpdater {
                 changed |= updateStack(player, curio, dimension, pos, replacementPrefix);
             }
         } catch (Exception exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-IronFurnaces] Curios binding migration failed", exception);
+            RsiCore.LOGGER.debug("[RSI-IronFurnaces] Curios binding migration failed", exception);
         }
         return changed;
     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.touhoulittlemaid;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.TLMReflection;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
@@ -50,14 +50,14 @@ public final class TlmAltarStructure {
                 }
             }
             if (renders != 1 || main == null) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] Altar structure has {} render/main candidates (positions={})",
+                RsiCore.LOGGER.warn("[RSI-Batch-TLM] Altar structure has {} render/main candidates (positions={})",
                         renders, positions.size());
                 return null;
             }
             AABB bounds = new AABB(minX, minY, minZ, maxX + 1, maxY + 4, maxZ + 1).inflate(1.0);
             return new Resolved(mainPos, main, List.copyOf(new ArrayList<>(positions)), bounds);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-TLM] Failed to resolve main altar BE", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-TLM] Failed to resolve main altar BE", e);
             return null;
         }
     }

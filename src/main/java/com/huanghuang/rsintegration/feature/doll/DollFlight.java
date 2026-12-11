@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync.State;
 import com.huanghuang.rsintegration.util.CuriosAccess;
@@ -20,7 +20,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class DollFlight {
     private static final ResourceLocation ELYTRA = ResourceLocation.fromNamespaceAndPath("minecraft", "end/elytra");
     // 重生会复用实体 ID，但权限归属于当前 ServerPlayer 实例。

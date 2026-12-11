@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.mixin.ftbquests.accessor.ItemTaskSequenceAccessor;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.Permission;
@@ -51,14 +51,14 @@ public final class NativeItemTaskSubmissionService {
                 && ((ItemTaskSequenceAccessor) task).rsi$checkTaskSequence(data);
         long progress = data == null ? 0L : data.getProgress(task);
         long maxProgress = task.getMaxProgress();
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-FTBQuests] Submit packet task={} locked={} screenOnly={} onlyFromCrafting={} consumes={} completed={} sequenceAllowed={} progress={}/{}",
                 FtbQuestObjectId.getId(task), locked, task.isTaskScreenOnly(), task.isOnlyFromCrafting(),
                 task.consumesResources(), completed, sequenceAllowed, progress, maxProgress);
         if (locked || task.isTaskScreenOnly()
                 || task.isOnlyFromCrafting() || !task.consumesResources()
                 || completed || !sequenceAllowed) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Native fallback task={} reason=eligibility",
                     FtbQuestObjectId.getId(task));
             return false;
@@ -66,18 +66,18 @@ public final class NativeItemTaskSubmissionService {
 
         long remaining = Math.max(0L, maxProgress - progress);
         if (remaining <= 0L) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Native fallback task={} reason=no-remaining-progress",
                     FtbQuestObjectId.getId(task));
             return false;
         }
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-FTBQuests] Explicit transaction task={} progress={}, remaining={}",
                 FtbQuestObjectId.getId(task), data.getProgress(task), remaining);
 
         ItemStack display = task.getItemStack().copyWithCount(1);
         if (display.isEmpty()) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Native fallback task={} reason=no-display-item",
                     FtbQuestObjectId.getId(task));
             return false;
@@ -91,11 +91,11 @@ public final class NativeItemTaskSubmissionService {
         try {
             endpoint = StorageRestockSupport.resolve(player).orElse(null);
         } catch (RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-FTBQuests] Storage discovery failed for task {}; using inventory only",
                     FtbQuestObjectId.getId(task), exception);
         }
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-FTBQuests] Prepared task={} display={} endpoint={}",
                 FtbQuestObjectId.getId(task), display.getHoverName().getString(), endpoint == null ? "none"
                         : endpoint.session().reference().backendId());
@@ -146,7 +146,7 @@ public final class NativeItemTaskSubmissionService {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.QUEST, "rsi.plan.failure.planning_timeout");
             return true;
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-FTBQuests] Recursive submit planning failed task={}",
                     FtbQuestObjectId.getId(task), failure);
             if (handledBeforePlanning) {
@@ -196,7 +196,7 @@ public final class NativeItemTaskSubmissionService {
             }
             return true;
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-FTBQuests] Failed to start recursive submit task={}",
                     FtbQuestObjectId.getId(task), failure);
             if (handledBeforePlanning) {
@@ -217,13 +217,13 @@ public final class NativeItemTaskSubmissionService {
             int reserved = ledger.reserveUpToFromMainInventoryThenEndpoint(
                     ingredient, count, player, endpoint);
             if (reserved <= 0) {
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-FTBQuests] No ledger match for task={} endpoint={}; trying native inventory submission",
                         FtbQuestObjectId.getId(task), endpoint == null ? "none"
                                 : endpoint.session().reference().backendId());
                 return new SubmissionResult(SubmissionStatus.NO_MUTATION, count);
             }
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Reserved task={} requested={} reserved={} endpoint={}",
                     FtbQuestObjectId.getId(task), count, reserved, endpoint == null ? "none"
                             : endpoint.session().reference().backendId());
@@ -234,7 +234,7 @@ public final class NativeItemTaskSubmissionService {
                 committed = ledger.commitToEndpoint(endpoint, player);
             }
             if (!committed) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Ledger commit rejected task={}; trying native inventory submission",
                         FtbQuestObjectId.getId(task));
                 return new SubmissionResult(SubmissionStatus.NO_MUTATION,
@@ -250,11 +250,11 @@ public final class NativeItemTaskSubmissionService {
                         && extracted.stream().allMatch(ingredient::test);
             } catch (RuntimeException | LinkageError failure) {
                 canSettle = false;
-                RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Could not validate task {} after extraction",
+                RsiCore.LOGGER.warn("[RSI-FTBQuests] Could not validate task {} after extraction",
                         FtbQuestObjectId.getId(task), failure);
             }
             if (!canSettle) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Task {} became locked or rejected extracted materials; refunding {} item(s)",
                         FtbQuestObjectId.getId(task), reserved);
                 ledger.refundCommittedToEndpoint(token, endpoint, player);
@@ -266,7 +266,7 @@ public final class NativeItemTaskSubmissionService {
             long expectedAccepted = QuestProgressSettlement.expectedAccepted(
                     before, task.getMaxProgress(), reserved);
             if (expectedAccepted != reserved) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Reservation exceeds task capacity task={} reserved={} before={} max={}",
                         FtbQuestObjectId.getId(task), reserved, before, task.getMaxProgress());
                 ledger.refundCommittedToEndpoint(token, endpoint, player);
@@ -283,7 +283,7 @@ public final class NativeItemTaskSubmissionService {
             }
             long accepted = Math.max(0L, after - before);
             if (accepted != reserved && !reachedCompletion) {
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-FTBQuests] Transaction invariant failed for task {}: reserved={}, accepted={}",
                         FtbQuestObjectId.getId(task), reserved, accepted);
                 if (QuestProgressSettlement.shouldRefundRejectedProgress(accepted)) {
@@ -297,7 +297,7 @@ public final class NativeItemTaskSubmissionService {
                         Math.max(0L, task.getMaxProgress() - after));
             }
             ledger.settleCommitted(token);
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FTBQuests] Settled task={} progress={} -> {} completed={}",
                     FtbQuestObjectId.getId(task), before, after, reachedCompletion);
             if (reachedCompletion) {
@@ -308,7 +308,7 @@ public final class NativeItemTaskSubmissionService {
                     ? 0L : Math.max(0L, task.getMaxProgress() - after);
             return new SubmissionResult(SubmissionStatus.SETTLED, stillMissing);
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-FTBQuests] Explicit transaction failed for task {}",
                     FtbQuestObjectId.getId(task), exception);
             return new SubmissionResult(SubmissionStatus.HANDLED,

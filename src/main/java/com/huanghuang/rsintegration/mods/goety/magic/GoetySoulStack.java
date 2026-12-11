@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceStack;
 
 import net.minecraft.network.FriendlyByteBuf;

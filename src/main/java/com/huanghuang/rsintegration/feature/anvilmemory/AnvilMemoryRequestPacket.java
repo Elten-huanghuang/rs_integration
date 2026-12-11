@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.anvilmemory;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -37,7 +37,7 @@ public record AnvilMemoryRequestPacket(Action action, String adapterId, int memo
             return;
         }
         if (request.action == Action.SYNC) {
-            AnvilMemoryNetworkHandler.sendSync(player, adapter);
+            AnvilMemorySyncPacket.sendSync(player, adapter);
         } else if (request.action == Action.REMEMBER_RESULT) {
             rememberResultMaterial(player, adapter);
         } else if (request.action == Action.SWAP) {
@@ -58,7 +58,7 @@ public record AnvilMemoryRequestPacket(Action action, String adapterId, int memo
         if (result.getItem().isEmpty() || !result.mayPickup(player) || material.isEmpty()) return;
         AnvilMemoryData.remember(player, adapter.id(), material,
                 RSIntegrationConfig.ANVIL_MEMORY_REMEMBER_NBT.get());
-        AnvilMemoryNetworkHandler.sendSync(player, adapter);
+        AnvilMemorySyncPacket.sendSync(player, adapter);
     }
 
     private static boolean valid(AnvilMemoryAdapter adapter, String requestedId) {
@@ -88,7 +88,7 @@ public record AnvilMemoryRequestPacket(Action action, String adapterId, int memo
             send(player, AnvilMemorySyncPacket.invalid(adapter.id()));
             return;
         }
-        AnvilMemoryNetworkHandler.sendSync(player, adapter);
+        AnvilMemorySyncPacket.sendSync(player, adapter);
     }
 
     private static void restock(ServerPlayer player, AnvilMemoryAdapter adapter, int index) {

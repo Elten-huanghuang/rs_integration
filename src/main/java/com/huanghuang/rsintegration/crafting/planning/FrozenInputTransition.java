@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.InputTransition;
 
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
@@ -9,7 +10,7 @@ import javax.annotation.Nullable;
 import java.util.Map;
 
 /** 单次操作的确定性余物，不持有配方、世界或实物堆。 */
-public sealed interface FrozenInputTransition {
+public sealed interface FrozenInputTransition extends InputTransition {
     boolean accepts(MaterialRef input);
 
     @Nullable Remainder remainder(MaterialRef input);
@@ -31,7 +32,7 @@ public sealed interface FrozenInputTransition {
         public boolean accepts(MaterialRef input) {
             Integer maximum = maximumDamage.get(input.itemId());
             if (maximum == null || input.runtimeNbt() || input.constrainedNbt()) return false;
-            CompoundTag tag = PlanningLookupCache.readOnlyTag(input.nbt());
+            CompoundTag tag = CanonicalNbt.readOnlyTag(input.nbt());
             return tag == null || !tag.getBoolean("Unbreakable") && tag.getInt("Damage") < maximum
                     && (!requiresExactDamage || !hasUnbreaking(tag));
         }
@@ -50,7 +51,7 @@ public sealed interface FrozenInputTransition {
 
         @Override
         public Remainder remainder(MaterialRef input) {
-            CompoundTag original = PlanningLookupCache.readOnlyTag(input.nbt());
+            CompoundTag original = CanonicalNbt.readOnlyTag(input.nbt());
             long next = Math.max(0, original == null ? 0 : original.getInt("Damage")) + damage;
             int maximum = maximumDamage.get(input.itemId());
             if (next > maximum || next == maximum && !returnsAtLimit) return null;

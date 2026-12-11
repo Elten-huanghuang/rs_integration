@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.disk.rs;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.storage.AccessType;
@@ -28,7 +28,7 @@ import java.util.function.ToIntFunction;
 
 /** 物品和流体共用的虚拟供给盘，生命周期由在线磁盘仓的物理槽位决定。 */
 public final class InfiniteDisk<T> implements IStorageDisk<T> {
-    private static final ResourceLocation ID = new ResourceLocation(RSIntegrationMod.MOD_ID, "infinite_disk");
+    private static final ResourceLocation ID = new ResourceLocation(RsiCore.MOD_ID, "infinite_disk");
 
     private record ResourceType<T>(Class<T> stackClass, T empty, Function<ResourceLocation, T> resolve, Function<T, T> copy,
                                    ToIntFunction<T> amount, ObjIntConsumer<T> setAmount,

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeIdNormalizer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
@@ -50,11 +50,11 @@ public final class CosmopolitanTisaneRecipeResolver {
                         }
                     }
                 }
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-Cosmopolitan] Rebuilt {} dynamic tisane recipes for server crafting",
                         rebuilt.size());
             } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-Cosmopolitan] Failed to rebuild dynamic tisane recipes", exception);
             }
             recipes = Map.copyOf(rebuilt);

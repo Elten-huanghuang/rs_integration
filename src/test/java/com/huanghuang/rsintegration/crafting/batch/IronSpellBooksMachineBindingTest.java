@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftMachineBindingSupport;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRSModule;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe.Machine;
@@ -31,7 +32,7 @@ class IronSpellBooksMachineBindingTest extends BootstrapTest {
         for (Machine machine : Machine.values()) {
             String id = machineTypeId(machine);
             if (ModType.findById(id) == null) {
-                ModType.register(id, new String[0], new String[0], new String[0], () -> null);
+                BatchDelegateRegistry.register(id, new String[0], new String[0], new String[0], () -> null);
             }
         }
     }

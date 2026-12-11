@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.craftingstation;
 
 import com.huanghuang.rsintegration.crafting.DeepPlanningFixture;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
-import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.grid.IGrid;

@@ -4,8 +4,8 @@ import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
-import com.huanghuang.rsintegration.network.binding.BindingHintOverlay;
-import com.huanghuang.rsintegration.network.binding.BindingTooltipHandler;
+import com.huanghuang.rsintegration.network.binding.client.BindingHintOverlay;
+import com.huanghuang.rsintegration.network.binding.client.BindingTooltipHandler;
 import net.minecraftforge.common.MinecraftForge;
 
 /** Client-only bootstrap for storage-backend-neutral controls. */

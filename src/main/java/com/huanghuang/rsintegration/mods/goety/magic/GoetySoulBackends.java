@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Method;
@@ -46,7 +46,7 @@ public final class GoetySoulBackends {
             bdRegistered = true;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
             // 第三方 API 版本不匹配时只关闭 BD 灵魂功能，不影响 RS 后端和通用初始化。
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Goety] 跳过 Beyond Dimensions 灵魂 Key 注册: {}",
                     unavailable.toString());
         }

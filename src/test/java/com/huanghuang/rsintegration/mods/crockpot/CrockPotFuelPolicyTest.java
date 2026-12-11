@@ -1,18 +1,19 @@
 package com.huanghuang.rsintegration.mods.crockpot;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.CaptureBudget;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFuelPolicy.Candidate;
@@ -125,7 +126,7 @@ class CrockPotFuelPolicyTest extends BootstrapTest {
             when(level.registryAccess()).thenReturn(RegistryAccess.EMPTY);
             var type = mock(ModType.class);
             when(type.id()).thenReturn("crockpot");
-            var entry = new RecipeIndex.Entry(recipe, type, ResourceLocation.parse("crockpot:crock_pot_cooking"));
+            var entry = new RecipeCatalogEntry(recipe, type, ResourceLocation.parse("crockpot:crock_pot_cooking"));
             var stock = Map.of(StackKey.of(new ItemStack(Items.APPLE), true), 2L,
                     StackKey.of(new ItemStack(Items.BEEF), true), 1L,
                     StackKey.of(new ItemStack(Items.STICK), true), 1L,

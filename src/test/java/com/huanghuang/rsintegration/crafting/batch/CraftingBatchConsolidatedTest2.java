@@ -1,10 +1,18 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftDisplayMaterials;
+import com.huanghuang.rsintegration.crafting.service.CraftIngredientPlanMath;
+import com.huanghuang.rsintegration.crafting.service.CraftTerminalSteps;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotExtraction;
+import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -14,12 +22,12 @@ import com.huanghuang.rsintegration.crafting.plan.PlanResponseDraft;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponsePacket;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidateRules;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.WaitingInput;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.WaitingInput;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
@@ -375,7 +383,7 @@ class CraftingBatchConsolidatedTest2 {
             ItemStack ingot = new ItemStack(Items.IRON_INGOT);
             ShapelessRecipe recipe = recipe("iron_ingot_from_nuggets", ingot);
             PlanGraphView graph = stockGraph(ingot);
-            var index = Map.of(Items.IRON_INGOT, List.of(new RecipeIndex.Entry(
+            var index = Map.of(Items.IRON_INGOT, List.of(new RecipeCatalogEntry(
                     recipe, ModType.GENERIC, new ResourceLocation("minecraft", "crafting"))));
 
             PlanGraphView enriched = CraftDisplayMaterials.attachMaterialRecipeOptions(
@@ -399,7 +407,7 @@ class CraftingBatchConsolidatedTest2 {
             try (MockedStatic<ModList> mods = mockStatic(ModList.class)) {
                 mods.when(ModList::get).thenReturn(mock(ModList.class));
                 PlanGraphView enriched = CraftDisplayMaterials.attachMaterialRecipeOptions(
-                        stockGraph(wanted), Map.of(Items.POTION, List.of(new RecipeIndex.Entry(
+                        stockGraph(wanted), Map.of(Items.POTION, List.of(new RecipeCatalogEntry(
                                 recipe, ModType.GENERIC, new ResourceLocation("minecraft", "crafting")))),
                         RegistryAccess.EMPTY, (candidate, type) -> true);
 
@@ -432,7 +440,7 @@ class CraftingBatchConsolidatedTest2 {
                 handlers.when(() -> ModRecipeHandlers.claimFor(cutting))
                         .thenReturn(new ModRecipeHandlers.Claim(handler, List.of(handler)));
                 graph = CraftDisplayMaterials.attachMaterialRecipeOptions(graph,
-                        Map.of(Items.AMETHYST_SHARD, List.of(new RecipeIndex.Entry(
+                        Map.of(Items.AMETHYST_SHARD, List.of(new RecipeCatalogEntry(
                                 cutting, type, new ResourceLocation("farmersdelight", "cutting")))),
                         RegistryAccess.EMPTY, (candidate, machineType) -> true);
             }

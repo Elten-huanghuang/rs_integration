@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineTarget;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan.CaptureFailure;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan.CaptureFailure.Reason;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan.CaptureFailure;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan.CaptureFailure.Reason;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;

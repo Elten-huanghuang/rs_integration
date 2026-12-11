@@ -1,4 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.graph.InitialMaterialPlan;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.GlobalMaterialCoordinator;
+import com.huanghuang.rsintegration.crafting.runtime.RuntimeMaterialAccount;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;

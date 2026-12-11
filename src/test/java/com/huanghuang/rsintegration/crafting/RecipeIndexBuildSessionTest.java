@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
@@ -9,7 +12,7 @@ import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanValidator;
 import com.huanghuang.rsintegration.mods.farmersdelight.FarmersDelightRSModule;
@@ -27,19 +30,19 @@ import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.common.util.LazyOptional;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPlanningCoordinator;
 import com.huanghuang.rsintegration.crafting.planning.AsyncPurePlanningService;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanningCoverage;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.mods.untileternity.EndCraftingRecipeHandler;
 import com.huanghuang.rsintegration.mods.untileternity.UntilEternityRSModule;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -103,7 +106,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             var registry = new VirtualRecipeCatalogs();
             registry.register("market", 0, capture -> VirtualRecipeCatalogs.entries(
                     () -> List.of(market).iterator(), recipe -> capture.addDeterministicEntry(
-                            new RecipeIndex.Entry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
+                            new RecipeCatalogEntry(recipe, ModType.FARMINGFORBLOCKHEADS_MARKET,
                                     ResourceLocation.parse("farmingforblockheads:market")), output)));
             var seeds = ImmutableRecipeGraphProjector.material(output, true);
             var payment = ImmutableRecipeGraphProjector.material(price, true);
@@ -192,7 +195,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
             assertSame(survivor, registry.published(level, survivor.getId()));
             assertNull(registry.published(level, failed.getId()));
             assertEquals(List.of(winner, survivor), result.index().get(Items.PAPER).stream()
-                    .map(RecipeIndex.Entry::recipe).toList());
+                    .map(RecipeCatalogEntry::recipe).toList());
             registry.invalidate();
             assertNull(registry.published(level, survivor.getId()));
             assertFalse(RecipeIndex.publishBuildResult(session, result));
@@ -208,7 +211,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
 
     private static void addVirtual(VirtualRecipeCatalogs.Capture capture, Recipe<?> recipe) {
         capture.entries().computeIfAbsent(Items.PAPER, ignored -> new ArrayList<>()).add(
-                new RecipeIndex.Entry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:virtual")));
+                new RecipeCatalogEntry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:virtual")));
     }
 
     @Test
@@ -339,7 +342,8 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 var step = execution.nodes().get(0);
                 assertEquals(bottle.getId(), step.recipeId());
                 assertEquals(2, step.executions());
-                assertInstanceOf(IronAlchemistBatchDelegate.class, ModType.byId(step.modTypeId()).createDelegate());
+                assertInstanceOf(IronAlchemistBatchDelegate.class,
+                        com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry.createDelegate(ModType.byId(step.modTypeId())));
                 assertEquals(500L, step.inputs().get(0).quantity());
                 assertTrue(FluidTokenItem.fluid(step.inputs().get(0).displayHint()).isFluidEqual(inkFluid));
                 assertEquals(2L, step.inputs().get(1).quantity());
@@ -568,7 +572,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
                 assertTrue(slices > 1);
                 var result = RecipeIndex.finalizeBuild(session.input());
                 var published = result.index().values().stream().flatMap(List::stream)
-                        .map(RecipeIndex.Entry::recipe).filter(FluidContainerRecipe.class::isInstance)
+                        .map(RecipeCatalogEntry::recipe).filter(FluidContainerRecipe.class::isInstance)
                         .findFirst().orElseThrow();
                 assertNull(registry.published(level, published.getId()));
                 assertTrue(RecipeIndex.publishBuildResult(session, result));
@@ -711,7 +715,7 @@ class RecipeIndexBuildSessionTest extends BootstrapTest {
         ResourceLocation id = new ResourceLocation("test", "result");
         var output = new ImmutableRecipeGraph.MaterialRef(new ResourceLocation("minecraft", "diamond"), "");
         var node = new ImmutableRecipeGraph.RecipeNode(id, output, 1, List.of());
-        RecipeIndex.Entry entry = new RecipeIndex.Entry(recipe, ModType.GENERIC, id);
+        RecipeCatalogEntry entry = new RecipeCatalogEntry(recipe, ModType.GENERIC, id);
         Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected =
                 new HashMap<>(Map.of(output, List.of(node)));
         RecipeIndex.BuildInput input = new RecipeIndex.BuildInput(

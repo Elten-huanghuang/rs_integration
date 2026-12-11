@@ -35,10 +35,9 @@ import javax.annotation.Nullable;
 /** 彩蛋角色玩偶方块，支持四向水平朝向放置、铁砧命名视觉变体与右键捧腹大笑互动。 */
 public class DollBlock extends Block implements EntityBlock {
 
-    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    public static final BooleanProperty LAUGHING = BooleanProperty.create("laughing");
-    public static final EnumProperty<DollDisplayStyle> STYLE =
-            EnumProperty.create("style", DollDisplayStyle.class);
+    public static final DirectionProperty FACING = DollBlockState.FACING;
+    public static final BooleanProperty LAUGHING = DollBlockState.LAUGHING;
+    public static final EnumProperty<DollDisplayStyle> STYLE = DollBlockState.STYLE;
 
     private static final long INTERACT_COOLDOWN_MS = 500L;
     private static final PlayerRateLimiter INTERACT_LIMITER = new PlayerRateLimiter();
@@ -148,7 +147,7 @@ public class DollBlock extends Block implements EntityBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(
             Level level, BlockState state, BlockEntityType<T> type) {
-        if (type != DollRegistry.DOLL_BLOCK_ENTITY.get()) {
+        if (type != DollBlockState.blockEntityType()) {
             return null;
         }
         @SuppressWarnings("unchecked")

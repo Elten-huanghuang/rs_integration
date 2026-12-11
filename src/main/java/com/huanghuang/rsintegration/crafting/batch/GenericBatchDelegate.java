@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
@@ -20,15 +20,14 @@ import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.SimpleContainer;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
-import com.huanghuang.rsintegration.mods.slashblade.SlashBladeRecipeHandler;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
+import com.huanghuang.rsintegration.crafting.recipe.OutputRequirementHooks;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.recipe.CustomToolIngredientHooks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
@@ -93,7 +92,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             CraftChatNotifier.sendError(player, "rsi.generic.error.execution_context", recipeId);
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Generic] validateAndInit OK: recipe={}", recipeId);
+        RsiCore.LOGGER.debug("[RSI-Batch-Generic] validateAndInit OK: recipe={}", recipeId);
         return true;
     }
 
@@ -139,7 +138,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             // 先做零副作用的结果预检。结果不可解析时无需创建材料预留。
             this.pendingResult = computeResult(player);
             if (this.pendingResult.isEmpty()) {
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-Batch-Generic] Cannot determine result for recipe {}", recipe.getId());
                 clearSingleCraftState(player);
                 return false;
@@ -147,7 +146,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
 
             List<IngredientSpec> specs = recipeSlots();
             if (specs == null || specs.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Batch-Generic] No ingredients for recipe: {}", recipe.getId());
                 clearSingleCraftState(player);
                 return false;
@@ -176,7 +175,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             }
 
             if (recipe instanceof SmithingTransformRecipe smithing) {
-                ItemStack assembled = SmithingRecipeHandler.assembleTransform(
+                ItemStack assembled = VanillaSmithingSupport.assembleTransform(
                         smithing, templates, player.serverLevel().registryAccess());
                 if (assembled.isEmpty()) {
                     clearSingleCraftState(player);
@@ -205,7 +204,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             // 所有产物准备成功后再物理扣除材料。
             if (!validateExecutionContext(player)
                     || !ledger.commitToEndpoint(storageEndpoint(), player)) {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-Generic] Ledger commit failed");
+                RsiCore.LOGGER.error("[RSI-Batch-Generic] Ledger commit failed");
                 clearSingleCraftState(player);
                 return false;
             }
@@ -214,7 +213,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
             this.craftDone = true;
             return true;
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.error(
+            RsiCore.LOGGER.error(
                     "[RSI-Batch-Generic] Single-craft preparation failed for recipe {}",
                     recipe != null ? recipe.getId() : "unknown", failure);
             clearSingleCraftState(player);
@@ -233,7 +232,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                     ledger.rollback(player);
                 }
             } catch (RuntimeException cleanupFailure) {
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-Batch-Generic] Failed to discard single-craft reservations",
                         cleanupFailure);
             }
@@ -277,14 +276,14 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
 
     List<IngredientSpec> recipeSlots() {
         List<IngredientSpec> specs = RecipeIngredients.extractIngredientSpecs(recipe);
-        if (SlashBladeRecipeHandler.isShapedBladeRecipe(recipe)) {
-            specs = SlashBladeRecipeHandler.requireOutput(recipe, specs,
+        if (OutputRequirementHooks.matchesRecipe(recipe)) {
+            specs = OutputRequirementHooks.requireOutput(recipe, specs,
                     player.serverLevel().registryAccess(), targetOutput);
         }
         if (recipe instanceof SmithingTransformRecipe smithing) {
-            specs = SmithingRecipeHandler.requireDemandedOutputTag(smithing, specs, targetOutput);
+            specs = VanillaSmithingSupport.requireDemandedOutputTag(smithing, specs, targetOutput);
         }
-        return GoetySoulTotemCrafting.requireBatchCharge(specs, preparedGraphExecutions);
+        return CustomToolIngredientHooks.requireBatchCharge(specs, preparedGraphExecutions);
     }
 
     @Override
@@ -350,7 +349,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
 
         this.pendingResult = computeResult(player);
         if (this.pendingResult.isEmpty()) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Generic] Cannot determine result for recipe {}",
+            RsiCore.LOGGER.error("[RSI-Batch-Generic] Cannot determine result for recipe {}",
                     recipe != null ? recipe.getId() : "null");
             return false;
         }
@@ -381,7 +380,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                     operationMaterials.add(spec.isEmpty() || materials.get(i) == null
                             ? ItemStack.EMPTY : materials.get(i).copyWithCount(spec.count()));
                 }
-                ItemStack assembled = SmithingRecipeHandler.assembleTransform(
+                ItemStack assembled = VanillaSmithingSupport.assembleTransform(
                         smithing, operationMaterials, player.serverLevel().registryAccess());
                 if (assembled.isEmpty()) return false;
                 int executions = materialExecutions(
@@ -484,7 +483,7 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                 if (reusable) {
                     if (remainder.isEmpty()) {
                         boolean exhaustedGoetyTotem = operation + 1 == executions
-                                && GoetySoulTotemCrafting.isSoulTotem(consumed[i]);
+                                && CustomToolIngredientHooks.isSpecialTool(consumed[i]);
                         if (!exhaustedGoetyTotem) return false;
                         reusableState.set(i, ItemStack.EMPTY);
                         continue;
@@ -621,10 +620,10 @@ public class GenericBatchDelegate extends AbstractBatchDelegate {
                 if (!leftover.isEmpty() && player != null && !player.hasDisconnected() && !player.isRemoved()) {
                     PlayerUtils.safeGiveToStorage(player, leftover, null);
                 }
-                RSIntegrationMod.LOGGER.warn("[RSI-Batch-Generic] Recovery: inserted result {}x{} after commit failure",
+                RsiCore.LOGGER.warn("[RSI-Batch-Generic] Recovery: inserted result {}x{} after commit failure",
                         pendingResult.getCount(), ItemStackUtils.registryId(pendingResult));
             } else {
-                RSIntegrationMod.LOGGER.error("[RSI-Batch-Generic] Batch failed after commit. "
+                RsiCore.LOGGER.error("[RSI-Batch-Generic] Batch failed after commit. "
                         + "{} items may have been lost for recipe {}.",
                         ledger.size(), recipe != null ? recipe.getId() : "unknown");
             }

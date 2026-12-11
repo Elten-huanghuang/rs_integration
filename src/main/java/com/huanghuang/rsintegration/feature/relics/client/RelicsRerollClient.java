@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.relics.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.feature.relics.client.RelicRerollHold.Roll;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -105,7 +105,7 @@ public final class RelicsRerollClient {
             }
             case FULL_QUALITY -> player.displayClientMessage(Component.translatable("rsi.relics.full_quality"), true);
             case UNAVAILABLE, TIMED_OUT -> {
-                RSIntegrationMod.LOGGER.debug("[RSI-Relics] Reroll stopped for {} ({}), level={}, cost={}",
+                RsiCore.LOGGER.debug("[RSI-Relics] Reroll stopped for {} ({}), level={}, cost={}",
                         ability, action, roll.experienceLevel(), cost);
                 player.displayClientMessage(Component.translatable("rsi.relics.reroll_unavailable"), true);
             }

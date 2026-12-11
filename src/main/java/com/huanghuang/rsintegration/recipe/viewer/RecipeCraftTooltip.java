@@ -1,9 +1,8 @@
 package com.huanghuang.rsintegration.recipe.viewer;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage.BindingEntry;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage.BindingEntry;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.network.chat.Component;
@@ -19,7 +18,7 @@ public final class RecipeCraftTooltip {
                                     @Nullable BindingEntry binding) {
         if ("block.minecraft.anvil".equals(filter)) return SharedText.OPEN_BOUND_MACHINE.text();
         if ("generic".equals(filter)) return Component.translatable(KEY_PREFIX + "rs_auto_craft");
-        if (PmmoRSModule.TYPE_ID.equals(filter)) return Component.translatable(KEY_PREFIX + "pmmo_salvage_craft");
+        if ("pmmo_salvage".equals(filter)) return Component.translatable(KEY_PREFIX + "pmmo_salvage_craft");
         if (ModIds.ID_SUMMONING_RITUALS.equals(filter)) {
             return Component.translatable(KEY_PREFIX + "summoning_rituals_prepare");
         }

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.goety.menu;
+import com.huanghuang.rsintegration.feature.goety.brewing.GoetyCauldronCompat;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 
 import com.Polarice3.Goety.common.blocks.BrewCauldronBlock;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
@@ -62,8 +63,26 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
     public List<BrewCatalog.Entry> clientCatalog = List.of();
     public int clientRevision;
 
+    private static volatile java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> menuTypeSupplier;
+
+    public static void registerMenuType(java.util.function.Supplier<net.minecraft.world.inventory.MenuType<WitchCauldronMenu>> supplier) {
+        menuTypeSupplier = supplier;
+    }
+
+    public static void registerNetworkHandlers() {
+        BrewNetwork.registerServerHandlers(
+                (player, msg) -> {
+                    if (player.containerMenu instanceof WitchCauldronMenu menu
+                            && menu.containerId == msg.menuId() && menu.stillValid(player)) menu.handle(player, msg);
+                },
+                (player, msg) -> {
+                    if (player.containerMenu instanceof WitchCauldronMenu menu
+                            && menu.containerId == msg.menuId() && menu.stillValid(player)) menu.handlePlan(player, msg);
+                });
+    }
+
     private WitchCauldronMenu(int id, Inventory inventory, BlockPos pos, BrewCauldronBlockEntity target, boolean remote) {
-        super(GoetyRsiMenus.WITCH_CAULDRON.get(), id);
+        super(menuTypeSupplier.get(), id);
         this.position = pos.immutable(); this.target = target; this.remote = remote;
         addSlot(new Slot(containers, 0, 18, 44) {
             @Override public boolean mayPlace(ItemStack stack) { return NativeCauldronActions.water(stack); }
@@ -152,7 +171,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
         } catch (RuntimeException | LinkageError failure) {
             pendingBrew = false;
             orders.close(player);
-            GoetyCauldronFeature.LOGGER.error("Cauldron action {} failed at {}", edit.action(), position, failure);
+            com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("Cauldron action {} failed at {}", edit.action(), position, failure);
             message = text("action_failed");
         }
         sync(player);
@@ -308,7 +327,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
             message = Component.translatable("rsi.plan.failure.planning_timeout");
             failPreview(player, request, message);
         } catch (RuntimeException | LinkageError failure) {
-            GoetyCauldronFeature.LOGGER.error("Cauldron material planning failed at {}", position, failure);
+            com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("Cauldron material planning failed at {}", position, failure);
             pendingBrew = false;
             orders.close(player);
             message = text("action_failed");
@@ -422,7 +441,7 @@ public final class WitchCauldronMenu extends AbstractContainerMenu {
                 continueBrewing(owner);
             }
             catch (RuntimeException | LinkageError failure) {
-                GoetyCauldronFeature.LOGGER.error("RSI material order failed at {}", position, failure);
+                com.huanghuang.rsintegration.core.RsiCore.LOGGER.error("RSI material order failed at {}", position, failure);
                 pendingBrew = false; orders.close(owner); message = text("order_failed");
             }
             sync(owner);

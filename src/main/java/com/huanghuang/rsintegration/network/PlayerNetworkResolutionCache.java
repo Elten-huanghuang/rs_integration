@@ -19,13 +19,22 @@ final class PlayerNetworkResolutionCache<T> {
 
     @Nullable
     Entry<T> get(UUID playerId, Object server, Object dimension, Object menu, long tick) {
+        return get(playerId, server, dimension, menu, tick, 0);
+    }
+
+    @Nullable
+    Entry<T> get(UUID playerId, Object server, Object dimension, Object menu, long tick, int inventoryVersion) {
         Entry<T> entry = entries.get(playerId);
-        return entry != null && entry.matches(server, dimension, menu, tick, negativeTtlTicks)
+        return entry != null && entry.matches(server, dimension, menu, tick, inventoryVersion, negativeTtlTicks)
                 ? entry : null;
     }
 
     void put(UUID playerId, Object server, Object dimension, Object menu, long tick, @Nullable T value) {
-        entries.put(playerId, new Entry<>(server, dimension, menu, tick, value));
+        put(playerId, server, dimension, menu, tick, 0, value);
+    }
+
+    void put(UUID playerId, Object server, Object dimension, Object menu, long tick, int inventoryVersion, @Nullable T value) {
+        entries.put(playerId, new Entry<>(server, dimension, menu, tick, inventoryVersion, value));
         if (entries.size() > MAX_ENTRIES) {
             UUID oldest = null;
             long oldestTick = Long.MAX_VALUE;
@@ -47,15 +56,17 @@ final class PlayerNetworkResolutionCache<T> {
         entries.clear();
     }
 
-    record Entry<T>(Object server, Object dimension, Object menu, long tick, @Nullable T value) {
+    record Entry<T>(Object server, Object dimension, Object menu, long tick, int inventoryVersion, @Nullable T value) {
         boolean matches(Object currentServer, Object currentDimension, Object currentMenu,
-                        long currentTick, long negativeTtlTicks) {
+                        long currentTick, int currentInventoryVersion, long negativeTtlTicks) {
             long age = currentTick - tick;
             return server == currentServer
                     && Objects.equals(dimension, currentDimension)
                     && menu == currentMenu
                     && age >= 0
-                    && (value == null ? age <= negativeTtlTicks : age == 0);
+                    && (value == null
+                            ? (age <= negativeTtlTicks && inventoryVersion == currentInventoryVersion)
+                            : age == 0);
         }
     }
 }

@@ -1,16 +1,16 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider.CaptureBudget;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotFoodValues.Candidate;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
@@ -39,7 +39,37 @@ import java.util.function.Predicate;
 
 /** 主线程冻结配方和库存语义；求解只消费一次请求的快照。 */
 public final class CrockPotCategoryPlanning {
+    private static volatile boolean hookRegistered;
+
     private CrockPotCategoryPlanning() {}
+
+    static void registerCategoryHook() {
+        if (hookRegistered) return;
+        hookRegistered = true;
+        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerCategoryProvider(
+                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.CategoryRecipeProvider() {
+                    @Override public boolean hasCategoryConstraints(Recipe<?> recipe) {
+                        return CrockPotRecipeHandler.hasCategoryConstraints(recipe);
+                    }
+                    @Override public boolean isReady() {
+                        return CrockPotFoodValues.isReady();
+                    }
+                    @Override
+                    public List<IngredientSpec> captureFromEndpoint(
+                            Recipe<?> recipe, ItemStack target, CraftStorageEndpoint endpoint,
+                            ServerPlayer player, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos) {
+                        return ingredients(capture(
+                                MaterialAccess.EXTERNAL, recipe, target, endpoint, player, level,
+                                CrockPotInventory.planningSlots(level, pos)));
+                    }
+                    @Override
+                    public List<IngredientSpec> captureFromStock(
+                            Recipe<?> recipe, ItemStack target, Map<StackKey, Long> available,
+                            net.minecraft.server.level.ServerLevel level) {
+                        return ingredients(capture(recipe, target, available, level, CrockPotRecipeHandler.INPUT_SLOT_COUNT));
+                    }
+                });
+    }
 
     private record Fixed(IngredientSpec spec, List<MaterialKey> options) {}
     private record Term(List<Fixed> fixed, float[] mins, float[] maxs) {}
@@ -149,8 +179,9 @@ public final class CrockPotCategoryPlanning {
         return new Context(MaterialKey.of(output), slots, terms, candidates, stock, values);
     }
 
-    static List<RecipeNode> freezeDependency(RecipeIndex.Entry entry, ServerPlayer player,
-                                             Map<StackKey, ? extends Number> available, CaptureBudget budget) {
+    static List<RecipeNode> freezeDependency(
+            com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry entry, ServerPlayer player,
+            Map<StackKey, ? extends Number> available, CaptureBudget budget) {
         if (!(entry.recipe() instanceof CrockPotCookingRecipe recipe)) return List.of();
         var level = player.serverLevel();
         var output = CrockPotRecipeHandler.declaredOutput(recipe, level.registryAccess());
@@ -168,31 +199,15 @@ public final class CrockPotCategoryPlanning {
         }), budget);
     }
 
-    static List<RecipeNode> freezeDependency(RecipeIndex.Entry entry, Context context, ItemStack output,
-                                             Predicate<List<ItemStack>> nativeMatch, CaptureBudget budget) {
+    static List<RecipeNode> freezeDependency(
+            com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry entry, Context context, ItemStack output,
+            Predicate<List<ItemStack>> nativeMatch, CaptureBudget budget) {
         return solve(context, nativeMatch, budget::checkpoint, true).stream().map(plan -> {
             var node = ImmutableRecipeGraphProjector.projectRecipe(
                     entry.recipe(), output, plan.ingredients(), entry.modType().id(), entry.recipeTypeId());
             if (node == null) return null;
             return node.withOutputAndInputs(node.output(), reserveFillers(node.inputs(), plan.fixed().size()));
         }).filter(Objects::nonNull).toList();
-    }
-
-    @Nullable
-    static List<IngredientRef> freezeTerminalInputs(Recipe<?> recipe, List<ScaledIngredientSpec> specs) {
-        // 选好的配料总是先放固定原料。分支长度不同时，只把确定为补位的末尾端口限制为现货。
-        int fixed = CrockPotRecipeHandler.expandRequirements(recipe).stream()
-                .mapToInt(term -> (int) term.fixed().stream().filter(spec -> !spec.isEmpty()).count())
-                .max().orElse(-1);
-        if (fixed < 0) return null;
-        var inputs = new ArrayList<IngredientRef>();
-        for (var spec : specs) {
-            if (spec.isEmpty()) continue;
-            var port = ImmutableRecipeGraphProjector.projectIngredient(spec);
-            if (port == null) return null;
-            inputs.add(port);
-        }
-        return reserveFillers(inputs, fixed);
     }
 
     private static List<IngredientRef> reserveFillers(List<IngredientRef> inputs, int fixed) {

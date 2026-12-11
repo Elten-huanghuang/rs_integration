@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /** Pure operation sequencing around a replaceable RS driver. */
-final class RefinedStorageOperationExecutor {
+public final class RefinedStorageOperationExecutor {
     private RefinedStorageOperationExecutor() {}
 
     static StorageOperationResult insert(RefinedStorageDriver driver, ItemStack input,

@@ -3,15 +3,9 @@ package com.huanghuang.rsintegration.mods.arsnouveau;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsApparatusMaterials;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsDynamicApparatusRecipe;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsGlyphMaterials;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsImbuementMaterials;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsRecipeClassifier;
-import com.huanghuang.rsintegration.mods.arsnouveau.ArsTileAccess;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -117,7 +111,7 @@ public final class ArsNouveauRecipeHandler extends AbstractRecipeHandler {
                     .orElse(ItemStack.EMPTY);
         }
 
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "ArsNouveauRecipeHandler: unexpected recipe type requested for result {}", typeId);
         return ItemStack.EMPTY;
     }

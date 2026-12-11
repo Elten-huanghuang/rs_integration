@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;

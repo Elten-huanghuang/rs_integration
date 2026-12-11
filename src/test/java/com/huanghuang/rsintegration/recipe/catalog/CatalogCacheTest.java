@@ -1,13 +1,14 @@
 package com.huanghuang.rsintegration.recipe.catalog;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
@@ -75,7 +76,7 @@ class CatalogCacheTest extends BootstrapTest {
         var fingerprint = cold.key(before, RegistryAccess.EMPTY);
         assertNotNull(fingerprint);
         cold.remember(fingerprint,
-                List.of(Map.entry(Items.GOLD_INGOT, new RecipeIndex.Entry(before, ModType.GENERIC, type))),
+                List.of(Map.entry(Items.GOLD_INGOT, new RecipeCatalogEntry(before, ModType.GENERIC, type))),
                 List.of(node));
         assertEquals(Boolean.TRUE, cold.finish().get(5, TimeUnit.SECONDS));
 

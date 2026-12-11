@@ -1,16 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.FlowEvent;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.MaterialUse;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.PlannedStep;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.Production;
-import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.SeededReachability;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -34,13 +30,25 @@ import java.util.function.Predicate;
  * 聚合确定性片段、分支内已选路线及不同路线的共同供料；其余边界由通用搜索补足。
  * 拓扑发现、需求传播和材料事件生成都不使用递归，也不按产物件数展开。
  */
-final class DeterministicRecipePlanner {
+public final class DeterministicRecipePlanner {
     private DeterministicRecipePlanner() {}
 
     /** 探测额度用完只停用加速，不能抢占通用搜索判定缺料或可行性的额度。 */
     static final class ProbeLimitReached extends RuntimeException {}
 
-    record Plan(List<PlannedStep> steps, List<FlowEvent> flow,
+    interface Reachability {
+        boolean canReach(RecipeNode recipe, Runnable budgetCheck);
+    }
+
+    record StepEntry(ResourceLocation recipeId, long batches, MaterialRef output) {}
+
+    sealed interface EventEntry permits UseEntry, ProductionEntry {}
+
+    record UseEntry(int consumer, int port, IngredientRef demand, Map<MaterialRef, Long> materials) implements EventEntry {}
+
+    record ProductionEntry(int node, RecipeNode recipe, long batches, MaterialRef output, MaterialRef demandedOutput) implements EventEntry {}
+
+    record Plan(List<StepEntry> steps, List<EventEntry> flow,
                 Map<MaterialRef, Long> remaining, int expandedStates) {}
 
     @Nullable
@@ -62,17 +70,18 @@ final class DeterministicRecipePlanner {
 
     private record Definition(MaterialRef material, @Nullable RecipeNode recipe,
                               List<IngredientRef> inputs, List<RecipeNode> alternatives,
-                              boolean routeSpecificProduction, List<IngredientRef> routeSpecificInputs) {
+                              boolean routeSpecificProduction, List<IngredientRef> routeSpecificInputs,
+                              boolean noProducers) {
         private Definition(MaterialRef material, RecipeNode recipe, List<IngredientRef> inputs) {
-            this(material, recipe, inputs, List.of(), false, List.of());
+            this(material, recipe, inputs, List.of(), false, List.of(), false);
         }
         private Definition(MaterialRef material, @Nullable RecipeNode recipe, List<IngredientRef> inputs,
                            List<RecipeNode> alternatives, boolean routeSpecificProduction) {
-            this(material, recipe, inputs, alternatives, routeSpecificProduction, List.of());
+            this(material, recipe, inputs, alternatives, routeSpecificProduction, List.of(), false);
         }
     }
     private record Program(Map<MaterialRef, Node> nodes, List<Node> ordered, Set<MaterialRef> stockLeaves,
-                           Set<IngredientRef> routeSpecificInputs) {}
+                           Set<IngredientRef> routeSpecificInputs, boolean hasAnyNbtDemand) {}
 
     /**
      * 只属于一个 SearchFrame 的路线游标。每次尝试用新编译上下文，不能把库存相关选择
@@ -81,7 +90,7 @@ final class DeterministicRecipePlanner {
     static final class RouteSearch {
         @FunctionalInterface
         interface ReachabilityProvider {
-            SeededReachability get(Runnable budgetCheck);
+            Reachability get(Runnable budgetCheck);
         }
 
         private final CompilationCache base;
@@ -89,7 +98,7 @@ final class DeterministicRecipePlanner {
         private final ReachabilityProvider reachabilityProvider;
         private final List<RouteChoice> choices = new ArrayList<>();
         private final Map<MaterialRef, RouteChoice> byMaterial = new HashMap<>();
-        private SeededReachability reachability;
+        private Reachability reachability;
         private CompilationCache.StockFamilies inventory;
         private boolean started;
 
@@ -274,11 +283,39 @@ final class DeterministicRecipePlanner {
         /** 只索引当前正数变体，不保存足量结论；容量至多为当前库存键数。 */
         private static final class StockFamilies {
             private final Map<MaterialRef, Long> stock;
+            @Nullable
+            private final StockViews.FrozenStockMap frozenBase;
             private Map<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>> positive;
+            private Map<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>> addedDynamic;
 
-            private StockFamilies(Map<MaterialRef, Long> stock) { this.stock = stock; }
+            private StockFamilies(Map<MaterialRef, Long> stock) {
+                this.stock = stock;
+                if (stock instanceof StockViews.FrozenStockMap frozen) {
+                    this.frozenBase = frozen;
+                } else if (stock instanceof StockViews.MutableOverlayStock overlay
+                        && overlay.base() instanceof StockViews.FrozenStockMap frozen) {
+                    this.frozenBase = frozen;
+                } else {
+                    this.frozenBase = null;
+                }
+            }
 
             private void initialize(Runnable checkBudget) {
+                if (frozenBase != null) {
+                    // 底层已是不可变按物品索引的快照，无需扫描全表；仅同步 overlay 已发生的增量新增。
+                    if (addedDynamic == null) {
+                        addedDynamic = new EnumMap<>(ResourceKind.class);
+                        if (stock instanceof StockViews.MutableOverlayStock overlay) {
+                            for (var entry : overlay.edits().entrySet()) {
+                                if (entry.getValue() != null && entry.getValue() > 0L
+                                        && !frozenBase.containsKey(entry.getKey())) {
+                                    add(addedDynamic, entry.getKey());
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
                 if (positive == null) {
                     var building = new EnumMap<ResourceKind, Map<ResourceLocation, Set<MaterialRef>>>(ResourceKind.class);
                     for (var entry : stock.entrySet()) {
@@ -292,7 +329,22 @@ final class DeterministicRecipePlanner {
             }
 
             private void changed(MaterialRef material, long before, long after) {
-                if (positive == null || (before > 0L) == (after > 0L)) return;
+                if ((before > 0L) == (after > 0L)) return;
+                if (frozenBase != null) {
+                    if (addedDynamic == null) return;
+                    if (after > 0L) {
+                        if (!frozenBase.containsKey(material)) add(addedDynamic, material);
+                    } else if (!frozenBase.containsKey(material)) {
+                        var byId = addedDynamic.get(material.kind());
+                        if (byId == null) return;
+                        var variants = byId.get(material.resourceId());
+                        if (variants == null) return;
+                        if (variants.size() == 1) byId.remove(material.resourceId());
+                        else variants.remove(material);
+                    }
+                    return;
+                }
+                if (positive == null) return;
                 if (after > 0L) {
                     add(positive, material);
                 } else {
@@ -320,15 +372,47 @@ final class DeterministicRecipePlanner {
             }
 
             private Set<MaterialRef> variants(MaterialRef family) {
+                if (frozenBase != null) {
+                    List<MaterialRef> baseVars = frozenBase.variantsOf(family.kind(), family.resourceId());
+                    var dynById = addedDynamic == null ? null : addedDynamic.get(family.kind());
+                    Set<MaterialRef> dyn = dynById == null ? null : dynById.get(family.resourceId());
+                    if ((dyn == null || dyn.isEmpty()) && baseVars.isEmpty()) return Set.of();
+                    if (dyn == null || dyn.isEmpty()) {
+                        if (baseVars.size() == 1) {
+                            MaterialRef only = baseVars.get(0);
+                            return stock.getOrDefault(only, 0L) > 0L ? Collections.singleton(only) : Set.of();
+                        }
+                        Set<MaterialRef> result = new LinkedHashSet<>(baseVars.size());
+                        for (int i = 0, n = baseVars.size(); i < n; i++) {
+                            MaterialRef m = baseVars.get(i);
+                            if (stock.getOrDefault(m, 0L) > 0L) result.add(m);
+                        }
+                        return result;
+                    }
+                    Set<MaterialRef> result = new LinkedHashSet<>(baseVars.size() + dyn.size());
+                    for (int i = 0, n = baseVars.size(); i < n; i++) {
+                        MaterialRef m = baseVars.get(i);
+                        if (stock.getOrDefault(m, 0L) > 0L) result.add(m);
+                    }
+                    for (MaterialRef m : dyn) {
+                        if (stock.getOrDefault(m, 0L) > 0L) result.add(m);
+                    }
+                    return result;
+                }
                 var byId = positive.get(family.kind());
                 return byId == null ? Set.of() : byId.getOrDefault(family.resourceId(), Set.of());
             }
 
             private boolean hasStock(MaterialRef family) {
+                if (frozenBase != null) {
+                    if (stock.getOrDefault(family, 0L) > 0L) return true;
+                    return !variants(family).isEmpty();
+                }
                 return !variants(family).isEmpty();
             }
 
             private int size() {
+                if (frozenBase != null) return Integer.MAX_VALUE;
                 int size = 0;
                 for (var byId : positive.values()) size += byId.size();
                 return size;
@@ -469,12 +553,39 @@ final class DeterministicRecipePlanner {
                 List<MaterialRef> key = roots.stream().map(input -> input.alternatives().get(0))
                         .distinct().toList();
                 Program program = programs.get(key);
-                StockFamilies inventory = stockIndex(stock, checkBudget);
-                Predicate<MaterialRef> stockBoundaries = inventory::hasStock;
+                boolean rootsHaveAny = false;
+                for (int i = 0, n = roots.size(); i < n; i++) {
+                    if (roots.get(i).nbtMatchMode() == NbtMatchMode.ANY) {
+                        rootsHaveAny = true;
+                        break;
+                    }
+                }
+                // 对所有大份库存（含惰性 ProjectedAvailability / DeltaStockMap）启用纯 EXACT 探测，
+                // 避免在全 EXACT 链路上提前物化或扫描 10 万条无关库存。
+                int stockEstimate = stock instanceof StockViews.FrozenStockMap frozen
+                        ? frozen.estimatedSize()
+                        : stock instanceof StockViews.MutableOverlayStock mo && mo.base() instanceof StockViews.FrozenStockMap frozen
+                        ? frozen.estimatedSize()
+                        : stock.size();
+                boolean exactOnlyStockProbe = !rootsHaveAny
+                        && (stockView == null || stockView.stock != stock || stockView.positive == null)
+                        && stockEstimate > 512;
+                StockFamilies inventory = exactOnlyStockProbe ? null : stockIndex(stock, checkBudget);
+                Predicate<MaterialRef> stockBoundaries = inventory != null
+                        ? inventory::hasStock
+                        : material -> stock.getOrDefault(material, 0L) > 0L;
                 boolean changed = program == null;
                 while (true) {
                     if (program == null) program = compile(key, budget, stockBoundaries);
                     if (program == null) return null;
+                    if (inventory == null && (rootsHaveAny || program.hasAnyNbtDemand())) {
+                        // 编译后发现链内存在 ANY 端口，补建族索引并按需重编译以纳入带 NBT 现货边界。
+                        inventory = stockIndex(stock, checkBudget);
+                        stockBoundaries = inventory::hasStock;
+                        program = null;
+                        changed = true;
+                        continue;
+                    }
                     activeRouteSpecificInputs = program.routeSpecificInputs();
                     Evaluation evaluation = new Evaluation(program, stock, inventory, activeOutputs, maxSteps, budget);
                     Prepared result = evaluation.build(roots, this);
@@ -535,6 +646,7 @@ final class DeterministicRecipePlanner {
             List<RecipeNode> alternatives = new ArrayList<>();
             boolean same = true;
             boolean branchable = true;
+            boolean sawAnyCandidate = false;
             if (!preferences.isNoRecipe(material)) {
                 ResourceLocation forcedId = ForcedRecipeGraphProjector.forcedRecipeFor(material, forced);
                 // ANY 还可能匹配带 NBT 的生产者，必须检查整个物品族。
@@ -542,7 +654,16 @@ final class DeterministicRecipePlanner {
                     budget.tick();
                     if (preferences.excludes(recipe.recipeId())
                             || forcedId != null && !forcedId.equals(recipe.recipeId())) continue;
-                    if (!recipe.output().equals(material)
+                    sawAnyCandidate = true;
+                    boolean exactOutput = recipe.output().equals(material);
+                    // 同族单输出（例如原版工具/护甲带 {Damage:0} 默认标签）可满足 ANY 需求，
+                    // 避免长链在每个耐久物品处被拆碎成 60+ 搜索边界；EXACT 需求仍由评估阶段回退到边界。
+                    boolean compatibleFamilyOutput = exactOutput
+                            || recipe.output().kind() == material.kind()
+                            && recipe.output().resourceId().equals(material.resourceId())
+                            && !recipe.output().runtimeNbt() && !recipe.output().constrainedNbt()
+                            && recipe.guaranteedOutputs().size() == 1;
+                    if (!compatibleFamilyOutput
                             || recipe.dynamicIdentityTargetable() || recipe.hasFluidOutputs()
                             || recipe.inputs().stream().anyMatch(input -> !supported(input))) {
                         selected = null;
@@ -571,9 +692,9 @@ final class DeterministicRecipePlanner {
             } else {
                 alternatives.clear();
             }
-            Definition result = selected == null ? boundaryDefinition(material, alternatives, budget)
+            Definition result = selected == null ? boundaryDefinition(material, alternatives, !sawAnyCandidate, budget)
                     : new Definition(material, selected, PureDemandNormalizer.mergeEquivalent(selected.inputs()),
-                            List.copyOf(alternatives), false);
+                            List.copyOf(alternatives), false, List.of(), false);
             if (retain(Math.addExact(1, Math.addExact(result.inputs().size(), result.alternatives().size())))) {
                 definitions.put(material, result);
             }
@@ -585,8 +706,11 @@ final class DeterministicRecipePlanner {
          * 不同产量按最大产量计算必需批次的下界；实际选路仍可追加供料，不能据此登记产物。
          * 仍不选择配方、不扣除这些输入；后续 Boundary 按真实路线消费并可拆分批次。
          */
-        private Definition boundaryDefinition(MaterialRef material, List<RecipeNode> alternatives, Budget budget) {
-            if (alternatives.isEmpty()) return new Definition(material, null, List.of());
+        private Definition boundaryDefinition(MaterialRef material, List<RecipeNode> alternatives,
+                                              boolean noProducers, Budget budget) {
+            if (alternatives.isEmpty()) {
+                return new Definition(material, null, List.of(), List.of(), false, List.of(), noProducers);
+            }
             RecipeNode first = alternatives.get(0);
             List<IngredientRef> common = new ArrayList<>(PureDemandNormalizer.mergeEquivalent(first.inputs()));
             Set<IngredientRef> allInputs = new HashSet<>();
@@ -609,7 +733,7 @@ final class DeterministicRecipePlanner {
             }
             List<IngredientRef> routeSpecificInputs = List.copyOf(allInputs);
             return new Definition(material, null, List.copyOf(common), List.copyOf(alternatives), specificProduction,
-                    routeSpecificInputs);
+                    routeSpecificInputs, false);
         }
 
         /**
@@ -695,6 +819,7 @@ final class DeterministicRecipePlanner {
             List<Node> ordered = new ArrayList<>();
             Set<MaterialRef> stockLeaves = new HashSet<>();
             Set<IngredientRef> routeSpecificInputs = new HashSet<>();
+            boolean hasAnyNbtDemand = false;
             for (MaterialRef root : roots) {
                 if (nodes.containsKey(root)) continue;
                 Node first = new Node(nodes.size(), coProductBoundaries.contains(root)
@@ -712,7 +837,9 @@ final class DeterministicRecipePlanner {
                         stack.pop();
                         continue;
                     }
-                    MaterialRef material = current.inputs.get(current.cursor++).alternatives().get(0);
+                    IngredientRef inputRef = current.inputs.get(current.cursor++);
+                    if (inputRef.nbtMatchMode() == NbtMatchMode.ANY) hasAnyNbtDemand = true;
+                    MaterialRef material = inputRef.alternatives().get(0);
                     Node child = nodes.get(material);
                     if (child != null && child.complete) sharedDependencyFound = true;
                     // 确定性环仍由原搜索处理；标签、多生产者在定义处已经截成边界。
@@ -754,7 +881,7 @@ final class DeterministicRecipePlanner {
                 return compile(roots, budget, stockBoundaries, intersecting);
             }
             return new Program(Map.copyOf(nodes), List.copyOf(ordered), Set.copyOf(stockLeaves),
-                    Set.copyOf(routeSpecificInputs));
+                    Set.copyOf(routeSpecificInputs), hasAnyNbtDemand);
         }
 
         private Definition definition(MaterialRef material, Budget budget,
@@ -797,6 +924,7 @@ final class DeterministicRecipePlanner {
         private final RecipeNode recipe;
         private final List<IngredientRef> inputs;
         private final boolean routeChoice;
+        private final boolean noProducers;
         private final boolean routeSpecificProduction;
         private final List<IngredientRef> routeSpecificInputs;
         private final long commonOutputCount;
@@ -810,6 +938,7 @@ final class DeterministicRecipePlanner {
             this.recipe = definition.recipe();
             this.inputs = definition.inputs();
             this.routeChoice = !definition.alternatives().isEmpty();
+            this.noProducers = definition.noProducers();
             this.routeSpecificProduction = definition.routeSpecificProduction();
             this.routeSpecificInputs = definition.routeSpecificInputs();
             long maximumOutput = 0L;
@@ -834,15 +963,32 @@ final class DeterministicRecipePlanner {
         private final Set<MaterialRef> expandStockLeaves = new HashSet<>();
         private Set<MaterialRef> isolateCoProducts = Set.of();
 
-        private Evaluation(Program program, Map<MaterialRef, Long> initial, CompilationCache.StockFamilies inventory,
+        private Evaluation(Program program, Map<MaterialRef, Long> initial,
+                           @Nullable CompilationCache.StockFamilies inventory,
                            Set<MaterialRef> activeOutputs, int maxSteps, Budget budget) {
             this.program = program;
             this.initial = initial;
             this.activeOutputs = activeOutputs;
             this.maxSteps = Math.max(1, maxSteps);
             this.budget = budget;
-            // 编译后缀只读取相关族；成员索引跨后缀复用，数量始终从当前库存取得。
-            if (program.nodes().size() < inventory.size()) {
+            // 纯 EXACT 链路只读取节点精确库存；否则仅读取相关族。
+            if (inventory == null) {
+                boolean emptyInitial = initial instanceof StockViews.FrozenStockMap frozen
+                        ? frozen.estimatedSize() == 0
+                        : initial instanceof StockViews.MutableOverlayStock mo && mo.base() instanceof StockViews.FrozenStockMap frozen
+                        ? frozen.estimatedSize() == 0 && mo.edits().isEmpty()
+                        : initial.isEmpty();
+                if (!emptyInitial) {
+                    for (MaterialRef family : program.nodes().keySet()) {
+                        budget.checkBudget.run();
+                        long amount = initial.getOrDefault(family, 0L);
+                        if (amount > 0L) {
+                            variants.put(family, new ArrayList<>(List.of(family)));
+                            familyStock.put(family, amount);
+                        }
+                    }
+                }
+            } else if (program.nodes().size() < inventory.size()) {
                 for (MaterialRef family : program.nodes().keySet()) {
                     collectStock(family, inventory.variants(family));
                 }
@@ -853,9 +999,13 @@ final class DeterministicRecipePlanner {
                 });
             }
             // 先使用带标签库存，给同物品的精确无标签需求留下唯一可用的库存。
-            variants.values().forEach(items -> items.sort(Comparator
-                    .comparing((MaterialRef material) -> material.nbt().isEmpty())
-                    .thenComparing(MaterialRef::nbt)));
+            variants.values().forEach(items -> {
+                if (items.size() > 1) {
+                    items.sort(Comparator
+                            .comparing((MaterialRef material) -> material.nbt().isEmpty())
+                            .thenComparing(MaterialRef::nbt));
+                }
+            });
         }
 
         private void collectStock(MaterialRef family, Set<MaterialRef> stocked) {
@@ -903,7 +1053,20 @@ final class DeterministicRecipePlanner {
                 if (program.stockLeaves().contains(node.material) && !activeOutputs.contains(node.material)) {
                     expandStockLeaves.add(node.material);
                 }
-                if (node.recipe == null || activeOutputs.contains(node.material)) {
+                boolean outputMismatchBoundary = node.recipe != null
+                        && !node.recipe.output().equals(node.material)
+                        && (exactDemand[node.id] > initial.getOrDefault(node.material, 0L)
+                        || activeOutputs.contains(node.recipe.output()));
+                if (node.recipe == null || activeOutputs.contains(node.material) || outputMismatchBoundary) {
+                    // 深层递归子分支中遇到必经原始缺口时不再重复生成整段调度，避免 O(N^2) 消耗状态预算；
+                    // 顶层（activeOutputs 为空或浅链）照常调度以保留准确缺料定位且不向 CompilationCache 缓存缺料。
+                    if (steps >= 32 && !activeOutputs.isEmpty()
+                            && node.noProducers && !activeOutputs.contains(node.material)
+                            && !program.stockLeaves().contains(node.material)
+                            && compilation.graph.coProductsByItem()
+                                    .getOrDefault(node.material.itemId(), Set.of()).isEmpty()) {
+                        return null;
+                    }
                     needsBoundary = true;
                     missingBoundaries.add(node.material);
                     if (node.commonOutputCount > 0L && !activeOutputs.contains(node.material)) {
@@ -962,7 +1125,10 @@ final class DeterministicRecipePlanner {
                     long count = batches[node.id];
                     if (count > 0L) {
                         schedule.add(new RecipeBatch(node.recipe, node.inputs, count));
-                    } else if (node.recipe == null || activeOutputs.contains(node.material)) {
+                    } else if (node.recipe == null || activeOutputs.contains(node.material)
+                            || !node.recipe.output().equals(node.material)
+                            && (exactDemand[node.id] > initial.getOrDefault(node.material, 0L)
+                            || activeOutputs.contains(node.recipe.output()))) {
                         if (exactDemand[node.id] > initial.getOrDefault(node.material, 0L)) {
                             schedule.add(new Boundary(new IngredientRef(List.of(node.material),
                                     exactDemand[node.id], NbtMatchMode.EXACT)));
@@ -976,14 +1142,25 @@ final class DeterministicRecipePlanner {
                 }
                 return new Prepared(null, List.copyOf(schedule), budget.work);
             }
-            Map<MaterialRef, Long> remaining = new HashMap<>();
-            // 完整结果仍须保存全部余料；按实际复制工作检查辅助预算，避免更便宜的预检查放大后续快照开销。
-            initial.forEach((material, amount) -> {
-                budget.checkBudget.run();
-                remaining.put(material, amount);
-            });
-            List<PlannedStep> plan = new ArrayList<>(steps);
-            List<FlowEvent> flow = new ArrayList<>();
+            boolean useOverlay = initial instanceof StockViews.FrozenStockMap
+                    || initial instanceof StockViews.MutableOverlayStock
+                    || initial.size() > 512;
+            Map<MaterialRef, Long> overlayBase = initial instanceof StockViews.MutableOverlayStock mo && mo.edits().isEmpty()
+                    ? mo.base() : initial;
+            StockViews.MutableOverlayStock overlay = useOverlay
+                    ? new StockViews.MutableOverlayStock(overlayBase) : null;
+            Map<MaterialRef, Long> remaining;
+            if (overlay != null) {
+                remaining = overlay;
+            } else {
+                remaining = new HashMap<>(Math.max(4, initial.size() * 4 / 3 + 1));
+                initial.forEach((material, amount) -> {
+                    budget.checkBudget.run();
+                    remaining.put(material, amount);
+                });
+            }
+            List<StepEntry> plan = new ArrayList<>(steps);
+            List<EventEntry> flow = new ArrayList<>();
             for (Node node : ordered) {
                 budget.tick();
                 long count = batches[node.id];
@@ -991,23 +1168,31 @@ final class DeterministicRecipePlanner {
                 for (int port = 0; port < node.inputs.size(); port++) {
                     IngredientRef input = node.inputs.get(port);
                     long amount = Math.multiplyExact(input.count(), count);
-                    flow.add(new MaterialUse(node.id, port, input.withCount(amount),
+                    flow.add(new UseEntry(node.id, port, input.withCount(amount),
                             consume(remaining, input, amount)));
                 }
                 for (var output : node.recipe.guaranteedOutputs().entrySet()) {
                     if (node.recipe.guaranteedOutputs().size() > 1) budget.tick();
-                    remaining.merge(output.getKey(), Math.multiplyExact(output.getValue(), count), Math::addExact);
+                    MaterialRef outKey = output.getKey();
+                    remaining.merge(outKey, Math.multiplyExact(output.getValue(), count), Math::addExact);
+                    if (!outKey.equals(node.material) && outKey.kind() == node.material.kind()
+                            && outKey.resourceId().equals(node.material.resourceId())) {
+                        List<MaterialRef> familyList = variants.computeIfAbsent(node.material,
+                                ignored -> new ArrayList<>(1));
+                        if (!familyList.contains(outKey)) familyList.add(outKey);
+                    }
                 }
                 MaterialRef executionOutput = node.recipe.executionOutput();
-                plan.add(new PlannedStep(node.recipe.recipeId(), count, executionOutput));
-                flow.add(new Production(node.id, node.recipe, count, node.material, executionOutput));
+                plan.add(new StepEntry(node.recipe.recipeId(), count, executionOutput));
+                flow.add(new ProductionEntry(node.id, node.recipe, count, node.recipe.output(), executionOutput));
             }
             for (int port = 0; port < roots.size(); port++) {
                 budget.tick();
                 IngredientRef root = roots.get(port);
-                flow.add(new MaterialUse(-1, port, root, consume(remaining, root, root.count())));
+                flow.add(new UseEntry(-1, port, root, consume(remaining, root, root.count())));
             }
-            return new Prepared(new Plan(plan, flow, remaining, budget.work), List.of(), budget.work);
+            Map<MaterialRef, Long> finalRemaining = overlay != null ? overlay.freeze() : remaining;
+            return new Prepared(new Plan(plan, flow, finalRemaining, budget.work), List.of(), budget.work);
         }
 
         private Map<MaterialRef, Long> consume(Map<MaterialRef, Long> stock, IngredientRef input, long amount) {

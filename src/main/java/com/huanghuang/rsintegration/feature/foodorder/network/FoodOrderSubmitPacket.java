@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.network;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -56,7 +56,7 @@ public final class FoodOrderSubmitPacket {
                     FoodOrderService.submit(sender, packet.target, packet.all,
                             packet.recipeId, packet.epoch);
                 } catch (Throwable throwable) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-FoodOrder] 提交点餐请求失败", throwable);
                 }
             }

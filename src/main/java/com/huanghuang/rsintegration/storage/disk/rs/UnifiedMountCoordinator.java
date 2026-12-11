@@ -75,6 +75,8 @@ public final class UnifiedMountCoordinator {
         private boolean observedBlockEntity;
         /** 启动时读到的空视图，需要在节点附着且连接网络后刷新一次。 */
         private boolean pendingCacheRefresh;
+        private long lastValidatedTick = Long.MIN_VALUE;
+        private ItemStack lastValidatedStack;
         Lease(UnifiedDiskRoot root, NetworkNode node, int slot, IStorageDisk<?>[] items,
               IStorageDisk<?>[] fluids, ItemStack physical, Runnable retry) {
             this(root, level(node), node, slot, items, fluids, physical, retry);
@@ -87,26 +89,52 @@ public final class UnifiedMountCoordinator {
         }
         public boolean valid() {
             if (!active || !root.manager().enabled()) return false;
-            if (!hasPhysicalDisk()) return false;
+            ItemStack current = stackInSlot(node, slot);
+            long tick = level != null && level.getServer() != null ? level.getServer().getTickCount() : Long.MIN_VALUE;
+            // 同刻且槽位物品引用未变时直接复用本刻已验证结论，避免单刻高频插入/提取重复查区块和解析双 UUID。
+            if (tick != Long.MIN_VALUE && tick == lastValidatedTick && current == lastValidatedStack && current != null && !current.isEmpty()) {
+                return true;
+            }
+            if (!sameDisk(current)) {
+                lastValidatedTick = Long.MIN_VALUE;
+                lastValidatedStack = null;
+                return false;
+            }
             BlockEntity block = loadedBlockEntity(level, node);
             boolean same = block instanceof INetworkNodeProxy<?> proxy && proxy.getNode() == node;
             // 节点 read() 会先恢复槽位再进入方块实体；尚未附着期间不可读写。
-            if (same) observedBlockEntity = true;
+            if (same) {
+                observedBlockEntity = true;
+                lastValidatedTick = tick;
+                lastValidatedStack = current;
+            } else {
+                lastValidatedTick = Long.MIN_VALUE;
+                lastValidatedStack = null;
+            }
             return same;
         }
         boolean stale() {
             if (!active) return true;
-            if (!hasPhysicalDisk()) return true;
+            if (!hasPhysicalDisk()) {
+                lastValidatedTick = Long.MIN_VALUE;
+                lastValidatedStack = null;
+                return true;
+            }
             LevelChunk chunk = loadedChunk(level, node);
             // 首次恢复期间区块尚未进入缓存，不代表磁盘仓已经卸载。
-            if (chunk == null) return observedBlockEntity;
+            if (chunk == null) {
+                lastValidatedTick = Long.MIN_VALUE;
+                return observedBlockEntity;
+            }
             BlockEntity block = chunk.getBlockEntities().get(node.getPos());
             if (block == null) {
                 // 节点 read() 可能早于方块实体注册；区块仍在加载时保留租约，valid() 会暂时拒绝读写。
+                lastValidatedTick = Long.MIN_VALUE;
                 return observedBlockEntity;
             }
             boolean same = block instanceof INetworkNodeProxy<?> proxy && proxy.getNode() == node;
             if (same) observedBlockEntity = true;
+            else lastValidatedTick = Long.MIN_VALUE;
             return !same;
         }
         private boolean hasPhysicalDisk() {
@@ -117,7 +145,13 @@ public final class UnifiedMountCoordinator {
             if (!(current.getItem() instanceof UnifiedDiskItem item) || current.getCount() != 1) return false;
             return root.id().equals(item.getId(current)) && root.worldId().equals(item.worldId(current));
         }
-        void revoke() { active = false; items[slot] = null; fluids[slot] = null; }
+        void revoke() {
+            active = false;
+            lastValidatedTick = Long.MIN_VALUE;
+            lastValidatedStack = null;
+            items[slot] = null;
+            fluids[slot] = null;
+        }
         public String location() { return level.dimension().location() + " " + node.getPos() + " 槽=" + slot; }
     }
     private static final class Candidate {
@@ -203,8 +237,8 @@ public final class UnifiedMountCoordinator {
         List<UnifiedDiskCore> result = new ArrayList<>();
         for (Lease lease : leases.values()) {
             if (!lease.active || lease.node.getNetwork() != network || !lease.valid()) continue;
-            UnifiedDiskManager.Entry entry = lease.root.manager().entry(lease.root.id());
-            if (entry.core != null) result.add(entry.core);
+            UnifiedDiskCore core = lease.root.manager().core(lease.root.id());
+            if (core != null) result.add(core);
         }
         result.sort(Comparator.comparing(disk -> disk.diskId));
         return result;

@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /** 构造非负整数权重，只有所有生产者均不增重时才用库存总重量证明数量不足。 */
-final class PureQuantitySupplyProof {
+public final class PureQuantitySupplyProof {
     private static final int MAX_REVISITS = 64;
     private record Family(ResourceKind kind, ResourceLocation id) {
         static Family of(MaterialRef material) {
@@ -147,11 +147,27 @@ final class PureQuantitySupplyProof {
 
     private boolean insufficient(Map<MaterialRef, Long> stock, IngredientRef root) {
         BigInteger available = BigInteger.ZERO;
-        for (var entry : stock.entrySet()) {
-            check.run();
-            if (entry.getValue() > 0L) {
-                available = available.add(BigInteger.valueOf(weights.getOrDefault(Family.of(entry.getKey()), 0L))
-                        .multiply(BigInteger.valueOf(entry.getValue())));
+        if (stock instanceof StockViews.FrozenStockMap frozen && frozen.estimatedSize() > 512 && weights.size() <= 128) {
+            for (var entry : weights.entrySet()) {
+                check.run();
+                long w = entry.getValue();
+                if (w <= 0L) continue;
+                Family family = entry.getKey();
+                for (MaterialRef variant : frozen.variantsOf(family.kind(), family.id())) {
+                    check.run();
+                    Long count = stock.get(variant);
+                    if (count != null && count > 0L) {
+                        available = available.add(BigInteger.valueOf(w).multiply(BigInteger.valueOf(count)));
+                    }
+                }
+            }
+        } else {
+            for (var entry : stock.entrySet()) {
+                check.run();
+                if (entry.getValue() > 0L) {
+                    available = available.add(BigInteger.valueOf(weights.getOrDefault(Family.of(entry.getKey()), 0L))
+                            .multiply(BigInteger.valueOf(entry.getValue())));
+                }
             }
         }
         // 无种子环仍由原搜索生成环诊断，数量证明只处理已有供给的临界点。

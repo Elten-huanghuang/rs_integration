@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.network.chat.Component;

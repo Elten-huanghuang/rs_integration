@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.crabbersdelight;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -65,7 +65,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !CrabbersDelightReflection.crabTrapBEClass.isInstance(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Not a CrabTrapBlockEntity at {}", pos);
+            RsiCore.LOGGER.warn("[RSI-CrabTrap] Not a CrabTrapBlockEntity at {}", pos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.crabtrap.error.not_crab_trap"));
             return false;
         }
@@ -149,13 +149,13 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !CrabbersDelightReflection.crabTrapBEClass.isInstance(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] BlockEntity missing at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-CrabTrap] BlockEntity missing at {}", myPos);
             return false;
         }
 
         IItemHandler itemHandler = getInventory(be);
         if (itemHandler == null || itemHandler.getSlots() < TOTAL_SLOTS) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Cannot access item handler");
+            RsiCore.LOGGER.warn("[RSI-CrabTrap] Cannot access item handler");
             return false;
         }
 
@@ -165,7 +165,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
         ItemStack baitStack = materials.get(0).copyWithCount(1);
         ItemStack remainder = itemHandler.insertItem(BAIT_SLOT, baitStack, false);
         if (!remainder.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Failed to insert bait: {}",
+            RsiCore.LOGGER.warn("[RSI-CrabTrap] Failed to insert bait: {}",
                     remainder.getHoverName().getString());
             CraftChatNotifier.sendError(player, Component.translatable("rsi.crabtrap.error.bait_insert_failed"));
             forceChunkLoad(false);
@@ -174,7 +174,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
         be.setChanged();
         placedBait = baitStack.copy();
 
-        RSIntegrationMod.LOGGER.debug("[RSI-CrabTrap] Bait inserted, waiting for loot");
+        RsiCore.LOGGER.debug("[RSI-CrabTrap] Bait inserted, waiting for loot");
         return true;
     }
 
@@ -305,7 +305,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
             inventoryField = CrabbersDelightReflection.crabTrapBEClass.getDeclaredField("inventory");
             inventoryField.setAccessible(true);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrabTrap] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-CrabTrap] Reflection probe failed", e);
         }
     }
 
@@ -314,7 +314,7 @@ public final class CrabTrapBatchDelegate extends AbstractBatchDelegate {
         if (inventoryField != null) {
             try {
                 return (IItemHandler) inventoryField.get(be);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-CrabTrap] field access failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-CrabTrap] field access failed", e); }
         }
         return be.getCapability(ForgeCapabilities.ITEM_HANDLER)
                 .resolve().orElse(null);

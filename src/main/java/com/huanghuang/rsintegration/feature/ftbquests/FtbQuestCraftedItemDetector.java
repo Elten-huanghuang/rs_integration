@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.mixin.ftbquests.accessor.ItemTaskSequenceAccessor;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
 import dev.ftb.mods.ftbquests.quest.task.ItemTask;
@@ -13,7 +13,7 @@ import net.minecraftforge.common.util.FakePlayer;
 import java.util.Map;
 
 /** Applies crafted outputs to FTB Quests crafting-only item tasks. */
-final class FtbQuestCraftedItemDetector {
+public final class FtbQuestCraftedItemDetector {
 
     private FtbQuestCraftedItemDetector() {}
 

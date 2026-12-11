@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacketCodec;
 
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;

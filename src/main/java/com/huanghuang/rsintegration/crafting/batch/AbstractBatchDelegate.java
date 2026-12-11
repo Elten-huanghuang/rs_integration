@@ -2,19 +2,19 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import java.util.ArrayList;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
 import com.huanghuang.rsintegration.util.ForcedChunkTicketManager;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskReservation;
 import net.minecraft.core.BlockPos;
@@ -112,7 +112,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     /** 每个状态键在一次批处理内最多告警一次，即使多个错误交替出现。 */
     protected void warnOnce(String state, String format, Object... args) {
         if (seenWarnStates.add(state)) {
-            RSIntegrationMod.LOGGER.warn(format, args);
+            RsiCore.LOGGER.warn(format, args);
         }
     }
 
@@ -251,7 +251,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
     public final void recover(@Nullable ServerPlayer player, String reason) {
         // 清理会重置共享账本标记，重复调用会再次退还链路已覆盖的实体物料。
         if (!markTerminalCleanup()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Delegate] {} received a repeat terminal callback (recover: {}); ignoring. "
                             + "A delegate instance owns exactly one operation and must be discarded after it settles.",
                     getClass().getSimpleName(), reason);
@@ -274,7 +274,7 @@ public abstract class AbstractBatchDelegate implements IBatchDelegate, MachineOp
                 return;
             }
             if (!level.hasChunkAt(pos)) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Delegate] Skipping physical cleanup for unloaded machine chunk at {} in {}; "
                                 + "the transaction ledger remains authoritative",
                         pos, level.dimension().location());

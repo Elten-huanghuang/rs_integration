@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
+import com.huanghuang.rsintegration.client.gui.style.MaterialCellStyle;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialsResponse;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.monitor.protocol.MonitorMaterialsResponse;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;

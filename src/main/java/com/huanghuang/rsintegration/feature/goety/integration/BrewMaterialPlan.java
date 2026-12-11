@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.feature.goety.integration;
 
-import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;

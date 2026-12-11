@@ -139,7 +139,7 @@ public record OperationStartContext(
                 MaterialPlan.none(), List.of(), InputBufferPlan.none(), null);
     }
 
-    public record ReservedMaterial(String entryId, ItemStack stack) {
+    public record ReservedMaterial(String entryId, ItemStack stack) implements ReservedMaterialEntry {
         public ReservedMaterial {
             if (entryId == null || entryId.isBlank()) {
                 throw new IllegalArgumentException("reserved material entry id must not be blank");

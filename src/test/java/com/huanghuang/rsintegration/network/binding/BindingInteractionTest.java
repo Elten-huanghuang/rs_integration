@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.network.gui.MachineInteractionCheckEvent;
+import com.huanghuang.rsintegration.machine.MachineInteractionCheckEvent;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;

@@ -1,15 +1,20 @@
 package com.huanghuang.rsintegration.storage.bd;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 
 import com.huanghuang.rsintegration.storage.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.fml.ModList;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 import java.util.Objects;
 
 /** Reflection-isolated BD adapter. Native BD classes never escape this package. */
 public final class BeyondDimensionsBackend implements StorageBackend {
     static final StorageBackendId ID = BeyondDimensionsIds.BACKEND;
+
+    static {
+        BeyondDimensionsSession.registerFactory();
+    }
 
     @Override public StorageBackendId id() { return ID; }
     @Override public boolean isAvailable() { return ModList.get().isLoaded("beyonddimensions"); }
@@ -41,7 +46,7 @@ public final class BeyondDimensionsBackend implements StorageBackend {
             if (id < 0) return StorageResolutionResult.failure(StorageResolutionStatus.INVALID_REFERENCE);
             StorageResolutionResult result = BeyondDimensionsReflection.resolveById(id, player, ID);
             if (!result.resolved()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Storage] BD reference unavailable player={} id={} status={}",
                         player.getGameProfile().getName(), id, result.status());
             }

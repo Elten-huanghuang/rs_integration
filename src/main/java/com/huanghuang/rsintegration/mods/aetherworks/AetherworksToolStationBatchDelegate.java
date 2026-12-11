@@ -4,11 +4,11 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.reflection.probes.AetherworksReflection;
 import net.minecraft.core.BlockPos;
@@ -147,7 +147,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Aetherworks] getDisplayInputs failed", e);
+            RsiCore.LOGGER.debug("[RSI-Aetherworks] getDisplayInputs failed", e);
         }
         return specs.isEmpty() ? null : specs;
     }
@@ -183,7 +183,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
 
         Object inv = Reflect.getField(toolStationBE, "inventory").orElse(null);
         if (inv == null) {
-            RSIntegrationMod.LOGGER.error("[RSI-Aetherworks] Cannot access tool station inventory");
+            RsiCore.LOGGER.error("[RSI-Aetherworks] Cannot access tool station inventory");
             return false;
         }
 
@@ -218,7 +218,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
         this.craftTimedOut = false;
         this.recipeInitialized = false;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Aetherworks] Placed {} materials in tool station",
+        RsiCore.LOGGER.debug("[RSI-Aetherworks] Placed {} materials in tool station",
                 materials.size());
         return true;
     }
@@ -477,7 +477,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
             int temp = (int) recipe.getClass().getMethod("getTemperature").invoke(recipe);
             warnings.add(Component.translatable("rsi.aetherworks.warn.temp_target", temp));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] ToolStation getTemperature reflection failed in plan warnings", e);
+            RsiCore.LOGGER.warn("[RSI-Aetherworks] ToolStation getTemperature reflection failed in plan warnings", e);
         }
 
         try {
@@ -487,7 +487,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
                         String.format("%.1f", rate)));
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] ToolStation getTemperatureRate reflection failed in plan warnings", e);
+            RsiCore.LOGGER.warn("[RSI-Aetherworks] ToolStation getTemperatureRate reflection failed in plan warnings", e);
         }
 
         if (dim != null && pos != null) {
@@ -502,7 +502,7 @@ public final class AetherworksToolStationBatchDelegate extends DrivenMachineDele
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] ToolStation forge proximity check failed in plan warnings", e);
+                RsiCore.LOGGER.warn("[RSI-Aetherworks] ToolStation forge proximity check failed in plan warnings", e);
             }
         }
 

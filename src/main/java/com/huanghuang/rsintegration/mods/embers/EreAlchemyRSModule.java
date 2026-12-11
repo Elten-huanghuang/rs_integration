@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.embers;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import net.minecraft.server.level.ServerPlayer;
-import com.huanghuang.rsintegration.crafting.batch.ParallelPlanEstimator;
+import com.huanghuang.rsintegration.crafting.service.ParallelPlanEstimator;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.embers.EreAlchemyRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 
@@ -35,12 +35,12 @@ public final class EreAlchemyRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(ModIds.ID_EMBERS_ALCHEMY,
+        BatchDelegateRegistry.register(ModIds.ID_EMBERS_ALCHEMY,
                 new String[]{"com.rekindled.embers."},
                 new String[]{"embers"},
                 new String[0],
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyBatchDelegate"),
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate"))
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyBatchDelegate"),
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.embers.EreAlchemyInferDelegate"))
                 .rejectPureProjection(
                         "alchemy inference and tablet locking require serial per-operation preparation");
         ModType.configureJei(ModIds.ID_EMBERS_ALCHEMY,
@@ -84,6 +84,17 @@ public final class EreAlchemyRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Embers Alchemy RS module common init done.");
+        EreAlchemyDelegateMode.register();
+        EmbersMachineHints.register();
+        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerAlchemyProvider(
+                (player, recipe, endpoint, recipeId, recipeModTypeId, tabletBound) -> {
+                    if (!ModIds.ID_EMBERS_ALCHEMY.equals(recipeModTypeId)) return null;
+                    EmbersPlanInfo info = EmbersPlanInfo.build(
+                            player, recipe, endpoint, recipeId, recipeModTypeId, tabletBound);
+                    return new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.AlchemyPlanView(
+                            info.code(), info.aspectNames(), info.inputNames(),
+                            info.canInfer(), info.codeFromCache());
+                });
+        RsiCore.LOGGER.debug("Embers Alchemy RS module common init done.");
     }
 }

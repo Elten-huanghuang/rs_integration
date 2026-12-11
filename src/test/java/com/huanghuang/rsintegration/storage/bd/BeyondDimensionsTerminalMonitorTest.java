@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.bd;
 
-import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket.Result;
-import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket.Result;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet;

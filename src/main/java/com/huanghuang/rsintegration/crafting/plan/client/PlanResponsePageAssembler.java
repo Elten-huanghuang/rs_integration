@@ -12,7 +12,7 @@ import java.util.Map;
 
 /** 客户端分页装配器，带会话上限、总内存上限和超时清理。 */
 @OnlyIn(Dist.CLIENT)
-final class PlanResponsePageAssembler {
+public final class PlanResponsePageAssembler {
     private static final long TIMEOUT_NANOS = 30_000_000_000L;
     private static final int MAX_SESSIONS = 8;
     private static final long MAX_GLOBAL_BYTES = 16L * 1024L * 1024L;

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.immortalersdelight;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
@@ -19,6 +19,7 @@ import java.util.List;
 /** Logical execution of deterministic Hot Spring recipes using a disk-held fluid bucket. */
 public final class ImmortalersDelightHotSpringRecipeHandler extends AbstractRecipeHandler {
 
+    public static final String HOT_SPRING_TYPE_ID = "immortalers_delight_hot_spring";
     public static final String RECIPE_CLASS =
             "com.renyigesai.immortalers_delight.recipe.HotSpringRecipe";
 
@@ -28,7 +29,7 @@ public final class ImmortalersDelightHotSpringRecipeHandler extends AbstractReci
 
     @Override
     public ModType modType() {
-        return ModType.byId(ImmortalersDelightRSModule.HOT_SPRING_TYPE_ID);
+        return ModType.byId(HOT_SPRING_TYPE_ID);
     }
 
     @Override

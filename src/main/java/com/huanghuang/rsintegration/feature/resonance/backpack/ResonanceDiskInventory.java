@@ -2,7 +2,6 @@ package com.huanghuang.rsintegration.feature.resonance.backpack;
 
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStackRules;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
-import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
@@ -251,8 +250,14 @@ public class ResonanceDiskInventory implements Container {
                     index, previous.getItem(), previous.getCount(), requested.getItem(), requested.getCount());
         }
         boolean success = result == ResonanceStorageView.SlotMutationResult.SUCCESS;
-        if (success && owner != null) PassiveEffectEngine.refreshPlayer(owner);
+        if (success && owner != null) inventoryChangedHook.accept(owner);
         return success;
+    }
+
+    private static volatile java.util.function.Consumer<ServerPlayer> inventoryChangedHook = p -> {};
+
+    public static void registerInventoryChangedHook(java.util.function.Consumer<ServerPlayer> hook) {
+        if (hook != null) inventoryChangedHook = hook;
     }
 
     private void reloadFromDisk() {

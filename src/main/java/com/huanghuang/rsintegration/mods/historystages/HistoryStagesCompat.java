@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.historystages;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.support.RecipeStageGate;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.RegistryAccess;
@@ -51,7 +51,7 @@ public final class HistoryStagesCompat {
                     && (Boolean) bridge.actionLockedForPlayer.invoke(
                     null, output, player.getUUID(), "recipe");
         } catch (ReflectiveOperationException | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug("[RSI-HistoryStages] lock check failed", failure);
+            RsiCore.LOGGER.debug("[RSI-HistoryStages] lock check failed", failure);
             return false;
         }
     }
@@ -79,7 +79,7 @@ public final class HistoryStagesCompat {
             return ready;
         } catch (ReflectiveOperationException | LinkageError failure) {
             unavailable = true;
-            RSIntegrationMod.LOGGER.warn("[RSI-HistoryStages] compatibility API unavailable", failure);
+            RsiCore.LOGGER.warn("[RSI-HistoryStages] compatibility API unavailable", failure);
             return null;
         }
     }

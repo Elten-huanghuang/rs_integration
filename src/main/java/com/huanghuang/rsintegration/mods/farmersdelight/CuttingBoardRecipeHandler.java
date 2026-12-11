@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
@@ -34,6 +34,11 @@ public final class CuttingBoardRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public boolean preferHandlerIngredients() {
+        return true;
+    }
+
+    @Override
+    public boolean blocksDirectTerminalShortcut(Recipe<?> recipe) {
         return true;
     }
 

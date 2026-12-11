@@ -1,0 +1,74 @@
+package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.Ingredient;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 开工前需要从公共来源取得的材料，不包含图内上游生产的材料。 */
+public record InitialMaterialPlan(Map<MaterialKey, Long> materials, List<Ingredient> reusable,
+                           Map<MaterialKey, Map<ResourceLocation, Long>> sourceShares) {
+    public InitialMaterialPlan(Map<MaterialKey, Long> materials, List<Ingredient> reusable) {
+        this(materials, reusable, Map.of());
+    }
+
+    public InitialMaterialPlan {
+        materials = Collections.unmodifiableMap(new LinkedHashMap<>(materials));
+        reusable = List.copyOf(reusable);
+        var shares = new LinkedHashMap<MaterialKey, Map<ResourceLocation, Long>>();
+        sourceShares.forEach((key, sources) ->
+                shares.put(key, Collections.unmodifiableMap(new LinkedHashMap<>(sources))));
+        sourceShares = Collections.unmodifiableMap(shares);
+    }
+
+    public static InitialMaterialPlan from(CraftPlanGraph graph) {
+        Map<MaterialKey, Long> required = new LinkedHashMap<>();
+        Map<MaterialKey, Map<ResourceLocation, Long>> shares = new LinkedHashMap<>();
+        graph.allocations().forEach(a -> collect(a.source(), a.material(), a.quantity(), required, shares));
+        graph.rootDemands().forEach(root -> root.allocations().forEach(a ->
+                collect(a.source(), a.material(), a.quantity(), required, shares)));
+        List<Ingredient> reusable = graph.nodes().stream().flatMap(node -> node.inputs().stream())
+                .filter(input -> input.consumption().reusableWithinWorkerBatch())
+                .map(input -> input.ingredient()).toList();
+        return new InitialMaterialPlan(required, reusable, shares);
+    }
+
+    private static void collect(MaterialSource source, MaterialKey material, long count,
+                                Map<MaterialKey, Long> required, Map<MaterialKey, Map<ResourceLocation, Long>> shares) {
+        if (!(source instanceof MaterialSource.InitialPool initial)) return;
+        required.merge(material, count, Math::addExact);
+        if (initial.extensionId() != null) {
+            shares.computeIfAbsent(material, ignored -> new LinkedHashMap<>())
+                    .merge(initial.extensionId(), count, Math::addExact);
+        }
+    }
+
+    /** 用正式取料的口径只读确认缺口。外部报价及读取失败交给正式取料处理。 */
+    public static java.util.Optional<String> describeKnownInitialShortage(
+            net.minecraft.server.level.ServerPlayer player,
+            @javax.annotation.Nullable com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint endpoint,
+            CraftPlanGraph graph, MaterialSourceSelection sources) {
+        var plan = from(graph);
+        var required = new LinkedHashMap<>(plan.materials());
+        required.keySet().removeAll(plan.sourceShares().keySet());
+        if (required.isEmpty()) return java.util.Optional.empty();
+
+        var types = new java.util.HashSet<net.minecraft.world.item.Item>();
+        for (MaterialKey key : required.keySet()) types.add(key.item());
+        try (var scope = sources.enter(); var probe = ExtractionLedger.forAcquisition(types)) {
+            probe.setStorageEndpoint(endpoint);
+            plan.reusable().forEach(probe::preferResonanceFor);
+            for (var entry : required.entrySet()) {
+                var shortage = probe.readPlannedShortage(entry.getKey().toStack(1), entry.getValue(), player);
+                if (shortage != null) return java.util.Optional.of(shortage.describe());
+            }
+            return java.util.Optional.empty();
+        }
+    }
+}

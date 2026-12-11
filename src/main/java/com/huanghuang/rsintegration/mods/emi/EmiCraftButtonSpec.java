@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.emi;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;

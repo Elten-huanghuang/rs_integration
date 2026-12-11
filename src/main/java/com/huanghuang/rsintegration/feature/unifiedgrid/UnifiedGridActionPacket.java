@@ -39,14 +39,17 @@ public record UnifiedGridActionPacket(int containerId, UUID session, GridResourc
                 buf.readVarInt(), buf.readVarInt(), buf.readEnum(Action.class), buf.readUnsignedByte());
     }
 
+    private static volatile java.util.function.BiConsumer<ServerPlayer, UnifiedGridActionPacket> serverHandler = (p, pkt) -> {};
+
+    public static void registerServerHandler(java.util.function.BiConsumer<ServerPlayer, UnifiedGridActionPacket> handler) {
+        if (handler != null) serverHandler = handler;
+    }
+
     public static void handle(UnifiedGridActionPacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> {
             ServerPlayer player = context.getSender();
-            if (player == null || !(player.containerMenu instanceof GridContainerMenu menu)
-                    || menu.containerId != packet.containerId || !(menu instanceof UnifiedGridMenuAccess access)) return;
-            UnifiedGridSession session = access.rsi$unifiedSession();
-            if (session != null) session.handle(packet);
+            if (player != null) serverHandler.accept(player, packet);
         });
         context.setPacketHandled(true);
     }

@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.mods.farmersdelight.CuttingBoardRecipeHandler;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
@@ -40,7 +42,7 @@ class RecipeIndexProjectionPolicyTest extends BootstrapTest {
                 NonNullList.of(ChanceResult.EMPTY,
                         new ChanceResult(new ItemStack(Items.MELON_SLICE, 4), primaryChance),
                         new ChanceResult(new ItemStack(Items.MELON_SEEDS), secondaryChance)), "");
-        ModType conditional = ModType.register("testutil_cutting_projection",
+        ModType conditional = BatchDelegateRegistry.register("testutil_cutting_projection",
                         new String[0], new String[0], new String[0],
                         GenericBatchDelegate::new)
                 .allowDeterministicProjection("砧板按主产物的实际概率放行");
@@ -108,7 +110,7 @@ class RecipeIndexProjectionPolicyTest extends BootstrapTest {
                 new ResourceLocation("test", "conditional_projection"), "",
                 CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND),
                 NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT)));
-        ModType conditional = ModType.register("testutil_projection_conditional",
+        ModType conditional = BatchDelegateRegistry.register("testutil_projection_conditional",
                         new String[0], new String[0], new String[0],
                         com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate::new)
                 .allowDeterministicProjection("默认排除，确定性配方逐条放行");
@@ -128,7 +130,7 @@ class RecipeIndexProjectionPolicyTest extends BootstrapTest {
                 new ResourceLocation("test", "rejected_projection"), "",
                 CraftingBookCategory.MISC, new ItemStack(Items.DIAMOND),
                 NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_INGOT)));
-        ModType rejected = ModType.register("testutil_projection_rejected",
+        ModType rejected = BatchDelegateRegistry.register("testutil_projection_rejected",
                         new String[0], new String[0], new String[0],
                         com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate::new)
                 .rejectPureProjection("整体不允许纯图投影");

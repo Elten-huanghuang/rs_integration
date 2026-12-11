@@ -13,6 +13,19 @@ import javax.annotation.Nullable;
 
 /** 服务端持有真实终端和原生参数监听，客户端使用不依赖区块的视图。 */
 public final class RemoteCraftingGridMenu extends GridContainerMenu {
+    private static volatile java.util.function.Supplier<MenuType<?>> menuTypeSupplier = () -> null;
+
+    static void registerMenuType(java.util.function.Supplier<MenuType<?>> supplier) {
+        if (supplier != null) menuTypeSupplier = supplier;
+    }
+
+    static boolean isTerminal(GridBlockEntity block, INetwork network) {
+        var level = block.getLevel();
+        return level != null && !block.isRemoved() && level.isLoaded(block.getBlockPos())
+                && block.getNode().getGridType() == com.refinedmods.refinedstorage.api.network.grid.GridType.CRAFTING
+                && block.getNode().getNetwork() == network;
+    }
+
     private final GlobalPos terminal;
     private final INetwork network;
 
@@ -23,7 +36,7 @@ public final class RemoteCraftingGridMenu extends GridContainerMenu {
     }
 
     public GlobalPos terminal() { return terminal; }
-    @Override public MenuType<?> getType() { return RsMonitorMenus.REMOTE_CRAFTING_GRID.get(); }
+    @Override public MenuType<?> getType() { return menuTypeSupplier.get(); }
 
     @Override public boolean stillValid(Player player) {
         if (network == null) return getBlockEntity() == null && player == getPlayer();
@@ -31,6 +44,6 @@ public final class RemoteCraftingGridMenu extends GridContainerMenu {
                 && network.getSecurityManager().hasPermission(Permission.MODIFY, player)
                 && network.getSecurityManager().hasPermission(Permission.AUTOCRAFTING, player)
                 && getBlockEntity() instanceof GridBlockEntity block
-                && RsMonitorNavigationServer.isTerminal(block, network);
+                && isTerminal(block, network);
     }
 }

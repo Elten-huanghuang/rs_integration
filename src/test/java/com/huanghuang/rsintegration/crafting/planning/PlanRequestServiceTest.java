@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import org.junit.jupiter.api.Test;
 import net.minecraft.resources.ResourceLocation;

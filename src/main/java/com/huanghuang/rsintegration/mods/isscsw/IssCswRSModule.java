@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.isscsw;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -12,8 +13,8 @@ import java.util.List;
 
 public final class IssCswRSModule implements IModIntegration {
     public static final IssCswRSModule INSTANCE = new IssCswRSModule();
-    public static final String SPELL_FORGE_TYPE = "iss_csw_spell_forge";
-    static final String RECIPE_CLASS = "org.xszb.interlace_spellweaves.recipe.SpellMixRecipe";
+    public static final String SPELL_FORGE_TYPE = IssCswRecipeHandler.SPELL_FORGE_TYPE;
+    static final String RECIPE_CLASS = IssCswRecipeHandler.RECIPE_CLASS;
 
     private IssCswRSModule() {}
 
@@ -21,9 +22,9 @@ public final class IssCswRSModule implements IModIntegration {
     @Override public String modId() { return ModIds.ISS_CSW; }
 
     @Override public void registerModType() {
-        ModType.register(SPELL_FORGE_TYPE, new String[]{RECIPE_CLASS},
+        BatchDelegateRegistry.register(SPELL_FORGE_TYPE, new String[]{RECIPE_CLASS},
                 new String[]{"spell_forge"}, new String[]{SPELL_FORGE_TYPE},
-                ModType.delegateSupplier(IssCswSpellForgeBatchDelegate.class.getName()));
+                BatchDelegateRegistry.delegateSupplier(IssCswSpellForgeBatchDelegate.class.getName()));
         ModType.configureJei(SPELL_FORGE_TYPE,
                 new String[][]{{"iss_csw:spell_forge", SPELL_FORGE_TYPE}},
                 new String[][]{{RECIPE_CLASS, SPELL_FORGE_TYPE}});

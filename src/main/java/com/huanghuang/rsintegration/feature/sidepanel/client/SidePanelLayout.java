@@ -1,0 +1,26 @@
+package com.huanghuang.rsintegration.feature.sidepanel.client;
+
+import com.huanghuang.rsintegration.core.RsiCore;
+import net.minecraft.resources.ResourceLocation;
+
+/** 侧边栏布局与贴图常量叶节点，供渲染器、输入命中与客户端状态共同引用。 */
+public final class SidePanelLayout {
+    public static final int SLOT_SIZE        = 18;
+    public static final int COLUMNS          = 9;
+    public static final int GRID_W           = 193;
+    public static final int HEADER_H         = 19;
+    public static final int BOTTOM_H         = 7;
+    public static final int GRID_ITEM_X      = 8;
+    public static final int SCROLLBAR_X      = 174;
+    public static final int SIDE_BTN_SIZE    = 18;
+    public static final int SIDE_BTN_GAP     = 2;
+    public static final int SIDE_BTN_PITCH   = SIDE_BTN_SIZE + SIDE_BTN_GAP;
+    public static final int SIDE_BTN_FLOAT_X = -20;
+
+    public static final ResourceLocation RS_GRID_TEX =
+            new ResourceLocation("refinedstorage", "textures/gui/grid.png");
+    public static final ResourceLocation RS_ICONS_TEX =
+            new ResourceLocation(RsiCore.MOD_ID, "textures/gui/icons.png");
+
+    private SidePanelLayout() {}
+}

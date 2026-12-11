@@ -39,36 +39,13 @@ class CraftingLayerBoundaryGuardTest {
     private static final String MODS = PROJECT + "mods.";
     private static final Path MAIN_CLASSES = Path.of("build/classes/java/main");
     private static final String CRAFTING_BINARY = PROJECT_PATH + "crafting/";
-    private static final String MOD_TYPE_BINARY = PROJECT_PATH + "ModType";
+    private static final String MOD_TYPE_BINARY = PROJECT_PATH + "registry/ModType";
     private static final Pattern CLASS_NAME_LITERAL = Pattern.compile("(?:[A-Za-z_$][\\w$]*[./])+(?:[\\w$]+)?");
 
-    private static final Set<String> MOD_TYPE_CLASS_NAMES = Set.of(
-            "com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe",
-            "com.huanghuang.rsintegration.mods.farmingforblockheads.MarketBatchDelegate",
-            "com.huanghuang.rsintegration.mods.farmingforblockheads.MarketRecipeWrapper",
-            "com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe",
-            "com.va11halla.casualness_delight.recipe.DeepFryingRecipe",
-            "dev.xkmc.youkaishomecoming.content.pot.cooking.",
-            "net.blay09.mods.farmingforblockheads.",
-            "net.satisfy.farm_and_charm.recipe.CookingPotRecipe");
+    private static final Set<String> MOD_TYPE_CLASS_NAMES = Set.of();
 
-    // 每行记录一个包到同一强连通分量内其他包的现有边；点号代表 crafting 根包。
-    // graph 同时含图描述和运行时，自身包名不代表层级；共享协议不得链接批处理或服务端投影。
-    private static final String CYCLIC_PACKAGE_EDGES = """
-            .: batch graph loadbalancer planning progress
-            availability: . planning
-            batch: . availability fluid graph monitor plan.server planning progress
-            client: plan.client progress
-            fluid: . planning
-            graph: . batch
-            loadbalancer: . batch graph progress
-            monitor: . batch plan.client progress
-            plan.client: . batch client planning progress tree
-            plan.server: . batch planning
-            planning: . graph
-            progress: . batch client graph monitor plan.client planning
-            tree: . batch fluid plan.client
-            """;
+    // 合成包字节码依赖已彻底无环（0 条环边，36 个子包形成严格 DAG）。
+    private static final String CYCLIC_PACKAGE_EDGES = "";
 
     // 注释和字符串不构成 Java 类型依赖。普通、静态、通配导入和源码内全限定名共用扫描。
     private static final Pattern NON_CODE = Pattern.compile(
@@ -87,89 +64,8 @@ class CraftingLayerBoundaryGuardTest {
             "AsyncCraftChain", "AsyncCraftManager", "FlatCraftExecutor", "StableRecipeBatch",
             "ExtractionLedger", "MaterialAccess");
 
-    // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；U1–U5 每消一条就删除一条。
-    private static final String LEGACY_MOD_LINKS = """
-            > AsyncCraftChain.java
-            crockpot.CrockPotBatchDelegate embers.EreAlchemyDelegateMode embers.EreAlchemyInferDelegate
-            ironfurnaces.IronFurnaceMachinePriority
-            > ExtractionLedger.java
-            goety.GoetySoulTotemCrafting
-            > FlatCraftExecutor.java
-            slashblade.SlashBladeRecipeHandler
-            > IngredientMatcher.java
-            ironsspellbooks.IronSpellBooksRecipeCatalog
-            slashblade.SlashBladeRecipeHandler
-            > MaterialMatcher.java
-            ironsspellbooks.IronSpellBooksRecipeCatalog
-            > RecipeIndex.java
-            farmersdelight.MinersDelightCopperPotSupport
-            ironsspellbooks.IronSpellBooksRecipe
-            ironsspellbooks.IronSpellBooksRecipeCatalog
-            > batch/BatchCraftNetworkHandler.java
-            rs.monitor.RsMonitorCancelPacket rs.monitor.RsMonitorMaterialsPacket rs.monitor.RsMonitorScopePacket
-            rs.monitor.RsNetworkMonitorSelectPacket rs.monitor.RsOpenCraftingMonitorPacket
-            rs.monitor.RsReturnToCraftingTerminalPacket
-            > batch/ConsumerCraftingRuntime.java
-            crockpot.CrockPotCategoryPlanning crockpot.CrockPotFoodValues crockpot.CrockPotRecipeHandler
-            > batch/CraftDisplayMaterials.java
-            ironsspellbooks.IronSpellBooksRecipeCatalog
-            > batch/CraftExecutionRequestService.java
-            crockpot.CrockPotCategoryPlanning crockpot.CrockPotInventory
-            crockpot.CrockPotRecipeHandler
-            farmersdelight.MinersDelightCopperPotSupport goety.GoetyBatchDelegate
-            goety.GoetyRecipeHandler
-            summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
-            > batch/CraftMachineBindingSupport.java
-            farmersdelight.MinersDelightCopperPotSupport
-            > batch/CraftMarketPlanService.java
-            farmingforblockheads.MarketRecipeWrapper
-            > batch/CraftPlanningApplicationService.java
-            aether.AetherFurnaceBatchDelegate
-            crockpot.CrockPotCategoryPlanning crockpot.CrockPotFuelPolicy crockpot.CrockPotInventory
-            crockpot.CrockPotRecipeHandler embers.EmbersPlanInfo embers.EreAlchemyDelegateMode
-            farmersdelight.FarmersDelightRecipeHandler farmersdelight.MinersDelightCopperPotSupport
-            farmingforblockheads.MarketRecipeWrapper forbidden.FaRitualWrapper
-            goety.GoetyInitialMaterials goety.GoetyRecipeHandler
-            immortalersdelight.EnchantalCoolerBatchDelegate
-            slashblade.SlashBladePlanning slashblade.SlashBladeRecipeHandler
-            summoningrituals.SummoningRitualAltarBatchDelegate vanilla.SmithingRecipeHandler
-            > batch/CraftPreviewSteps.java
-            slashblade.SlashBladePlanning
-            > batch/GenericBatchDelegate.java
-            goety.GoetySoulTotemCrafting slashblade.SlashBladeRecipeHandler
-            vanilla.SmithingRecipeHandler
-            > batch/RecipeAvailabilityChecker.java
-            crockpot.CrockPotRecipeHandler
-            farmersdelight.MinersDelightCopperPotSupport
-            goety.GoetyMaterialAvailability goety.GoetyRecipeHandler
-            vanilla.SmithingRecipeHandler
-            > fluid/FluidContainerCatalog.java
-            ironsspellbooks.InkBottleFluidHandler
-            > fluid/FluidContainerTransfer.java
-            ironsspellbooks.AlchemistBottleSupport ironsspellbooks.InkBottleFluidHandler
-            > loadbalancer/LoadBalancer.java
-            ironfurnaces.IronFurnaceMachinePriority
-            > plan/client/CraftingPlanScreen.java
-            apotheosis.ApothSpawnerPlanTarget apotheosis.network.ApothSpawnerExecutePacket
-            embers.EreAlchemyDelegateMode
-            > planning/PlanningStateValidator.java
-            lychee.LycheeVirtualCatalysts
-            > progress/MonitorOpenPacket.java
-            rs.monitor.RsMonitorNavigationServer
-            > recipe/CraftingIngredientRoles.java
-            goety.GoetySoulTotemCrafting
-            > recipe/RecipeIngredients.java
-            embers.EreAlchemyRecipeHandler malum.LodestoneRecipeInputs
-            > recipe/ReflectiveRecipeIngredients.java
-            malum.LodestoneRecipeInputs wizardsreborn.WRIngredientPolicy
-            > tree/PlanTreeModel.java
-            embers.EmbersMachineHints
-            > tree/RecipePreviewRenderer.java
-            ironsspellbooks.IronSpellBooksRecipe
-            ironsspellbooks.IronSpellBooksRecipeCatalog jei.RSJeiPlugin
-            pmmo.PmmoRSModule pmmo.PmmoSalvageCatalog pmmo.client.PmmoSalvageAccess
-            vanilla.brewing.VanillaBrewingCatalog
-            """;
+    // 相对 crafting/ 的文件和相对 mods. 的完整目标逐项匹配；已彻底清零（0 条）。
+    private static final String LEGACY_MOD_LINKS = "";
 
     private static List<Source> sources;
     private static Map<String, Bytecode> bytecode;
@@ -206,8 +102,8 @@ class CraftingLayerBoundaryGuardTest {
         }
         for (String required : List.of("crafting/model/IngredientKey", "crafting/plan/PlanResponse",
                 "crafting/plan/server/PreviewInventorySyncManager", "crafting/planning/ImmutableRecipeGraphProjector",
-                "crafting/monitor/MonitorMaterialsResponse", "crafting/progress/MonitorNavigationResultPacket",
-                "crafting/batch/BatchCraftNetworkHandler", "ModType")) {
+                "crafting/monitor/protocol/MonitorMaterialsResponse", "crafting/progress/protocol/MonitorNavigationResultPacket",
+                "crafting/wiring/CraftNetworkRegistry", "crafting/batch/BatchCraftNetworkHandler", "registry/ModType")) {
             assertTrue(bytecode.containsKey(PROJECT_PATH + required), "未读取到字节码：" + required);
         }
     }
@@ -413,9 +309,9 @@ class CraftingLayerBoundaryGuardTest {
 
     @Test
     void workbenchExecutionStaysInsideTheRuntime() {
-        String executor = CRAFTING_BINARY + "FlatCraftExecutor";
-        Set<String> local = Set.of(executor, CRAFTING_BINARY + "AsyncCraftChain",
-                CRAFTING_BINARY + "StableRecipeBatch");
+        String executor = CRAFTING_BINARY + "runtime/FlatCraftExecutor";
+        Set<String> local = Set.of(executor, CRAFTING_BINARY + "runtime/AsyncCraftChain",
+                CRAFTING_BINARY + "runtime/StableRecipeBatch");
         Set<String> applications = Set.of("ConsumerCraftingRuntime", "CraftPlanningApplicationService",
                 "CraftExecutionRequestService", "CraftExecutionService");
         var illegal = new ArrayList<String>();
@@ -425,7 +321,8 @@ class CraftingLayerBoundaryGuardTest {
                 String target = outerClass(ref);
                 if (target.equals(executor) && !local.contains(owner)
                         || workbenchRuntimeClass(owner) && (target.startsWith(CRAFTING_BINARY + "planning/")
-                        || target.startsWith(CRAFTING_BINARY + "batch/")
+                        && !target.equals(CRAFTING_BINARY + "planning/SelfAmplifyingRecipePolicy")
+                        || (target.startsWith(CRAFTING_BINARY + "batch/") || target.startsWith(CRAFTING_BINARY + "service/"))
                         && applications.contains(target.substring(target.lastIndexOf('/') + 1)))) {
                     illegal.add(new Link(name, ref).toString());
                 }
@@ -435,6 +332,12 @@ class CraftingLayerBoundaryGuardTest {
     }
 
     private static boolean workbenchRuntimeClass(String outer) {
+        if (outer.startsWith(CRAFTING_BINARY + "runtime/")) {
+            return WORKBENCH_EXECUTION.contains(outer.substring((CRAFTING_BINARY + "runtime/").length()));
+        }
+        if (outer.startsWith(CRAFTING_BINARY + "graph/")) {
+            return WORKBENCH_EXECUTION.contains(outer.substring((CRAFTING_BINARY + "graph/").length()));
+        }
         return outer.startsWith(CRAFTING_BINARY)
                 && WORKBENCH_EXECUTION.contains(outer.substring(CRAFTING_BINARY.length()));
     }
@@ -491,6 +394,97 @@ class CraftingLayerBoundaryGuardTest {
         assertNone(added, "禁止在 ModType 中新增反射类名或包名前缀，请由模组接入");
     }
 
+    @Test
+    void projectHasZeroClassCycles() {
+        Map<String, Set<String>> graph = new HashMap<>();
+        bytecode.forEach((name, type) -> {
+            if (!name.startsWith(PROJECT_PATH)) return;
+            String from = outerClass(name);
+            Set<String> outgoing = graph.computeIfAbsent(from, ignored -> new HashSet<>());
+            for (String ref : type.links()) {
+                if (!ref.startsWith(PROJECT_PATH)) continue;
+                String to = outerClass(ref);
+                if (!from.equals(to)) outgoing.add(to);
+            }
+        });
+        List<String> cycles = stronglyConnectedComponents(graph).stream()
+                .map(scc -> scc.stream().map(c -> c.substring(PROJECT_PATH.length())).sorted()
+                        .collect(Collectors.joining(", ", "[", "]")))
+                .sorted().toList();
+        assertNone(cycles, "全项目字节码类依赖不得存在任何强连通环（0 class SCC）");
+    }
+
+    @Test
+    void nonApiPackagesAreStrictlyAcyclic() {
+        Map<String, Set<String>> graph = new HashMap<>();
+        bytecode.forEach((name, type) -> {
+            if (!name.startsWith(PROJECT_PATH)) return;
+            String from = projectPackage(name);
+            Set<String> outgoing = graph.computeIfAbsent(from, ignored -> new HashSet<>());
+            for (String ref : type.links()) {
+                if (!ref.startsWith(PROJECT_PATH)) continue;
+                String to = projectPackage(ref);
+                if (!from.equals(to)) outgoing.add(to);
+            }
+        });
+        Set<String> frozenPublicApiFacade = Set.of("api", "api.execution", "api.machine", "api.recipe");
+        List<String> illegalSccs = stronglyConnectedComponents(graph).stream()
+                .filter(scc -> !scc.equals(frozenPublicApiFacade))
+                .map(scc -> scc.stream().sorted().collect(Collectors.joining(", ", "[", "]")))
+                .sorted().toList();
+        assertNone(illegalSccs, "除冻结公共 API 门面外，全项目所有包必须构成严格无环 DAG");
+    }
+
+    private static String projectPackage(String name) {
+        String outer = outerClass(name).substring(PROJECT_PATH.length());
+        int separator = outer.lastIndexOf('/');
+        return separator < 0 ? "." : outer.substring(0, separator).replace('/', '.');
+    }
+
+    private static List<Set<String>> stronglyConnectedComponents(Map<String, Set<String>> graph) {
+        Map<String, Integer> index = new HashMap<>();
+        Map<String, Integer> lowlink = new HashMap<>();
+        ArrayDeque<String> stack = new ArrayDeque<>();
+        Set<String> onStack = new HashSet<>();
+        List<Set<String>> result = new ArrayList<>();
+        int[] nextIndex = {0};
+        for (String node : new ArrayList<>(graph.keySet())) {
+            if (!index.containsKey(node)) {
+                tarjanVisit(node, graph, index, lowlink, stack, onStack, result, nextIndex);
+            }
+        }
+        return result;
+    }
+
+    private static void tarjanVisit(String v, Map<String, Set<String>> graph,
+                                    Map<String, Integer> index, Map<String, Integer> lowlink,
+                                    ArrayDeque<String> stack, Set<String> onStack,
+                                    List<Set<String>> result, int[] nextIndex) {
+        index.put(v, nextIndex[0]);
+        lowlink.put(v, nextIndex[0]);
+        nextIndex[0]++;
+        stack.push(v);
+        onStack.add(v);
+        for (String w : graph.getOrDefault(v, Set.of())) {
+            if (!index.containsKey(w)) {
+                tarjanVisit(w, graph, index, lowlink, stack, onStack, result, nextIndex);
+                lowlink.put(v, Math.min(lowlink.get(v), lowlink.get(w)));
+            } else if (onStack.contains(w)) {
+                lowlink.put(v, Math.min(lowlink.get(v), index.get(w)));
+            }
+        }
+        if (lowlink.get(v).equals(index.get(v))) {
+            Set<String> component = new HashSet<>();
+            while (true) {
+                String w = stack.pop();
+                onStack.remove(w);
+                component.add(w);
+                if (w.equals(v)) break;
+            }
+            if (component.size() > 1) result.add(component);
+        }
+    }
+
     private static boolean isCommonClass(String name) {
         if (name.startsWith(CRAFTING_BINARY + "model/")
                 || name.startsWith(CRAFTING_BINARY + "fluid/token/")
@@ -500,19 +494,24 @@ class CraftingLayerBoundaryGuardTest {
         String outer = outerClass(name);
         if (workbenchRuntimeClass(outer)
                 || outer.equals(PROJECT_PATH + "mods/forbidden/FaCraftPacket")
-                || outer.equals(CRAFTING_BINARY + "batch/ImmediateWorkbenchPlanning")) return true;
+                || outer.equals(CRAFTING_BINARY + "service/ImmediateWorkbenchPlanning")
+                || outer.equals(CRAFTING_BINARY + "wiring/CraftNetworkRegistry")) return true;
         String owner = outer.substring(0, outer.lastIndexOf('/') + 1);
         String simple = outer.substring(owner.length());
         if (owner.equals(CRAFTING_BINARY + "plan/")) return true;
-        if (owner.equals(CRAFTING_BINARY + "batch/")) {
+        if (owner.equals(CRAFTING_BINARY + "batch/") || owner.equals(CRAFTING_BINARY + "service/")) {
             return simple.endsWith("Packet") || simple.equals("BatchCraftNetworkHandler");
         }
-        if (owner.equals(CRAFTING_BINARY + "monitor/")) {
+        if (owner.equals(CRAFTING_BINARY + "monitor/protocol/")) {
             return simple.endsWith("Packet") || simple.endsWith("Request") || simple.endsWith("Response")
                     || simple.equals("MonitorMaterialCodec");
         }
-        if (owner.equals(CRAFTING_BINARY + "progress/")) {
-            return simple.endsWith("Packet") || simple.equals("CraftMaterialView");
+        if (owner.equals(CRAFTING_BINARY + "progress/protocol/") || owner.equals(CRAFTING_BINARY + "progress/model/")) {
+            return simple.endsWith("Packet") || simple.equals("MachineCycleProgress")
+                    || simple.equals("CraftFailureUserReason") || simple.equals("CraftProgressTiming");
+        }
+        if (owner.equals(CRAFTING_BINARY + "progress/snapshot/") && simple.equals("CraftMaterialView")) {
+            return true;
         }
         if (owner.equals(PROJECT_PATH + "mods/rs/monitor/")) return simple.endsWith("Packet");
         return outer.equals(CRAFT_CLIENT_BRIDGE)

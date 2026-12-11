@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.machine.client.data;
 
 import com.huanghuang.rsintegration.machine.MachineStatusKey;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineBindingInfoFactory;
-import com.huanghuang.rsintegration.machine.client.MachineEntryPolicy;
 import javax.annotation.Nullable;
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * Client-side cache of bound machines. Updated by full-sync packets.
@@ -69,12 +69,19 @@ public final class BindingCache {
 
     // ── Queries ─────────────────────────────────────────────────────
 
+    private static volatile Predicate<BindingInfo> selectabilityFilter = info -> info != null;
+
+    public static void registerSelectabilityFilter(Predicate<BindingInfo> filter) {
+        if (filter != null) selectabilityFilter = filter;
+    }
+
     /** Return the first binding for this itemKey, or null. */
     public BindingInfo getBinding(String itemKey) {
         List<BindingInfo> list = byItemKey.get(itemKey);
         if (list == null) return null;
+        Predicate<BindingInfo> filter = selectabilityFilter;
         for (BindingInfo info : list) {
-            if (MachineEntryPolicy.isSelectable(info)) return info;
+            if (filter.test(info)) return info;
         }
         return null;
     }

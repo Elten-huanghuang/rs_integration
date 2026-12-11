@@ -6,8 +6,8 @@ import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore.Limits;
 import com.huanghuang.rsintegration.storage.disk.core.ResourceTable.PageSnapshot;
 import com.huanghuang.rsintegration.storage.disk.core.ResourceTable.QuarantinedResource;
-import com.huanghuang.rsintegration.magic.MagicResourceDiskStore;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceDiskStore;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -161,6 +161,9 @@ public final class DiskFileStore {
         return new Saved(result, writes[0], writes[1]);
     }
 
+    private static final java.util.regex.Pattern PAGE_NAME_PATTERN =
+            java.util.regex.Pattern.compile("(item|fluid)-[0-9]{1,4}-(key|amount)-[0-9a-f]{64}\\.bin");
+
     private void collectPages(Path directory, Manifest current, Manifest previous) {
         try {
             Set<Path> keep = referencedPages(directory, current);
@@ -171,7 +174,7 @@ public final class DiskFileStore {
                 int removed = 0;
                 for (Path file : paths) {
                     String name = file.getFileName().toString();
-                    if (!name.matches("(item|fluid)-[0-9]{1,4}-(key|amount)-[0-9a-f]{64}\\.bin")
+                    if (!PAGE_NAME_PATTERN.matcher(name).matches()
                             || keep.contains(file) || Files.getLastModifiedTime(file).toMillis() >= cutoff) continue;
                     Files.delete(file);
                     if (++removed >= 512) break;
@@ -196,7 +199,7 @@ public final class DiskFileStore {
                 if (!manifest.world.equals(world)) throw new IOException("备份中的统一盘属于另一个存档: " + id);
                 dependencies.add(file);
                 for (Path page : referencedPages(directory, manifest)) {
-                    reference(directory, page.getFileName().toString());
+                    readReferencedPage(directory, page.getFileName().toString(), SEGMENT_BYTES);
                     dependencies.add(page);
                 }
             }
@@ -331,11 +334,11 @@ public final class DiskFileStore {
         int changedIdentities = 0;
         for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
             PageFiles page = pages.get(pageIndex);
-            long[] amounts = readAmounts(readChecked(reference(directory, page.amounts),
+            long[] amounts = readAmounts(readReferencedPage(directory, page.amounts,
                     ResourceTable.PAGE_SIZE * Long.BYTES));
             BitSet seen = new BitSet(ResourceTable.PAGE_SIZE);
             for (String name : page.keys) {
-                try (DataInputStream input = input(readChecked(reference(directory, name), SEGMENT_BYTES))) {
+                try (DataInputStream input = input(readReferencedPage(directory, name, SEGMENT_BYTES))) {
                     while (input.available() > 0) {
                         int offset = input.readInt(), generation = input.readInt();
                         long order = input.readLong();
@@ -454,23 +457,37 @@ public final class DiskFileStore {
     }
 
     private String writePage(Path directory, String kind, int page, String column, byte[] body) throws IOException {
-        String name = kind + "-" + page + "-" + column + "-" + HexFormat.of().formatHex(digest(body)) + ".bin";
+        byte[] hash = digest(body);
+        String name = kind + "-" + page + "-" + column + "-" + HexFormat.of().formatHex(hash) + ".bin";
         Path target = directory.resolve(name);
         if (Files.exists(target)) {
             if (!Arrays.equals(readChecked(target, SEGMENT_BYTES), body)) throw new IOException("已有不可变页面损坏");
-        } else writeAtomic(target, body);
+        } else writeAtomic(target, body, hash);
         return name;
     }
 
-    private Path reference(Path directory, String name) throws IOException {
+    /** 单遍读取并校验页面文件与内容寻址摘要，消除 2 次读盘与 3 次 SHA-256。 */
+    private byte[] readReferencedPage(Path directory, String name, int limit) throws IOException {
         Path file = pagePath(directory, name);
-        byte[] body = readChecked(file, SEGMENT_BYTES);
-        if (!name.endsWith("-" + HexFormat.of().formatHex(digest(body)) + ".bin")) throw new IOException("页面内容地址校验失败");
-        return file;
+        long length = Files.size(file);
+        if (length < 44 || length > limit + 44L) throw new IOException("存档文件长度越界: " + file.getFileName());
+        byte[] body;
+        byte[] actualHash;
+        try (DataInputStream input = new DataInputStream(Files.newInputStream(file))) {
+            if (input.readInt() != MAGIC || input.readInt() != FORMAT) throw new IOException("存档文件格式错误");
+            int bodyLength = input.readInt();
+            if (bodyLength < 0 || bodyLength != length - 44) throw new IOException("存档文件截断");
+            body = input.readNBytes(bodyLength);
+            byte[] expected = input.readNBytes(32);
+            actualHash = digest(body);
+            if (!MessageDigest.isEqual(actualHash, expected)) throw new IOException("存档文件校验失败: " + file.getFileName());
+        }
+        if (!name.endsWith("-" + HexFormat.of().formatHex(actualHash) + ".bin")) throw new IOException("页面内容地址校验失败");
+        return body;
     }
 
     private Path pagePath(Path directory, String name) throws IOException {
-        if (!name.matches("(item|fluid)-[0-9]{1,4}-(key|amount)-[0-9a-f]{64}\\.bin")) throw new IOException("非法页面文件名");
+        if (!PAGE_NAME_PATTERN.matcher(name).matches()) throw new IOException("非法页面文件名");
         return directory.resolve(name);
     }
 
@@ -504,10 +521,14 @@ public final class DiskFileStore {
     }
 
     private static void writeAtomic(Path file, byte[] body) throws IOException {
+        writeAtomic(file, body, digest(body));
+    }
+
+    private static void writeAtomic(Path file, byte[] body, byte[] bodyDigest) throws IOException {
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp-" + UUID.randomUUID());
         byte[] encoded = bytes(output -> {
             output.writeInt(MAGIC); output.writeInt(FORMAT); output.writeInt(body.length);
-            output.write(body); output.write(digest(body));
+            output.write(body); output.write(bodyDigest);
         });
         try {
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
@@ -515,7 +536,7 @@ public final class DiskFileStore {
                 while (buffer.hasRemaining()) channel.write(buffer);
                 channel.force(true);
             }
-            if (!Arrays.equals(body, readChecked(temporary, Math.max(SEGMENT_BYTES, body.length)))) throw new IOException("写后校验失败");
+            if (!Arrays.equals(encoded, Files.readAllBytes(temporary))) throw new IOException("写后校验失败");
             // 不支持原子替换时拒绝本次提交，保留上一个完整 manifest。
             Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temporary); }

@@ -7,6 +7,12 @@ import java.util.Objects;
 
 /** Owns backend registration for the lifetime of one mod process. */
 public final class StorageBackendRuntime {
+    private static final StorageBackendRuntime GLOBAL = new StorageBackendRuntime();
+
+    public static StorageBackendRuntime global() {
+        return GLOBAL;
+    }
+
     @FunctionalInterface
     interface Loader {
         StorageBackendLoadResult load(OptionalStorageBackendDescriptor descriptor,

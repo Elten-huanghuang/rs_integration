@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.apotheosis;
 import net.minecraft.world.item.ItemStack;
 
 /** Pure stack checks shared by the fletching delegate and its tests. */
-final class ApotheosisFletchingLogic {
+public final class ApotheosisFletchingLogic {
     static final int RESULT_SLOT = 0;
     static final int FIRST_INPUT_SLOT = 1;
     static final int INPUT_COUNT = 3;

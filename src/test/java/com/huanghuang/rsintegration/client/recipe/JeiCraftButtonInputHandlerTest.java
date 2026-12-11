@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.client.recipe;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftButtonInputHandler;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
 
 import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.gui.screens.Screen;

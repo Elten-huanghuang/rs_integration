@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.machine.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -17,7 +16,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-import com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientEvents;
 import com.huanghuang.rsintegration.mods.bd.BeyondDimensionsVersion;
 
 import org.slf4j.Logger;
@@ -168,14 +166,20 @@ public final class MachineHubPage {
             return true;
         }
         if (pageId.equals(AUTO_EAT_PAGE_ID.toString())) {
-            AutoEatClientEvents.toggleModernControls();
+            autoEatToggle.run();
             return true;
         }
         if (pageId.equals(MONITOR_PAGE_ID.toString())) {
-            ExecutionMonitorClient.openBeyondDimensionsTerminal(Minecraft.getInstance().screen);
+            monitorOpener.accept(Minecraft.getInstance().screen);
             return true;
         }
         return false;
+    }
+
+    private static volatile java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> monitorOpener = s -> {};
+
+    public static void registerMonitorOpener(java.util.function.Consumer<net.minecraft.client.gui.screens.Screen> opener) {
+        if (opener != null) monitorOpener = opener;
     }
 
     /** 机器中心面板当前是否展开；展开时机器网格覆盖绘制在存储界面上。 */
@@ -186,7 +190,15 @@ public final class MachineHubPage {
     /** 屏幕关闭时收起面板并清掉自动进食面板状态，避免下次打开沿用旧状态。 */
     public static void reset() {
         if (MachineHub.isVisible()) MachineHub.hide();
-        AutoEatClientEvents.resetModernControls();
+        autoEatReset.run();
+    }
+
+    private static volatile Runnable autoEatToggle = () -> {};
+    private static volatile Runnable autoEatReset = () -> {};
+
+    public static void registerAutoEatControls(Runnable toggle, Runnable reset) {
+        if (toggle != null) autoEatToggle = toggle;
+        if (reset != null) autoEatReset = reset;
     }
 
     /** 供测试检查字符画尺寸，避免出现长短不一的图标。 */

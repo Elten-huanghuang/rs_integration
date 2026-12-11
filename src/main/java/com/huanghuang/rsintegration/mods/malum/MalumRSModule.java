@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.malum;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.malum.MalumRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import com.huanghuang.rsintegration.crafting.batch.HandlerVirtualExchangeBatchDelegate;
@@ -17,7 +17,7 @@ import java.util.List;
 public final class MalumRSModule implements IModIntegration {
 
     public static final MalumRSModule INSTANCE = new MalumRSModule();
-    public static final String VOID_FAVOR_TYPE_ID = "malum_void_favor_virtual";
+    public static final String VOID_FAVOR_TYPE_ID = MalumVoidFavorVirtualRecipeHandler.VOID_FAVOR_TYPE_ID;
 
     private MalumRSModule() {}
 
@@ -33,22 +33,22 @@ public final class MalumRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("malum_spirit_crucible",
+        BatchDelegateRegistry.register("malum_spirit_crucible",
                 new String[]{"com.sammy.malum.common.recipe.SpiritFocusingRecipe"},
                 new String[]{"spirit_crucible"},
                 new String[]{"malum_spirit_crucible"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.malum.MalumSpiritCrucibleBatchDelegate"));
-        ModType.register("malum_runic_workbench",
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.malum.MalumSpiritCrucibleBatchDelegate"));
+        BatchDelegateRegistry.register("malum_runic_workbench",
                 new String[]{"com.sammy.malum.common.recipe.RunicWorkbenchRecipe"},
                 new String[]{"runic_workbench"},
                 new String[0],
                 MalumRunicWorkbenchBatchDelegate::new);
-        ModType.register("malum",
+        BatchDelegateRegistry.register("malum",
                 new String[]{"com.sammy.malum."},
                 new String[]{"malum"},
                 new String[]{"malum"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.malum.MalumBatchDelegate"));
-        ModType.registerVirtual(VOID_FAVOR_TYPE_ID,
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.malum.MalumBatchDelegate"));
+        BatchDelegateRegistry.registerVirtual(VOID_FAVOR_TYPE_ID,
                 new String[]{"com.sammy.malum.common.recipe.FavorOfTheVoidRecipe"},
                 HandlerVirtualExchangeBatchDelegate::new);
         ModType.configureJei("malum",
@@ -104,6 +104,7 @@ public final class MalumRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Malum RS module common init done.");
+        LodestoneRecipeInputs.register();
+        RsiCore.LOGGER.debug("Malum RS module common init done.");
     }
 }

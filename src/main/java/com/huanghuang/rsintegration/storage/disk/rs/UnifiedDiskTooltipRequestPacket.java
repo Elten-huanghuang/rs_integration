@@ -18,7 +18,7 @@ public record UnifiedDiskTooltipRequestPacket(UUID world, UUID disk) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> {
             ServerPlayer player = context.getSender();
-            if (player == null || !UnifiedDiskTooltipPackets.visible(player, packet.world, packet.disk)) return;
+            if (player == null || !UnifiedDiskItem.visible(player, packet.world, packet.disk)) return;
             UnifiedDiskManager manager = UnifiedDiskManager.get(player.serverLevel());
             if (!manager.allowTooltipRequest(player.getUUID())) return;
             boolean sameWorld = packet.world.equals(manager.worldId());

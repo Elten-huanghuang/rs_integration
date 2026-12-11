@@ -23,16 +23,21 @@ public record TetraMaterialSortData(
 
     public static TetraMaterialSortData from(Object materialData) {
         return new TetraMaterialSortData(
-                stringValue(TetraWorkbenchMaterialState.readField(materialData, "category")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "primary")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "secondary")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "tertiary")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "durability")),
-                intValue(TetraWorkbenchMaterialState.readField(materialData, "toolLevel")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "toolEfficiency")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "integrityGain")),
-                floatValue(TetraWorkbenchMaterialState.readField(materialData, "integrityCost")),
-                intValue(TetraWorkbenchMaterialState.readField(materialData, "magicCapacity")));
+                stringValue(readField(materialData, "category")),
+                floatValue(readField(materialData, "primary")),
+                floatValue(readField(materialData, "secondary")),
+                floatValue(readField(materialData, "tertiary")),
+                floatValue(readField(materialData, "durability")),
+                intValue(readField(materialData, "toolLevel")),
+                floatValue(readField(materialData, "toolEfficiency")),
+                floatValue(readField(materialData, "integrityGain")),
+                floatValue(readField(materialData, "integrityCost")),
+                intValue(readField(materialData, "magicCapacity")));
+    }
+
+    @Nullable
+    private static Object readField(@Nullable Object target, String fieldName) {
+        return target == null ? null : com.huanghuang.rsintegration.util.Reflect.getField(target, fieldName).orElse(null);
     }
 
     public String categoryLabel() {

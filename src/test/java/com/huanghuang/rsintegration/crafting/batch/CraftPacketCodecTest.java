@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftCancelPacket;
 
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressTiming;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftProgressTiming;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;

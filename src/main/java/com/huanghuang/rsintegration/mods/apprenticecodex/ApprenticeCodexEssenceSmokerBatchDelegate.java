@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.apprenticecodex;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -65,7 +65,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
         ServerLevel resolved = ServerLevelLookup.resolveLevel(player.server, dim, player);
         Recipe<?> found = resolved == null ? null : resolved.getRecipeManager().byKey(recipeId).orElse(null);
         if (resolved == null || found == null
-                || !found.getClass().getName().equals(ApprenticeCodexRSModule.ESSENCE_RECIPE)
+                || !found.getClass().getName().equals(ApprenticeCodexRecipeHandler.ESSENCE_RECIPE)
                 || !isMachine(resolved, pos) || !isIdle(resolved.getBlockEntity(pos))) return false;
         this.level = resolved;
         this.dimension = resolved.dimension();
@@ -376,7 +376,7 @@ public final class ApprenticeCodexEssenceSmokerBatchDelegate extends AbstractBat
             Method method = target.getClass().getMethod(name, types);
             return method.invoke(target, args);
         } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ApprenticeCodex] Cannot invoke {} on {}",
+            RsiCore.LOGGER.warn("[RSI-ApprenticeCodex] Cannot invoke {} on {}",
                     name, target.getClass().getName(), e);
             return null;
         }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.api.network.grid.IGrid;
 import com.refinedmods.refinedstorage.api.network.grid.IGridTab;
@@ -39,8 +39,8 @@ final class RemoteCraftingGridView implements IGrid {
 
     RemoteCraftingGridView() {
         // 与有线终端一致，原生过滤槽同时接受 RSI 的虚空升级。
-        filter.addValidator(stack -> ModItems.RS_VOID_UPGRADE != null
-                && stack.is(ModItems.RS_VOID_UPGRADE.get()));
+        filter.addValidator(stack -> RsiItems.RS_VOID_UPGRADE != null
+                && stack.is(RsiItems.RS_VOID_UPGRADE.get()));
     }
 
     @Override public GridType getGridType() { return GridType.CRAFTING; }

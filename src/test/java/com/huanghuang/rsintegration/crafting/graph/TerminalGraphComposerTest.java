@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 
@@ -6,7 +7,7 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

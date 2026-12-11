@@ -91,10 +91,16 @@ public record AnvilMemorySyncPacket(String adapterId, Status status, int invento
                 memories, locked);
     }
 
+    public static void sendSync(net.minecraft.server.level.ServerPlayer player, AnvilMemoryAdapter adapter) {
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                syncEntries(adapter.id(), AnvilMemoryData.getEntries(player, adapter.id())));
+    }
+
     public static void handle(AnvilMemorySyncPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> AnvilMemoryClient.accept(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
-import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 
 /**
  * 统一单窗体三栏监控器布局（与计划列表、绑定机器完全同宽同高，切换顶部页签零跳动）：

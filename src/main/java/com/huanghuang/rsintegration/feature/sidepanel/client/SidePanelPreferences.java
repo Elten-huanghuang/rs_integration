@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.sidepanel.client;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 import java.io.FileReader;
 import java.io.FileWriter;
@@ -76,7 +76,7 @@ public final class SidePanelPreferences {
             if (json.has("vt")) data.viewType = json.get("vt").getAsInt();
             data.clamp();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] Failed to load prefs", e);
+            RsiCore.LOGGER.debug("[RSI-SidePanel] Failed to load prefs", e);
         }
         return data;
     }
@@ -101,7 +101,7 @@ public final class SidePanelPreferences {
                 GSON.toJson(json, w);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] Failed to save prefs", e);
+            RsiCore.LOGGER.debug("[RSI-SidePanel] Failed to save prefs", e);
         }
     }
 }

@@ -73,8 +73,8 @@ public final class IndexedStackList<T> implements IStackList<T> {
     public void endRebuild() { rebuilding = false; rebuildSource = null; }
     private FrozenKey key(T source) {
         return kind == FrozenKey.Kind.ITEM
-                ? FrozenKey.queryItem(ItemStackUtils.normalizeEmptyTag((ItemStack) source))
-                : FrozenKey.queryFluid((FluidStack) source);
+                ? FrozenKey.ephemeralQueryItem(ItemStackUtils.normalizeEmptyTag((ItemStack) source))
+                : FrozenKey.ephemeralQueryFluid((FluidStack) source);
     }
     private FrozenKey indexedKey(T source) {
         try { return key(source); }

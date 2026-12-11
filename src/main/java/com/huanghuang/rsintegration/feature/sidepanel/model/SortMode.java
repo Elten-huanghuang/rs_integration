@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.sidepanel.model;
 
 
-import com.huanghuang.rsintegration.feature.sidepanel.PanelStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.Comparator;

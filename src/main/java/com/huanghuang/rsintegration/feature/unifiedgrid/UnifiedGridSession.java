@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskAmountResolver;
@@ -8,7 +8,7 @@ import com.huanghuang.rsintegration.storage.disk.rs.InfiniteDisk;
 import com.huanghuang.rsintegration.magic.MagicResourceDirty;
 import com.huanghuang.rsintegration.magic.MagicResourceEndpoint;
 import com.huanghuang.rsintegration.magic.MagicResourceInteraction;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.magic.MagicResourceStack;
 import com.huanghuang.rsintegration.mods.rs.RSBulkTransfer;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -126,7 +126,7 @@ public final class UnifiedGridSession {
             }
         } catch (RuntimeException exception) {
             // 极端模板超过协议上限时回到原版，不能静默丢掉该资源的显示。
-            RSIntegrationMod.LOGGER.warn("混合终端同步失败，当前菜单恢复原版路径", exception);
+            RsiCore.LOGGER.warn("混合终端同步失败，当前菜单恢复原版路径", exception);
             transport.accept(new UnifiedGridUpdatePacket(menu.containerId, id, GridResourceKind.item(), 0, 0,
                     true, true, false, false, new byte[0]));
             enabled = false;
@@ -353,6 +353,7 @@ public final class UnifiedGridSession {
             keysById.clear();
             deferred = null;
             Map<FrozenKey, Long> exactAmounts = exactDiskAmounts(kind);
+            boolean hasExactAmounts = !exactAmounts.isEmpty();
             if (cache != null) {
                 // 初始合并直接遍历两个集合；不为每条再扫描同类型 NBT 桶。
                 for (StackListEntry<T> stored : cache.getList().getStacks()) {
@@ -360,10 +361,14 @@ public final class UnifiedGridSession {
                     row.storedId = stored.getId();
                     keysById.put(stored.getId(), row.key);
                     long cached = Math.max(0L, kind.amount(stored.getStack()));
-                    FrozenKey key = storedKey(kind, stored.getStack());
-                    row.amount = isInfinite(kind, stored.getStack(), cached)
-                            ? Long.MAX_VALUE : key == null ? cached
-                            : mergeExactAmount(exactAmounts.get(key), cached);
+                    if (isInfinite(kind, stored.getStack(), cached)) {
+                        row.amount = Long.MAX_VALUE;
+                    } else if (!hasExactAmounts) {
+                        row.amount = cached;
+                    } else {
+                        FrozenKey key = storedKey(kind, stored.getStack());
+                        row.amount = key == null ? cached : mergeExactAmount(exactAmounts.get(key), cached);
+                    }
                     row.tracker = tracker(stored.getStack());
                 }
                 for (StackListEntry<T> craftable : cache.getCraftablesList().getStacks()) {
@@ -437,31 +442,47 @@ public final class UnifiedGridSession {
         }
 
         private void pump() {
+            if (deferred == null && snapshot == null && (dirty.isEmpty() || cache == null)) return;
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 int count = 0;
                 while (count < UnifiedGridUpdatePacket.MAX_ENTRIES) {
-                    byte[] encoded = deferred;
-                    if (encoded == null) {
-                        UnifiedGridEntry change;
-                        if (snapshot != null) change = snapshot.hasNext() ? snapshot.next() : null;
-                        else {
-                            if (dirty.isEmpty() || cache == null) break;
-                            Iterator<Map.Entry<GridResourceKey, Dirty<T>>> iterator = dirty.entrySet().iterator();
-                            Map.Entry<GridResourceKey, Dirty<T>> entry = iterator.next();
-                            change = refresh(entry.getKey(), entry.getValue());
-                            iterator.remove();
-                            if (change == null) continue;
+                    if (deferred != null) {
+                        byte[] encoded = deferred;
+                        if (buf.isReadable() && buf.readableBytes() + encoded.length > UnifiedGridUpdatePacket.TARGET_BYTES) {
+                            break;
                         }
-                        if (change == null) break;
-                        encoded = encode(change);
+                        deferred = null;
+                        buf.writeBytes(encoded);
+                        count++;
+                        if (buf.readableBytes() >= UnifiedGridUpdatePacket.TARGET_BYTES) break;
+                        continue;
                     }
-                    if (buf.isReadable() && buf.readableBytes() + encoded.length > UnifiedGridUpdatePacket.TARGET_BYTES) {
-                        deferred = encoded;
+                    UnifiedGridEntry change;
+                    if (snapshot != null) change = snapshot.hasNext() ? snapshot.next() : null;
+                    else {
+                        if (dirty.isEmpty() || cache == null) break;
+                        Iterator<Map.Entry<GridResourceKey, Dirty<T>>> iterator = dirty.entrySet().iterator();
+                        Map.Entry<GridResourceKey, Dirty<T>> entry = iterator.next();
+                        change = refresh(entry.getKey(), entry.getValue());
+                        iterator.remove();
+                        if (change == null) continue;
+                    }
+                    if (change == null) break;
+                    int mark = buf.writerIndex();
+                    change.write(buf, kind);
+                    int entryBytes = buf.writerIndex() - mark;
+                    if (entryBytes > UnifiedGridUpdatePacket.MAX_BYTES) {
+                        buf.writerIndex(mark);
+                        throw new IllegalArgumentException("单条终端模板超过传输上限");
+                    }
+                    if (mark > 0 && buf.readableBytes() > UnifiedGridUpdatePacket.TARGET_BYTES) {
+                        byte[] overflow = new byte[entryBytes];
+                        buf.getBytes(mark, overflow);
+                        buf.writerIndex(mark);
+                        deferred = overflow;
                         break;
                     }
-                    deferred = null;
-                    buf.writeBytes(encoded);
                     count++;
                     if (buf.readableBytes() >= UnifiedGridUpdatePacket.TARGET_BYTES) break;
                 }
@@ -472,18 +493,6 @@ public final class UnifiedGridSession {
                     send(false, finished, payload);
                 }
                 if (finished) snapshot = null;
-            } finally { buf.release(); }
-        }
-
-        private byte[] encode(UnifiedGridEntry entry) {
-            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-            try {
-                entry.write(buf, kind);
-                if (buf.readableBytes() > UnifiedGridUpdatePacket.MAX_BYTES)
-                    throw new IllegalArgumentException("单条终端模板超过传输上限");
-                byte[] bytes = new byte[buf.readableBytes()];
-                buf.readBytes(bytes);
-                return bytes;
             } finally { buf.release(); }
         }
 

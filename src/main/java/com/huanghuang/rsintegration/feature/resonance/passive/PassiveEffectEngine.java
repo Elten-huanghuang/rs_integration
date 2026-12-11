@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.feature.resonance.passive;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.experience.ExperienceWandAccess;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.network.packet.ResonanceSyncPacket;
+import com.huanghuang.rsintegration.feature.resonance.network.ResonanceSyncPacket;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageMenu;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
@@ -25,6 +25,11 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class PassiveEffectEngine {
+
+    static {
+        com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceDiskInventory
+                .registerInventoryChangedHook(PassiveEffectEngine::refreshPlayer);
+    }
 
     private static final Map<UUID, List<ResonanceStorageView>> DISK_CACHE = new ConcurrentHashMap<>();
     private static final Map<UUID, DiskSyncState> SYNC_CACHE = new ConcurrentHashMap<>();

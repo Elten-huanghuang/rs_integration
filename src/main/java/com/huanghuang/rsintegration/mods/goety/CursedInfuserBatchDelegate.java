@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.goety;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -424,7 +424,7 @@ public final class CursedInfuserBatchDelegate extends AbstractBatchDelegate {
         try {
             return expected.copyWithCount(Math.multiplyExact(expected.getCount(), requestedBatch));
         } catch (ArithmeticException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CursedInfuser] Expected output count overflow");
+            RsiCore.LOGGER.warn("[RSI-CursedInfuser] Expected output count overflow");
             return null;
         }
     }

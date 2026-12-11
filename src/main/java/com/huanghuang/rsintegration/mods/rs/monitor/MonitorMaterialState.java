@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

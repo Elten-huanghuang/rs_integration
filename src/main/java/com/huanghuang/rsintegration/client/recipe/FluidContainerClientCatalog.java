@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.client.recipe;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerCatalogSyncPacket;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** 接收服务端生成的流体容器目录，客户端不再重复探测。 */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, value = Dist.CLIENT)
 public final class FluidContainerClientCatalog {
     @Nullable private static PendingSnapshot pending;
 
@@ -61,7 +61,7 @@ public final class FluidContainerClientCatalog {
             pending = new PendingSnapshot(level, packet.transferId(), packet.chunkCount());
         }
         if (packet.chunkIndex() < 0 || packet.chunkIndex() >= pending.chunks.size()) {
-            RSIntegrationMod.LOGGER.warn("[RSI] 收到无效的流体容器目录分块 {}", packet.chunkIndex());
+            RsiCore.LOGGER.warn("[RSI] 收到无效的流体容器目录分块 {}", packet.chunkIndex());
             pending = null;
             return;
         }

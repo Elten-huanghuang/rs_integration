@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
-import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;

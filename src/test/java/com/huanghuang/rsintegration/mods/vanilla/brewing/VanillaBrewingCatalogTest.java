@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.vanilla.brewing;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -39,7 +40,7 @@ class VanillaBrewingCatalogTest extends BootstrapTest {
                 return new ItemStack(Items.DIAMOND);
             }
         };
-        Map<Item, List<RecipeIndex.Entry>> index = new HashMap<>();
+        Map<Item, List<RecipeCatalogEntry>> index = new HashMap<>();
         var projected = new HashMap<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>>();
         var build = new VanillaBrewingCatalog.IncrementalIndex(index, new HashSet<>(),
                 List.of(water, apple), List.of(wart), List.of(new VanillaBrewingRecipe(), custom), projected);
@@ -103,7 +104,7 @@ class VanillaBrewingCatalogTest extends BootstrapTest {
             }
         };
 
-        Map<Item, List<RecipeIndex.Entry>> index = new HashMap<>();
+        Map<Item, List<RecipeCatalogEntry>> index = new HashMap<>();
         VanillaBrewingCatalog.IncrementalIndex build = new VanillaBrewingCatalog.IncrementalIndex(
                 index, new HashSet<>(), List.of(input), List.of(reagent),
                 List.of(brokenInput, brokenIngredient, brokenOutput, valid), null);

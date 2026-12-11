@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** Owns preview request generations, cancellation and background pure-plan dispatch. */
-public final class PlanRequestService implements AutoCloseable {
+public final class PlanRequestService implements AutoCloseable, RequestGenerationGate {
     // 配置重载会替换服务实例；旧回调的代数不能与新请求重合。
     private static final AtomicLong NEXT_GENERATION = new AtomicLong();
     private final ConcurrentHashMap<PlanningRequestKey, Long> requests = new ConcurrentHashMap<>();

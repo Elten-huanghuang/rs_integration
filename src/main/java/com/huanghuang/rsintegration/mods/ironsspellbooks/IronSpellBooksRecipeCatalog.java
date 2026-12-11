@@ -1,15 +1,16 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.Capture;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftProbe;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftResult;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.crafting.matcher.CustomMatchHooks;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
 import java.util.Iterator;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import io.redspace.ironsspellbooks.api.registry.SpellRegistry;
 import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.ISpellContainer;
@@ -50,8 +51,16 @@ import java.util.stream.IntStream;
 
 /** 为仅在 JEI 中展示的卷轴锻造和奥术铁砧生成运行时配方。 */
 public final class IronSpellBooksRecipeCatalog {
-    public static final RecipeType<IronSpellBooksRecipe> TYPE =
-            RecipeType.simple(new ResourceLocation("rs_integration", "irons_spellbooks"));
+    static {
+        registerHooks();
+    }
+
+    public static void registerHooks() {
+        CustomMatchHooks.registerItemEquivalence(IronSpellBooksRecipeCatalog::sameSpellScroll);
+        CustomMatchHooks.registerCustomOutputKey(IronSpellBooksRecipeCatalog::spellScrollKey);
+    }
+
+    public static final RecipeType<IronSpellBooksRecipe> TYPE = IronSpellBooksRecipe.TYPE;
     private static volatile Catalog catalog;
     private static long generation;
     private static final Map<Class<?>, SpellEntryAccess> SPELL_ENTRY_ACCESS =
@@ -186,7 +195,7 @@ public final class IronSpellBooksRecipeCatalog {
                 rarityCachesReset = true;
             } catch (RuntimeException | LinkageError failure) {
                 // 配置同步发生在登录期间，不能让兼容异常中断玩家进入服务器。
-                RSIntegrationMod.LOGGER.error(
+                RsiCore.LOGGER.error(
                         "[RSI-IronSpells] Could not reset native rarity caches; "
                                 + "invalidating dynamic recipes without aborting config sync",
                         failure);
@@ -197,7 +206,7 @@ public final class IronSpellBooksRecipeCatalog {
             IronAlchemistRecipeCatalog.invalidate();
         }
         if (rarityCachesReset) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-IronSpells] Applied spell config: reset native rarity caches and invalidated dynamic recipes");
         }
     }
@@ -321,7 +330,7 @@ public final class IronSpellBooksRecipeCatalog {
 
         Catalog result() {
             if (diagnostics.hasFailures()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-IronSpells] Published partial dynamic catalog: retained={} {}; "
                                 + "unreadable spell variants were skipped, no rarity or material was guessed",
                         recipes.size(), diagnostics.summary());
@@ -633,7 +642,7 @@ public final class IronSpellBooksRecipeCatalog {
         ResourceLocation typeId = new ResourceLocation("irons_spellbooks", machinePath);
         ModType type = ModType.byId("irons_spellbooks_" + machinePath);
         capture.entries().computeIfAbsent(output.getItem(), key -> new ArrayList<>())
-                .add(new Entry(recipe, type, typeId, true));
+                .add(new RecipeCatalogEntry(recipe, type, typeId, true));
         var handler = new IronSpellBooksRecipeHandler();
         if (type != ModType.GENERIC && handler.hasDeterministicPrimaryOutput(recipe)) {
             // 与库存快照和执行共用严格匹配的流体凭据，数量仍按 mB 计算。

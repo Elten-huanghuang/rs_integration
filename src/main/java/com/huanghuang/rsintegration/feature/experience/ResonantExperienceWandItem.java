@@ -33,12 +33,23 @@ public final class ResonantExperienceWandItem extends Item {
                 DiskTooltipEffects.Theme.EXPERIENCE, DiskTooltipEffects.Tone.MAIN);
     }
 
+    private static volatile java.util.function.BiConsumer<ServerPlayer, InteractionHand> openHandler = (p, h) -> {};
+    private static volatile Consumer<Consumer<IClientItemExtensions>> clientExtensionInitializer = c -> {};
+
+    public static void registerOpenHandler(java.util.function.BiConsumer<ServerPlayer, InteractionHand> handler) {
+        if (handler != null) openHandler = handler;
+    }
+
+    public static void registerClientExtensionInitializer(Consumer<Consumer<IClientItemExtensions>> initializer) {
+        if (initializer != null) clientExtensionInitializer = initializer;
+    }
+
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!player.isShiftKeyDown()) return InteractionResultHolder.pass(stack);
         if (player instanceof ServerPlayer serverPlayer) {
-            ExperienceWandNetwork.open(serverPlayer, hand);
+            openHandler.accept(serverPlayer, hand);
             player.getCooldowns().addCooldown(this, 5);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
@@ -54,13 +65,14 @@ public final class ResonantExperienceWandItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                List<Component> tooltip, TooltipFlag flag) {
-        SpecialItemTooltip.appendExperience(tooltip, ExperienceWandSettings.fromStack(stack),
-                Screen.hasShiftDown());
+        ExperienceWandSettings settings = ExperienceWandSettings.fromStack(stack);
+        SpecialItemTooltip.appendExperience(tooltip, settings.mode().name(), settings.targetLevel(),
+                settings.mending(), Screen.hasShiftDown());
     }
 
     @Override
     public void initializeClient(Consumer<IClientItemExtensions> consumer) {
         // Forge 只在物理客户端调用此入口，服务端不创建或加载渲染器。
-        ResonantExperienceWandClient.initialize(consumer);
+        clientExtensionInitializer.accept(consumer);
     }
 }

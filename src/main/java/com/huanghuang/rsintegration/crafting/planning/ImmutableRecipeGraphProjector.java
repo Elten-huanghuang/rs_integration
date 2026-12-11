@@ -1,26 +1,28 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
 import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -49,7 +51,6 @@ import java.util.IdentityHashMap;
 /** 纯图与同代配方索引一起发布。 */
 public final class ImmutableRecipeGraphProjector {
     private static volatile CachedProjection cachedProjection;
-    private static volatile CompiledIndexes compiledIndexes;
 
     private ImmutableRecipeGraphProjector() {}
 
@@ -88,14 +89,14 @@ public final class ImmutableRecipeGraphProjector {
 
     /** 只整理不可变配方值；不会读取世界、注册表或第三方配方。 */
     public static PreparedProjection prepareCompiled(ImmutableRecipeGraph graph) {
-        return new PreparedProjection(graph, CompiledIndexes.build(graph),
+        return new PreparedProjection(graph, PublishedProjectionStore.build(graph),
                 PlanningLookupCache.prepareSharedNbtCache(graph));
     }
 
     public static synchronized void publishPrepared(RecipeManager source, long revision,
                                                       PreparedProjection prepared,
                                                       long buildNanos) {
-        compiledIndexes = prepared.indexes;
+        PublishedProjectionStore.publish(prepared.indexes);
         PlanningLookupCache.publishSharedNbtCache(prepared.nbtCache);
         cachedProjection = new CachedProjection(source, revision, prepared.graph);
         PerformanceMonitor.recordRecipeGraphProjection(false, buildNanos);
@@ -103,10 +104,10 @@ public final class ImmutableRecipeGraphProjector {
 
     public static final class PreparedProjection {
         private final ImmutableRecipeGraph graph;
-        private final CompiledIndexes indexes;
+        private final PublishedProjectionStore.CompiledIndexes indexes;
         private final PlanningLookupCache.SharedNbtCache nbtCache;
 
-        private PreparedProjection(ImmutableRecipeGraph graph, CompiledIndexes indexes,
+        private PreparedProjection(ImmutableRecipeGraph graph, PublishedProjectionStore.CompiledIndexes indexes,
                                    PlanningLookupCache.SharedNbtCache nbtCache) {
             this.graph = graph;
             this.indexes = indexes;
@@ -117,36 +118,48 @@ public final class ImmutableRecipeGraphProjector {
     /** 返回代际产出者索引；未编译的测试图返回 null。 */
     @Nullable
     static RecipeProducerIndex publishedProducerIndex(ImmutableRecipeGraph graph) {
-        CompiledIndexes indexes = compiledIndexes;
-        GraphIndexes found = indexes == null ? null : indexes.forGraph(graph);
-        return found == null ? null : found.producers();
+        return PublishedProjectionStore.publishedProducerIndex(graph);
     }
 
     @Nullable
     static List<RecipeNode> publishedProducers(ImmutableRecipeGraph graph,
                                                ResourceLocation itemId) {
-        CompiledIndexes indexes = compiledIndexes;
-        GraphIndexes graphIndexes = indexes == null ? null : indexes.forGraph(graph);
-        return graphIndexes == null ? null
-                : graphIndexes.producers().producers(itemId);
+        return PublishedProjectionStore.publishedProducers(graph, itemId);
     }
 
     @Nullable
     static List<MaterialRef> publishedRecipeOutputs(ImmutableRecipeGraph graph,
                                                     ResourceLocation recipeId) {
-        CompiledIndexes indexes = compiledIndexes;
-        GraphIndexes graphIndexes = indexes == null ? null : indexes.forGraph(graph);
-        return graphIndexes == null ? null : graphIndexes.producers().outputs(graph, recipeId);
+        return PublishedProjectionStore.publishedRecipeOutputs(graph, recipeId);
     }
 
     /** 返回代际产物变体索引；未编译的测试图返回 null。 */
     @Nullable
     static List<MaterialRef> publishedOutputVariants(ImmutableRecipeGraph graph,
                                                      ResourceLocation itemId) {
-        CompiledIndexes indexes = compiledIndexes;
-        GraphIndexes graphIndexes = indexes == null ? null : indexes.forGraph(graph);
-        return graphIndexes == null ? null
-                : graphIndexes.outputs().getOrDefault(itemId, List.of());
+        return PublishedProjectionStore.publishedOutputVariants(graph, itemId);
+    }
+
+    static ItemStack displayStack(MaterialRef material) {
+        if (material.isFluid()) {
+            CompoundTag tag = material.nbt() == null || material.nbt().isEmpty()
+                    ? new CompoundTag()
+                    : CanonicalNbt.copyParsedTag(material.nbt());
+            if (tag == null) tag = new CompoundTag();
+            ItemStack token = com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem.tokenFor(
+                    new com.huanghuang.rsintegration.api.IntegrationResourceKey(
+                            com.huanghuang.rsintegration.api.IntegrationResourceKey.ResourceKind.FLUID,
+                            material.resourceId(), tag), 1);
+            if (token.isEmpty()) throw new IllegalArgumentException("Unavailable fluid token");
+            return token;
+        }
+        ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(material.itemId()));
+        if (stack.isEmpty()) throw new IllegalArgumentException("Unknown planned item " + material);
+        if (!material.nbt().isEmpty()) {
+            CompoundTag tag = CanonicalNbt.copyParsedTag(material.nbt());
+            if (tag != null) stack.setTag(tag);
+        }
+        return stack;
     }
 
     /** 直接采集普通工作台配方，不走通用反射解析。 */
@@ -257,106 +270,44 @@ public final class ImmutableRecipeGraphProjector {
 
     public static synchronized void clearCache() {
         cachedProjection = null;
-        compiledIndexes = null;
+        PublishedProjectionStore.clear();
         PlanningLookupCache.clearSharedNbtCache();
     }
 
-    private record CompiledIndexes(ImmutableRecipeGraph graph, GraphIndexes root,
-                                   DependencyGraphCache dependencies) {
-        private static CompiledIndexes build(ImmutableRecipeGraph graph) {
-            GraphIndexes root = GraphIndexes.build(graph);
-            return new CompiledIndexes(graph, root, new DependencyGraphCache(graph, root));
-        }
-
-        private GraphIndexes forGraph(ImmutableRecipeGraph candidate) {
-            return candidate == graph ? root : dependencies.indexesFor(candidate);
-        }
-    }
-
-    private record GraphIndexes(RecipeProducerIndex producers,
-                                Map<ResourceLocation, List<MaterialRef>> outputs) {
-        private static GraphIndexes build(ImmutableRecipeGraph graph) {
-            Map<ResourceLocation, List<MaterialRef>> outputs = new HashMap<>();
-            for (MaterialRef output : graph.recipesByOutput().keySet()) {
-                outputs.computeIfAbsent(output.itemId(), ignored -> new ArrayList<>()).add(output);
-            }
-            outputs.replaceAll((ignored, variants) -> List.copyOf(variants));
-            return new GraphIndexes(RecipeProducerIndex.build(graph), Map.copyOf(outputs));
-        }
-    }
-
-    /** 当代的有界缓存，只保存不可变图及其索引。 */
-    private static final class DependencyGraphCache {
-        private static final int MAX_ENTRIES = 32;
-
-        private final ImmutableRecipeGraph rootGraph;
-        private final GraphIndexes rootIndexes;
-        private final LinkedHashMap<ResourceLocation, DependencyEntry> entries =
-                new LinkedHashMap<>(16, 0.75f, true);
-        private volatile Map<ImmutableRecipeGraph, GraphIndexes> indexesByGraph =
-                new IdentityHashMap<>();
-
-        private DependencyGraphCache(ImmutableRecipeGraph rootGraph, GraphIndexes rootIndexes) {
-            this.rootGraph = rootGraph;
-            this.rootIndexes = rootIndexes;
-        }
-
-        private ImmutableRecipeGraph getOrBuild(
-                ResourceLocation recipeId,
-                Supplier<ImmutableRecipeGraph> builder) {
-            synchronized (this) {
-                DependencyEntry cached = entries.get(recipeId);
-                if (cached != null) return cached.graph();
-            }
-
-            ImmutableRecipeGraph graph = builder.get();
-            GraphIndexes indexes = graph == rootGraph ? rootIndexes : GraphIndexes.build(graph);
-            synchronized (this) {
-                DependencyEntry concurrent = entries.get(recipeId);
-                if (concurrent != null) return concurrent.graph();
-                entries.put(recipeId, new DependencyEntry(graph, indexes));
-                if (entries.size() > MAX_ENTRIES) {
-                    var eldest = entries.entrySet().iterator();
-                    eldest.next();
-                    eldest.remove();
-                }
-                IdentityHashMap<ImmutableRecipeGraph, GraphIndexes> snapshot =
-                        new IdentityHashMap<>();
-                for (DependencyEntry entry : entries.values()) {
-                    snapshot.put(entry.graph(), entry.indexes());
-                }
-                indexesByGraph = snapshot;
-                return graph;
-            }
-        }
-
-        private GraphIndexes indexesFor(ImmutableRecipeGraph graph) {
-            return indexesByGraph.get(graph);
-        }
-    }
-
-    private record DependencyEntry(ImmutableRecipeGraph graph, GraphIndexes indexes) {}
-
     public static Map<MaterialRef, Long> projectAvailability(
             Map<StackKey, ? extends Number> available) {
-        Map<MaterialRef, Long> projected = new HashMap<>();
+        if (available.isEmpty()) return Map.of();
+        Map<MaterialRef, Long> projected = new LinkedHashMap<>(Math.max(4, available.size() * 4 / 3 + 1));
         for (Map.Entry<StackKey, ? extends Number> entry : available.entrySet()) {
-            long count = entry.getValue() == null ? 0L : entry.getValue().longValue();
-            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(entry.getKey().item());
-            if (itemId == null || count <= 0L) continue;
-            String nbt = entry.getKey().tag() == null ? "" : entry.getKey().tag();
-            MaterialRef material = entry.getKey().item() instanceof FluidTokenItem
-                    ? material(entry.getKey().toStack(), true) : new MaterialRef(itemId, nbt);
+            Number rawCount = entry.getValue();
+            if (rawCount == null) continue;
+            long count = rawCount.longValue();
+            if (count <= 0L) continue;
+            StackKey key = entry.getKey();
+            ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(key.item());
+            if (itemId == null) continue;
+            String nbt = key.tag();
+            MaterialRef material;
+            if (key.item() instanceof FluidTokenItem) {
+                material = material(key.toStack(), true);
+            } else if (nbt == null || nbt.isEmpty()) {
+                material = new MaterialRef(itemId, "");
+            } else {
+                // StackKey.tag() 构造时已完成规范化，直接信任避免 10 万项重复运行 TagParser。
+                material = new MaterialRef(itemId, CanonicalNbt.trustCanonical(nbt));
+            }
             projected.merge(material, count, ImmutableRecipeGraphProjector::saturatedAdd);
         }
-        return Map.copyOf(projected);
+        return new StockViews.IndexedStockMap(projected, available);
     }
 
     /** 复制已按资源类型区分的不可变库存快照。 */
     public static Map<MaterialRef, Long> copyAvailability(
             Map<MaterialRef, ? extends Number> available
     ) {
-        Map<MaterialRef, Long> projected = new HashMap<>(available.size());
+        if (available instanceof StockViews.FrozenStockMap frozen) return frozen;
+        if (available.isEmpty()) return Map.of();
+        Map<MaterialRef, Long> projected = new LinkedHashMap<>(Math.max(4, available.size() * 4 / 3 + 1));
         available.forEach((material, amount) -> {
             if (material == null || amount == null) return;
             long count = Math.max(0L, amount.longValue());
@@ -365,7 +316,7 @@ public final class ImmutableRecipeGraphProjector {
                         ImmutableRecipeGraphProjector::saturatedAdd);
             }
         });
-        return Map.copyOf(projected);
+        return new StockViews.IndexedStockMap(projected, null);
     }
 
     private static long saturatedAdd(long left, long right) {
@@ -384,7 +335,7 @@ public final class ImmutableRecipeGraphProjector {
     public static ImmutableRecipeGraph restrictToDependencies(ImmutableRecipeGraph graph,
                                                               ResourceLocation targetRecipeId) {
         PlanningThreadContext.throwIfCancelled();
-        CompiledIndexes indexes = compiledIndexes;
+        PublishedProjectionStore.CompiledIndexes indexes = PublishedProjectionStore.current();
         if (indexes != null && indexes.graph() == graph) {
             return indexes.dependencies().getOrBuild(targetRecipeId,
                     () -> PlanningLookupCache.run(() -> restrictToDependenciesUncached(graph, targetRecipeId)));
@@ -546,74 +497,41 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     static boolean partialNbtMatches(String expectedSnbt, String actualSnbt) {
-        return PlanningLookupCache.matchesNbt(expectedSnbt, actualSnbt, true);
+        return RecipeMaterialProjection.partialNbtMatches(expectedSnbt, actualSnbt);
     }
 
     /** 精确匹配同时兼容原版和 CraftTweaker 未损坏耐久工具的两种标记形式。 */
     static boolean exactNbtMatches(String expectedSnbt, String actualSnbt) {
-        return PlanningLookupCache.matchesNbt(expectedSnbt, actualSnbt, false);
+        return RecipeMaterialProjection.exactNbtMatches(expectedSnbt, actualSnbt);
     }
 
     public static boolean matchesIngredient(MaterialRef actual, IngredientRef ingredient) {
-        if (ingredient.transition() != null && !ingredient.transition().accepts(actual)) return false;
-        Boolean cached = PlanningLookupCache.lookupIngredientMatch(actual, ingredient);
-        if (cached != null) return cached;
-        boolean result = matchesIngredientUncached(actual, ingredient);
-        PlanningLookupCache.recordIngredientMatch(actual, ingredient, result);
-        return result;
-    }
-
-    private static boolean matchesIngredientUncached(MaterialRef actual, IngredientRef ingredient) {
-        for (int i = 0; i < ingredient.alternatives().size(); i++) {
-            if (matchesAlternative(actual, ingredient.alternatives().get(i), ingredient.modeAt(i))) return true;
-        }
-        return false;
+        return RecipeMaterialProjection.matchesIngredient(actual, ingredient);
     }
 
     /** 单个替代项的相同匹配语义，供可暂停探测逐项计费。 */
     static boolean matchesAlternative(MaterialRef actual, MaterialRef expected, NbtMatchMode mode) {
-        if (actual.kind() != expected.kind()
-                || !actual.resourceId().equals(expected.resourceId())) return false;
-        if (mode == NbtMatchMode.ANY) return true;
-        if (mode == NbtMatchMode.STACK_IDENTITY) {
-            return !actual.runtimeNbt() && !actual.constrainedNbt() && actual.equals(expected);
-        }
-        if (actual.runtimeNbt()) return false;
-        if (mode.custom()) return CustomNbtMatcher.matches(mode, expected, actual);
-        // 继承数值的下限不能冒充实际输出的完整 NBT。
-        if (actual.constrainedNbt()) return false;
-        if (mode == NbtMatchMode.EXACT
-                ? exactNbtMatches(expected.nbt(), actual.nbt())
-                : partialNbtMatches(expected.nbt(), actual.nbt())) return true;
-        if (CustomNbtMatcher.equivalent(expected, actual)) return true;
-        // Purity 只补偿普通 NBT 精确比较无法表达的元数据差异，必须放在
-        // 普通比较之后，避免为完全相同的药水重复构建和解析状态。
-        if (mode == NbtMatchMode.EXACT
-                && matchesPotionPuritySemantics(expected, actual)) return true;
-
-        return false;
+        return RecipeMaterialProjection.matchesAlternative(actual, expected, mode);
     }
 
-    private static boolean matchesPotionPuritySemantics(MaterialRef expected, MaterialRef actual) {
-        if (!expected.isItem() || !actual.isItem()
-                || expected.runtimeNbt() || actual.runtimeNbt()
-                || !isVanillaPotionId(expected.itemId())
-                || !expected.itemId().equals(actual.itemId())) return false;
-        return IngredientMatcher.matchesPotionPurityBridge(
-                PlanningLookupCache.readOnlyTag(expected.nbt()),
-                PlanningLookupCache.readOnlyTag(actual.nbt()));
-    }
-
-    private static boolean isVanillaPotionId(ResourceLocation itemId) {
-        return "minecraft".equals(itemId.getNamespace())
-                && ("potion".equals(itemId.getPath())
-                || "splash_potion".equals(itemId.getPath())
-                || "lingering_potion".equals(itemId.getPath()));
+    static boolean isVanillaPotionId(ResourceLocation itemId) {
+        return RecipeMaterialProjection.isVanillaPotionId(itemId);
     }
 
     static List<RecipeNode> candidates(ImmutableRecipeGraph graph, MaterialRef wanted,
                                        NbtMatchMode mode) {
         if (mode == NbtMatchMode.STACK_IDENTITY && (wanted.runtimeNbt() || wanted.constrainedNbt())) return List.of();
+        // 图中所有产物键均无 NBT/runtimeNbt/constrainedNbt 时，任何非自定义模式查询纯物品直接 O(1) 命中输出桶。
+        if (!graph.hasTaggedOutputs() && !mode.custom() && !wanted.runtimeNbt() && !wanted.constrainedNbt()) {
+            if (mode == NbtMatchMode.ANY) {
+                MaterialRef plain = wanted.nbt().isEmpty() ? wanted
+                        : new MaterialRef(wanted.kind(), wanted.resourceId(), "", false, false);
+                return graph.recipesByOutput().getOrDefault(plain, List.of());
+            }
+            if (wanted.nbt().isEmpty()) {
+                return graph.recipesByOutput().getOrDefault(wanted, List.of());
+            }
+        }
         if ((mode == NbtMatchMode.EXACT || mode == NbtMatchMode.STACK_IDENTITY) && wanted.nbt().isEmpty()) {
             if (wanted.runtimeNbt()) return List.of();
             List<RecipeNode> direct = graph.recipesByOutput().getOrDefault(wanted, List.of());
@@ -675,7 +593,7 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     public static IngredientRef projectIngredient(IngredientSpec spec) {
-        return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
+        return RecipeMaterialProjection.projectIngredient(spec);
     }
 
     /** 只有发料端能移交实际磨损余物的机器才能调用；带耐久附魔的随机余物不参加递归。 */
@@ -685,7 +603,7 @@ public final class ImmutableRecipeGraphProjector {
     }
 
     public static IngredientRef projectIngredient(ScaledIngredientSpec spec) {
-        return simpleIngredient(spec.ingredient(), spec.count(), spec.role());
+        return RecipeMaterialProjection.projectIngredient(spec);
     }
 
     /** 在主线程验证实际实物；未知谓词不能成为全局目录的物品通配。 */
@@ -706,7 +624,7 @@ public final class ImmutableRecipeGraphProjector {
         for (MaterialRef output : outputs) {
             checkpoint.run();
             if (!output.isItem() || output.runtimeNbt() || output.constrainedNbt()) continue;
-            if (spec.ingredient().test(PurePlanGraphAdapter.displayStack(output))) {
+            if (spec.ingredient().test(displayStack(output))) {
                 accepted.add(output);
             }
         }
@@ -745,118 +663,25 @@ public final class ImmutableRecipeGraphProjector {
                 new IngredientRef(alternatives, 1, modes.get(0), DemandRole.CONSUMED, true, null, modes));
     }
 
-    private static IngredientRef simpleIngredient(Ingredient ingredient, long count, DemandRole role) {
-        return switch (role) {
-            case CONSUMED, CONTAINER_RETURNING, CATALYST -> projectIngredient(ingredient, count, role);
-            default -> null;
-        };
-    }
-
-    static IngredientRef projectIngredient(
-            Ingredient ingredient, long count, DemandRole role) {
-
-        if (ingredient instanceof CompoundIngredient compound) {
-            // OR 材料必须逐个冻结子条件。直接展开 getItems 会把部分 NBT 当成
-            // 精确匹配，或因某个普通物品分支而丢掉其他分支的 NBT 约束。
-            Map<MaterialRef, Set<NbtMatchMode>> branches = new LinkedHashMap<>();
-            for (Ingredient child : compound.getChildren()) {
-                IngredientRef projected = projectIngredient(child, count, role);
-                if (projected == null) return null;
-                for (int i = 0; i < projected.alternatives().size(); i++) {
-                    branches.computeIfAbsent(projected.alternatives().get(i),
-                            ignored -> EnumSet.noneOf(NbtMatchMode.class)).add(projected.modeAt(i));
-                }
-            }
-            if (branches.isEmpty()) return null;
-            List<MaterialRef> alternatives = new ArrayList<>();
-            List<NbtMatchMode> modes = new ArrayList<>();
-            branches.forEach((material, branchModes) -> {
-                for (NbtMatchMode mode : branchModes) {
-                    alternatives.add(material);
-                    modes.add(mode);
-                }
-            });
-            return new IngredientRef(alternatives, count, modes.get(0), role, true, null, modes);
-        }
-        var custom = CustomNbtMatcher.ruleFor(ingredient);
-        if (custom != null) {
-            CompoundTag requirement = custom.requirement().freeze(ingredient);
-            if (requirement == null) return null;
-            Set<MaterialRef> alternatives = new LinkedHashSet<>();
-            String nbt = requirement.toString();
-            for (ItemStack candidate : ingredient.getItems()) {
-                if (!candidate.isEmpty()) alternatives.add(new MaterialRef(
-                        BuiltInRegistries.ITEM.getKey(candidate.getItem()), nbt));
-            }
-            return alternatives.isEmpty() ? null : new IngredientRef(List.copyOf(alternatives),
-                    count, custom.mode(), role);
-        }
-        boolean strictNbt = IngredientMatcher.requiresNbt(ingredient);
-        NbtMatchMode matchMode = vanillaNbtMatchMode(ingredient);
-        Set<MaterialRef> alternatives = new LinkedHashSet<>();
-        for (ItemStack candidate : ingredient.getItems()) {
-            if (!candidate.isEmpty()) alternatives.add(material(candidate, strictNbt));
-        }
-        return alternatives.isEmpty() ? null
-                : new IngredientRef(List.copyOf(alternatives), count, matchMode, role);
-    }
-
-    private static boolean isPartialNbtIngredient(Ingredient ingredient) {
-        if (ingredient instanceof PartialNBTIngredient) return true;
-        for (Class<?> type = ingredient.getClass(); type != null; type = type.getSuperclass()) {
-            if (isPartialNbtIngredientClass(type.getName())) return true;
-        }
-        try {
-            return containsPartialTagType(ingredient.toJson());
-        } catch (RuntimeException | LinkageError ignored) {
-            return false;
-        }
+    static IngredientRef projectIngredient(Ingredient ingredient, long count, DemandRole role) {
+        return RecipeMaterialProjection.projectIngredient(ingredient, count, role);
     }
 
     /** 把实物配料的 NBT 匹配语义冻结到图中。 */
     public static NbtMatchMode nbtMatchMode(Ingredient ingredient) {
-        var custom = CustomNbtMatcher.ruleFor(ingredient);
-        if (custom != null && custom.requirement().freeze(ingredient) != null) return custom.mode();
-        return vanillaNbtMatchMode(ingredient);
-    }
-
-    private static NbtMatchMode vanillaNbtMatchMode(Ingredient ingredient) {
-        if (!IngredientMatcher.requiresNbt(ingredient)) return NbtMatchMode.ANY;
-        return isPartialNbtIngredient(ingredient) ? NbtMatchMode.PARTIAL : NbtMatchMode.EXACT;
+        return RecipeMaterialProjection.nbtMatchMode(ingredient);
     }
 
     static boolean containsPartialTagType(JsonElement json) {
-        if (json == null || json.isJsonNull()) return false;
-        if (json.isJsonPrimitive()) {
-            return json.getAsJsonPrimitive().isString()
-                    && "crafttweaker:partial_tag".equals(json.getAsString());
-        }
-        if (json.isJsonArray()) {
-            for (JsonElement child : json.getAsJsonArray()) {
-                if (containsPartialTagType(child)) return true;
-            }
-            return false;
-        }
-        for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject().entrySet()) {
-            if (containsPartialTagType(entry.getValue())) return true;
-        }
-        return false;
+        return RecipeMaterialProjection.containsPartialTagType(json);
     }
 
     static boolean isPartialNbtIngredientClass(String className) {
-        return "com.blamejared.crafttweaker.api.ingredient.type.IngredientPartialTag"
-                .equals(className);
+        return RecipeMaterialProjection.isPartialNbtIngredientClass(className);
     }
 
     public static MaterialRef material(ItemStack stack, boolean includeNbt) {
-        var fluid = FluidTokenItem.resource(stack);
-        if (fluid != null) {
-            return MaterialRef.fluid(fluid.id(), includeNbt ? CanonicalNbt.exactSnbt(fluid.identity()) : "");
-        }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (id == null) throw new IllegalArgumentException("Unregistered item in planning snapshot");
-        String nbt = includeNbt ? CanonicalNbt.exactSnbt(stack.getTag()) : null;
-        return new MaterialRef(id, nbt == null ? "" : nbt);
+        return RecipeMaterialProjection.material(stack, includeNbt);
     }
 
     private record CachedProjection(RecipeManager source, long revision,

@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.ISmithingRecipeAccessor;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.mods.vanilla.BrickFurnaceCompat;
 import com.huanghuang.rsintegration.mods.vanilla.CookingMachineFamily;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaFurnaceFuelPolicy;
@@ -37,7 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 仅在安装 RS 时加载的远程机器自动预填料助手，避免纯 BD 环境链接 RS 类。 */
-final class OpenBoundMachineGuiRsPrefill {
+public final class OpenBoundMachineGuiRsPrefill {
     private static final Field LIT_TIME = resolveLitTimeField();
 
     private OpenBoundMachineGuiRsPrefill() {}
@@ -50,7 +50,7 @@ final class OpenBoundMachineGuiRsPrefill {
                 return f;
             } catch (NoSuchFieldException ignored) {}
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-Prefill] litTime field not found — fuel prefill may over-supply");
+        RsiCore.LOGGER.warn("[RSI-Prefill] litTime field not found — fuel prefill may over-supply");
         return null;
     }
 
@@ -65,7 +65,7 @@ final class OpenBoundMachineGuiRsPrefill {
 
         Recipe<?> recipe = levelOpt.getRecipeManager().byKey(recipeId).orElse(null);
         if (recipe == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-OpenGui] Recipe not found: {}", recipeId);
+            RsiCore.LOGGER.debug("[RSI-OpenGui] Recipe not found: {}", recipeId);
             return;
         }
 
@@ -115,7 +115,7 @@ final class OpenBoundMachineGuiRsPrefill {
             try {
                 litTime = LIT_TIME.getInt(furnace);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-SidePanel] litTime probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-SidePanel] litTime probe failed", e);
             }
         }
         supplyFuelFromRS(network, furnace, recipe, Math.max(0, cookingTime - litTime), player);
@@ -128,7 +128,7 @@ final class OpenBoundMachineGuiRsPrefill {
     static void prefillStonecutterMenu(ServerPlayer player, ServerLevel level,
                                        ResourceLocation recipeId) {
         if (!(player.containerMenu instanceof StonecutterMenu menu)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-OpenGui] Expected StonecutterMenu but got {}",
+            RsiCore.LOGGER.warn("[RSI-OpenGui] Expected StonecutterMenu but got {}",
                     player.containerMenu != null ? player.containerMenu.getClass().getName() : "null");
             return;
         }
@@ -176,11 +176,11 @@ final class OpenBoundMachineGuiRsPrefill {
     static void prefillSmithingTable(ServerPlayer player, ServerLevel level,
                                      ResourceLocation recipeId,
                                      @Nullable ItemStack baseItem) {
-        RSIntegrationMod.LOGGER.debug("[RSI-Prefill] Smithing start: recipe={} menu={}",
+        RsiCore.LOGGER.debug("[RSI-Prefill] Smithing start: recipe={} menu={}",
                 recipeId, player.containerMenu != null ? player.containerMenu.getClass().getSimpleName() : "null");
 
         if (!(player.containerMenu instanceof SmithingMenu menu)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Prefill] Expected SmithingMenu but got {}",
+            RsiCore.LOGGER.warn("[RSI-Prefill] Expected SmithingMenu but got {}",
                     player.containerMenu != null ? player.containerMenu.getClass().getName() : "null");
             return;
         }
@@ -192,7 +192,7 @@ final class OpenBoundMachineGuiRsPrefill {
                             "smithing/" + recipeId.getPath())).orElse(null);
         }
         if (recipe == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Prefill] Recipe not found: {}", recipeId);
+            RsiCore.LOGGER.warn("[RSI-Prefill] Recipe not found: {}", recipeId);
             return;
         }
 
@@ -205,14 +205,14 @@ final class OpenBoundMachineGuiRsPrefill {
         }
 
         List<Ingredient> ingredients = recipe.getIngredients();
-        RSIntegrationMod.LOGGER.debug("[RSI-Prefill] Smithing ingredients count={}", ingredients.size());
+        RsiCore.LOGGER.debug("[RSI-Prefill] Smithing ingredients count={}", ingredients.size());
         if (ingredients.isEmpty() && (recipe instanceof SmithingTransformRecipe
                 || recipe instanceof SmithingTrimRecipe)) {
             ingredients = extractSmithingIngredients(recipe);
-            RSIntegrationMod.LOGGER.debug("[RSI-Prefill] Smithing reflection ingredients count={}", ingredients.size());
+            RsiCore.LOGGER.debug("[RSI-Prefill] Smithing reflection ingredients count={}", ingredients.size());
         }
         if (ingredients.size() < 3) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Prefill] Smithing ingredients < 3: {}", ingredients.size());
+            RsiCore.LOGGER.warn("[RSI-Prefill] Smithing ingredients < 3: {}", ingredients.size());
             return;
         }
 
@@ -229,11 +229,11 @@ final class OpenBoundMachineGuiRsPrefill {
                 menu.getSlot(slotIdx).set(extracted.copy());
                 filled++;
             } else {
-                RSIntegrationMod.LOGGER.warn("[RSI-Prefill] Container slot {} extraction failed for ingredient", slotIdx);
+                RsiCore.LOGGER.warn("[RSI-Prefill] Container slot {} extraction failed for ingredient", slotIdx);
             }
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Prefill] Smithing done: filled={}/3", filled);
+        RsiCore.LOGGER.debug("[RSI-Prefill] Smithing done: filled={}/3", filled);
         if (filled > 0) {
             menu.broadcastChanges();
             player.displayClientMessage(
@@ -281,7 +281,7 @@ final class OpenBoundMachineGuiRsPrefill {
                         Component.translatable("rsi.vanilla.info.smithing_filled", filled), true);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Prefill] FA smithing prefill failed", e);
+            RsiCore.LOGGER.warn("[RSI-Prefill] FA smithing prefill failed", e);
         }
     }
 

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeManager;
 import com.refinedmods.refinedstorage.api.network.grid.GridType;
 import com.refinedmods.refinedstorage.apiimpl.network.node.GridNetworkNode;
@@ -31,8 +31,8 @@ public abstract class GridNetworkNodeVoidUpgradeMixin {
         filter.addValidator(new Predicate<>() {
             @Override
             public boolean test(ItemStack stack) {
-                return ModItems.RS_VOID_UPGRADE != null
-                        && stack.is(ModItems.RS_VOID_UPGRADE.get());
+                return RsiItems.RS_VOID_UPGRADE != null
+                        && stack.is(RsiItems.RS_VOID_UPGRADE.get());
             }
         });
         filter.addListener(new InventoryListener<>() {

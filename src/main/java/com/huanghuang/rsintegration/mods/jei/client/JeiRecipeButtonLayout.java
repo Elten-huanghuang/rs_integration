@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons.ButtonBounds;
-import com.huanghuang.rsintegration.mods.jei.JeiRecipeButtonPlacement;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons.ButtonBounds;
+import com.huanghuang.rsintegration.mods.jei.support.JeiRecipeButtonPlacement;
 
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import net.minecraft.client.Minecraft;

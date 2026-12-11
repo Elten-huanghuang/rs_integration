@@ -1,18 +1,19 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDependencyDetails;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorStepEntry;
-import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorAmountsAccessor;
-import com.huanghuang.rsintegration.mixin.refinedstorage.MonitorItemAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorAmountsAccessor;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.MonitorItemAccessor;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -139,7 +140,7 @@ class MonitorStepEntryTest extends BootstrapTest {
     }
 
     @Test void unassignedMachineUsesRegisteredBlocksAndRecipeCompatibilityForAnyType() throws Exception {
-        var type = ModType.register("test_monitor_machine", new String[0], new String[0], new String[0], null);
+        var type = BatchDelegateRegistry.register("test_monitor_machine", new String[0], new String[0], new String[0], null);
         var target = new BindingEventHandler.MachineBindingTarget("minecraft", type, mock(ForgeConfigSpec.BooleanValue.class),
                 List.of(), List.of("minecraft:blast_furnace", "minecraft:smoker"), null, true);
         var client = mock(Minecraft.class);

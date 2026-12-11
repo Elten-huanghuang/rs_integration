@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.isscsw;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -18,9 +18,12 @@ import java.util.List;
 import java.util.stream.Stream;
 
 final class IssCswRecipeHandler implements ModRecipeHandler {
-    @Override public ModType modType() { return ModType.byId(IssCswRSModule.SPELL_FORGE_TYPE); }
+    public static final String SPELL_FORGE_TYPE = "iss_csw_spell_forge";
+    static final String RECIPE_CLASS = "org.xszb.interlace_spellweaves.recipe.SpellMixRecipe";
+
+    @Override public ModType modType() { return ModType.byId(SPELL_FORGE_TYPE); }
     @Override public boolean canHandle(Recipe<?> recipe) {
-        return recipe.getClass().getName().equals(IssCswRSModule.RECIPE_CLASS);
+        return recipe.getClass().getName().equals(RECIPE_CLASS);
     }
     @Override public boolean preferHandlerIngredients() { return true; }
 
@@ -31,7 +34,7 @@ final class IssCswRecipeHandler implements ModRecipeHandler {
             Object result = method.invoke(recipe);
             return result instanceof ItemStack stack ? stack.copy() : ItemStack.EMPTY;
         } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ISS-CSW] Cannot read spell forge result from {}",
+            RsiCore.LOGGER.warn("[RSI-ISS-CSW] Cannot read spell forge result from {}",
                     recipe.getClass().getName(), e);
             return ItemStack.EMPTY;
         }
@@ -50,7 +53,7 @@ final class IssCswRecipeHandler implements ModRecipeHandler {
                     new IngredientSpec(compound(first), 1),
                     new IngredientSpec(compound(second), 1));
         } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ISS-CSW] Cannot read spell forge ingredients from {}",
+            RsiCore.LOGGER.warn("[RSI-ISS-CSW] Cannot read spell forge ingredients from {}",
                     recipe.getClass().getName(), e);
             return null;
         }

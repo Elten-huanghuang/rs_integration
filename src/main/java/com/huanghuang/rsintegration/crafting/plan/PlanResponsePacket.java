@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.plan;
 
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenPacketCodec;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
@@ -10,7 +10,7 @@ import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.StorageReferenceCodec;
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -18,8 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.crafting.model.CraftGraphVersion;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import io.netty.buffer.Unpooled;
 import javax.annotation.Nullable;

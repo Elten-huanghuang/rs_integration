@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.machine.MachineManualActions;
+import com.huanghuang.rsintegration.machine.actions.MachineManualActions;
 import com.huanghuang.rsintegration.machine.MachineSlotType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;

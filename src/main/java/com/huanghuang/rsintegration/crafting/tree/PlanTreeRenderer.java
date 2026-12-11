@@ -3,9 +3,8 @@ package com.huanghuang.rsintegration.crafting.tree;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanRenderEngine;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
@@ -527,7 +526,7 @@ public final class PlanTreeRenderer {
         }
         return step.modType() == null
                 ? Component.translatable("rsi.plan.workspace.recursive_crafting").getString()
-                : PlanRenderEngine.formatMachineLabel(step);
+                : PlanMachineLabels.formatMachineLabel(step);
     }
 
     private void drawSublineParts(GuiGraphics gfx, int x, int y, int maxWidth,
@@ -568,7 +567,7 @@ public final class PlanTreeRenderer {
     }
 
     private static String plainQty(ItemStack stack, long amount) {
-        String num = PlanRenderEngine.formatCompact(amount);
+        String num = PlanMachineLabels.formatCompact(amount);
         return FluidTokenItem.isToken(stack) ? num + " mB" : num;
     }
 

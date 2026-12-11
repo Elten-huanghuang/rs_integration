@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.slashblade;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
 import com.huanghuang.rsintegration.mods.IModIntegration;
@@ -25,7 +26,7 @@ public final class SlashBladeRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.registerVirtual("slashblade",
+        BatchDelegateRegistry.registerVirtual("slashblade",
                 new String[]{"mods.flammpfeil.slashblade.recipe.SlashBladeShapedRecipe"},
                 GenericBatchDelegate::new);
     }
@@ -45,5 +46,7 @@ public final class SlashBladeRSModule implements IModIntegration {
     }
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        SlashBladeRecipeHandler.registerHooks();
+    }
 }

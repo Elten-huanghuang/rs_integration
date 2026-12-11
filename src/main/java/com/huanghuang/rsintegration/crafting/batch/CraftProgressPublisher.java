@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.crafting.batch;
 
 
 
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkDirection;
 
@@ -32,16 +32,16 @@ public final class CraftProgressPublisher {
         } else if (samePayload(lastSent, snapshot)) {
             return;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-progress] craft={} sequence={} result={} reason={} nodes={}/{} running={}",
+        RsiCore.LOGGER.debug("[RSI-progress] craft={} sequence={} result={} reason={} nodes={}/{} running={}",
                 craftId, snapshot.sequence(), snapshot.result(), snapshot.reason(),
                 snapshot.completedNodes(), snapshot.totalNodes(), snapshot.runningNodes());
         if (shouldSendDelta(lastSent, snapshot, tickCounter)) {
-            BatchCraftNetworkHandler.CHANNEL.sendTo(
+            NetworkHandler.CHANNEL.sendTo(
                     new CraftProgressDeltaPacket(craftId, lastSent.sequence(), snapshot,
                             changedNodes(lastSent, snapshot)),
                     player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         } else {
-            BatchCraftNetworkHandler.CHANNEL.sendTo(new CraftProgressPacket(snapshot),
+            NetworkHandler.CHANNEL.sendTo(new CraftProgressPacket(snapshot),
                     player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         }
         if (!terminal) lastSent = snapshot;

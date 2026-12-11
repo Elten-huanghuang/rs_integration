@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.apotheosis.network;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryService;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryService.LevelAction;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService.LevelAction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;

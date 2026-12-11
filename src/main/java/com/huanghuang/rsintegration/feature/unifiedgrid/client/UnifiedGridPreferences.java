@@ -15,7 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /** 统一网格资源筛选档位的客户端持久化。 */
-final class UnifiedGridPreferences {
+public final class UnifiedGridPreferences {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int SCHEMA = 1;
     private static final String FILE_VERSION = "version";

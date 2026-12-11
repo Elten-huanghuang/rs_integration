@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.graph;
+import com.huanghuang.rsintegration.crafting.batch.GraphConcurrencyPolicy;
 
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;

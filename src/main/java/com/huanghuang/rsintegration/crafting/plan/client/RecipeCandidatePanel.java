@@ -1,9 +1,13 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Bounds;
 import com.huanghuang.rsintegration.crafting.plan.client.RecipeCandidatePickerModel.Candidate;

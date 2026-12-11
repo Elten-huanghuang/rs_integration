@@ -1,16 +1,16 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import dev.shadowsoffire.apotheosis.village.fletching.FletchingContainer;
 import net.minecraft.core.BlockPos;
@@ -201,7 +201,7 @@ public final class ApotheosisFletchingBatchDelegate extends InstantBatchDelegate
             Slot outputSlot = fletching.getSlot(RESULT_SLOT);
             ItemStack displayed = outputSlot.getItem().copy();
             if (!sameExactStack(displayed, expectedOutput)) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Apotheosis] Fletching output mismatch at {}: expected={} x{}, actual={} x{}",
                         pos, expectedOutput.getDisplayName().getString(), expectedOutput.getCount(),
                         displayed.isEmpty() ? "empty" : displayed.getDisplayName().getString(),
@@ -239,7 +239,7 @@ public final class ApotheosisFletchingBatchDelegate extends InstantBatchDelegate
         try {
             return provider.createMenu(-1, player.getInventory(), player);
         } catch (RuntimeException e) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Apotheosis] Failed to create fletching menu at {}", pos, e);
             return null;
         }

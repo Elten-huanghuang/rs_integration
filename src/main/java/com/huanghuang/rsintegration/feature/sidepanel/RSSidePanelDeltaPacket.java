@@ -24,16 +24,10 @@ import java.util.function.Supplier;
 public final class RSSidePanelDeltaPacket {
 
     /** Keep incremental updates bounded like full snapshots. */
-    static final int MAX_ENTRIES = 120;
-
+    public static final int MAX_ENTRIES = 120;
     /** A single delta entry within a batch. */
     public static final class Entry {
-        final UUID stackId;
-        final ItemStack stack;
-        final long timestamp;
-        final boolean craftable;
-        final long operationId;
-
+        public final UUID stackId;        public final ItemStack stack;        public final long timestamp;        public final boolean craftable;        public final long operationId;
         public Entry(UUID stackId, ItemStack stack, long timestamp, boolean craftable) {
             this(stackId, stack, timestamp, craftable, 0L);
         }
@@ -53,16 +47,14 @@ public final class RSSidePanelDeltaPacket {
         }
     }
 
-    final List<Entry> entries;
-
-    RSSidePanelDeltaPacket(List<Entry> entries) {
-        this.entries = entries;
+    public final List<Entry> entries;
+    public RSSidePanelDeltaPacket(List<Entry> entries) {        this.entries = entries;
     }
 
     /** Convenience: single-entry packet for manual delta sends. */
     public static void send(ServerPlayer player, UUID stackId, ItemStack stack,
                             long timestamp, boolean craftable) {
-        if (!RSSidePanelModule.isEnabled()) return;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
         NetworkHandler.CHANNEL.send(
                 PacketDistributor.PLAYER.with(() -> player),
                 new RSSidePanelDeltaPacket(List.of(new Entry(stackId, stack, timestamp, craftable))));
@@ -70,7 +62,7 @@ public final class RSSidePanelDeltaPacket {
 
     /** Send a batch of deltas collected over a tick. */
     public static void sendBatch(ServerPlayer player, List<Entry> entries) {
-        if (!RSSidePanelModule.isEnabled() || entries.isEmpty()) return;
+        if (!RSSidePanelFeatureFlag.isEnabled() || entries.isEmpty()) return;
         for (int from = 0; from < entries.size(); from += MAX_ENTRIES) {
             int to = Math.min(from + MAX_ENTRIES, entries.size());
             NetworkHandler.CHANNEL.send(
@@ -79,8 +71,7 @@ public final class RSSidePanelDeltaPacket {
         }
     }
 
-    void encode(FriendlyByteBuf buf) {
-        if (entries.size() > MAX_ENTRIES) {
+    public void encode(FriendlyByteBuf buf) {        if (entries.size() > MAX_ENTRIES) {
             throw new IllegalArgumentException("too many side-panel delta entries: " + entries.size());
         }
         buf.writeVarInt(entries.size());
@@ -97,8 +88,7 @@ public final class RSSidePanelDeltaPacket {
         }
     }
 
-    static RSSidePanelDeltaPacket decode(FriendlyByteBuf buf) {
-        int count = buf.readVarInt();
+    public static RSSidePanelDeltaPacket decode(FriendlyByteBuf buf) {        int count = buf.readVarInt();
         if (count < 0 || count > MAX_ENTRIES) {
             throw new DecoderException("side-panel delta entry count out of bounds: " + count);
         }
@@ -117,11 +107,10 @@ public final class RSSidePanelDeltaPacket {
     }
 
     @SuppressWarnings("resource")
-    static void handle(RSSidePanelDeltaPacket packet,
-                       Supplier<NetworkEvent.Context> contextSupplier) {
+    public static void handle(RSSidePanelDeltaPacket packet,                       Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> RSSidePanelClientPacketHandler.onDelta(packet)));
+                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

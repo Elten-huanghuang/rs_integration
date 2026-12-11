@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.mods.farmingforblockheads;
 
 import com.huanghuang.rsintegration.crafting.recipe.VirtualExchangeRecipe;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -18,6 +19,10 @@ import java.util.UUID;
 
 /** Virtual Recipe wrapper for FarmingForBlockheads market entries. */
 public final class MarketRecipeWrapper implements Recipe<Container>, VirtualExchangeRecipe {
+    static {
+        ModType.registerRecipeClassifier("farmingforblockheads_market",
+                recipe -> recipe instanceof MarketRecipeWrapper ? ModType.FARMINGFORBLOCKHEADS_MARKET : null);
+    }
 
     private final ResourceLocation id;
     private final UUID entryId;
@@ -33,6 +38,8 @@ public final class MarketRecipeWrapper implements Recipe<Container>, VirtualExch
 
     public UUID entryId() { return entryId; }
     public ItemStack costItem() { return cost.copy(); }
+    @Override public boolean isDirectMarketTrade() { return true; }
+    @Override public ItemStack directTradeCost() { return cost.copy(); }
 
     @Override
     public List<IngredientSpec> costSpecs() {

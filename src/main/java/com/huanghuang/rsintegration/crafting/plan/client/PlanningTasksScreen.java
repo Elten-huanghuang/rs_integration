@@ -1,23 +1,29 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.FlatButton;
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome.NavTabButton;
-import com.huanghuang.rsintegration.client.gui.CraftingPanelBounds;
+import com.huanghuang.rsintegration.client.gui.style.CraftingPanelBounds;
 import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
 import com.huanghuang.rsintegration.crafting.plan.PlanMaterialBill;
 import com.huanghuang.rsintegration.crafting.plan.PlanOutcome;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.progress.ExecutionMonitorClient;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressScreen;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 import com.huanghuang.rsintegration.crafting.progress.CraftProgressTracker;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
@@ -115,24 +121,30 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         if (current != null && network == null) PlanBackgroundClient.detach(current.requestId());
     }
 
+    static {
+        registerNavigation();
+    }
+
+    public static void registerNavigation() {
+        CraftWorkspaceNavigation.registerPlans(
+                PlanningTasksScreen::new,
+                PlanningTasksScreen.class::isInstance,
+                (screen, message) -> {
+                    if (screen instanceof PlanningTasksScreen tasks) tasks.showMonitorNotice(message);
+                });
+    }
+
     public static void open() {
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.setScreen(new PlanningTasksScreen(minecraft.screen));
     }
 
     public static int taskCount() {
-        var ids = new LinkedHashSet<>(PlanBackgroundClient.completedPlans().keySet());
-        for (var task : PlanningProgressTracker.tasks()) ids.add(task.requestId());
-        return ids.size();
+        return PlanBackgroundClient.taskCount();
     }
 
     public static boolean hasAttentionPlans() {
-        for (var plan : PlanBackgroundClient.completedPlans().values()) {
-            if (plan == null) continue;
-            Status status = classify(plan);
-            if (status == Status.MISSING || status == Status.BLOCKED || status == Status.DRAFT) return true;
-        }
-        return false;
+        return PlanBackgroundClient.hasAttentionPlans();
     }
 
     private static int runningExecutionCount() {
@@ -921,15 +933,15 @@ public final class PlanningTasksScreen extends Screen implements CraftingPanelBo
         monitorNotice = null;
         updateExecutionMonitorTooltip();
         if (minecraft != null) {
-            if (previous instanceof CraftProgressScreen) minecraft.setScreen(previous);
-            else ExecutionMonitorClient.open();
+            CraftWorkspaceNavigation.openMonitorOrReturn(previous);
         }
     }
 
     private void openMachines() {
-        var machines = new MachineManagementScreen(this, MachineManagementScreen.View.ALL_BOUND, host);
-        if (host != null) host.rsi$setPlanPage(machines);
-        else if (minecraft != null) minecraft.setScreen(machines);
+        CraftWorkspaceNavigation.openMachines(this, host, page -> {
+            if (host != null) host.rsi$setPlanPage(page);
+            else if (minecraft != null) minecraft.setScreen(page);
+        });
     }
 
     public void showMonitorNotice(Component message) {

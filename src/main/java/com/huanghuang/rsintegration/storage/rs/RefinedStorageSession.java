@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.storage.rs;
 
-import com.huanghuang.rsintegration.crafting.TaskOutputReception;
+import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageCapability;
@@ -31,7 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.fluids.FluidStack;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import java.util.Set;
 import net.minecraft.world.item.Item;
 
@@ -44,7 +44,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /** StorageSession backed by one RS network. Native RS types do not escape the driver. */
-final class RefinedStorageSession implements StorageSession {
+public final class RefinedStorageSession implements StorageSession {
     private static final Logger LOGGER = LogManager.getLogger(RefinedStorageSession.class);
     private static final LogSampler SKIPPED_ITEM_WARNINGS = new LogSampler(60_000L);
     // 一次调用最多物化这么多栈；大任务仍可分批提取。
@@ -64,7 +64,7 @@ final class RefinedStorageSession implements StorageSession {
     public StorageReference reference() { return reference; }
 
     @Override
-    public void bindOutputReception(TaskOutputReception.Session reception) {
+    public void bindOutputReception(StorageOutputReception reception) {
         driver.bindOutputReception(reception);
     }
 
@@ -117,18 +117,10 @@ final class RefinedStorageSession implements StorageSession {
         }
         try {
             List<StoredFluid> fluids = new ArrayList<>();
-            for (FluidStack stack : driver.snapshotFluids()) {
-                if (stack == null || stack.isEmpty()) continue;
-                long amount = driver.exactStoredFluidAmount(stack, stack.getAmount());
-                if (amount <= 0L) continue;
-                FluidStack identity = stack.copy();
-                identity.setAmount(1);
-                fluids.add(new StoredFluid(
-                        StorageFluidKey.fromStack(
-                                reference.backendId(), identity),
-                        amount
-                ));
-            }
+            driver.forEachSnapshotFluid((stack, amount) -> fluids.add(new StoredFluid(
+                    StorageFluidKey.fromStack(reference.backendId(), stack),
+                    amount
+            )));
             Set<StorageFluidKey> infinite = new HashSet<>();
             if (driver.hasPermission(player, StoragePermission.EXTRACT)) {
                 for (FluidStack source : driver.infiniteFluids()) {

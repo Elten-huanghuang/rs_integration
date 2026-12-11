@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.config.CraftingUiColors;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 public enum MonitorCellStyle {
     STORED(CraftingUiColors.MATERIAL_STORED), RUNNING(CraftingUiColors.MATERIAL_RUNNING),

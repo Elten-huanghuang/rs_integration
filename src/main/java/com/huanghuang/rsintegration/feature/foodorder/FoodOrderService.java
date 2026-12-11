@@ -1,8 +1,10 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.consumer.ConsumerCraftability;
 import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnostic;
 import com.huanghuang.rsintegration.api.consumer.ConsumerDiagnosticCode;
@@ -29,7 +31,7 @@ import com.huanghuang.rsintegration.api.consumer.ConsumerStorageOption;
 import com.huanghuang.rsintegration.api.consumer.ConsumerStorageSelector;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderResultPacket;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -56,7 +58,7 @@ import java.util.UUID;
 public final class FoodOrderService {
 
     private static final ResourceLocation CONSUMER_ID =
-            new ResourceLocation(RSIntegrationMod.MOD_ID, "food_order");
+            new ResourceLocation(RsiCore.MOD_ID, "food_order");
 
     private static final Map<UUID, Job> JOBS = new HashMap<>();
     private static final Map<UUID, Long> LAST_ORDER = new HashMap<>();
@@ -64,11 +66,7 @@ public final class FoodOrderService {
     private FoodOrderService() {}
 
     public static boolean holding(ServerPlayer player) {
-        if (player == null) {
-            return false;
-        }
-        return player.getMainHandItem().is(ModItems.ORDER_TERMINAL.get())
-                || player.getOffhandItem().is(ModItems.ORDER_TERMINAL.get());
+        return FoodOrderListService.holding(player);
     }
 
     public static void submit(ServerPlayer player, ItemStack target, boolean all,
@@ -77,7 +75,7 @@ public final class FoodOrderService {
             submitInternal(player, target, all, recipeId, epoch);
         } catch (Throwable throwable) {
             // 网络线程只负责转交；这里兜底，保证异常时客户端不会一直停在“准备中”。
-            RSIntegrationMod.LOGGER.error("[RSI-FoodOrder] 下单请求异常", throwable);
+            RsiCore.LOGGER.error("[RSI-FoodOrder] 下单请求异常", throwable);
             sendFailure(player, "rsi.food_order.error.failed", "");
         }
     }
@@ -154,7 +152,7 @@ public final class FoodOrderService {
         JOBS.put(player.getUUID(), job);
         // 真正的 openInspection 放到服务端 tick 里串行执行，避免玩家点击瞬间同步 capture。
         send(player, FoodOrderResultPacket.queued(keys.size()));
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-FoodOrder] 玩家 {} 开始下单：{} 道菜（epoch={}）",
                 player.getGameProfile().getName(), keys.size(), epoch);
     }
@@ -198,7 +196,7 @@ public final class FoodOrderService {
                 try {
                     start(player, job, maybeApi.get());
                 } catch (Throwable throwable) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-FoodOrder] 创建检查会话异常，已取消本次任务", throwable);
                     finish(job, player, maybeApi.get());
                     sendFailure(player, "rsi.food_order.error.failed", "INTERNAL_ERROR");
@@ -213,7 +211,7 @@ public final class FoodOrderService {
             try {
                 step(player, job, maybeApi.get());
             } catch (Throwable throwable) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FoodOrder] 下单步骤异常，已取消本次任务", throwable);
                 finish(job, player, maybeApi.get());
                 sendFailure(player, "rsi.food_order.error.failed", "INTERNAL_ERROR");
@@ -373,7 +371,7 @@ public final class FoodOrderService {
             api.discardPlan(player, CONSUMER_ID, planId);
             job.skipped++;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-FoodOrder] 提交第 {}/{} 单：{}",
+        RsiCore.LOGGER.debug("[RSI-FoodOrder] 提交第 {}/{} 单：{}",
                 job.submitted, job.keys.size(), planId);
         if (!job.plans.isEmpty()) {
             return;
@@ -456,7 +454,7 @@ public final class FoodOrderService {
                 return ConsumerOutputDestination.RS_NETWORK;
             }
         } catch (Throwable throwable) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FoodOrder] 读取存储选项失败，回退到玩家背包输出", throwable);
+            RsiCore.LOGGER.debug("[RSI-FoodOrder] 读取存储选项失败，回退到玩家背包输出", throwable);
         }
         return ConsumerOutputDestination.PLAYER_INVENTORY;
     }
@@ -493,7 +491,7 @@ public final class FoodOrderService {
                 try {
                     api.discardPlan(player, CONSUMER_ID, planned.planId());
                 } catch (RuntimeException | LinkageError failure) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-FoodOrder] 释放未提交的计划失败，等待过期清理", failure);
+                    RsiCore.LOGGER.debug("[RSI-FoodOrder] 释放未提交的计划失败，等待过期清理", failure);
                 }
             }
         }
@@ -507,7 +505,7 @@ public final class FoodOrderService {
             try {
                 api.closeInspection(player, job.ticket);
             } catch (Throwable throwable) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-FoodOrder] 关闭检查会话失败，忽略", throwable);
             }
         }

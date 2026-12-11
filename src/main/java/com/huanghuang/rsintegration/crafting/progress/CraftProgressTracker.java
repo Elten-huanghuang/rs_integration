@@ -1,9 +1,12 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureHistory;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 
-import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
-import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.crafting.service.CraftStatusRequestPacket;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -92,16 +95,16 @@ public final class CraftProgressTracker {
         statusSyncPending = true;
     }
 
-    static void tickStatusSync() {
+    public static void tickStatusSync() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() == null) return;
         expireTerminal();
         tickStatusSync(Util.getMillis(),
-                () -> BatchCraftNetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket()));
+                () -> NetworkHandler.CHANNEL.sendToServer(new CraftStatusRequestPacket()));
     }
 
     /** 界面、重连和丢失增量均走同一处全量同步，避免和服务端的玩家限流互相挤占。 */
-    static void tickStatusSync(long now, Runnable send) {
+    public static void tickStatusSync(long now, Runnable send) {
         if (now < nextStatusRequest) return;
         if (!statusSyncPending && ACTIVE.values().stream().noneMatch(snapshot -> !snapshot.isTerminal()
                 && now - LAST_UPDATED.getOrDefault(snapshot.craftId(), now) >= STALE_STATUS_MS)) return;
@@ -208,20 +211,13 @@ public final class CraftProgressTracker {
 
     public static boolean isVisible() { return visible; }
 
-    static CraftFailureHistory.Entry failure(UUID id) { return FAILURES.get(id); }
+    public static CraftFailureHistory.Entry failure(UUID id) { return FAILURES.get(id); }
 
     public static boolean hasFailure(@Nullable UUID id) {
         return id != null && FAILURES.get(id) != null;
     }
 
-    @Nullable
-    public static Screen createFailureScreen(@Nullable Screen parent, @Nullable UUID id, @Nullable Runnable onCloseAction) {
-        if (id == null) return null;
-        CraftFailureHistory.Entry entry = FAILURES.get(id);
-        return entry == null ? null : new CraftFailureScreen(parent, entry, onCloseAction);
-    }
-
-    static long sessionGeneration() { return sessionGeneration; }
+    public static long sessionGeneration() { return sessionGeneration; }
 
     public static void toggleVisible() { visible = !visible; }
 }

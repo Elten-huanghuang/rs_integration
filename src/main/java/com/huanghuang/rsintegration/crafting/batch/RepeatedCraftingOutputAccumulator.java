@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import net.minecraft.world.item.ItemStack;
 
 /** 累计重复合成结果，拒绝过时结果及不同产物变体混入。 */
-final class RepeatedCraftingOutputAccumulator {
+public final class RepeatedCraftingOutputAccumulator {
 
     private ItemStack combined = ItemStack.EMPTY;
 

@@ -4,14 +4,13 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.reflection.probes.AetherworksReflection;
-import com.huanghuang.rsintegration.mods.aetherworks.AetherworksRecipeHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -167,7 +166,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         Object inv = Reflect.getField(anvilBE, "inventory").orElse(null);
         if (inv == null) {
-            RSIntegrationMod.LOGGER.error("[RSI-Aetherworks] Cannot access anvil inventory field");
+            RsiCore.LOGGER.error("[RSI-Aetherworks] Cannot access anvil inventory field");
             return false;
         }
         ItemStack existing = Reflect.invoke(inv, "getStackInSlot", 0)
@@ -189,7 +188,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
         this.abortTimer = 0;
         this.craftTimedOut = false;
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Aetherworks] Placed {} in anvil slot 0",
+        RsiCore.LOGGER.debug("[RSI-Aetherworks] Placed {} in anvil slot 0",
                 input.getHoverName().getString());
         return true;
     }
@@ -299,7 +298,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
 
         if (!slotItem.isEmpty() && recordedInputItem != null
                 && slotItem.getItem() != recordedInputItem) {
-            RSIntegrationMod.debug("[RSI-Aetherworks] isCraftComplete=TRUE: item transformed {} -> {}",
+            RsiCore.debug("[RSI-Aetherworks] isCraftComplete=TRUE: item transformed {} -> {}",
                     recordedInputItem, slotItem.getItem());
             return true;
         }
@@ -338,7 +337,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             ((BlockEntity) anvilBE).setChanged();
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Aetherworks] Collected result: {}",
+        RsiCore.LOGGER.debug("[RSI-Aetherworks] Collected result: {}",
                 result.isEmpty() ? "EMPTY" : result.getHoverName().getString());
         if (!result.isEmpty()) materialsPlaced = false;
         recordedInputItem = null;
@@ -423,21 +422,21 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
             int max = (int) recipe.getClass().getMethod("getTemperatureMax").invoke(recipe);
             warnings.add(Component.translatable("rsi.aetherworks.warn.temp_range", min, max));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] getTemperatureMin/Max reflection failed in plan warnings", e);
+            RsiCore.LOGGER.warn("[RSI-Aetherworks] getTemperatureMin/Max reflection failed in plan warnings", e);
         }
 
         try {
             int hits = (int) recipe.getClass().getMethod("getNumberOfHits").invoke(recipe);
             warnings.add(Component.translatable("rsi.aetherworks.info.hits_required", hits));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] getNumberOfHits reflection failed in plan warnings", e);
+            RsiCore.LOGGER.warn("[RSI-Aetherworks] getNumberOfHits reflection failed in plan warnings", e);
         }
 
         try {
             int ember = (int) recipe.getClass().getMethod("getEmberPerHit").invoke(recipe);
             warnings.add(Component.translatable("rsi.aetherworks.info.ember_per_hit", ember));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] getEmberPerHit reflection failed in plan warnings", e);
+            RsiCore.LOGGER.warn("[RSI-Aetherworks] getEmberPerHit reflection failed in plan warnings", e);
         }
 
         if (dim != null && pos != null) {
@@ -452,7 +451,7 @@ public final class AetherworksBatchDelegate extends DrivenMachineDelegate {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Aetherworks] Forge proximity check failed in plan warnings", e);
+                RsiCore.LOGGER.warn("[RSI-Aetherworks] Forge proximity check failed in plan warnings", e);
             }
         }
 

@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatFoodBatch;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -16,7 +15,7 @@ public final class RSIAutoEatFoodSources {
 
     /** 在通用初始化阶段注册，重复 ID 返回 {@code false}。 */
     public static boolean register(ResourceLocation id, Source source) {
-        return AutoEatFoodBatch.register(id, source);
+        return ApiServiceRegistry.registerSorted(RSIAutoEatFoodSources.class, id, source);
     }
 
     /** {@code wantedItems} 为空时查询全部食物。两个回调均在服务端主线程执行。 */

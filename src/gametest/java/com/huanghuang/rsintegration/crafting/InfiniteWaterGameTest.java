@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.runtime.RuntimeMaterialAccount;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;

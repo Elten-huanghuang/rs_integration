@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.machine;
+import com.huanghuang.rsintegration.machine.actions.MachineManualActions;
 
 import com.huanghuang.rsintegration.machine.bd.BeyondDimensionsMachineOperations;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService;
-import com.huanghuang.rsintegration.network.binding.MachineEndpointId;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.network.gui.MachineInteractionAccess;
 import com.huanghuang.rsintegration.network.machine.MachineCollectPacket;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageMachineOutput;
@@ -34,8 +35,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
-import static com.huanghuang.rsintegration.machine.MachineManualActions.CollectionPolicy.BOUND_NETWORK;
-import static com.huanghuang.rsintegration.machine.MachineManualActions.CollectionPolicy.CURRENT_NETWORK;
+import static com.huanghuang.rsintegration.machine.actions.MachineManualActions.CollectionPolicy.BOUND_NETWORK;
+import static com.huanghuang.rsintegration.machine.actions.MachineManualActions.CollectionPolicy.CURRENT_NETWORK;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;

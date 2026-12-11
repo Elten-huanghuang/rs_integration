@@ -434,6 +434,9 @@ final class CursedPedestalOperation implements RunningOperation {
         if (!stack.isEmpty()) target.add(stack.copy());
     }
 
+    static final ResourceLocation EXECUTION_INTEGRATION_ID =
+            new ResourceLocation(com.huanghuang.rsintegration.core.RsiCore.MOD_ID, "profound_curse/pedestal_crafting/execution");
+
     private static IntegrationDiagnostic diagnostic(
             IntegrationDiagnosticCode code,
             String reason
@@ -441,7 +444,7 @@ final class CursedPedestalOperation implements RunningOperation {
         return new IntegrationDiagnostic(
                 code,
                 IntegrationSeverity.ERROR,
-                ProfoundCurseApiIntegration.EXECUTION_INTEGRATION_ID,
+                EXECUTION_INTEGRATION_ID,
                 Map.of("reason", reason)
         );
     }

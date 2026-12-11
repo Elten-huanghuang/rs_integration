@@ -28,7 +28,42 @@ import java.util.UUID;
 
 /** 固定 ITEM provider 作为原版槽位入口，另一个 Fluid 视图在挂载时补齐。 */
 public final class UnifiedDiskItem extends Item implements IStorageDiskProvider {
+    @FunctionalInterface
+    public interface DiskInitializer {
+        boolean initialize(UnifiedDiskItem item, ItemStack stack, ServerLevel level, UUID owner);
+    }
+
     private static final Logger LOGGER = LogManager.getLogger(UnifiedDiskItem.class);
+    private static volatile DiskInitializer diskInitializer = (item, stack, level, owner) -> false;
+    private static volatile java.util.function.BiConsumer<ServerLevel, ServerPlayer> initRequester = (l, p) -> {};
+    private static volatile java.util.function.Function<ItemStack, UnifiedDiskTooltip.View> tooltipViewProvider = s -> null;
+
+    public static void registerDiskInitializer(DiskInitializer initializer) {
+        if (initializer != null) diskInitializer = initializer;
+    }
+
+    public static void registerInitRequester(java.util.function.BiConsumer<ServerLevel, ServerPlayer> requester) {
+        if (requester != null) initRequester = requester;
+    }
+
+    public static void registerTooltipViewProvider(java.util.function.Function<ItemStack, UnifiedDiskTooltip.View> provider) {
+        if (provider != null) tooltipViewProvider = provider;
+    }
+
+    public static boolean matches(ItemStack stack, UUID world, UUID disk) {
+        return stack.getItem() instanceof UnifiedDiskItem item && item.isValid(stack)
+                && stack.getTag().getInt("Format") == 1 && world.equals(item.worldId(stack)) && disk.equals(item.getId(stack));
+    }
+
+    public static boolean visible(net.minecraft.world.entity.player.Player player, UUID world, UUID disk) {
+        if (matches(player.containerMenu.getCarried(), world, disk)) return true;
+        for (var slot : player.containerMenu.slots) if (matches(slot.getItem(), world, disk)) return true;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            if (matches(player.getInventory().getItem(slot), world, disk)) return true;
+        }
+        return false;
+    }
+
     public UnifiedDiskItem() { super(new Properties().stacksTo(1).fireResistant()); }
 
     @Override public Component getName(ItemStack stack) {
@@ -48,24 +83,12 @@ public final class UnifiedDiskItem extends Item implements IStorageDiskProvider 
     public boolean initialize(ItemStack stack, ServerLevel level, UUID owner) {
         if (isValid(stack)) return stack.getTag().getInt("Format") == 1 && worldId(stack) != null;
         if (stack.hasTag() && (stack.getTag().contains("Id") || stack.getTag().contains("World"))) return false;
-        UnifiedDiskManager manager = UnifiedDiskManager.get(level);
-        if (!manager.enabled()) return false;
-        try {
-            // 空检查点先提交成功，最后才把 UUID 写到物品。
-            UnifiedDiskRoot root = manager.create(owner);
-            API.instance().getStorageDiskManager(level).set(root.id(), root);
-            API.instance().getStorageDiskManager(level).markForSaving();
-            setIdentity(stack, root.id(), manager.worldId());
-            return true;
-        } catch (IOException e) {
-            LOGGER.error("[RSI] 统一盘初始化失败，保留未初始化物品", e);
-            return false;
-        }
+        return diskInitializer.initialize(this, stack, level, owner);
     }
 
     @Override public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
         if (level instanceof ServerLevel serverLevel && entity instanceof ServerPlayer player && !isValid(stack)) {
-            if (serverLevel.getGameTime() % 100 == 0) UnifiedDiskInventoryInitialization.request(serverLevel, player);
+            if (serverLevel.getGameTime() % 100 == 0) initRequester.accept(serverLevel, player);
         }
     }
 
@@ -85,7 +108,7 @@ public final class UnifiedDiskItem extends Item implements IStorageDiskProvider 
             tooltip.add(Component.translatable("item.rs_integration.unified_storage_disk.disabled").withStyle(ChatFormatting.RED));
         }
         UnifiedDiskTooltip.View view = DistExecutor.unsafeCallWhenOn(Dist.CLIENT,
-                () -> () -> UnifiedDiskTooltipClient.view(stack));
+                () -> () -> tooltipViewProvider.apply(stack));
         UnifiedDiskTooltip.append(tooltip, getId(stack), view);
     }
 }

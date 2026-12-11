@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.google.gson.JsonElement;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** 展示候选只用来查找配方；物品和 NBT 是否符合任务由 FTB 决定。 */
-final class QuestTaskIngredient extends Ingredient implements IngredientMatcher.AuthoritativePredicate {
+public final class QuestTaskIngredient extends Ingredient implements IngredientMatcher.AuthoritativePredicate {
     private final Predicate<ItemStack> matcher;
 
     QuestTaskIngredient(Predicate<ItemStack> matcher, List<ItemStack> candidates) {

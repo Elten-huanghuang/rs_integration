@@ -1,17 +1,17 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetPicker;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
-import com.huanghuang.rsintegration.mods.jei.LongTravailCrownRecipeIdResolver;
+import com.huanghuang.rsintegration.mods.jei.support.LongTravailCrownRecipeIdResolver;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -71,11 +71,11 @@ final class JeiRecipeButtonActions {
                     pkt = new GenericCraftPacket(recipeId, true, Map.of(),
                             null, null, 1, false, null, null, requestId);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.error("[RSI-JEI] Failed to create GenericCraftPacket (generic): recipeId={}", recipeId, e);
+                    RsiCore.LOGGER.error("[RSI-JEI] Failed to create GenericCraftPacket (generic): recipeId={}", recipeId, e);
                     return;
                 }
                 pkt = ClientPlanningPreferences.apply(pkt);
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI] Sending GenericCraftPacket (generic): recipeId={}", pkt.recipeId());
                 PlanBackgroundClient.startPreview(requestId, pkt.recipeId(), null, null);
                 BatchCraftNetworkHandler.CHANNEL.sendToServer(pkt);
@@ -129,11 +129,11 @@ final class JeiRecipeButtonActions {
                 pkt = new GenericCraftPacket(recipeId, true, Map.of(), dim,
                         machinePos, 1, false, finalCapturedBase, finalTargetOutput, requestId);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-JEI] Failed to create GenericCraftPacket: recipeId={} dim={} pos={}", recipeId, dim, machinePos, e);
+                RsiCore.LOGGER.error("[RSI-JEI] Failed to create GenericCraftPacket: recipeId={} dim={} pos={}", recipeId, dim, machinePos, e);
                 return;
             }
             pkt = ClientPlanningPreferences.apply(pkt);
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI] Sending GenericCraftPacket: recipeId={} dim={} pos={} baseItem={} targetOutput={}",
                     pkt.recipeId(), dim, machinePos,
                     finalCapturedBase != null ? finalCapturedBase.getHoverName().getString() : "null",

@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.testutil;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.SharedConstants;
 import net.minecraft.resources.ResourceLocation;
@@ -47,9 +47,9 @@ public abstract class BootstrapTest {
             List<? extends Recipe<?>> recipes, Item output) {
         var fixture = new VirtualRecipeCatalogs();
         fixture.register("test", 0, capture -> budget -> {
-            var entries = new ArrayList<Entry>();
+            var entries = new ArrayList<RecipeCatalogEntry>();
             for (var recipe : recipes) {
-                entries.add(new Entry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:fixture")));
+                entries.add(new RecipeCatalogEntry(recipe, ModType.GENERIC, ResourceLocation.tryParse("test:fixture")));
             }
             capture.entries().put(output, entries);
             return true;
@@ -75,6 +75,26 @@ public abstract class BootstrapTest {
             // 完成引导，当前测试不使用 Forge 网络通道。
         }
         initializeForgeCapabilities();
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler());
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler());
+        com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler.registerTrimTargets();
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingRecipeHandler());
+        com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
+                new com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipeHandler());
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerCompatibilityCheck(
+                (recipe, type, blockKey) -> {
+                    var handler = com.huanghuang.rsintegration.recipe.ModRecipeHandlers.claimFor(recipe).winner();
+                    if (handler == null || handler.modType(recipe) == com.huanghuang.rsintegration.registry.ModType.GENERIC) {
+                        handler = com.huanghuang.rsintegration.recipe.ModRecipeHandlers.handlerFor(type);
+                    }
+                    return handler == null || handler.isCompatibleBinding(recipe, blockKey);
+                });
+        com.huanghuang.rsintegration.network.binding.MachineBindingService.registerStorageDelegate();
+        com.huanghuang.rsintegration.network.binding.RSAltarBindingResolver.registerFallback();
+        com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints.registerRuntimeHooks();
     }
 
     private static boolean isForgeNetworkBootstrapFailure(Throwable failure) {

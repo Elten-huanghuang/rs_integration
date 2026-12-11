@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.client.CraftFailureLinks;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureHistory;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.huanghuang.rsintegration.crafting.batch.CraftProgressDeltaPacket;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
@@ -18,7 +21,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.*;
+import static com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CraftFailureLinksTest extends BootstrapTest {

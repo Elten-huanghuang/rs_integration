@@ -65,7 +65,7 @@ public final class GoetySoulRefill {
     }
 
     private static boolean isSuppressed() {
-        return SUPPRESSION_DEPTH.get() > 0;
+        return SUPPRESSION_DEPTH.get() > 0 || GoetyPlayerSoulAccess.isRefillSuppressed();
     }
 
     private static void invokeBackend(ServerPlayer player, int requested) {

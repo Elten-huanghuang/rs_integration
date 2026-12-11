@@ -1,7 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources.StockSnapshot;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import net.minecraft.core.BlockPos;
@@ -162,10 +164,6 @@ public record PlanningSnapshot(
         return extensionPlanning ? extensionStock() : StockSnapshot.EMPTY;
     }
 
-    public static boolean hasPureShortage(@Nullable PureRecipePlanner.Result result) {
-        return result != null && result.feasibility() == PureRecipePlanner.Feasibility.INFEASIBLE
-                && result.failureReason() == PureRecipePlanner.FailureReason.MISSING_INPUTS;
-    }
 
     /** 只有在根配料和已裁剪的依赖都能排除报价时，才可以跳过外部来源。 */
     public boolean mayUseExtensionStock(List<ScaledIngredientSpec> roots,

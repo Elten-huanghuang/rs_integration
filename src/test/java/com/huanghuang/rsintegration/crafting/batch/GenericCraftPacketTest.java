@@ -1,15 +1,37 @@
 package com.huanghuang.rsintegration.crafting.batch;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.service.CraftDisplayMaterials;
+import com.huanghuang.rsintegration.crafting.service.CraftExecutionRequestService;
+import com.huanghuang.rsintegration.crafting.service.CraftExecutionService;
+import com.huanghuang.rsintegration.crafting.service.CraftIngredientPlanMath;
+import com.huanghuang.rsintegration.crafting.service.CraftMachineBindingSupport;
+import com.huanghuang.rsintegration.crafting.service.CraftMarketPlanService;
+import com.huanghuang.rsintegration.crafting.service.CraftMaxCraftableSearchService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanCacheKeys;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanResultDispatcher;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanStorageService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningRuntime;
+import com.huanghuang.rsintegration.crafting.service.CraftPreparationPlans;
+import com.huanghuang.rsintegration.crafting.service.CraftPureExecutionPlanner;
+import com.huanghuang.rsintegration.crafting.service.CraftRecipeResolver;
+import com.huanghuang.rsintegration.crafting.service.CraftTerminalSteps;
+import com.huanghuang.rsintegration.crafting.service.FrozenMaterialPlanning;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.LockedRecipeProjection;
+import com.huanghuang.rsintegration.crafting.service.SupplementalPlanningCoordinator;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.authlib.GameProfile;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.DirectMaterialAllocator;
+import com.huanghuang.rsintegration.crafting.recipe.ops.DirectMaterialAllocator;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.RegisteredMaterialSources;
@@ -22,7 +44,7 @@ import com.huanghuang.rsintegration.crafting.MaterialLocks;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.OutputDestination;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
@@ -36,21 +58,21 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.crafting.graph.SupplementalPlanningPort;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.UnresolvedDemand;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanDecisionRules.FrozenPlanAssessment;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanDecisionRules.FrozenPlanAssessment;
 import com.huanghuang.rsintegration.crafting.planning.PureDemandTreeInspector;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.crafting.planning.PurePlanGraphAdapter;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler.TerminalMode;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
-import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
+import com.huanghuang.rsintegration.crafting.planning.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.crafting.planning.PlanningSnapshot;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnosticCode;
@@ -863,7 +885,7 @@ class GenericCraftPacketTest extends BootstrapTest {
 
     @Test
     void virtualTerminalStillUsesTypedDependencyExecution() {
-        ModType virtual = ModType.registerVirtual("test_recursive_virtual_terminal",
+        ModType virtual = BatchDelegateRegistry.registerVirtual("test_recursive_virtual_terminal",
                 new String[0], GenericBatchDelegate::new);
         ShapelessRecipe recipe = new ShapelessRecipe(
                 new ResourceLocation("test", "virtual_terminal"), "",
@@ -1168,7 +1190,7 @@ class GenericCraftPacketTest extends BootstrapTest {
     @Test
     void virtualRecipePreviewRequiresItsCatalystButNoMachineBinding() throws Exception {
         var recipeId = new ResourceLocation("test", "virtual_soaking");
-        ModType virtualType = ModType.registerVirtual("testutil_virtual_soaking",
+        ModType virtualType = BatchDelegateRegistry.registerVirtual("testutil_virtual_soaking",
                 new String[0], HandlerVirtualExchangeBatchDelegate::new);
         Recipe<?> recipe = mock(Recipe.class);
         when(recipe.getId()).thenReturn(recipeId);
@@ -1802,10 +1824,10 @@ class GenericCraftPacketTest extends BootstrapTest {
         ResourceLocation craftingType = new ResourceLocation("minecraft", "crafting");
         var step = new ResolutionStep(crafting.getId(), ModType.GENERIC,
                 craftingType, List.of(), List.of(), false, 1, null, null);
-        Map<net.minecraft.world.item.Item, List<RecipeIndex.Entry>> index = Map.of(
+        Map<net.minecraft.world.item.Item, List<RecipeCatalogEntry>> index = Map.of(
                 Items.EMERALD, List.of(
-                        new RecipeIndex.Entry(crafting, ModType.GENERIC, craftingType),
-                        new RecipeIndex.Entry(infuser, ModType.CUSTOM_GUI, craftingType)));
+                        new RecipeCatalogEntry(crafting, ModType.GENERIC, craftingType),
+                        new RecipeCatalogEntry(infuser, ModType.CUSTOM_GUI, craftingType)));
 
         var enriched = CraftDisplayMaterials.attachIndexedAlternatives(
                 List.of(step), index, net.minecraft.core.RegistryAccess.EMPTY);

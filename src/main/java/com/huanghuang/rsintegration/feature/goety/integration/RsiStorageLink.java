@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.goety.integration;
 
 import com.huanghuang.rsintegration.api.storage.*;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import net.minecraft.server.level.ServerPlayer;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.external;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnostic;
 import com.huanghuang.rsintegration.api.diagnostic.IntegrationDiagnosticCode;
@@ -20,12 +20,12 @@ import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import com.huanghuang.rsintegration.storage.StorageCapability;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -151,7 +151,7 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
             );
             return availability.planningAvailable();
         } catch (RuntimeException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-API] availability check failed for recipe {} via {}",
                     recipe.getId(), integration.id(), exception);
             return false;
@@ -495,7 +495,7 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
                         && candidate.revision() < revision);
         projections.putIfAbsent(key, created);
         if (!created.available()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-API] recipe {} was claimed by {} but could not be projected: {}",
                     recipe.getId(), integration.id(),
                     created.diagnostics().stream()
@@ -526,7 +526,7 @@ final class ExternalRecipeHandler implements ModRecipeHandler {
             Recipe<?> recipe,
             IllegalArgumentException exception
     ) {
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-API] recipe {} projection from {} failed: {}",
                 recipe.getId(), integration.id(), exception.getMessage());
     }

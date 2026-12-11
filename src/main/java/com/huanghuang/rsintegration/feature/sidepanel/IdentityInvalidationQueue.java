@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Tick-bound queue that coalesces invalidations by native cache identity. */
-final class IdentityInvalidationQueue<K, V> {
+public final class IdentityInvalidationQueue<K, V> {
     private final Map<K, V> pending = new IdentityHashMap<>();
 
     synchronized void offer(K key, V value) {

@@ -19,6 +19,10 @@ public record InputBufferPlan(
         outputs = new OutputContract(outputs).ports();
     }
 
+    public OutputContract outputContract() {
+        return outputs.isEmpty() ? OutputContract.none() : new OutputContract(outputs);
+    }
+
     public boolean enabled() {
         return operations > 0 && !inputs.isEmpty();
     }
@@ -44,10 +48,10 @@ public record InputBufferPlan(
 
     /** 按物料身份绑定预留，多个槽分摊同一条目时必须与预留总量一致。 */
     public InputBufferPlan withResolvedMaterials(
-            List<OperationStartContext.ReservedMaterial> resolved) {
+            List<? extends ReservedMaterialEntry> resolved) {
         if (resolved == null || resolved.isEmpty()) return none();
         Map<String, ItemStack> byId = new HashMap<>();
-        for (OperationStartContext.ReservedMaterial material : resolved) {
+        for (ReservedMaterialEntry material : resolved) {
             if (byId.put(material.entryId(), material.stack()) != null) return none();
         }
         Map<String, Long> requiredCounts = new HashMap<>();

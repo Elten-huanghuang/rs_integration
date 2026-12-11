@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.untileternity;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -12,7 +13,7 @@ import java.util.List;
 
 public final class UntilEternityRSModule implements IModIntegration {
     public static final UntilEternityRSModule INSTANCE = new UntilEternityRSModule();
-    public static final String TYPE_ID = ModIds.ID_UNTIL_ETERNITY_END_CRAFTING;
+    public static final String TYPE_ID = EndCraftingRecipeHandler.TYPE_ID;
     private static final String RECIPE_CLASS =
             "com.carrot123.until_eternity.recipe.EndCraftingRecipe";
 
@@ -26,7 +27,7 @@ public final class UntilEternityRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(TYPE_ID, new String[]{RECIPE_CLASS},
+        BatchDelegateRegistry.register(TYPE_ID, new String[]{RECIPE_CLASS},
                 new String[]{"until_eternity.end_crafting_table"},
                 new String[]{TYPE_ID}, EndCraftingBatchDelegate::new);
         ModType.configureJei(TYPE_ID,

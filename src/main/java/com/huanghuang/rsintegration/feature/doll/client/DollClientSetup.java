@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.doll.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.doll.DollFlightSync;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.feature.doll.DollVisionSync;
@@ -48,7 +48,7 @@ public final class DollClientSetup {
                         CURIOS_CLIENT_CLASS, true, DollClientSetup.class.getClassLoader());
                 curiosClient.getMethod("register").invoke(null);
             } catch (ReflectiveOperationException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Doll] Curios 头部饰品渲染器注册跳过", exception);
             }
         });

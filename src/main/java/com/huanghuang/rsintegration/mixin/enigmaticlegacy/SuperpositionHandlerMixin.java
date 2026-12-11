@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.enigmaticlegacy;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
 import com.aizistral.enigmaticlegacy.handlers.SuperpositionHandler;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -33,7 +33,7 @@ public abstract class SuperpositionHandlerMixin {
         if (rl == null) return;
         String key = rl.toString();
         if (rsi$seenItems.add(key)) {
-            RSIntegrationMod.LOGGER.debug("[RSI-hasItem] queried: {}", key);
+            RsiCore.LOGGER.debug("[RSI-hasItem] queried: {}", key);
         }
     }
 
@@ -47,7 +47,7 @@ public abstract class SuperpositionHandlerMixin {
         cir.setReturnValue(true);
         if (rsi$diagCount < 5) {
             rsi$diagCount++;
-            RSIntegrationMod.LOGGER.debug("[RSI-hasItem] FOUND {} in resonance storage for {}",
+            RsiCore.LOGGER.debug("[RSI-hasItem] FOUND {} in resonance storage for {}",
                     target, sp.getName().getString());
         }
     }

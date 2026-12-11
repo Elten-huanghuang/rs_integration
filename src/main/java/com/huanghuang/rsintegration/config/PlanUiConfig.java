@@ -55,9 +55,82 @@ public final class PlanUiConfig {
             this.defaultColor = defaultColor;
         }
 
+        private static final int[][] THEME_TABLE = buildThemeTable();
+
+        private static int[][] buildThemeTable() {
+            CraftingUiTheme[] themes = CraftingUiTheme.values();
+            Color[] colors = values();
+            int[][] table = new int[themes.length][colors.length];
+            for (CraftingUiTheme theme : themes) {
+                CraftingUiTheme.Palette p = theme.palette();
+                if (p == null) continue;
+                int[] row = table[theme.ordinal()];
+                boolean light = theme.isLightTheme();
+                for (Color c : colors) {
+                    row[c.ordinal()] = resolvePaletteColor(p, c, light);
+                }
+                if (theme.isGlass()) {
+                    row[SHADOW.ordinal()] = 0x18000000;
+                    row[GRID.ordinal()] = CraftingUiTheme.withAlpha(p.border(), 0x26);
+                    row[NODE_BORDER.ordinal()] = light
+                            ? CraftingUiTheme.withAlpha(0xFFFFFFFF, 0xA8)
+                            : CraftingUiTheme.withAlpha(0xFFC2E4FF, 0x62);
+                    row[TEXT_BACKDROP.ordinal()] = CraftingUiTheme.withAlpha(p.background(), 0xB8);
+                }
+                if (theme == CraftingUiTheme.QUARTZ) {
+                    row[FRAME.ordinal()] = 0xFFF6F6F8;
+                    row[GRID.ordinal()] = 0xFFCFD0DA;
+                    row[NODE_BORDER.ordinal()] = p.border();
+                    row[CONNECTOR.ordinal()] = 0xFF7C7F98;
+                    row[PRIMARY.ordinal()] = CraftingUiTheme.blend(p.surface(), p.accent(), 20);
+                    row[SHADOW.ordinal()] = 0x50000000;
+                }
+            }
+            return table;
+        }
+
+        private static int resolvePaletteColor(CraftingUiTheme.Palette p, Color color, boolean light) {
+            return switch (color) {
+                case FRAME -> p.frame();
+                case BACKGROUND -> p.background();
+                case PANEL, HEADER -> p.panel();
+                case SURFACE, ROOT, STEP, BUTTON -> p.surface();
+                case LEAF -> CraftingUiTheme.blend(p.background(), p.surface(), 72);
+                case HOVER -> p.hover();
+                case SELECTED -> p.selected();
+                case BORDER -> p.border();
+                case ACCENT, PRIMARY_BORDER -> p.accent();
+                case TEXT -> p.text();
+                case MUTED -> p.muted();
+                case DISABLED -> p.disabled();
+                case READY -> p.success();
+                case WARNING -> p.warning();
+                case ERROR -> p.danger();
+                case ERROR_SURFACE -> CraftingUiTheme.blend(p.surface(), p.danger(), light ? 12 : 18);
+                case CONNECTOR -> CraftingUiTheme.blend(p.border(), p.accent(), 55);
+                case CONNECTOR_PENDING -> CraftingUiTheme.blend(p.background(), p.muted(), 55);
+                case REFERENCE -> p.reference();
+                case REFERENCE_OVERLAY -> CraftingUiTheme.withAlpha(p.background(), 0x33);
+                case SHADOW -> light ? 0x1C000000 : 0x50000000;
+                case TEXT_BACKDROP -> CraftingUiTheme.withAlpha(p.background(), 0xE0);
+                case HOVER_OVERLAY -> CraftingUiTheme.withAlpha(p.accent(), 0x2E);
+                case NODE_BORDER -> light ? p.border() : CraftingUiTheme.blend(p.border(), p.accent(), 22);
+                case ACTIVE_BORDER -> CraftingUiTheme.blend(p.border(), p.accent(), 65);
+                case WARNING_SURFACE -> CraftingUiTheme.blend(p.surface(), p.warning(), light ? 12 : 16);
+                case WARNING_BORDER -> CraftingUiTheme.blend(p.border(), p.warning(), 55);
+                case PRIMARY -> p.primary();
+                case GRID -> CraftingUiTheme.blend(p.background(), p.border(), light ? 28 : 34);
+            };
+        }
+
+        public int value(CraftingUiTheme theme) {
+            return theme == null || theme == CraftingUiTheme.CUSTOM
+                    ? defaultColor : THEME_TABLE[theme.ordinal()][ordinal()];
+        }
+
         public int value() {
             CraftingUiTheme theme = CraftingUiTheme.current(CraftingUiTheme.Scope.TREE);
-            if (theme != CraftingUiTheme.CUSTOM) return theme.treeColor(this);
+            if (theme != CraftingUiTheme.CUSTOM) return THEME_TABLE[theme.ordinal()][ordinal()];
             String text = SPEC.isLoaded() ? config.get() : config.getDefault();
             if (!text.equals(cachedText)) {
                 cachedColor = parseColor(text, defaultColor);

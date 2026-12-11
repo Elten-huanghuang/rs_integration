@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -62,7 +62,7 @@ public final class KnownCodeSavedData extends SavedData {
                 data.codes.put(recipeId, code);
             }
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] Loaded {} cached alchemy codes (seed={})",
+        RsiCore.LOGGER.debug("[RSI-Embers] Loaded {} cached alchemy codes (seed={})",
                 data.codes.size(), data.worldSeed);
         return data;
     }
@@ -88,7 +88,7 @@ public final class KnownCodeSavedData extends SavedData {
     public void putCode(String recipeId, int[] code) {
         codes.put(recipeId, code);
         setDirty();
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] Cached code for {} ({} pedestals, {} total)",
+        RsiCore.LOGGER.debug("[RSI-Embers] Cached code for {} ({} pedestals, {} total)",
                 recipeId, code.length, codes.size());
     }
 
@@ -101,7 +101,7 @@ public final class KnownCodeSavedData extends SavedData {
             codes.clear();
             this.worldSeed = seed;
             setDirty();
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers] World seed changed to {}, cache cleared", seed);
+            RsiCore.LOGGER.debug("[RSI-Embers] World seed changed to {}, cache cleared", seed);
         }
     }
 
@@ -112,6 +112,6 @@ public final class KnownCodeSavedData extends SavedData {
     public void clearAll() {
         codes.clear();
         setDirty();
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers] Code cache manually cleared");
+        RsiCore.LOGGER.debug("[RSI-Embers] Code cache manually cleared");
     }
 }

@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -10,7 +13,7 @@ import java.util.List;
 import java.util.function.BiFunction;
 
 /** 完整食物目录与跨 tick 保留的可用性判定进度。 */
-final class FoodOrderListProgress {
+public final class FoodOrderListProgress {
     private final List<Item> foods;
     private final List<FoodOrderEntry> entries;
     private int cursor;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.crafting.external.ExternalMachineBindingIndex;
@@ -21,7 +21,7 @@ import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageRecipe;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeMachineCategoryPolicy;
 import com.huanghuang.rsintegration.util.CuriosAccess;
@@ -118,7 +118,7 @@ final class JeiRecipeMachineBinding {
             // their machines borrow the Farmer's Delight cooking-pot binding.
             if (!RecipeMachineCategoryPolicy.allowClassFallback(
                     uid, recipe.getClass().getName(), filter)) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI-Mixin] Skipping class fallback for machine-owned category {} ({})",
                         uid, recipe.getClass().getName());
                 return null;
@@ -150,7 +150,7 @@ final class JeiRecipeMachineBinding {
             if (STONECUTTING_UID.equals(uid)) return "block.minecraft.stonecutter";
             if (ANVIL_UID.equals(uid)) return "block.minecraft.anvil";
             if (CRABBERSDELIGHT_CRAB_TRAP_UID.equals(uid)) return "crabbersdelight";
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Reflection probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Reflection probe failed", e); }
 
         // 3. Class name fallback (recipes without standard JEI UIDs, or edge cases)
         String recipeClassName = recipe.getClass().getName();
@@ -174,7 +174,7 @@ final class JeiRecipeMachineBinding {
 
         // Returning null is the normal case for any recipe RS Integration doesn't bind
         // (vanilla crafting/anvil, unsupported mods) — keep at debug to avoid log spam.
-        RSIntegrationMod.LOGGER.trace("[RSI-JEI-Mixin] getBindingFilter returned NULL: uid={} class={}",
+        RsiCore.LOGGER.trace("[RSI-JEI-Mixin] getBindingFilter returned NULL: uid={} class={}",
                     JeiRecipeLayoutAccess.safeCategoryUid(recipeLayout), recipe.getClass().getName());
         return null;
     }
@@ -230,7 +230,7 @@ final class JeiRecipeMachineBinding {
         }
 
         if (debug) {
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-JEI] findBinding(filter={}) found no match. "
                             + "All blockKeys in inventory: {}",
                     filter,
@@ -291,7 +291,7 @@ final class JeiRecipeMachineBinding {
                     entry.blockRegKey())
                     : ExternalMachineBindingIndex.supportsProcess(
                     entry.blockRegKey(), externalProcessId);
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-JEI] external binding candidate: filter={} process={} blockReg={} blockKey={} supported={}",
                     filter,
                     externalProcessId,
@@ -302,7 +302,7 @@ final class JeiRecipeMachineBinding {
             if (!supported) {
                 return false;
             }
-            RSIntegrationMod.debug(
+            RsiCore.debug(
                     "[RSI-JEI] external binding accepted: filter={} process={} blockKey={}",
                     filter, externalProcessId, blockKey);
             return true;
@@ -341,7 +341,7 @@ final class JeiRecipeMachineBinding {
             return GoetyRitualPolicy.classify(recipe, ritual);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             // A recipe whose ritual cannot be inspected is unsafe to expose.
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-JEI-Mixin] Goety ritual policy lookup failed: id={} class={}",
                     JeiRecipeIdentity.getRecipeIdSafe(recipe), recipe.getClass().getName());
             return GoetyRitualPolicy.Execution.UNSUPPORTED;
@@ -374,7 +374,7 @@ final class JeiRecipeMachineBinding {
                 if ("youkaishomecoming:small_iron_pot".equals(k))
                     return "youkaishomecoming_cooking_small";
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] YHK pot type probe failed", e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] YHK pot type probe failed", e); }
         return "youkaishomecoming_cooking_small";
     }
 

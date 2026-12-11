@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.sidepanel;
+import com.huanghuang.rsintegration.feature.sidepanel.model.SidePanelSyncPolicy;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -54,8 +55,20 @@ public final class RSSidePanelRequestPacket {
     private static final Map<UUID, RefreshTask> REFRESH_TASKS = new ConcurrentHashMap<>();
     private static final int ENTRIES_PER_TICK = 64;
 
+    public static void sendRequestSync() {
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(
+                new RSSidePanelRequestPacket(true, false));
+    }
+
+    public static void sendCloseRequest() {
+        if (!RSSidePanelFeatureFlag.isEnabled()) return;
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.sendToServer(
+                new RSSidePanelRequestPacket(false, true));
+    }
+
     static boolean refreshOnServerThread(ServerPlayer player, boolean forceFullSync) {
-        if (!RSSidePanelModule.isEnabled()) return false;
+        if (!RSSidePanelFeatureFlag.isEnabled()) return false;
         UUID id = player.getUUID();
         if (REFRESH_TASKS.containsKey(id)) return true;
         // Opening/refreshing the panel must authenticate again from a current
@@ -126,7 +139,7 @@ public final class RSSidePanelRequestPacket {
                     available.size(), acknowledgedPriorities));
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI] SidePanel refresh setup failed", e);
+            RsiCore.LOGGER.warn("[RSI] SidePanel refresh setup failed", e);
             RSSidePanelNetworkHandler.sendSync(player, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), 0, true, "");
             return false;
         }
@@ -181,7 +194,7 @@ public final class RSSidePanelRequestPacket {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI] Craftable snapshot failed", e);
+                RsiCore.LOGGER.debug("[RSI] Craftable snapshot failed", e);
             }
         }
 
@@ -203,7 +216,7 @@ public final class RSSidePanelRequestPacket {
                     var itemKey = ForgeRegistries.ITEMS.getKey(stored.getItem());
                     craftable.add(itemKey != null && craftableKeys.contains(itemKey.toString()));
                 } catch (RuntimeException ignored) {
-                    RSIntegrationMod.LOGGER.debug("[RSI] Invalid storage entry during refresh");
+                    RsiCore.LOGGER.debug("[RSI] Invalid storage entry during refresh");
                 }
             }
             if (entries.hasNext()) return true;
@@ -229,7 +242,7 @@ public final class RSSidePanelRequestPacket {
     static void handle(RSSidePanelRequestPacket packet,
                        Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
-        if (!RSSidePanelModule.isEnabled()) {
+        if (!RSSidePanelFeatureFlag.isEnabled()) {
             context.setPacketHandled(true);
             return;
         }

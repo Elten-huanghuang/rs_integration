@@ -1,23 +1,14 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.mods.aether.AetherRecipeHandler;
-import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.mods.tacz.TaczWorkbenchCompatibility;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
-import com.huanghuang.rsintegration.crafting.external.ExternalMachineBindingIndex;
-import com.huanghuang.rsintegration.feature.craftingstation.MachineTypeCompatibility;
+import com.huanghuang.rsintegration.network.binding.model.MachineTypeCompatibility;
 import com.huanghuang.rsintegration.machine.FurnaceMachineAccess;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
-import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
-import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
@@ -31,8 +22,6 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import java.util.HashSet;
@@ -74,6 +63,68 @@ public final class AltarBindingRegistry {
             new OwnerScopedBindingIndex<>();
     private static final Map<ResourceLocation, IBindingHook> HOOKS = new ConcurrentHashMap<>();
 
+    @FunctionalInterface
+    public interface BindingCompatibilityCheck {
+        boolean isCompatible(Recipe<?> recipe, ModType type, @Nullable String blockKey);
+    }
+
+    @FunctionalInterface
+    public interface ExternalProcessIdResolver {
+        @Nullable ResourceLocation resolve(Recipe<?> recipe, net.minecraft.core.RegistryAccess access);
+    }
+
+    @FunctionalInterface
+    public interface StorageAvailabilityCheck {
+        boolean isAvailable(StorageReference reference, ServerPlayer player);
+    }
+
+    private static final List<java.util.function.Function<Recipe<?>, ModType>> RECIPE_TYPE_OVERRIDES =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile BindingCompatibilityCheck compatibilityCheck = (recipe, type, blockKey) -> true;
+    private static volatile ExternalProcessIdResolver externalProcessIdResolver = (recipe, access) -> null;
+    private static volatile StorageAvailabilityCheck storageAvailabilityCheck = (reference, player) -> false;
+
+    public static void registerRecipeTypeOverride(java.util.function.Function<Recipe<?>, ModType> resolver) {
+        if (resolver != null && !RECIPE_TYPE_OVERRIDES.contains(resolver)) RECIPE_TYPE_OVERRIDES.add(resolver);
+    }
+
+    public static void registerCompatibilityCheck(BindingCompatibilityCheck check) {
+        if (check != null) compatibilityCheck = check;
+    }
+
+    public static void registerExternalProcessIdResolver(ExternalProcessIdResolver resolver) {
+        if (resolver != null) externalProcessIdResolver = resolver;
+    }
+
+    @FunctionalInterface
+    public interface RootPosResolver {
+        BlockPos resolve(Level level, BlockPos pos, net.minecraft.world.level.block.Block block, String blockClassName);
+    }
+
+    @FunctionalInterface
+    public interface RsBindingCheck {
+        boolean isAvailable(ServerPlayer player, AltarBinding binding);
+    }
+
+    private static volatile RootPosResolver rootPosResolver = (level, pos, block, name) -> pos;
+    private static volatile RsBindingCheck rsBindingCheck = (player, binding) -> false;
+
+    static {
+        MachineBindingService.registerStorageDelegate();
+    }
+
+    public static void registerRootPosResolver(RootPosResolver resolver) {
+        if (resolver != null) rootPosResolver = resolver;
+    }
+
+    public static void registerRsBindingCheck(RsBindingCheck check) {
+        if (check != null) rsBindingCheck = check;
+    }
+
+    public static void registerStorageAvailabilityCheck(StorageAvailabilityCheck check) {
+        if (check != null) storageAvailabilityCheck = check;
+    }
+
     // Per-player tick-scoped cache for hasAnyBindingForType.  During recipe
     // resolution the same inventory is probed repeatedly for different ModTypes;
     // building the full set once per tick avoids redundant NBT scans of 41+ slots.
@@ -103,9 +154,17 @@ public final class AltarBindingRegistry {
         action.accept(inv.items);
         action.accept(inv.offhand);
         action.accept(inv.armor);
-        for (ItemStack curio : CuriosAccess.stacks(player)) {
-            action.accept(List.of(curio));
-        }
+        List<ItemStack> curios = CuriosAccess.stacks(player);
+        if (!curios.isEmpty()) action.accept(curios);
+    }
+
+    /** 逐个遍历玩家携带的非空物品（主背包/副手/盔甲/Curios），零列表包装分配。 */
+    static void forEachCarriedStack(ServerPlayer player, Consumer<ItemStack> action) {
+        var inv = player.getInventory();
+        for (ItemStack s : inv.items) if (!s.isEmpty()) action.accept(s);
+        for (ItemStack s : inv.offhand) if (!s.isEmpty()) action.accept(s);
+        for (ItemStack s : inv.armor) if (!s.isEmpty()) action.accept(s);
+        CuriosAccess.forEachNonEmptyStack(player, action);
     }
 
     /** Search inventory stack-groups with early return.  Returns the first
@@ -118,11 +177,8 @@ public final class AltarBindingRegistry {
         if (result != null) return result;
         result = extractor.apply(inv.armor);
         if (result != null) return result;
-        for (ItemStack curio : CuriosAccess.stacks(player)) {
-            result = extractor.apply(List.of(curio));
-            if (result != null) return result;
-        }
-        return null;
+        List<ItemStack> curios = CuriosAccess.stacks(player);
+        return curios.isEmpty() ? null : extractor.apply(curios);
     }
 
     public static void invalidateScanCache() {
@@ -329,7 +385,7 @@ public final class AltarBindingRegistry {
         unbindAll(dim, pos);
         SCAN_CACHE.clear();
         MachineBindingService.removeEverywhere(server, dim.location(), pos);
-        RSIntegrationMod.LOGGER.debug("[RSI-Bind] Lazy-cleaned ghost binding at dim={} pos={} (block is air)",
+        RsiCore.LOGGER.debug("[RSI-Bind] Lazy-cleaned ghost binding at dim={} pos={} (block is air)",
                 dim.location(), pos);
 
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
@@ -390,15 +446,20 @@ public final class AltarBindingRegistry {
             return !(recipe instanceof SmithingTransformRecipe)
                     && !(recipe instanceof SmithingTrimRecipe);
         }
-        ModType aetherMachine = AetherRecipeHandler.machineTypeFor(recipe);
-        if (aetherMachine != null) type = aetherMachine;
+        for (var override : RECIPE_TYPE_OVERRIDES) {
+            ModType resolved = override.apply(recipe);
+            if (resolved != null) {
+                type = resolved;
+                break;
+            }
+        }
 
         if (type == ModType.EXTERNAL_INTEGRATION) {
             return !getBoundMachinesForRecipe(
                     player, type, recipe.getId()).isEmpty();
         }
 
-        if (ModIds.TACZ.equals(type.id()) || GoetyDelightCookingPotSupport.isNecroticRecipe(recipe)) {
+        if (DISPLAY_RECIPE_FILTERS.containsKey(type.id()) || requiresLiveMachineState(recipe)) {
             return !getBoundMachinesForRecipe(player, type, recipe.getId()).isEmpty();
         }
 
@@ -420,14 +481,50 @@ public final class AltarBindingRegistry {
         return false;
     }
 
+    public interface RecipeMachineStateRule {
+        boolean requiresLiveState(Recipe<?> recipe);
+        boolean accepts(net.minecraft.world.level.block.entity.BlockEntity be, Recipe<?> recipe);
+    }
+
+    private static final java.util.List<RecipeMachineStateRule> RECIPE_MACHINE_STATE_RULES =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.Map<String, java.util.function.BiPredicate<ItemStack, ResourceLocation>> DISPLAY_RECIPE_FILTERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, java.util.function.Predicate<BindingStorage.BindingEntry>> DYNAMIC_TYPE_MATCHERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile java.util.function.BiPredicate<String, ResourceLocation> externalProcessSupportCheck =
+            (regKey, processId) -> false;
+
+    public static void registerRecipeMachineStateRule(RecipeMachineStateRule rule) {
+        if (rule != null && !RECIPE_MACHINE_STATE_RULES.contains(rule)) RECIPE_MACHINE_STATE_RULES.add(rule);
+    }
+
+    public static void registerDisplayRecipeFilter(String typeId,
+                                                   java.util.function.BiPredicate<ItemStack, ResourceLocation> filter) {
+        if (typeId != null && filter != null) DISPLAY_RECIPE_FILTERS.put(typeId, filter);
+    }
+
+    public static void registerDynamicTypeMatcher(String typeId,
+                                                  java.util.function.Predicate<BindingStorage.BindingEntry> matcher) {
+        if (typeId != null && matcher != null) DYNAMIC_TYPE_MATCHERS.put(typeId, matcher);
+    }
+
+    public static void registerExternalProcessSupportCheck(
+            java.util.function.BiPredicate<String, ResourceLocation> check) {
+        if (check != null) externalProcessSupportCheck = check;
+    }
+
+    private static boolean requiresLiveMachineState(Recipe<?> recipe) {
+        for (RecipeMachineStateRule rule : RECIPE_MACHINE_STATE_RULES) {
+            if (rule.requiresLiveState(recipe)) return true;
+        }
+        return false;
+    }
+
     public static boolean isRecipeBindingCompatible(
             Recipe<?> recipe,
             ModType type, @Nullable String blockKey) {
-        ModRecipeHandler handler = ModRecipeHandlers.claimFor(recipe).winner();
-        if (handler == null || handler.modType(recipe) == ModType.GENERIC) {
-            handler = ModRecipeHandlers.handlerFor(type);
-        }
-        return handler == null || handler.isCompatibleBinding(recipe, blockKey);
+        return compatibilityCheck.isCompatible(recipe, type, blockKey);
     }
 
     public static boolean isRecipeBindingCompatible(
@@ -439,9 +536,14 @@ public final class AltarBindingRegistry {
 
     private static boolean matchesRecipeMachineState(
             Recipe<?> recipe, @Nullable Level level, BlockPos pos) {
-        return !GoetyDelightCookingPotSupport.isNecroticRecipe(recipe)
-                || level == null || !level.hasChunkAt(pos)
-                || GoetyDelightCookingPotSupport.acceptsRecipe(level.getBlockEntity(pos), recipe);
+        for (RecipeMachineStateRule rule : RECIPE_MACHINE_STATE_RULES) {
+            if (rule.requiresLiveState(recipe)) {
+                if (level != null && level.hasChunkAt(pos) && !rule.accepts(level.getBlockEntity(pos), recipe)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static TickCache getTickCache(ServerPlayer player) {
@@ -495,7 +597,7 @@ public final class AltarBindingRegistry {
                 if (hasUsableStorageBinding(player, altarDim, entry.pos())) {
                     addCompatibleTypeIds(entryType, entry.blockKey(), modTypeIds, blockKeysByType);
                     if (isPmmoSalvageBinding(entry)) {
-                        addTypeId(PmmoRSModule.TYPE_ID,
+                        addTypeId(ModIds.ID_PMMO_SALVAGE,
                                 entry.blockKey(), modTypeIds, blockKeysByType);
                     }
                 }
@@ -551,6 +653,7 @@ public final class AltarBindingRegistry {
     public static void onServerStopped(ServerStoppedEvent event) {
         BINDINGS.clear();
         SCAN_CACHE.clear();
+        MachineBindingService.clearAllState();
         MachineBindingSavedData.release(event.getServer());
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RSIntegrationNetwork
@@ -565,38 +668,50 @@ public final class AltarBindingRegistry {
         ResourceKey<Level> dim = level.dimension();
         BlockPos pos = event.getPos();
         var state = level.getBlockState(pos);
-        BlockPos rootPos = BindingEventHandler.resolveRootPos(
+        BlockPos rootPos = rootPosResolver.resolve(
                 level, pos, state.getBlock(), state.getBlock().getClass().getName());
-        Set<BlockPos> bindingPositions = rootPos.equals(pos)
-                ? Set.of(pos) : Set.of(pos, rootPos);
+        boolean samePos = rootPos.equals(pos);
 
-        boolean cachedBinding = bindingPositions.stream().anyMatch(candidate -> isBound(dim, candidate));
+        boolean cachedBinding = isBound(dim, pos) || (!samePos && isBound(dim, rootPos));
 
         MinecraftServer server = level.getServer();
         int indexedEntries = 0;
         if (server != null) {
-            for (BlockPos candidate : bindingPositions) {
-                indexedEntries += MachineBindingService.removeEverywhere(
-                        server, dim.location(), candidate);
+            indexedEntries += MachineBindingService.removeEverywhere(server, dim.location(), pos);
+            if (!samePos) {
+                indexedEntries += MachineBindingService.removeEverywhere(server, dim.location(), rootPos);
             }
         }
 
-        // 兼容尚未迁移的旧终端：索引删除后仍扫描在线玩家的旧列表格式。
+        // 兼容尚未迁移的旧终端：仅扫描可能携带旧列表 NBT 的在线玩家；收藏仅在位置存在绑定或清理时移除。
         int removedEntries = 0;
         if (server != null) {
+            boolean hadBinding = cachedBinding || indexedEntries > 0;
+            MachineFavoritesSavedData favorites = hadBinding ? MachineFavoritesSavedData.get(server) : null;
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-                for (BlockPos candidate : bindingPositions) {
-                    removedEntries += cleanupPlayerNBT(p, dim.location(), candidate);
-                    MachineFavoritesSavedData.get(server).removeAt(
-                            p.getUUID(), dim.location(), candidate);
+                if (hadBinding || MachineBindingService.mayCarryLegacyBindings(p)) {
+                    removedEntries += cleanupPlayerNBT(p, dim.location(), pos);
+                    if (!samePos) removedEntries += cleanupPlayerNBT(p, dim.location(), rootPos);
+                }
+                if (favorites != null) {
+                    favorites.removeAt(p.getUUID(), dim.location(), pos);
+                    if (!samePos) favorites.removeAt(p.getUUID(), dim.location(), rootPos);
+                }
+            }
+            if (!hadBinding && removedEntries > 0) {
+                MachineFavoritesSavedData lateFavorites = MachineFavoritesSavedData.get(server);
+                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                    lateFavorites.removeAt(p.getUUID(), dim.location(), pos);
+                    if (!samePos) lateFavorites.removeAt(p.getUUID(), dim.location(), rootPos);
                 }
             }
         }
         if (!cachedBinding && indexedEntries == 0 && removedEntries == 0) return;
 
-        for (BlockPos candidate : bindingPositions) unbindAll(dim, candidate);
+        unbindAll(dim, pos);
+        if (!samePos) unbindAll(dim, rootPos);
         SCAN_CACHE.clear();
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-Bind] Auto-cleaned binding at dim={} brokenPos={} rootPos={} "
                         + "indexed={} legacyEntries={} (block broken)",
                 dim.location(), pos, rootPos, indexedEntries, removedEntries);
@@ -612,10 +727,8 @@ public final class AltarBindingRegistry {
 
     private static int cleanupPlayerNBT(ServerPlayer player, ResourceLocation dim, BlockPos pos) {
         int[] removed = {0};
-        forEachInventoryGroup(player, stacks -> {
-            for (ItemStack stack : stacks) {
-                if (cleanupBindingEntry(player, stack, dim, pos)) removed[0]++;
-            }
+        forEachCarriedStack(player, stack -> {
+            if (cleanupBindingEntry(player, stack, dim, pos)) removed[0]++;
         });
         return removed[0];
     }
@@ -624,7 +737,7 @@ public final class AltarBindingRegistry {
         if (stack.isEmpty()) return false;
         if (BindingStorage.hasBinding(player.server, stack, dim, pos)) {
             BindingStorage.removeBinding(player.server, stack, dim, pos);
-            RSIntegrationMod.LOGGER.debug("[RSI-Bind] Removed stale NBT binding: dim={} pos={}", dim, pos);
+            RsiCore.LOGGER.debug("[RSI-Bind] Removed stale NBT binding: dim={} pos={}", dim, pos);
             return true;
         }
         return false;
@@ -777,7 +890,7 @@ public final class AltarBindingRegistry {
                 ModType entryType = ModType.fromBlockKey(entry.blockKey());
                 if (isAutomationBlocked(blocked, entry)) continue;
                 if (!isCompatibleMachineType(type, entryType)
-                        && !(PmmoRSModule.TYPE_ID
+                        && !(ModIds.ID_PMMO_SALVAGE
                         .equals(type.id()) && isPmmoSalvageBinding(entry))) continue;
                 ResourceKey<Level> altarDim = ResourceKey.create(
                         Registries.DIMENSION, entry.dim());
@@ -807,7 +920,7 @@ public final class AltarBindingRegistry {
         String normalized = bindingSubTypeFilter(subTypeHint, type, recipe != null);
         ResourceLocation externalProcessId =
                 type == ModType.EXTERNAL_INTEGRATION && recipe != null
-                        ? ExternalIntegrationRuntime.recipeProcessId(
+                        ? externalProcessIdResolver.resolve(
                         recipe,
                         player.serverLevel().registryAccess())
                         : null;
@@ -827,14 +940,16 @@ public final class AltarBindingRegistry {
                 if (externalRecipeBinding) {
                     // 已通过方块注册 ID 与 process 校验。
                 } else if (!isCompatibleMachineType(type, entryType)
-                        && !(PmmoRSModule.TYPE_ID
+                        && !(ModIds.ID_PMMO_SALVAGE
                         .equals(type.id()) && isPmmoSalvageBinding(entry))) {
                     continue;
                 }
                 if (!isExecutableBinding(type, entry.blockKey())) continue;
-                if (recipeId != null && ModIds.TACZ.equals(type.id())
-                        && !TaczWorkbenchCompatibility.accepts(entry.displayStack(), recipeId)) {
-                    continue;
+                if (recipeId != null) {
+                    var displayFilter = DISPLAY_RECIPE_FILTERS.get(type.id());
+                    if (displayFilter != null && !displayFilter.test(entry.displayStack(), recipeId)) {
+                        continue;
+                    }
                 }
                 if (recipe != null
                         && !isRecipeBindingCompatible(recipe, type, entry.blockKey())) continue;
@@ -892,7 +1007,7 @@ public final class AltarBindingRegistry {
                         continue;
                     }
                     if (!isCompatibleMachineType(type, entryType)
-                            && !(PmmoRSModule.TYPE_ID.equals(type.id())
+                            && !(ModIds.ID_PMMO_SALVAGE.equals(type.id())
                             && isPmmoSalvageBinding(entry))) {
                         counts[2]++;
                         continue;
@@ -948,8 +1063,7 @@ public final class AltarBindingRegistry {
         return type == ModType.EXTERNAL_INTEGRATION
                 && recipe != null
                 && entry != null
-                && ExternalMachineBindingIndex.supportsProcess(
-                        entry.blockRegKey(), processId);
+                && externalProcessSupportCheck.test(entry.blockRegKey(), processId);
     }
 
     static boolean isAutomationBlocked(Set<MachineFavoriteKey> blocked,
@@ -989,7 +1103,7 @@ public final class AltarBindingRegistry {
         for (AltarBinding binding : bindings) {
             if (AltarBinding.RS_NETWORK.equals(binding.type())) {
                 if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                        && RSAltarBindingResolver.resolveNetworkForBinding(player, binding) != null) {
+                        && rsBindingCheck.isAvailable(player, binding)) {
                     return true;
                 }
                 continue;
@@ -1002,7 +1116,7 @@ public final class AltarBindingRegistry {
                 try {
                     StorageReference reference = new StorageReference(
                             new StorageBackendId("beyonddimensions"), Integer.toString(networkId));
-                    if (CraftStorageEndpoints.resolve(reference, player).isPresent()) return true;
+                    if (storageAvailabilityCheck.isAvailable(reference, player)) return true;
                 } catch (RuntimeException | LinkageError ignored) {
                     // Optional BD backend failures are treated as unavailable.
                 }
@@ -1012,9 +1126,8 @@ public final class AltarBindingRegistry {
     }
 
     private static boolean isPmmoSalvageBinding(BindingStorage.BindingEntry entry) {
-        if (!ModList.get().isLoaded(ModIds.PMMO)) return false;
-        ResourceLocation configured = PmmoSalvageCatalog.salvageBlockId();
-        return configured != null && configured.toString().equals(entry.blockRegKey());
+        var matcher = DYNAMIC_TYPE_MATCHERS.get(ModIds.ID_PMMO_SALVAGE);
+        return matcher != null && matcher.test(entry);
     }
 
     static boolean isExecutableBinding(ModType type, String blockKey) {
@@ -1127,7 +1240,7 @@ public final class AltarBindingRegistry {
         // PMMO exposes one globally configured salvage interaction block. The
         // synthetic recipe path starts with pmmo_salvage, but an existing
         // binding may legitimately retain the owning mod's block key.
-        if (PmmoRSModule.TYPE_ID.equals(type.id())) {
+        if (ModIds.ID_PMMO_SALVAGE.equals(type.id())) {
             return null;
         }
         // These vanilla ModTypes each represent exactly one machine. A slash in a

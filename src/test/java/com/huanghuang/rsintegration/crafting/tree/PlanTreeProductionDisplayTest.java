@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting.tree;
 
-import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;

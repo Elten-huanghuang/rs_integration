@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.storage;
 
-import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -29,7 +28,7 @@ public interface StorageSession {
     }
 
     /** 将等待记录绑定到本会话的真实存储入口；未实现入网桥接的后端保持本地持有模式。 */
-    default void bindOutputReception(TaskOutputReception.Session reception) {}
+    default void bindOutputReception(StorageOutputReception reception) {}
 
     /** 网络稳定坐标；无法安全确定位置时返回空。 */
     default Optional<StorageNetworkLocation> location() {

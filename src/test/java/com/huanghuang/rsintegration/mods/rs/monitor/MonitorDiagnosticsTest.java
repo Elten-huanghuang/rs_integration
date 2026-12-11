@@ -2,11 +2,11 @@ package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.monitor.MonitorDiagnostics;
 
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeProgress;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.NodeState;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Reason;
-import com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.Result;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeProgress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.NodeState;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Reason;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.Result;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;

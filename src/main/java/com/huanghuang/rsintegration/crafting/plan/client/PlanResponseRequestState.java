@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.function.LongConsumer;
 
 /** 关联最新预览及延迟刷新，未展示有效的新计划前不允许执行。 */
-final class PlanResponseRequestState {
+public final class PlanResponseRequestState {
     enum Confirmation {
         WAIT, RECALCULATE, EXECUTE, BLOCKED
     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.apotheosis.network;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerUpgradeService;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApothSpawnerUpgradeService;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -21,7 +21,7 @@ public record ApothSpawnerRefreshPacket(ResourceLocation dimension, BlockPos pos
             var player = context.getSender();
             if (player == null) return;
             var snapshot = ApothSpawnerUpgradeService.scan(player, packet.dimension, packet.pos, "");
-            NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), ApothSpawnerStatePacket.from(snapshot));
+            NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), ApothSpawnerUpgradeService.toStatePacket(snapshot));
         });
         context.setPacketHandled(true);
     }

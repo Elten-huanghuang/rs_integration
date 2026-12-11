@@ -145,7 +145,9 @@ public record PlanResponseDraft(
         storageNetworks = storageNetworks == null ? List.of() : List.copyOf(storageNetworks);
         diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
         if (outcome == null) {
-            outcome = PlanOutcome.infer(success, materials, missing, executionBlocked);
+            boolean hasShortage = materials != null && materials.values().stream()
+                    .anyMatch(availability -> availability != null && availability.missingCount() > 0);
+            outcome = PlanOutcome.infer(success, hasShortage, missing, executionBlocked);
         }
     }
 

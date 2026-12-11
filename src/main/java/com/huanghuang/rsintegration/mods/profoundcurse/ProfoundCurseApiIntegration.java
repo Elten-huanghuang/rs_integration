@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.mods.profoundcurse;
 import com.example.profound_curse.block.CursedPedestalBlockEntity;
 import com.example.profound_curse.block.QuartzDisplayStandBlockEntity;
 import com.example.profound_curse.recipe.PedestalCraftingRecipe;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.RSIIntegrationApi;
 import com.huanghuang.rsintegration.api.RegistrationResult;
@@ -73,8 +73,7 @@ public final class ProfoundCurseApiIntegration {
             id("profound_curse/pedestal_crafting/recipe");
     static final ResourceLocation MACHINE_INTEGRATION_ID =
             id("profound_curse/pedestal_crafting/machine");
-    static final ResourceLocation EXECUTION_INTEGRATION_ID =
-            id("profound_curse/pedestal_crafting/execution");
+    static final ResourceLocation EXECUTION_INTEGRATION_ID = CursedPedestalOperation.EXECUTION_INTEGRATION_ID;
     static final ResourceLocation MACHINE_ID =
             id("profound_curse/cursed_pedestal");
     static final ResourceLocation OUTPUT_PORT_ID =
@@ -123,7 +122,7 @@ public final class ProfoundCurseApiIntegration {
                 "Profound Curse execution",
                 api.registerExecution(executionIntegration())
         );
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-ProfoundCurse] 已通过公共 API 注册诅咒基座兼容");
     }
 
@@ -753,6 +752,6 @@ public final class ProfoundCurseApiIntegration {
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation(
-                RSIntegrationMod.MOD_ID, path);
+                RsiCore.MOD_ID, path);
     }
 }

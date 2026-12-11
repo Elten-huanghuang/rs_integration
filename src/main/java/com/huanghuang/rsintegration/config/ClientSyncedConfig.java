@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.config;
 
-import com.huanghuang.rsintegration.network.packet.ConfigSyncPacket;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
@@ -10,6 +9,26 @@ import net.minecraftforge.api.distmarker.OnlyIn;
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientSyncedConfig {
+    /** 服务端同步配置的只读快照接口，供网络包实现而不产生 config -> network 反向依赖。 */
+    public interface Snapshot {
+        boolean enableMachineGuiTabs();
+        int machineTabThreshold();
+        boolean requireBoundMachineForVirtualStation();
+        boolean enableAutoEat();
+        boolean enableJei();
+        boolean enableJeiNetworkOverlay();
+        boolean enableJeiCraftingShortageOverlay();
+        boolean enableJeiMarquee();
+        boolean enableJeiBookmarkMarquee();
+        boolean enableGridSwipeExtract();
+        boolean enableApotheosis();
+        boolean enableDistantWorlds();
+        boolean enableEmbersAlchemySeedMode();
+        boolean enableFtbQuestCheckmarkButton();
+        boolean enableFtbQuestStorageScanButton();
+        int repeatCountMax();
+    }
+
     private static boolean synced;
     public static boolean ENABLE_MACHINE_GUI_TABS = true;
     public static int MACHINE_TAB_THRESHOLD = 5;
@@ -30,24 +49,24 @@ public final class ClientSyncedConfig {
 
     private ClientSyncedConfig() {}
 
-    public static void apply(ConfigSyncPacket packet) {
+    public static void apply(Snapshot packet) {
         synced = true;
-        ENABLE_MACHINE_GUI_TABS = packet.enableMachineGuiTabs;
-        MACHINE_TAB_THRESHOLD = packet.machineTabThreshold;
-        REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = packet.requireBoundMachineForVirtualStation;
-        ENABLE_AUTO_EAT = packet.enableAutoEat;
-        ENABLE_JEI = packet.enableJei;
-        ENABLE_JEI_NETWORK_OVERLAY = packet.enableJeiNetworkOverlay;
-        ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY = packet.enableJeiCraftingShortageOverlay;
-        ENABLE_JEI_MARQUEE = packet.enableJeiMarquee;
-        ENABLE_JEI_BOOKMARK_MARQUEE = packet.enableJeiBookmarkMarquee;
-        ENABLE_GRID_SWIPE_EXTRACT = packet.enableGridSwipeExtract;
-        ENABLE_APOTHEOSIS = packet.enableApotheosis;
-        ENABLE_DISTANT_WORLDS = packet.enableDistantWorlds;
-        ENABLE_EMBERS_ALCHEMY_SEED_MODE = packet.enableEmbersAlchemySeedMode;
-        ENABLE_FTB_QUEST_CHECKMARK_BUTTON = packet.enableFtbQuestCheckmarkButton;
-        ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON = packet.enableFtbQuestStorageScanButton;
-        REPEAT_COUNT_MAX = packet.repeatCountMax;
+        ENABLE_MACHINE_GUI_TABS = packet.enableMachineGuiTabs();
+        MACHINE_TAB_THRESHOLD = packet.machineTabThreshold();
+        REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = packet.requireBoundMachineForVirtualStation();
+        ENABLE_AUTO_EAT = packet.enableAutoEat();
+        ENABLE_JEI = packet.enableJei();
+        ENABLE_JEI_NETWORK_OVERLAY = packet.enableJeiNetworkOverlay();
+        ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY = packet.enableJeiCraftingShortageOverlay();
+        ENABLE_JEI_MARQUEE = packet.enableJeiMarquee();
+        ENABLE_JEI_BOOKMARK_MARQUEE = packet.enableJeiBookmarkMarquee();
+        ENABLE_GRID_SWIPE_EXTRACT = packet.enableGridSwipeExtract();
+        ENABLE_APOTHEOSIS = packet.enableApotheosis();
+        ENABLE_DISTANT_WORLDS = packet.enableDistantWorlds();
+        ENABLE_EMBERS_ALCHEMY_SEED_MODE = packet.enableEmbersAlchemySeedMode();
+        ENABLE_FTB_QUEST_CHECKMARK_BUTTON = packet.enableFtbQuestCheckmarkButton();
+        ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON = packet.enableFtbQuestStorageScanButton();
+        REPEAT_COUNT_MAX = packet.repeatCountMax();
     }
 
     /** Whether the server has sent a config sync. If not, fall back to local config. */

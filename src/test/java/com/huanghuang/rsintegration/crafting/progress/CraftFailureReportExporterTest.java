@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureLogExcerpt;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureReport;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureReportExporter;
 
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

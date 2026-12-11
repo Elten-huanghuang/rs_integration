@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.goety.magic;
 
 import com.huanghuang.rsintegration.magic.MagicDiskStore;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
@@ -32,7 +32,7 @@ public final class GoetySoulOverflowRs {
         int moved = SaturatingLongMath.clampToInt(MagicDiskStore.insert(
                 MagicDiskStore.mountedDisks(manager), MagicResourceKind.SOUL, amount, true));
         if (moved < amount) {
-            RSIntegrationMod.LOGGER.warn("[RSI] Arca 灵魂溢出未全部写入归墟盘：装入 {} / {}", moved, amount);
+            RsiCore.LOGGER.warn("[RSI] Arca 灵魂溢出未全部写入归墟盘：装入 {} / {}", moved, amount);
         }
         return moved;
     }

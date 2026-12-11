@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -230,7 +230,7 @@ public final class ArsDynamicApparatusRecipe {
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-ArsApparatus] Failed to compute dynamic recipe output for {}",
                     recipe.getId(), exception);
         }
@@ -308,7 +308,7 @@ public final class ArsDynamicApparatusRecipe {
             setTier.invoke(holder, tier);
             return true;
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ArsApparatus] Failed to derive armor upgrade input", exception);
+            RsiCore.LOGGER.warn("[RSI-ArsApparatus] Failed to derive armor upgrade input", exception);
             return false;
         }
     }

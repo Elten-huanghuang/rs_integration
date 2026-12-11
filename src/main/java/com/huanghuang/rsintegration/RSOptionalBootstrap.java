@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 
 
@@ -12,18 +13,23 @@ import com.huanghuang.rsintegration.feature.resonance.magic.client.ResonantMagic
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskFactory;
 import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskWrapper;
-import com.huanghuang.rsintegration.feature.resonance.item.ResonanceDiskItem;
+import com.huanghuang.rsintegration.feature.resonance.disk.ResonanceDiskItem;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
 import com.huanghuang.rsintegration.feature.resonance.bridge.RSResonanceDiskAccess;
 import com.huanghuang.rsintegration.feature.resonance.passive.PassiveEffectEngine;
-import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClient;
+import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelModule;
 import com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelNetworkHandler;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.feature.voidupgrade.RSVoidUpgradeItem;
 import com.huanghuang.rsintegration.feature.voidupgrade.network.VoidUpgradeNetworkHandler;
+import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import com.huanghuang.rsintegration.mods.rs.RSGridSearchCache;
 import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationClient;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorNavigationServer;
+import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorPackets;
+import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskFactory;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskRoot;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskItem;
@@ -71,12 +77,20 @@ public final class RSOptionalBootstrap {
 
     public static void registerBindings() {
         AltarBindingRegistry.registerHook(AltarBinding.RS_NETWORK, RSBindingHook.INSTANCE);
-        RSIntegrationMod.LOGGER.info("[RSI-Magic] 已注册 RS NetworkItem 共振方块绑定支持");
+        com.huanghuang.rsintegration.network.binding.RSAltarBindingResolver.registerFallback();
+        RsiCore.LOGGER.info("[RSI-Magic] 已注册 RS NetworkItem 共振方块绑定支持");
     }
 
     public static void registerCommon() {
+        com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer.registerMenuExtractor();
+        RsMonitorPackets.register(com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL);
+        MonitorOpenPacket.registerBackendOpener(
+                StorageBackendDescriptors.REFINED_STORAGE.backendId(),
+                RsMonitorNavigationServer::openForTask);
         VoidUpgradeNetworkHandler.register();
         UnifiedDiskTooltipPackets.register();
+        com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager.registerItemHooks();
+        com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskInventoryInitialization.registerHook();
         ResonanceStorageResolvers.register(player -> {
             INetwork network = RSIntegrationNetwork.resolveNetworkFromPlayer(player);
             return network == null ? null : RSResonanceDiskAccess.find(network);
@@ -109,7 +123,9 @@ public final class RSOptionalBootstrap {
     }
 
     public static void registerSidePanelClient() {
-        RSSidePanelModule.initClient();
+        if (RSSidePanelModule.isEnabled()) {
+            com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient.init();
+        }
     }
 
     public static void onPlayerChangedDimension(ServerPlayer player) {

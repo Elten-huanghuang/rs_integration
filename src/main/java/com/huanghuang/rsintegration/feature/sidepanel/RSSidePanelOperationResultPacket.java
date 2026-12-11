@@ -49,6 +49,13 @@ public final class RSSidePanelOperationResultPacket {
         buf.writeEnum(errorCode);
     }
 
+    static void send(net.minecraft.server.level.ServerPlayer player, long operationId,
+                     boolean success, @javax.annotation.Nullable UUID stackId, int actualCount, ErrorCode errorCode) {
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                new RSSidePanelOperationResultPacket(operationId, success, stackId, actualCount, errorCode));
+    }
+
     static RSSidePanelOperationResultPacket decode(FriendlyByteBuf buf) {
         long id = buf.readVarLong();
         if (id < 0) throw new IllegalArgumentException("negative operationId");
@@ -67,7 +74,7 @@ public final class RSSidePanelOperationResultPacket {
                        Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> RSSidePanelClientPacketHandler.onOperationResult(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

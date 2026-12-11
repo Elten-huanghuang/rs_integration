@@ -16,6 +16,8 @@ public final class GoetyRsiClient {
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                BrewNetwork.State.class, GoetyRsiClient::accept);
         event.enqueueWork(() -> MenuScreens.register(
                 GoetyRsiMenus.WITCH_CAULDRON.get(), WitchCauldronScreen::new));
     }

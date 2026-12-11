@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.lychee;
 
 import com.google.gson.JsonElement;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -20,12 +20,13 @@ import java.util.List;
 
 /** Safe logical execution for Lychee right-click recipes on a bound hydraulic press. */
 public final class LycheeBlockInteractingRecipeHandler implements ModRecipeHandler {
+    public static final String BLOCK_INTERACTING_TYPE_ID = "lychee_block_interacting";
     static final String HYDRAULIC_PRESS = "rustic_engineer:hydraulic_press";
 
     @Nonnull
     @Override
     public ModType modType() {
-        return ModType.byId(LycheeRSModule.BLOCK_INTERACTING_TYPE_ID);
+        return ModType.byId(BLOCK_INTERACTING_TYPE_ID);
     }
 
     @Override

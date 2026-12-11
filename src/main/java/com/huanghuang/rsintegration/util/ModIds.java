@@ -60,6 +60,7 @@ public final class ModIds {
     public static final String APPRENTICE_CODEX = "apprenticecodex";
     public static final String ISS_CSW = "iss_csw";
     public static final String PMMO = "pmmo";
+    public static final String ID_PMMO_SALVAGE = "pmmo_salvage";
     public static final String WISHING_FOUNTAIN = "wishing_fountain";
     public static final String QUARK = "quark";
     public static final String SRFIX = "srfix";

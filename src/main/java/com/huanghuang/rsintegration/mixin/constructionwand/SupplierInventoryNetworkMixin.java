@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mixin.constructionwand;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -63,7 +63,7 @@ public abstract class SupplierInventoryNetworkMixin {
                 var result = CraftStorageEndpoint.insertInternal(endpoint, player, stack, false);
                 var remainder = result.remainder();
                 if (remainder.isEmpty()) {
-                    RSIntegrationMod.LOGGER.error("[RSI-Wand] 退料写回结果不确定，不重复返还：{}（{}）",
+                    RsiCore.LOGGER.error("[RSI-Wand] 退料写回结果不确定，不重复返还：{}（{}）",
                             stack, result.diagnosticCode());
                     continue;
                 }
@@ -78,7 +78,7 @@ public abstract class SupplierInventoryNetworkMixin {
                     CraftChatNotifier.sendWarn(player, "rsi.item_recovery.pending");
                 }
             } catch (RuntimeException | LinkageError failure) {
-                RSIntegrationMod.LOGGER.error("[RSI-Wand] 退料处理失败，不重复返还：" + stack, failure);
+                RsiCore.LOGGER.error("[RSI-Wand] 退料处理失败，不重复返还：" + stack, failure);
             }
         }
     }

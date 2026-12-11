@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 /** 小幅实心底图配合独立光纹，避免为每种设备保存整套动画帧。 */
-final class EquipmentTooltipArt {
+public final class EquipmentTooltipArt {
     private static final int BASE_WIDTH = 384;
     private static final int BASE_HEIGHT = 192;
     private static final int ATLAS_SIZE = 128;
@@ -19,7 +19,7 @@ final class EquipmentTooltipArt {
     private EquipmentTooltipArt() {}
 
     static void draw(GuiGraphics graphics, int left, int top, int width, int height,
-                     DiskTooltipBackground.Theme theme, double phase) {
+                     DiskTooltipFrame.Theme theme, double phase) {
         double scale = Math.max(width / (double) BASE_WIDTH, height / (double) BASE_HEIGHT) * 1.06;
         int sampleWidth = Math.min(BASE_WIDTH, Math.max(1, (int) Math.ceil(width / scale)));
         int sampleHeight = Math.min(BASE_HEIGHT, Math.max(1, (int) Math.ceil(height / scale)));
@@ -27,8 +27,8 @@ final class EquipmentTooltipArt {
                 (float) ((BASE_WIDTH - sampleWidth) * (0.5 + Math.sin(phase) * 0.24)),
                 (float) ((BASE_HEIGHT - sampleHeight) * (0.5 + Math.cos(phase) * 0.24)),
                 sampleWidth, sampleHeight, BASE_WIDTH, BASE_HEIGHT);
-        if (theme.artwork() == DiskTooltipBackground.Artwork.MANA
-                || theme.artwork() == DiskTooltipBackground.Artwork.SOURCE) {
+        if (theme.artwork() == DiskTooltipFrame.Artwork.MANA
+                || theme.artwork() == DiskTooltipFrame.Artwork.SOURCE) {
             fluid(graphics, left, top, width, height, theme.artwork(), phase);
         }
         if (width < 16 || height < 16) return;
@@ -42,8 +42,8 @@ final class EquipmentTooltipArt {
     }
 
     private static void fluid(GuiGraphics graphics, int left, int top, int width, int height,
-                              DiskTooltipBackground.Artwork artwork, double phase) {
-        boolean mana = artwork == DiskTooltipBackground.Artwork.MANA;
+                              DiskTooltipFrame.Artwork artwork, double phase) {
+        boolean mana = artwork == DiskTooltipFrame.Artwork.MANA;
         ResourceLocation texture = mana ? MANA : SOURCE;
         int frames = mana ? 32 : 20;
         int sequence = mana ? frames : frames * 2 - 2;
@@ -71,7 +71,7 @@ final class EquipmentTooltipArt {
     }
 
     private static void water(GuiGraphics graphics, int left, int top, int width, int height,
-                              DiskTooltipBackground.Theme theme, double phase) {
+                              DiskTooltipFrame.Theme theme, double phase) {
         for (int i = 0; i < 3; i++) {
             double wave = phase + i * 2.1;
             int rippleWidth = Math.max(6, Math.min(width - 6, (int) (width * (0.55 + i * 0.12))));
@@ -90,7 +90,7 @@ final class EquipmentTooltipArt {
     }
 
     private static void runes(GuiGraphics graphics, int left, int top, int width, int height,
-                              DiskTooltipBackground.Theme theme, double phase) {
+                              DiskTooltipFrame.Theme theme, double phase) {
         int size = Math.max(6, Math.min(17, height / 7));
         for (int i = 0; i < 6; i++) {
             double progress = (phase / TAU * 2 + i / 6.0) % 1;
@@ -103,7 +103,7 @@ final class EquipmentTooltipArt {
     }
 
     private static void signals(GuiGraphics graphics, int left, int top, int width, int height,
-                                DiskTooltipBackground.Theme theme, double phase) {
+                                DiskTooltipFrame.Theme theme, double phase) {
         // 信号沿底部与右侧线路行进，给说明文字留出稳定的阅读区域。
         for (int i = 0; i < 4; i++) {
             double progress = (phase / TAU * 3 + i / 4.0) % 1;

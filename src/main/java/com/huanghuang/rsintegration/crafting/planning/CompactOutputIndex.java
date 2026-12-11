@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -9,7 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 /** 大图输出索引：三个数组保存哈希桶，避免为每个物品创建集合对象。 */
-final class CompactOutputIndex {
+public final class CompactOutputIndex {
     private final MaterialRef[] outputs;
     private final int[] next;
     private final int[] heads;

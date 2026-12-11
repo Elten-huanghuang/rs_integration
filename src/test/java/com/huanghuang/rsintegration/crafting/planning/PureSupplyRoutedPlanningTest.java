@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -107,7 +108,7 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
         var root = recipe("root", TARGET, demand(INTERMEDIATE), otherPort);
         var graph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(root), INTERMEDIATE, List.of(BAD, GOOD)));
         var gap = new PurePlanningCoverage.Probe(RAW, PurePlanningCoverage.Status.GAP);
-        var result = PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(),
+        var result = PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(),
                 Map.of(INTERMEDIATE.itemId(), BAD.recipeId()), PlanningPreferences.empty(),
                 Set.of(), Set.of(), 4096, Long.MAX_VALUE);
         assertSame(gap, result);
@@ -118,12 +119,12 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
         var graph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(ROOT), INTERMEDIATE, List.of(BAD, GOOD)));
         var gap = new PurePlanningCoverage.Probe(RAW, PurePlanningCoverage.Status.GAP);
         var excluded = new PlanningPreferences(Map.of(), Map.of(), Set.of(GOOD.recipeId()));
-        assertNotNull(PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), excluded,
+        assertNotNull(PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), excluded,
                 Set.of(), Set.of(), 4096, Long.MAX_VALUE).noSupply());
         var locked = new PlanningPreferences(Map.of(), Map.of("slot", new ItemStack(Items.IRON_INGOT)), Set.of(GOOD.recipeId()));
-        assertSame(gap, PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), locked,
+        assertSame(gap, PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), locked,
                 Set.of(), Set.of(), 4096, Long.MAX_VALUE));
-        assertSame(gap, PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), excluded,
+        assertSame(gap, PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(), Map.of(), excluded,
                 Set.of(), Set.of(BAD.recipeId()), 4096, Long.MAX_VALUE));
     }
 
@@ -144,9 +145,9 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
     void budgetExhaustionLeavesProbeUnchangedAndCancellationPropagates() {
         var graph = new ImmutableRecipeGraph(Map.of(TARGET, List.of(ROOT), INTERMEDIATE, List.of(BAD)));
         var gap = new PurePlanningCoverage.Probe(RAW, PurePlanningCoverage.Status.GAP);
-        assertSame(gap, PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(), Map.of(),
+        assertSame(gap, PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(), Map.of(),
                 PlanningPreferences.empty(), Set.of(), Set.of(), 1, Long.MAX_VALUE));
-        assertSame(gap, PureSupplyProof.check(gap, graph, ROOT.recipeId(), Map.of(), Map.of(),
+        assertSame(gap, PurePlanningCoverage.checkGap(gap, graph, ROOT.recipeId(), Map.of(), Map.of(),
                 PlanningPreferences.empty(), Set.of(), Set.of(), 4096, System.nanoTime() - 1));
         Thread.currentThread().interrupt();
         try {
@@ -190,7 +191,7 @@ class PureSupplyRoutedPlanningTest extends BootstrapTest {
     }
 
     private static PurePlanningCoverage.Probe check(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock) {
-        return PureSupplyProof.check(new PurePlanningCoverage.Probe(RAW, PurePlanningCoverage.Status.GAP),
+        return PurePlanningCoverage.checkGap(new PurePlanningCoverage.Probe(RAW, PurePlanningCoverage.Status.GAP),
                 graph, ROOT.recipeId(), stock, Map.of(), PlanningPreferences.empty(), Set.of(), Set.of(),
                 4096, Long.MAX_VALUE);
     }

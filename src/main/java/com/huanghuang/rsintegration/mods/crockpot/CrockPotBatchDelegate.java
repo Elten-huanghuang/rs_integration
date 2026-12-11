@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -11,10 +11,10 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotExtraction;
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
-import com.huanghuang.rsintegration.crafting.batch.SlotOutputReception;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotExtraction;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotOwnershipPolicy;
+import com.huanghuang.rsintegration.crafting.service.SlotOutputReception;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -120,7 +120,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             System.arraycopy(constraints[1], 0, catMaxs, 0, CrockPotRecipeHandler.CAT_COUNT);
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CrockPot] validateAndInit OK: recipe={} potTier={} inputSlots={} hasCatConstraints={}",
+        RsiCore.LOGGER.debug("[RSI-Batch-CrockPot] validateAndInit OK: recipe={} potTier={} inputSlots={} hasCatConstraints={}",
                 recipeId, pot.getPotLevel(), inputSlots, hasCatConstraints);
         return true;
     }
@@ -240,25 +240,25 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] BlockEntity missing at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-CrockPot] BlockEntity missing at {}", myPos);
             return false;
         }
         if (!(be instanceof CrockPotBlockEntity pot)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Wrong BE type: {}", be.getClass().getName());
+            RsiCore.LOGGER.warn("[RSI-Batch-CrockPot] Wrong BE type: {}", be.getClass().getName());
             return false;
         }
 
         IItemHandler itemHandler = getItemHandler(be);
         int expectedSlots = inputSlots + 2;
         if (itemHandler == null || itemHandler.getSlots() != expectedSlots) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Unexpected item handler size: {}, expected {}",
+            RsiCore.LOGGER.warn("[RSI-Batch-CrockPot] Unexpected item handler size: {}, expected {}",
                     itemHandler != null ? itemHandler.getSlots() : 0, expectedSlots);
             return false;
         }
         if (!hasStorageAccess() || pot.getPotLevel() < recipeMinTier) return false;
         if (recipe instanceof CrockPotCookingRecipe expected && CrockPotRecipeHandler.hasCategoryConstraints(expected)
                 && !CrockPotCategoryPlanning.matchesPreparedRecipe(expected, materials, pot.getPotLevel(), myLevel)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-CrockPot] 已分配的食材无法保证选中配方 {}", recipe.getId());
+            RsiCore.LOGGER.warn("[RSI-CrockPot] 已分配的食材无法保证选中配方 {}", recipe.getId());
             return false;
         }
         if (!acquireInventory(itemHandler, pot)) return false;
@@ -283,13 +283,13 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
             int count = mat.getCount();
             for (int i = 0; i < count; i++) {
                 if (slot >= inputSlots) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Too many items for inputSlots={}", inputSlots);
+                    RsiCore.LOGGER.warn("[RSI-Batch-CrockPot] Too many items for inputSlots={}", inputSlots);
                     break;
                 }
                 ItemStack single = mat.copyWithCount(1);
                 ItemStack remainder = itemHandler.insertItem(slot, single, false);
                 if (!remainder.isEmpty()) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-Batch-CrockPot] Failed to insert into slot {}: {}", slot,
+                    RsiCore.LOGGER.warn("[RSI-Batch-CrockPot] Failed to insert into slot {}: {}", slot,
                             remainder);
                     return rollbackRejectedStart(pot);
                 }
@@ -309,7 +309,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
         be.setChanged();
         markCraftStarted();
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-CrockPot] Materials inserted, cooking should start next tick");
+        RsiCore.LOGGER.debug("[RSI-Batch-CrockPot] Materials inserted, cooking should start next tick");
         return true;
     }
 
@@ -517,7 +517,7 @@ public final class CrockPotBatchDelegate extends AbstractBatchDelegate {
                 suppliedFuelType = extracted.copyWithCount(1);
             }
             suppliedFuelCount += inserted;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-CrockPot] Supplied {} fuel item(s) at {}", inserted, myPos);
         }
         return isFuel(handler.getStackInSlot(fuelSlot));

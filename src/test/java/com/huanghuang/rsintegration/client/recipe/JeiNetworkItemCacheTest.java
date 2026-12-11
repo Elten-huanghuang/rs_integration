@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.client.recipe;
 
-import com.huanghuang.rsintegration.network.packet.JeiNetworkInventoryPacket;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;

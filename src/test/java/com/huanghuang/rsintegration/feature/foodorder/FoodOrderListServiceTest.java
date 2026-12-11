@@ -1,19 +1,23 @@
 package com.huanghuang.rsintegration.feature.foodorder;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderKind;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.consumer.RSICraftConsumerApi;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderListPacket;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotRecipeHandler;
 import com.huanghuang.rsintegration.mods.crockpot.CrockPotTestFixtures;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sihenzhang.crockpot.recipe.cooking.CrockPotCookingRecipe;
 import net.minecraft.core.NonNullList;
@@ -85,6 +89,7 @@ class FoodOrderListServiceTest extends BootstrapTest {
         when(players.getPlayer(playerId)).thenReturn(player);
         foods = mockStatic(FoodOrderFoods.class);
         foods.when(() -> FoodOrderFoods.uneaten(player)).thenReturn(List.of(Items.APPLE, Items.CARROT));
+        FoodOrderListService.holdingOverride = p -> p == player;
         orders = mockStatic(FoodOrderService.class);
         orders.when(() -> FoodOrderService.holding(player)).thenReturn(true);
         recipes = mockStatic(RecipeIndex.class);
@@ -106,6 +111,7 @@ class FoodOrderListServiceTest extends BootstrapTest {
 
     @AfterEach
     void tearDown() {
+        FoodOrderListService.holdingOverride = null;
         FoodOrderListService.invalidate();
         packets.close();
         materials.close();
@@ -283,7 +289,7 @@ class FoodOrderListServiceTest extends BootstrapTest {
             foods.when(() -> FoodOrderFoods.uneaten(player)).thenReturn(List.of(Items.COOKED_COD));
             recipes.when(() -> RecipeIndex.isReady(level)).thenReturn(true);
             recipes.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(Items.COOKED_COD,
-                    List.of(new RecipeIndex.Entry(recipe, type,
+                    List.of(new RecipeCatalogEntry(recipe, type,
                             ResourceLocation.fromNamespaceAndPath("crockpot", "crock_pot_cooking")))));
             materials.when(() -> MaterialSources.countInventory(player)).thenReturn(available);
 
@@ -307,7 +313,7 @@ class FoodOrderListServiceTest extends BootstrapTest {
         foods.when(() -> FoodOrderFoods.uneaten(player)).thenReturn(List.of(Items.BREAD));
         recipes.when(() -> RecipeIndex.isReady(level)).thenReturn(true);
         recipes.when(() -> RecipeIndex.get(level)).thenReturn(Map.of(Items.BREAD,
-                List.of(new RecipeIndex.Entry(recipe, ModType.GENERIC,
+                List.of(new RecipeCatalogEntry(recipe, ModType.GENERIC,
                         new ResourceLocation("minecraft", "crafting")))));
         materials.when(() -> MaterialSources.countInventory(player))
                 .thenReturn(Map.of(new StackKey(Items.WHEAT, null), 1L));

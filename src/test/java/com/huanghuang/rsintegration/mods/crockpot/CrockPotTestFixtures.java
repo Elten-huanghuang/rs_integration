@@ -37,6 +37,7 @@ public final class CrockPotTestFixtures implements AutoCloseable {
             Items.BEEF, value(FoodCategory.MEAT, 1F));
 
     public CrockPotTestFixtures() {
+        CrockPotCategoryPlanning.registerCategoryHook();
         CommentedConfig config = CommentedConfig.inMemory();
         RSIntegrationConfig.SERVER_SPEC.correct(config);
         RSIntegrationConfig.SERVER_SPEC.setConfig(config);

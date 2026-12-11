@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 public final class VanillaMachineRecipeHandler implements ModRecipeHandler {
+
+    @Override public boolean isStaticVanillaHandler() { return true; }
 
     @Override
     public ModType modType() { return ModType.byId("vanilla_furnace"); }

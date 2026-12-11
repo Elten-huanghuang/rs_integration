@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.unifiedgrid;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.crafting.CraftFluidRecovery;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerTransfer;
 import com.refinedmods.refinedstorage.RS;
@@ -65,7 +65,7 @@ public final class UnifiedGridFluidTransfer {
         if (!result.recovery().isEmpty()) {
             CraftFluidRecovery.retainToEndpoint(player, FluidTokenItem.token(result.recovery()),
                     CraftStorageEndpoints.fromResolvedNetwork(network));
-            RSIntegrationMod.LOGGER.warn("终端容器转移留下 {} mB 流体，已封装为退款物品", result.recovery().getAmount());
+            RsiCore.LOGGER.warn("终端容器转移留下 {} mB 流体，已封装为退款物品", result.recovery().getAmount());
         }
         player.containerMenu.setCarried(result.cursor());
         if (!result.overflow().isEmpty()) player.getInventory().placeItemBackInInventory(result.overflow());

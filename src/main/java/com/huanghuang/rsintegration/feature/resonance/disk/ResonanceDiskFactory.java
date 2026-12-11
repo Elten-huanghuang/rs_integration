@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.resonance.disk;
 
-import com.huanghuang.rsintegration.feature.resonance.item.ResonanceDiskItem;
 import com.refinedmods.refinedstorage.api.IRSAPI;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDisk;
 import com.refinedmods.refinedstorage.api.storage.disk.IStorageDiskFactory;

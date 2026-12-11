@@ -2,11 +2,11 @@ package com.huanghuang.rsintegration.mods.emi;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.machine.client.ClientBindingLookup;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeCraftTooltip;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeMachineCategoryPolicy;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeIdNormalizer;
@@ -15,9 +15,9 @@ import com.huanghuang.rsintegration.recipe.viewer.StandardRecipeIdResolver;
 import com.huanghuang.rsintegration.recipe.viewer.WishingFountainRecipeIdResolver;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanBackgroundClient;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.mods.goety.GoetyBindingRules;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistJeiBridge;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
@@ -25,15 +25,15 @@ import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRSModule;
 import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
 import com.huanghuang.rsintegration.mods.goety.GoetyRitualPolicy;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.machine.client.MachinePreferenceClient;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
-import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetPicker;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import com.huanghuang.rsintegration.util.ModIds;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiIngredient;
@@ -176,7 +176,7 @@ final class EmiCraftButtonResolver {
         try {
             return recipe.getBackingRecipe();
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-EMI] Failed to read backing recipe for {}", recipe.getId(), exception);
+            RsiCore.LOGGER.debug("[RSI-EMI] Failed to read backing recipe for {}", recipe.getId(), exception);
             return null;
         }
     }
@@ -218,7 +218,7 @@ final class EmiCraftButtonResolver {
                 Object uid = recipeType.getClass().getMethod("getUid").invoke(recipeType);
                 if (uid instanceof ResourceLocation id) return id;
             } catch (ReflectiveOperationException | RuntimeException exception) {
-                RSIntegrationMod.LOGGER.debug("[RSI-EMI] Failed to read JEMI category", exception);
+                RsiCore.LOGGER.debug("[RSI-EMI] Failed to read JEMI category", exception);
             }
         }
         return recipe.getCategory() == null ? null : recipe.getCategory().getId();
@@ -499,7 +499,7 @@ final class EmiCraftButtonResolver {
                 }
             }
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-EMI] Failed to classify YHK cooking recipe", exception);
+            RsiCore.LOGGER.debug("[RSI-EMI] Failed to classify YHK cooking recipe", exception);
         }
         return "youkaishomecoming_cooking_small";
     }

@@ -4,7 +4,7 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
@@ -401,8 +401,9 @@ class MaterialTransferAuditLedgerTest extends BootstrapTest {
             CraftItemRecovery recovery = new CraftItemRecovery();
             recovery.retain(owner, new ItemStack(Items.IRON_INGOT, 2));
 
-            try (MockedStatic<PlayerUtils> playerUtils = mockStatic(PlayerUtils.class)) {
-                playerUtils.when(() -> PlayerUtils.insertIntoPlayerInventory(
+            try (MockedStatic<com.huanghuang.rsintegration.util.inventory.PlayerInventorySupport> playerUtils =
+                         mockStatic(com.huanghuang.rsintegration.util.inventory.PlayerInventorySupport.class)) {
+                playerUtils.when(() -> com.huanghuang.rsintegration.util.inventory.PlayerInventorySupport.insertIntoPlayerInventory(
                         eq(player), any(ItemStack.class))).thenReturn(ItemStack.EMPTY);
                 assertEquals(1, recovery.claim(player));
             }

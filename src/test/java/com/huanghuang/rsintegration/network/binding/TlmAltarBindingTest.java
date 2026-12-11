@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.mods.touhoulittlemaid.TlmRSModule;
 import com.huanghuang.rsintegration.mods.cthulhucreatures.CthulhuCreaturesRSModule;

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.refinedstorage;
 
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.unifiedgrid.client.UnifiedGridClient;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
@@ -54,9 +54,9 @@ public abstract class GridScreenMouseMixin {
         if (!(event.getScreen() instanceof GridScreen screen)) return;
         if (screen.getGrid().getGridType() == GridType.PATTERN) return;
         if (event.getButton() == 1 && Screen.hasShiftDown()
-                && ModItems.RS_VOID_UPGRADE != null) {
+                && RsiItems.RS_VOID_UPGRADE != null) {
             Slot slot = screen.getSlotUnderMouse();
-            if (slot != null && slot.getItem().is(ModItems.RS_VOID_UPGRADE.get())) {
+            if (slot != null && slot.getItem().is(RsiItems.RS_VOID_UPGRADE.get())) {
                 int slotId = screen.getMenu().slots.indexOf(slot);
                 if (slotId >= 0) {
                     VoidUpgradeClient.openMenuSlot(slotId, slot.getItem(), screen);
@@ -170,7 +170,7 @@ public abstract class GridScreenMouseMixin {
             rsi$swipeActive = false;
             int count = rsi$swipedItems.size();
             if (count > 0) {
-                RSSidePanelNetworkHandler.sendDragDistribute(rsi$swipedItems);
+                com.huanghuang.rsintegration.feature.sidepanel.RSSidePanelClickPacket.sendDragDistribute(rsi$swipedItems);
                 if (Minecraft.getInstance().player != null) {
                     Minecraft.getInstance().player.displayClientMessage(
                             Component.translatable("rsi.swipe.extracted", count), true);

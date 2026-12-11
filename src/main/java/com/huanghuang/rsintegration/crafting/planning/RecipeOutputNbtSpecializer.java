@@ -1,10 +1,11 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.nbt.CompoundTag;
 
@@ -80,10 +81,10 @@ public final class RecipeOutputNbtSpecializer {
         for (MaterialRef choice : base.alternatives()) {
             var matching = new MaterialRef(choice.itemId(), wanted.nbt());
             if (wanted.nbt().equals(copiedNbt(recipe, matching))
-                    && ImmutableRecipeGraphProjector.matchesIngredient(matching, base)) bases.add(matching);
+                    && RecipeMaterialProjection.matchesIngredient(matching, base)) bases.add(matching);
             if (recipe.outputNbtCopy() != null && wanted.nbt().equals(recipe.outputNbtCopy().defaultNbt())) {
                 var blank = new MaterialRef(choice.itemId(), "");
-                if (ImmutableRecipeGraphProjector.matchesIngredient(blank, base)) bases.add(blank);
+                if (RecipeMaterialProjection.matchesIngredient(blank, base)) bases.add(blank);
             }
         }
         return bases.isEmpty() ? null : bind(recipe, port, List.copyOf(bases), wanted);
@@ -92,7 +93,7 @@ public final class RecipeOutputNbtSpecializer {
     @Nullable
     static RecipeNode bindStock(RecipeNode recipe, int port, MaterialRef actual) {
         if (actual.runtimeNbt() || actual.constrainedNbt()
-                || !ImmutableRecipeGraphProjector.matchesIngredient(actual, recipe.inputs().get(port))) return null;
+                || !RecipeMaterialProjection.matchesIngredient(actual, recipe.inputs().get(port))) return null;
         return bind(recipe, port, List.of(actual), new MaterialRef(recipe.output().itemId(), copiedNbt(recipe, actual)));
     }
 

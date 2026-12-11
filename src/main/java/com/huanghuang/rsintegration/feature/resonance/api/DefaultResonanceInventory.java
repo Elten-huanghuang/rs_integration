@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Set;
 
 @ApiStatus.Internal
-final class DefaultResonanceInventory implements ResonanceInventory {
+public final class DefaultResonanceInventory implements ResonanceInventory {
     private final ServerPlayer player;
     private final List<ResonanceStorageView> views;
     private final List<SourceEntry> sources;
@@ -33,8 +33,7 @@ final class DefaultResonanceInventory implements ResonanceInventory {
     private final long stored;
     private final long capacity;
 
-    DefaultResonanceInventory(
-            ServerPlayer player,
+    public DefaultResonanceInventory(            ServerPlayer player,
             List<ResonanceStorageView> views
     ) {
         this.player = player;

@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.forbidden;
 
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +25,10 @@ import javax.annotation.Nullable;
  * vanilla {@code RecipeManager}.  This wrapper bridges the gap.</p>
  */
 public final class FaRitualWrapper implements Recipe<Container> {
+    static {
+        ModType.registerRecipeClassifier("forbidden_arcanus",
+                recipe -> recipe instanceof FaRitualWrapper ? ModType.byId(ModIds.FORBIDDEN_ARCANUS) : null);
+    }
 
     private final ResourceLocation id;
     private final Object ritual;

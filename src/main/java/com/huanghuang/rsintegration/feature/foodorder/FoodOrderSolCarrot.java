@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -63,7 +63,7 @@ public final class FoodOrderSolCarrot {
         } catch (Throwable throwable) {
             // 版本不匹配时直接关闭桥，避免每次列表构建都重复异常。
             available = false;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-FoodOrder] Sol Carrot 已吃记录不可用，后续改读本模组存档", throwable);
         }
         return result;
@@ -86,7 +86,7 @@ public final class FoodOrderSolCarrot {
             available = true;
         } catch (Throwable throwable) {
             available = false;
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-FoodOrder] 未找到 Sol Carrot API，跳过已吃记录合并", throwable);
         }
     }

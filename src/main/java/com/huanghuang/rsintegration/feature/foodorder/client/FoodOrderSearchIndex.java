@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** 列表更新时缓存名称、全拼、首字母和物品 ID，输入时只匹配缓存文本。 */
-final class FoodOrderSearchIndex {
+public final class FoodOrderSearchIndex {
     private final List<String> forms;
 
     FoodOrderSearchIndex(String displayName, String registryName) {

@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.storage.disk;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.mixin.refinedstorage.DiskManipulatorThroughputMixin;
-import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;

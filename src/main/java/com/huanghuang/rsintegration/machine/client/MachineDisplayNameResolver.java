@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.machine.client;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.feature.craftingstation.MachineTypeCompatibility;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.network.binding.model.MachineTypeCompatibility;
 import com.huanghuang.rsintegration.machine.MachineStatusKey;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;

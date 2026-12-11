@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.arsnouveau;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsContext;
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.TotalsResult;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsContext;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.TotalsResult;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;

@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.feature.autoeat.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
 import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatPacket;
 import com.huanghuang.rsintegration.feature.autoeat.network.RequestBlacklistPacket;
 import com.huanghuang.rsintegration.config.ClientSyncedConfig;
@@ -60,6 +60,16 @@ public final class AutoEatClientEvents {
      * 避免一直浮在存储界面左边挡视线。
      */
     private static boolean modernControlsOpen;
+
+    static {
+        registerPageControls();
+    }
+
+    public static void registerPageControls() {
+        com.huanghuang.rsintegration.machine.client.MachineHubPage.registerAutoEatControls(
+                AutoEatClientEvents::toggleModernControls,
+                AutoEatClientEvents::resetModernControls);
+    }
 
     /** 侧边栏“自动进食”页签点击：开关 0.8 的自动进食面板。 */
     public static void toggleModernControls() {

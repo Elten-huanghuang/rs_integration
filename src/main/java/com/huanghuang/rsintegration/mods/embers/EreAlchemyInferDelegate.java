@@ -4,12 +4,12 @@ import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.batch.DrivenMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -41,6 +41,11 @@ import org.jetbrains.annotations.NotNull;
 
 public final class EreAlchemyInferDelegate
 extends DrivenMachineDelegate {
+    @Override
+    public boolean isInferenceDelegate() {
+        return true;
+    }
+
     @Override
     public MaterialPlan materialPlan() {
         return firstAttemptMaterials == null ? MaterialPlan.privateExtraction() : firstAttemptMaterials;
@@ -93,7 +98,7 @@ extends DrivenMachineDelegate {
                         this.consecutiveZeroBlackPins,
                         this.aspectsSize,
                         this.inputsSize));
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Saved progress for {}: {} candidates, {} attempts", (Object)rid, (Object)this.candidates.size(), (Object)this.attemptCount);
+        RsiCore.LOGGER.debug("[RSI-Embers-Infer] Saved progress for {}: {} candidates, {} attempts", (Object)rid, (Object)this.candidates.size(), (Object)this.attemptCount);
     }
 
     private void clearSavedProgress() {
@@ -138,20 +143,20 @@ extends DrivenMachineDelegate {
             return false;
         }
         if (!EreAlchemyBatchDelegate.isAlchemyTabletBlock(lvl, pos)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] No Alchemy Tablet block at {}", pos);
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] No Alchemy Tablet block at {}", pos);
             CraftChatNotifier.sendError(player, "rsi.embers.error.not_tablet");
             return false;
         }
         BlockEntity be = lvl.getBlockEntity(pos);
         if (!EreAlchemyBatchDelegate.isAlchemyTabletBlockEntity(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Alchemy Tablet block found at {}, but its block entity is unavailable", pos);
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Alchemy Tablet block found at {}, but its block entity is unavailable", pos);
             CraftChatNotifier.sendError(player, "rsi.embers.error.tablet_data_unavailable");
             return false;
         }
         this.tablet = be;
         Recipe r = lvl.getRecipeManager().byKey(recipeId).orElse(null);
         if (r == null || !EmbersReflection.alchemyRecipeClass.isInstance(r)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Recipe {} is not an AlchemyRecipe", (Object)recipeId);
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Recipe {} is not an AlchemyRecipe", (Object)recipeId);
             CraftChatNotifier.sendError(player, "rsi.embers.error.not_alchemy_recipe", recipeId.toString());
             return false;
         }
@@ -159,7 +164,7 @@ extends DrivenMachineDelegate {
         this.aspects = EreAlchemyInferDelegate.readIngredientList(this.recipe, "aspects");
         this.inputs = EreAlchemyInferDelegate.readIngredientList(this.recipe, "inputs");
         if (this.aspects == null || this.inputs == null || this.aspects.isEmpty() || this.inputs.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Cannot read aspects/inputs for {}", (Object)recipeId);
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Cannot read aspects/inputs for {}", (Object)recipeId);
             CraftChatNotifier.sendError(player, "rsi.embers.error.cannot_read_fields");
             return false;
         }
@@ -168,7 +173,7 @@ extends DrivenMachineDelegate {
         this.aspectEquivClasses = computeAspectEquivClasses(this.aspects);
         this.pedestals = EreAlchemyBatchDelegate.scanPedestals((Level)lvl, pos);
         if (this.pedestals.size() < this.inputsSize) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Need {} pedestals, found {}", (Object)this.inputsSize, (Object)this.pedestals.size());
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Need {} pedestals, found {}", (Object)this.inputsSize, (Object)this.pedestals.size());
             CraftChatNotifier.sendError(player, "rsi.embers.error.pedestals_insufficient", this.inputsSize, this.pedestals.size());
             return false;
         }
@@ -182,7 +187,7 @@ extends DrivenMachineDelegate {
             ItemStack topStack;
             Object topInv = Reflect.getField((Object)p.be(), "inventory").orElse(null);
             if (topInv != null && !(topStack = Reflect.invoke(topInv, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY)).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Pedestal top at {} still occupied after recycle: {}", (Object)p.pos(), (Object)topStack.getHoverName().getString());
+                RsiCore.LOGGER.warn("[RSI-Embers-Infer] Pedestal top at {} still occupied after recycle: {}", (Object)p.pos(), (Object)topStack.getHoverName().getString());
                 CraftChatNotifier.sendError(player,
                         "rsi.embers.error.pedestal_top_occupied",
                         p.pos().toShortString(), topStack.getHoverName().getString());
@@ -191,17 +196,17 @@ extends DrivenMachineDelegate {
             BlockEntity bottomBE = lvl.getBlockEntity(p.pos().below());
             if (bottomBE == null || !EmbersReflection.alchemyPedestalBEClass.isInstance(bottomBE)) {
                 String reason = bottomBE == null ? "missing block entity" : "type=" + bottomBE.getClass().getSimpleName();
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Pedestal bottom at {} missing or invalid ({})", (Object)p.pos().below(), (Object)reason);
+                RsiCore.LOGGER.warn("[RSI-Embers-Infer] Pedestal bottom at {} missing or invalid ({})", (Object)p.pos().below(), (Object)reason);
                 CraftChatNotifier.sendError(player,
                         "rsi.embers.error.pedestal_bottom_invalid",
                         p.pos().below().toShortString(), reason);
                 return false;
             }
             if (bottomBE.isRemoved()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Pedestal bottom at {} isRemoved=true but BE type valid \u2014 ignoring spurious flag", (Object)p.pos().below());
+                RsiCore.LOGGER.debug("[RSI-Embers-Infer] Pedestal bottom at {} isRemoved=true but BE type valid \u2014 ignoring spurious flag", (Object)p.pos().below());
             }
             if ((bottomInv = Reflect.getField((Object)bottomBE, "inventory").orElse(null)) == null || (bottomStack = Reflect.invoke(bottomInv, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY)).isEmpty()) continue;
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Pedestal bottom at {} still occupied after recycle: {}", (Object)p.pos().below(), (Object)bottomStack.getHoverName().getString());
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Pedestal bottom at {} still occupied after recycle: {}", (Object)p.pos().below(), (Object)bottomStack.getHoverName().getString());
             CraftChatNotifier.sendError(player,
                     "rsi.embers.error.pedestal_bottom_occupied",
                     p.pos().below().toShortString(), bottomStack.getHoverName().getString());
@@ -218,7 +223,7 @@ extends DrivenMachineDelegate {
         } else {
             long total = pow(this.aspectsSize, this.inputsSize);
             if (total > MAX_COMBINATIONS) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] {} combinations exceeds limit {}", total, MAX_COMBINATIONS);
+                RsiCore.LOGGER.warn("[RSI-Embers-Infer] {} combinations exceeds limit {}", total, MAX_COMBINATIONS);
                 CraftChatNotifier.sendError(player,
                         "rsi.embers.error.too_many_combos", total, MAX_COMBINATIONS);
                 return false;
@@ -232,7 +237,7 @@ extends DrivenMachineDelegate {
         if (this.lockLease == null) {
             return false;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Init OK: recipe={} aspects={} inputs={} combos={} firstGuess={}", (Object)recipeId, (Object)this.aspectsSize, (Object)this.inputsSize, (Object)this.allCombinations.size(), (Object)Arrays.toString(this.currentGuess));
+        RsiCore.LOGGER.debug("[RSI-Embers-Infer] Init OK: recipe={} aspects={} inputs={} combos={} firstGuess={}", (Object)recipeId, (Object)this.aspectsSize, (Object)this.inputsSize, (Object)this.allCombinations.size(), (Object)Arrays.toString(this.currentGuess));
         player.displayClientMessage(Component.translatable("rsi.embers.infer.started", this.allCombinations.size(), RSIntegrationConfig.EMBERS_INFER_MAX_ATTEMPTS.get()), true);
         return true;
     }
@@ -247,10 +252,10 @@ extends DrivenMachineDelegate {
             this.currentGuess = saved.currentGuess();
             this.attemptCount = saved.attemptCount();
             this.consecutiveZeroBlackPins = saved.consecutiveZeroBlackPins();
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Restored progress for {}: {} candidates remain, {} attempts so far", (Object)recipeId, (Object)this.candidates.size(), (Object)this.attemptCount);
+            RsiCore.LOGGER.debug("[RSI-Embers-Infer] Restored progress for {}: {} candidates remain, {} attempts so far", (Object)recipeId, (Object)this.candidates.size(), (Object)this.attemptCount);
         } else {
             if (saved != null) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Saved progress mismatch (aspects/inputs size changed), discarding");
+                RsiCore.LOGGER.debug("[RSI-Embers-Infer] Saved progress mismatch (aspects/inputs size changed), discarding");
                 progressData.removeProgress(player.getUUID(), recipeId.toString());
             }
             this.candidates = new ArrayList<>(this.allCombinations);
@@ -281,7 +286,7 @@ extends DrivenMachineDelegate {
         }
         Object outHandler = Reflect.getField((Object)this.tablet, "outputHandler").orElse(null);
         if (outHandler != null && !(outputStack = Reflect.invoke(outHandler, "getStackInSlot", 0).map(o -> (ItemStack)o).orElse(ItemStack.EMPTY)).isEmpty()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Tablet output slot not empty");
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Tablet output slot not empty");
             CraftChatNotifier.sendError(player, "rsi.embers.error.tablet_output_occupied");
             return false;
         }
@@ -291,7 +296,7 @@ extends DrivenMachineDelegate {
         ++this.attemptCount;
         this.waitStartTick = this.level.getServer().getTickCount();
         // 后续试错只申请补料，不回滚任务已提交的整批材料。
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Attempt {} started: guess={}", (Object)this.attemptCount, (Object)Arrays.toString(this.currentGuess));
+        RsiCore.LOGGER.debug("[RSI-Embers-Infer] Attempt {} started: guess={}", (Object)this.attemptCount, (Object)Arrays.toString(this.currentGuess));
         return true;
     }
 
@@ -310,7 +315,7 @@ extends DrivenMachineDelegate {
             if (ignition == EmbersBeamCannonIgnition.Result.STARTED) {
                 this.phase = Phase.PLACED;
                 this.waitStartTick = level.getServer().getTickCount();
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Embers-Infer] Beam Cannon reached 1000 Ember; attempt {} started",
                         this.attemptCount);
                 return false;
@@ -420,7 +425,7 @@ extends DrivenMachineDelegate {
                 codes.putCode(rid.toString(), codeIndices);
             }
             this.clearSavedProgress();
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] SUCCESS after {} attempts: code={}", (Object)this.attemptCount, (Object)Arrays.toString(codeIndices));
+            RsiCore.LOGGER.debug("[RSI-Embers-Infer] SUCCESS after {} attempts: code={}", (Object)this.attemptCount, (Object)Arrays.toString(codeIndices));
             if (this.player != null) {
                 this.player.displayClientMessage(Component.translatable("rsi.embers.infer.success", this.attemptCount), true);
             }
@@ -433,7 +438,7 @@ extends DrivenMachineDelegate {
             blackPins = nbt.getInt("blackPins");
             whitePins = nbt.getInt("whitePins");
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Attempt {} FAIL: blackPins={} whitePins={} guess={}", (Object)this.attemptCount, (Object)blackPins, (Object)whitePins, (Object)Arrays.toString(this.currentGuess));
+        RsiCore.LOGGER.debug("[RSI-Embers-Infer] Attempt {} FAIL: blackPins={} whitePins={} guess={}", (Object)this.attemptCount, (Object)blackPins, (Object)whitePins, (Object)Arrays.toString(this.currentGuess));
         if (this.player != null) {
             this.player.displayClientMessage(Component.translatable("rsi.embers.infer.progress", this.attemptCount, blackPins, whitePins, this.candidates.size()), true);
         }
@@ -716,7 +721,7 @@ extends DrivenMachineDelegate {
         }
         int before = this.candidates.size();
         this.candidates = filtered;
-        RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Filtered {}->{} (black={} white={})", (Object)before, (Object)this.candidates.size(), (Object)blackPins, (Object)whitePins);
+        RsiCore.LOGGER.debug("[RSI-Embers-Infer] Filtered {}->{} (black={} white={})", (Object)before, (Object)this.candidates.size(), (Object)blackPins, (Object)whitePins);
     }
 
     private void buildFirstAttemptSpecs() {
@@ -734,7 +739,7 @@ extends DrivenMachineDelegate {
         boolean hasTablet = Reflect.getField((Object)this.recipe, "tablet").map(o -> (Ingredient)o).orElse(null) != null;
         int expectedCount = (hasTablet ? 1 : 0) + 2 * this.inputsSize;
         if (materials.size() < expectedCount) {
-            RSIntegrationMod.LOGGER.error("[RSI-Embers-Infer] Material count mismatch: expected >= {}, got {}", (Object)expectedCount, (Object)materials.size());
+            RsiCore.LOGGER.error("[RSI-Embers-Infer] Material count mismatch: expected >= {}, got {}", (Object)expectedCount, (Object)materials.size());
             CraftChatNotifier.sendError(this.player, "rsi.embers.error.bottom_pedestal_missing");
             return false;
         }
@@ -759,7 +764,7 @@ extends DrivenMachineDelegate {
                         if (reuseAspects) this.retainedAspects.remove(0);
                     }
                 } else {
-                    RSIntegrationMod.LOGGER.error("[RSI-Embers-Infer] No bottom pedestal at {}", (Object)bottomPos);
+                    RsiCore.LOGGER.error("[RSI-Embers-Infer] No bottom pedestal at {}", (Object)bottomPos);
                     CraftChatNotifier.sendError(this.player, "rsi.embers.error.bottom_pedestal_missing");
                     this.clearAndRefundSurvivors();
                     return false;
@@ -778,12 +783,12 @@ extends DrivenMachineDelegate {
                 this.phase = Phase.WAITING_FOR_EMBER;
                 this.emberWaitDeadline = this.level.getGameTime()
                         + EmbersBeamCannonIgnition.ENERGY_WAIT_TICKS;
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-Embers-Infer] Beam Cannon is below 1000 Ember; waiting up to 10 seconds");
                 return true;
             }
             if (ignition != EmbersBeamCannonIgnition.Result.STARTED) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Beam Cannon ignition failed: {}", ignition);
+                RsiCore.LOGGER.warn("[RSI-Embers-Infer] Beam Cannon ignition failed: {}", ignition);
                 CraftChatNotifier.sendError(this.player, ignition.translationKey());
                 this.clearAndRefundSurvivors();
                 return false;
@@ -792,7 +797,7 @@ extends DrivenMachineDelegate {
             return true;
         }
         catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Embers-Infer] Placement failed", (Throwable)e);
+            RsiCore.LOGGER.error("[RSI-Embers-Infer] Placement failed", (Throwable)e);
             CraftChatNotifier.sendError(this.player, "rsi.embers.error.placement_failed");
             this.clearAndRefundSurvivors();
             return false;
@@ -838,7 +843,7 @@ extends DrivenMachineDelegate {
                                             List<ItemStack> partialMaterials) {
         refundStacks(this.player, partialMaterials);
         int remainingCandidates = this.candidates != null ? this.candidates.size() : 0;
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-Embers-Infer] Paused after {} attempts with {} candidates: missing {}",
                 this.attemptCount, remainingCandidates,
                 CraftingText.describeIngredient(missing).getString());
@@ -863,7 +868,7 @@ extends DrivenMachineDelegate {
             if (stack.isEmpty()) continue;
             ItemStack leftover = refundMaterial(player, stack);
             if (leftover.isEmpty()) continue;
-            RSIntegrationMod.LOGGER.warn("[RSI-Embers-Infer] Refund leftover: {} x{}",
+            RsiCore.LOGGER.warn("[RSI-Embers-Infer] Refund leftover: {} x{}",
                     leftover.getHoverName().getString(), leftover.getCount());
             if (player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
         }
@@ -944,7 +949,7 @@ extends DrivenMachineDelegate {
             return Reflect.getField((Object)recipe, (String)fieldName).map(o -> (List)o).orElse(null);
         }
         catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Embers-Infer] Cannot read {}", (Object)fieldName, e);
+            RsiCore.LOGGER.debug("[RSI-Embers-Infer] Cannot read {}", (Object)fieldName, e);
             return null;
         }
     }

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.quark;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -18,8 +18,7 @@ import java.util.List;
  * 实际材料由目标方块反查台阶映射得到。
  */
 final class QuarkSlabToBlockRecipeHandler implements ModRecipeHandler {
-    static final ResourceLocation SERIALIZER_ID =
-            new ResourceLocation("quark", "slab_to_block");
+    static final ResourceLocation SERIALIZER_ID = SlabToBlockSupport.SERIALIZER_ID;
 
     @Nonnull
     @Override

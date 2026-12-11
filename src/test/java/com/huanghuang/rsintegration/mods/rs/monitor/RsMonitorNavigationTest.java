@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageBackend;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket.Result;
-import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket.Result;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import net.minecraftforge.fml.ModList;
 import com.refinedmods.refinedstorage.api.IRSAPI;
 import com.refinedmods.refinedstorage.api.autocrafting.ICraftingManager;
@@ -114,6 +114,7 @@ class RsMonitorNavigationTest extends BootstrapTest {
     }
 
     @Test void activeCraftUsesItsServerNetworkAndRejectsOtherPlayersCrafts() {
+        RsMonitorNavigationServer.registerOpener();
         var fixture = new Fixture();
         UUID craft = UUID.randomUUID();
         var chain = mock(AsyncCraftChain.class);

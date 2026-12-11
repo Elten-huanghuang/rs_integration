@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironsspellbooks;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -27,32 +27,14 @@ public final class InkFluidSupport {
     }
 
     public static List<ItemStack> snapshot(INetwork network, Set<Item> itemTypes) {
-        if (!ModItems.ALCHEMIST_INK_FLUID.isPresent()
-                || (itemTypes != null && !itemTypes.contains(ModItems.ALCHEMIST_INK_FLUID.get()))) return List.of();
-        var cache = network.getFluidStorageCache();
-        if (cache == null || cache.getList() == null) return List.of();
-        List<ItemStack> result = new ArrayList<>();
-        for (var entry : cache.getList().getStacks()) {
-            FluidStack fluid = entry.getStack();
-            // 炼金机也使用这套流体账本，包括水、熔岩和模组流体。
-            if (!fluid.isEmpty()) result.add(FluidTokenItem.token(fluid));
-        }
-        return result;
+        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.snapshot(network, itemTypes);
     }
 
     public static ItemStack extract(INetwork network, ItemStack template, int amount, boolean simulate) {
-        FluidStack requested = FluidTokenItem.fluid(template);
-        if (requested.isEmpty() || amount <= 0) return ItemStack.EMPTY;
-        FluidStack extracted = network.extractFluid(requested, amount, simulate ? Action.SIMULATE : Action.PERFORM);
-        if (extracted == null) throw new IllegalStateException("RS 返回了无效的流体提取结果");
-        return extracted.isEmpty() ? ItemStack.EMPTY : FluidTokenItem.token(template.getItem(), extracted);
+        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.extract(network, template, amount, simulate);
     }
 
     public static ItemStack insert(INetwork network, ItemStack stack, boolean simulate) {
-        FluidStack requested = FluidTokenItem.fluid(stack);
-        if (requested.isEmpty()) return stack.copy();
-        FluidStack remainder = network.insertFluid(requested, requested.getAmount(), simulate ? Action.SIMULATE : Action.PERFORM);
-        if (remainder == null) throw new IllegalStateException("RS 返回了无效的流体存入结果");
-        return remainder.isEmpty() ? ItemStack.EMPTY : FluidTokenItem.token(stack.getItem(), remainder);
+        return com.huanghuang.rsintegration.storage.rs.RefinedStorageFluidTokens.insert(network, stack, simulate);
     }
 }

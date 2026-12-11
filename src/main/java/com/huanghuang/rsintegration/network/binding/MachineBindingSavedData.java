@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;

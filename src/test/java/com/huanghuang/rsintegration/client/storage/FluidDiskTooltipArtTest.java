@@ -30,7 +30,7 @@ class FluidDiskTooltipArtTest {
         ResourceLocation itemId = new ResourceLocation("rs_integration", item);
         var theme = DiskTooltipBackground.themeFor(itemId);
         assertNotNull(theme);
-        assertEquals(DiskTooltipBackground.Artwork.FLUID_STORY, theme.artwork());
+        assertEquals(DiskTooltipFrame.Artwork.FLUID_STORY, theme.artwork());
         assertEquals("textures/gui/disk_tooltip/" + image + ".png", theme.background().getPath());
         String path = "/assets/" + theme.background().getNamespace() + "/" + theme.background().getPath();
         try (var stream = getClass().getResourceAsStream(path)) {

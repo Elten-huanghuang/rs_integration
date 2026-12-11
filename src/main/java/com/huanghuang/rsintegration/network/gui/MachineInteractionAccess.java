@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.network.gui;
+import com.huanghuang.rsintegration.machine.MachineInteractionCheckEvent;
 
 import com.huanghuang.rsintegration.network.ProtectionChecker;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;

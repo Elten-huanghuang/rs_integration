@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.untileternity;
 
 import com.carrot123.until_eternity.recipe.EndCraftingIngredient;
 import com.carrot123.until_eternity.recipe.EndCraftingRecipe;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
@@ -20,13 +20,15 @@ import java.util.List;
 
 /** 将终末工作台的 5×5 输入与实际产物交给递归规划器。 */
 public final class EndCraftingRecipeHandler implements ModRecipeHandler {
-    @Override public ModType modType() { return ModType.byId(UntilEternityRSModule.TYPE_ID); }
+    public static final String TYPE_ID = com.huanghuang.rsintegration.util.ModIds.ID_UNTIL_ETERNITY_END_CRAFTING;
+
+    @Override public ModType modType() { return ModType.byId(TYPE_ID); }
     @Override public boolean canHandle(Recipe<?> recipe) { return recipe instanceof EndCraftingRecipe; }
     @Override public boolean preferHandlerIngredients() { return true; }
 
     @Override
     public boolean isCompatibleBinding(Recipe<?> recipe, String blockKey) {
-        return blockKey != null && blockKey.startsWith(UntilEternityRSModule.TYPE_ID + "||");
+        return blockKey != null && blockKey.startsWith(TYPE_ID + "||");
     }
 
     @Override

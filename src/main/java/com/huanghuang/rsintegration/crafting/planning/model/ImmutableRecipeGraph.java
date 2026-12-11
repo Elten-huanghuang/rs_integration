@@ -1,0 +1,502 @@
+package com.huanghuang.rsintegration.crafting.planning.model;
+
+import com.huanghuang.rsintegration.crafting.model.CanonicalNbt;
+import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
+import net.minecraft.resources.ResourceLocation;
+import javax.annotation.Nullable;
+import java.util.stream.Collectors;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** 只包含冻结值，后台线程可以安全遍历。 */
+public final class ImmutableRecipeGraph {
+    private final Map<MaterialRef, List<RecipeNode>> recipesByOutput;
+    private final Map<ResourceLocation, RecipeNode> recipesById;
+    private final Map<ResourceLocation, Set<MaterialRef>> coProductsByItem;
+    private final boolean requestLocal;
+    private final List<RecipeNode> frozenVariants;
+    private final boolean hasStatefulRecipes;
+    private final boolean hasTaggedOutputs;
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById,
+                                Map<ResourceLocation, Set<MaterialRef>> coProductsByItem) {
+        this(recipesByOutput, recipesById, coProductsByItem, false, List.of());
+    }
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById, boolean requestLocal) {
+        this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput), requestLocal, List.of());
+    }
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById) {
+        this(recipesByOutput, recipesById, indexCoProducts(recipesByOutput));
+    }
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput) {
+        this(recipesByOutput, indexById(recipesByOutput));
+    }
+
+    public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                Map<ResourceLocation, RecipeNode> recipesById,
+                                Map<ResourceLocation, Set<MaterialRef>> coProductsByItem,
+                                boolean requestLocal, List<RecipeNode> frozenVariants) {
+        int outCap = Math.max(4, recipesByOutput.size() * 4 / 3 + 1);
+        Map<MaterialRef, List<RecipeNode>> copiedOutputs = new HashMap<>(outCap);
+        boolean stateful = false;
+        boolean taggedOut = false;
+        for (Map.Entry<MaterialRef, List<RecipeNode>> entry : recipesByOutput.entrySet()) {
+            MaterialRef outKey = entry.getKey();
+            if (!taggedOut && (!outKey.nbt().isEmpty() || outKey.runtimeNbt() || outKey.constrainedNbt())) {
+                taggedOut = true;
+            }
+            List<RecipeNode> list = List.copyOf(entry.getValue());
+            copiedOutputs.put(outKey, list);
+            if (!stateful) {
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    if (list.get(i).outputNbtCopy() != null) {
+                        stateful = true;
+                        break;
+                    }
+                }
+            }
+        }
+        this.recipesByOutput = Collections.unmodifiableMap(copiedOutputs);
+        this.recipesById = Map.copyOf(recipesById);
+        if (!stateful) {
+            for (RecipeNode node : this.recipesById.values()) {
+                if (node.outputNbtCopy() != null) {
+                    stateful = true;
+                    break;
+                }
+            }
+        }
+        this.frozenVariants = List.copyOf(frozenVariants);
+        int coCap = Math.max(4, coProductsByItem.size() * 4 / 3 + 1);
+        Map<ResourceLocation, Set<MaterialRef>> copiedCo = new HashMap<>(coCap);
+        for (Map.Entry<ResourceLocation, Set<MaterialRef>> entry : coProductsByItem.entrySet()) {
+            copiedCo.put(entry.getKey(), Set.copyOf(entry.getValue()));
+        }
+        this.coProductsByItem = Collections.unmodifiableMap(copiedCo);
+        this.requestLocal = requestLocal;
+        this.hasStatefulRecipes = stateful;
+        this.hasTaggedOutputs = taggedOut;
+    }
+
+    public Map<MaterialRef, List<RecipeNode>> recipesByOutput() {
+        return recipesByOutput;
+    }
+
+    public Map<ResourceLocation, RecipeNode> recipesById() {
+        return recipesById;
+    }
+
+    public Map<ResourceLocation, Set<MaterialRef>> coProductsByItem() {
+        return coProductsByItem;
+    }
+
+    public boolean requestLocal() {
+        return requestLocal;
+    }
+
+    public List<RecipeNode> frozenVariants() {
+        return frozenVariants;
+    }
+
+    public boolean hasStatefulRecipes() {        return hasStatefulRecipes;
+    }
+
+    public boolean hasTaggedOutputs() {        return hasTaggedOutputs;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other || other instanceof ImmutableRecipeGraph graph
+                && requestLocal == graph.requestLocal
+                && recipesByOutput.equals(graph.recipesByOutput)
+                && recipesById.equals(graph.recipesById)
+                && coProductsByItem.equals(graph.coProductsByItem)
+                && frozenVariants.equals(graph.frozenVariants);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(recipesByOutput, recipesById, coProductsByItem, requestLocal, frozenVariants);
+    }
+
+    @Override
+    public String toString() {
+        return "ImmutableRecipeGraph[recipesByOutput=" + recipesByOutput.size()
+                + ", recipesById=" + recipesById.size()
+                + ", coProductsByItem=" + coProductsByItem.size()
+                + ", requestLocal=" + requestLocal
+                + ", frozenVariants=" + frozenVariants.size() + "]";
+    }
+
+    public ImmutableRecipeGraph withFilteredOutputs(Map<MaterialRef, List<RecipeNode>> filtered) {
+        Map<ResourceLocation, RecipeNode> indexed = indexById(filtered);
+        recipesById.forEach((id, node) -> {
+            if (filtered.getOrDefault(node.output(), List.of()).contains(node)) indexed.put(id, node);
+        });
+        return new ImmutableRecipeGraph(filtered, indexed, indexCoProducts(filtered), requestLocal,
+                frozenVariants.stream().filter(node -> indexed.containsKey(node.recipeId())).toList());
+    }
+
+    /** 仅作延后需求的静态筛选，不能用于检索可生产目标。 */
+    public static Map<ResourceLocation, Set<MaterialRef>> indexCoProducts(            Map<MaterialRef, List<RecipeNode>> recipesByOutput) {
+        Map<ResourceLocation, Set<MaterialRef>> indexed = new LinkedHashMap<>();
+        for (List<RecipeNode> candidates : recipesByOutput.values()) {
+            for (RecipeNode recipe : candidates) {
+                if (recipe.guaranteedOutputs().size() < 2) continue;
+                for (MaterialRef output : recipe.guaranteedOutputs().keySet()) {
+                    if (!output.equals(recipe.output())) {
+                        indexed.computeIfAbsent(output.itemId(), ignored -> new LinkedHashSet<>()).add(output);
+                    }
+                }
+            }
+        }
+        return indexed;
+    }
+
+    private static Map<ResourceLocation, RecipeNode> indexById(
+            Map<MaterialRef, List<RecipeNode>> recipesByOutput) {
+        // 同一配方 ID 可有不同机器、不同输出的变体。ID 查询只提供稳定的默认根，
+        // 具体递归与机器选择仍保留每个输出桶内的独立节点。
+        Comparator<RecipeNode> order = Comparator.comparing(RecipeNode::modTypeId)
+                .thenComparing(node -> node.output().kind())
+                .thenComparing(node -> node.output().resourceId())
+                .thenComparing(node -> node.output().nbt())
+                .thenComparing(node -> node.output().runtimeNbt())
+                .thenComparing(node -> node.output().constrainedNbt());
+        Map<ResourceLocation, RecipeNode> indexed = new LinkedHashMap<>();
+        for (List<RecipeNode> candidates : recipesByOutput.values()) {
+            for (RecipeNode candidate : candidates) {
+                indexed.merge(candidate.recipeId(), candidate,
+                        (left, right) -> order.compare(left, right) <= 0 ? left : right);
+            }
+        }
+        return indexed;
+    }
+
+    public enum ResourceKind {
+        ITEM,
+        FLUID
+    }
+
+    /**
+     * 与具体槽位实现无关的配方资源身份。
+     *
+     * <p>runtimeNbt 表示未知；constrainedNbt 仅保证已建模的状态下限，不能用作精确 NBT。</p>
+     */
+    public record MaterialRef(ResourceKind kind, ResourceLocation resourceId, String nbt,
+                              boolean runtimeNbt, boolean constrainedNbt) {
+        public MaterialRef(ResourceLocation itemId, String nbt) {
+            this(ResourceKind.ITEM, itemId, nbt, false, false);
+        }
+
+        public MaterialRef(ResourceLocation itemId, String nbt, boolean runtimeNbt) {
+            this(ResourceKind.ITEM, itemId, nbt, runtimeNbt, false);
+        }
+
+        public MaterialRef(ResourceLocation itemId, String nbt, boolean runtimeNbt,
+                           boolean constrainedNbt) {
+            this(ResourceKind.ITEM, itemId, nbt, runtimeNbt, constrainedNbt);
+        }
+
+        public static MaterialRef fluid(ResourceLocation fluidId, String nbt) {
+            return new MaterialRef(ResourceKind.FLUID, fluidId, nbt, false, false);
+        }
+
+        public static MaterialRef fluid(ResourceLocation fluidId) {
+            return fluid(fluidId, "");
+        }
+
+        public MaterialRef {
+            if (kind == null || resourceId == null) {
+                throw new IllegalArgumentException("resource kind and id are required");
+            }
+            if (nbt == null || nbt.isEmpty()) {
+                nbt = "";
+            } else {
+                String normalized = CanonicalNbt.normalizeSnbt(nbt);
+                nbt = normalized == null ? "" : normalized;
+            }
+            if (runtimeNbt && !nbt.isEmpty()) throw new IllegalArgumentException("unknown output NBT");
+            if (constrainedNbt && (runtimeNbt || nbt.isEmpty())) {
+                throw new IllegalArgumentException("missing constrained output NBT");
+            }
+        }
+
+        /** 兼容旧的仅物品调用点；新代码应按 kind 分支后使用 resourceId。 */
+        public ResourceLocation itemId() {
+            return resourceId;
+        }
+
+        public boolean isItem() {
+            return kind == ResourceKind.ITEM;
+        }
+
+        public boolean isFluid() {
+            return kind == ResourceKind.FLUID;
+        }
+    }
+
+    public enum NbtMatchMode {
+        ANY,
+        EXACT,
+        PARTIAL,
+        /** 发料槽绑定使用实体变体身份，不接受 NBT 等价桥。 */
+        STACK_IDENTITY,
+        /** 刀名相同且杀敌数、魂、精炼达到下限。 */
+        SLASHBLADE;
+
+        public boolean custom() {
+            return this == SLASHBLADE;
+        }
+    }
+
+    public record IngredientRef(List<MaterialRef> alternatives, long count,
+                                NbtMatchMode nbtMatchMode, DemandRole role,
+                                boolean recursive, @Nullable MachineSlotBinding slotBinding,
+                                List<NbtMatchMode> branchModes,
+                                @Nullable InputTransition transition) {
+        public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
+                             DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding,
+                             List<NbtMatchMode> branchModes) {
+            this(alternatives, count, nbtMatchMode, role, recursive, slotBinding, branchModes, null);
+        }
+
+        public IngredientRef withTransition(InputTransition rule, DemandRole transitionRole) {            return new IngredientRef(alternatives, count, nbtMatchMode, transitionRole,
+                    recursive, slotBinding, branchModes, rule);
+        }
+        public IngredientRef(List<MaterialRef> alternatives, long count, NbtMatchMode nbtMatchMode,
+                             DemandRole role, boolean recursive, @Nullable MachineSlotBinding slotBinding) {
+            this(alternatives, count, nbtMatchMode, role, recursive, slotBinding, List.of());
+        }
+
+        public boolean mixedModes() {
+            return !branchModes.isEmpty();
+        }
+
+        public NbtMatchMode modeAt(int branch) {
+            return mixedModes() ? branchModes.get(branch) : nbtMatchMode;
+        }
+
+        public IngredientRef withoutAlternative(MaterialRef removed) {
+            if (!mixedModes()) return withAlternatives(alternatives.stream()
+                    .filter(material -> !material.equals(removed)).toList());
+            List<MaterialRef> kept = new ArrayList<>();
+            List<NbtMatchMode> modes = new ArrayList<>();
+            for (int i = 0; i < alternatives.size(); i++) {
+                if (alternatives.get(i).equals(removed)) continue;
+                kept.add(alternatives.get(i));
+                modes.add(modeAt(i));
+            }
+            return new IngredientRef(kept, count, modes.get(0), role, recursive, slotBinding, modes, transition);
+        }
+
+        public IngredientRef withPolicy(boolean allowRecursion, @Nullable MachineSlotBinding binding) {
+            return new IngredientRef(alternatives, count, nbtMatchMode, role, allowRecursion, binding, branchModes, transition);
+        }
+
+        /** 只替换材料条件，保留该端口的消耗、变换与槽位规则。 */
+        public IngredientRef withPredicate(IngredientRef predicate) {
+            return new IngredientRef(predicate.alternatives(), count, predicate.nbtMatchMode(), role,
+                    recursive, slotBinding, predicate.branchModes(), transition);
+        }
+
+        public IngredientRef(List<MaterialRef> alternatives, long count,
+                             NbtMatchMode nbtMatchMode, DemandRole role, boolean recursive) {
+            this(alternatives, count, nbtMatchMode, role, recursive, null);
+        }
+
+        public IngredientRef withSlotBinding(MachineSlotBinding binding) {
+            return withPolicy(recursive, binding);
+        }
+
+        public IngredientRef bindSlot(MaterialRef variant) {            return new IngredientRef(List.of(variant), count, NbtMatchMode.STACK_IDENTITY, role, recursive, slotBinding, List.of(), transition);
+        }
+
+        public IngredientRef withAlternatives(List<MaterialRef> variants) {            if (mixedModes()) throw new IllegalStateException("混合配料不能替换条件列表");
+            return new IngredientRef(variants, count, nbtMatchMode, role, recursive, slotBinding, List.of(), transition);
+        }
+        public IngredientRef(List<MaterialRef> alternatives, long count) {
+            this(alternatives, count, NbtMatchMode.EXACT, DemandRole.CONSUMED, true);
+        }
+
+        public IngredientRef(List<MaterialRef> alternatives, long count,
+                             NbtMatchMode nbtMatchMode) {
+            this(alternatives, count, nbtMatchMode, DemandRole.CONSUMED, true);
+        }
+
+        public IngredientRef(List<MaterialRef> alternatives, long count,
+                             NbtMatchMode nbtMatchMode, DemandRole role) {
+            this(alternatives, count, nbtMatchMode, role, true);
+        }
+
+        public IngredientRef {
+            alternatives = List.copyOf(alternatives);
+            nbtMatchMode = nbtMatchMode == null ? NbtMatchMode.EXACT : nbtMatchMode;
+            branchModes = List.copyOf(branchModes);
+            if (!branchModes.isEmpty()) {
+                if (branchModes.size() != alternatives.size()) throw new IllegalArgumentException("配料分支模式数量不一致");
+                nbtMatchMode = branchModes.get(0);
+                if (branchModes.stream().distinct().limit(2).count() == 1L) branchModes = List.of();
+            }
+            role = role == null ? DemandRole.CONSUMED : role;
+            if (alternatives.isEmpty() || count <= 0) throw new IllegalArgumentException("empty ingredient");
+            ResourceKind kind = alternatives.get(0).kind();
+            if (alternatives.stream().anyMatch(alternative -> alternative.kind() != kind)) {
+                throw new IllegalArgumentException("ingredient alternatives must share a resource kind");
+            }
+        }
+
+        public IngredientRef withCount(long newCount) {
+            return new IngredientRef(alternatives, newCount, nbtMatchMode, role, recursive, slotBinding, branchModes, transition);
+        }
+    }
+
+    /** 产物继承指定输入的完整 NBT；没有输入标签时使用配方原始标签。 */
+    public record OutputNbtCopy(int port, String defaultNbt) {}
+
+    /** output 是当前检索目标；guaranteedOutputs 是同次执行的全部安全产量，按材料合并。 */
+    public record RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                             List<IngredientRef> inputs, String modTypeId,
+                             ResourceLocation recipeTypeId,
+                             List<MagicResourceCost> magicCosts,
+                             boolean hasFluidOutputs,
+                             boolean dynamicIdentityTargetable,
+                             Map<MaterialRef, Long> guaranteedOutputs, boolean boundExecutionOutput,
+                             @Nullable OutputNbtCopy outputNbtCopy) {
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId, ResourceLocation recipeTypeId,
+                          List<MagicResourceCost> magicCosts, boolean hasFluidOutputs,
+                          boolean dynamicIdentityTargetable, Map<MaterialRef, Long> guaranteedOutputs) {
+            this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId, magicCosts,
+                    hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false, null);
+        }
+
+        public RecipeNode withSlotBindings(Map<Integer, MachineSlotBinding> bindings) {
+            if (bindings.isEmpty()) return this;
+            List<IngredientRef> bound = new ArrayList<>(inputs);
+            bindings.forEach((port, scope) -> bound.set(port, inputs.get(port).withSlotBinding(scope)));
+            return withOutputAndInputs(output, bound);
+        }
+
+        public RecipeNode withPrimaryNbtCopy(int port, String defaultNbt) {
+            if (!output.runtimeNbt() || !output.isItem() || port < 0 || port >= inputs.size()) {
+                throw new IllegalArgumentException("配方 NBT 继承槽位无效");
+            }
+            return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, false,
+                    new OutputNbtCopy(port, defaultNbt));
+        }
+
+        public RecipeNode withAdditionalGuaranteedOutputs(Map<MaterialRef, Long> additional) {
+            if (additional.isEmpty()) return this;
+            Map<MaterialRef, Long> outputs = new LinkedHashMap<>(guaranteedOutputs);
+            additional.forEach((material, count) -> outputs.merge(material, count, Math::addExact));
+            return new RecipeNode(recipeId, output, outputs.get(output), inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs || additional.keySet().stream().anyMatch(material -> !material.isItem()),
+                    dynamicIdentityTargetable, outputs, boundExecutionOutput, outputNbtCopy);
+        }
+
+        public boolean hasInputTransitions() {
+            return inputs.stream().anyMatch(input -> input.transition() != null);
+        }
+
+        public boolean hasSlotBindings() {
+            return inputs.stream().anyMatch(input -> input.slotBinding() != null);
+        }
+
+        public RecipeNode withBoundExecutionOutput() {
+            if (output.runtimeNbt() || output.constrainedNbt()) {
+                throw new IllegalStateException("只有已知精确产物可绑定执行输出");
+            }
+            return new RecipeNode(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
+                    magicCosts, hasFluidOutputs, dynamicIdentityTargetable, guaranteedOutputs, true, outputNbtCopy);
+        }
+
+        @Nullable
+        public MaterialRef executionOutput() {
+            return boundExecutionOutput ? output : null;
+        }
+
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId,
+                          ResourceLocation recipeTypeId, List<MagicResourceCost> magicCosts,
+                          boolean hasFluidOutputs, boolean dynamicIdentityTargetable) {
+            this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId, magicCosts,
+                    hasFluidOutputs, dynamicIdentityTargetable, Map.of(output, outputCount));
+        }
+
+        /** 绑定输入或动态目标时，保留同次执行的其他保证产物。 */
+        public RecipeNode withOutputAndInputs(MaterialRef selected, List<IngredientRef> newInputs) {
+            Map<MaterialRef, Long> outputs = new LinkedHashMap<>(guaranteedOutputs);
+            outputs.remove(output);
+            outputs.merge(selected, outputCount, Math::addExact);
+            return new RecipeNode(recipeId, selected, outputs.get(selected), newInputs,
+                    modTypeId, recipeTypeId, magicCosts, hasFluidOutputs,
+                    dynamicIdentityTargetable, outputs, boundExecutionOutput, outputNbtCopy);
+        }
+
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs) {
+            this(recipeId, output, outputCount, inputs, "generic",
+                    new ResourceLocation("minecraft", "crafting"), List.of(),
+                    false, false);
+        }
+
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId,
+                          ResourceLocation recipeTypeId) {
+            this(recipeId, output, outputCount, inputs, modTypeId, recipeTypeId,
+                    List.of(), false, false);
+        }
+
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId,
+                          ResourceLocation recipeTypeId,
+                          List<MagicResourceCost> magicCosts) {
+            this(recipeId, output, outputCount, inputs, modTypeId,
+                    recipeTypeId, magicCosts, false, false);
+        }
+
+        public RecipeNode(ResourceLocation recipeId, MaterialRef output, long outputCount,
+                          List<IngredientRef> inputs, String modTypeId,
+                          ResourceLocation recipeTypeId,
+                          List<MagicResourceCost> magicCosts,
+                          boolean hasFluidOutputs) {
+            this(recipeId, output, outputCount, inputs, modTypeId,
+                    recipeTypeId, magicCosts, hasFluidOutputs, false);
+        }
+
+        public RecipeNode {
+            inputs = List.copyOf(inputs);
+            guaranteedOutputs = Collections.unmodifiableMap(new LinkedHashMap<>(guaranteedOutputs));
+            magicCosts = MagicResourceCost.merge(magicCosts);
+            modTypeId = modTypeId == null || modTypeId.isBlank() ? "generic" : modTypeId;
+            recipeTypeId = recipeTypeId == null
+                    ? new ResourceLocation("minecraft", "crafting") : recipeTypeId;
+            if (recipeId == null || output == null || outputCount <= 0) {
+                throw new IllegalArgumentException("invalid recipe node");
+            }
+            if (!Objects.equals(guaranteedOutputs.get(output), outputCount)
+                    || guaranteedOutputs.values().stream().anyMatch(count -> count == null || count <= 0L)) {
+                throw new IllegalArgumentException("invalid guaranteed outputs");
+            }
+        }
+    }
+}

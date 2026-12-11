@@ -35,7 +35,34 @@ import java.util.concurrent.Executors;
 import java.util.stream.Stream;
 
 /** 每服务器一个管理器；只有一份冻结快照在后台保存，队列不会无限增长。 */
-public final class UnifiedDiskManager {
+public final class UnifiedDiskManager implements UnifiedDiskHost {
+    static {
+        registerItemHooks();
+    }
+
+    public static void registerItemHooks() {
+        UnifiedDiskItem.registerDiskInitializer((item, stack, level, owner) -> {
+            UnifiedDiskManager manager = get(level);
+            if (!manager.enabled()) return false;
+            try {
+                UnifiedDiskRoot root = manager.create(owner);
+                com.refinedmods.refinedstorage.apiimpl.API.instance().getStorageDiskManager(level).set(root.id(), root);
+                com.refinedmods.refinedstorage.apiimpl.API.instance().getStorageDiskManager(level).markForSaving();
+                item.setIdentity(stack, root.id(), manager.worldId());
+                return true;
+            } catch (IOException e) {
+                LOGGER.error("[RSI] 统一盘初始化失败，保留未初始化物品", e);
+                return false;
+            }
+        });
+    }
+
+    @Override
+    @javax.annotation.Nullable
+    public UnifiedDiskCore core(UUID id) {
+        Entry e = entry(id);
+        return e == null ? null : e.core;
+    }
     private static final Logger LOGGER = LogManager.getLogger(UnifiedDiskManager.class);
     private static final Map<MinecraftServer, UnifiedDiskManager> SERVERS = new IdentityHashMap<>();
     public static final class Entry {

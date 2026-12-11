@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.batch;
+import com.huanghuang.rsintegration.crafting.service.CraftTerminalSteps;
 
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext.ReservedMaterial;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.CraftNode;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
@@ -17,10 +18,10 @@ import com.huanghuang.rsintegration.crafting.graph.NodeId;
 import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
 import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
-import com.huanghuang.rsintegration.crafting.graph.SelfAmplifyingTerminalGraphComposer;
+import com.huanghuang.rsintegration.crafting.service.SelfAmplifyingTerminalGraphComposer;
 import com.huanghuang.rsintegration.crafting.graph.TerminalGraphComposer.TerminalOutput;
 import com.huanghuang.rsintegration.mods.malum.MalumRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;

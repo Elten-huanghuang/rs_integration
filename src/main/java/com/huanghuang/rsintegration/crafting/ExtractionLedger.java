@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 
+import com.huanghuang.rsintegration.crafting.support.MaterialAvailabilityCache;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
@@ -7,7 +10,6 @@ import com.huanghuang.rsintegration.api.RSICraftingMaterialSources;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 
 
 import com.huanghuang.rsintegration.storage.StorageOperationStatus;
@@ -21,14 +23,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Items;
 
-import com.huanghuang.rsintegration.crafting.RSICraftException;
-import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.util.CraftLogContext;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.Diagnostics;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.util.PlayerUtils;
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
+import com.huanghuang.rsintegration.crafting.recipe.CustomToolIngredientHooks;
+import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageResolvers;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -73,15 +75,39 @@ public final class ExtractionLedger implements AutoCloseable {
     @Nullable private RegisteredMaterialSources.Budget extensionBudget;
     @Nullable private RegisteredMaterialSources.ReservationHistory extensionHistory;
     private RegisteredMaterialSources.StockSnapshot extensionStock;
-    static final Component QUOTE_CHANGED = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
+    public static final Component QUOTE_CHANGED = Component.translatable(RegisteredMaterialSources.QUOTE_CHANGED);
     @Nullable private Component reservationFailure;
     @Nullable private PlannedMaterialShortage plannedMaterialShortage;
 
-    @Nullable Component reservationFailure() { return reservationFailure; }
-    @Nullable PlannedMaterialShortage plannedMaterialShortage() { return plannedMaterialShortage; }
+    public interface BindingResolverHook {
+        Optional<CraftStorageEndpoint> resolveBinding(ServerPlayer player,
+                                                      @Nullable ResourceKey<Level> dim, @Nullable BlockPos pos);
+        ItemStack tryExtractFromBindings(ServerPlayer player,
+                                         @Nullable ResourceKey<Level> dim, @Nullable BlockPos pos,
+                                         Ingredient ingredient, int count);
+    }
 
-    record PlannedMaterialShortage(MaterialKey material, long required, long network, long inventory) {
-        String describe() {
+    private static volatile BindingResolverHook bindingHook = new BindingResolverHook() {
+        @Override public Optional<CraftStorageEndpoint> resolveBinding(
+                ServerPlayer player, @Nullable ResourceKey<Level> dim, @Nullable BlockPos pos) {
+            return Optional.empty();
+        }
+        @Override public ItemStack tryExtractFromBindings(
+                ServerPlayer player, @Nullable ResourceKey<Level> dim, @Nullable BlockPos pos,
+                Ingredient ingredient, int count) {
+            return ItemStack.EMPTY;
+        }
+    };
+
+    public static void registerBindingHook(BindingResolverHook hook) {
+        if (hook != null) bindingHook = hook;
+    }
+
+    @Nullable public Component reservationFailure() { return reservationFailure; }
+    @Nullable public PlannedMaterialShortage plannedMaterialShortage() { return plannedMaterialShortage; }
+
+    public record PlannedMaterialShortage(MaterialKey material, long required, long network, long inventory) {
+        public String describe() {
             return BuiltInRegistries.ITEM.getKey(material.item()) + "，需求=" + required
                     + "，网络可用=" + network + "，随身可用=" + inventory
                     + (material.tag() == null ? "" : "，NBT=" + material.tag());
@@ -107,48 +133,48 @@ public final class ExtractionLedger implements AutoCloseable {
     private final List<UncertainMaterialTransfer> uncertainMaterialTransfers = new ArrayList<>();
     private final Set<Class<?>> unreadableBackpackTypes = ConcurrentHashMap.newKeySet();
     private State state = State.IDLE;
-    @Nullable private final RuntimeMaterialAccount materialAccount;
+    @Nullable private final MaterialAccountView materialAccount;
     @Nullable private final Set<Item> acquisitionItemTypes;
     private boolean uncertainTransfers;
     @Nullable private StorageOperationStatus commitFailureStatus;
     private String commitFailureDetail = "";
 
-    ExtractionLedger(@Nullable RuntimeMaterialAccount account) {
+    public ExtractionLedger(@Nullable MaterialAccountView account) {
         this(account, null);
     }
 
-    private ExtractionLedger(@Nullable RuntimeMaterialAccount account,
+    private ExtractionLedger(@Nullable MaterialAccountView account,
                              @Nullable Set<Item> acquisitionItemTypes) {
         this.materialAccount = account;
         this.acquisitionItemTypes = acquisitionItemTypes;
     }
 
-    public static ExtractionLedger external() { return MaterialAccess.EXTERNAL.newLedger(); }
+    public static ExtractionLedger external() { return new ExtractionLedger(null); }
 
-    boolean usesTaskAccount() { return materialAccount != null; }
+    public boolean usesTaskAccount() { return materialAccount != null; }
 
     /** 准入账必须取得指定身份，不允许按机器原料回退。 */
-    static ExtractionLedger forAcquisition(Set<Item> itemTypes) {
+    public static ExtractionLedger forAcquisition(Set<Item> itemTypes) {
         return new ExtractionLedger(null, Set.copyOf(itemTypes));
     }
 
-    void useRegisteredSources(ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
+    public void useRegisteredSources(ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
                               Set<Item> itemTypes, UUID taskId, @Nullable RSICraftingMaterialSources.Plan plan) {
         if (!RegisteredMaterialSources.hasEnabled(materialSources)) return;
         extensionContext = RegisteredMaterialSources.context(player, endpoint, materialSources, itemTypes,
                 RSICraftingMaterialSources.Phase.TASK, plan, taskId);
     }
-    boolean hasUncertainTransfers() { return uncertainTransfers; }
-    List<UncertainMaterialTransfer> uncertainMaterialTransfers() {
+    public boolean hasUncertainTransfers() { return uncertainTransfers; }
+    public List<UncertainMaterialTransfer> uncertainMaterialTransfers() {
         return uncertainMaterialTransfers.stream().map(UncertainMaterialTransfer::copy).toList();
     }
-    @Nullable StorageOperationStatus commitFailureStatus() { return commitFailureStatus; }
-    String commitFailureDetail() { return commitFailureDetail; }
-    List<ItemStack> committedFragments() {
+    public @Nullable StorageOperationStatus commitFailureStatus() { return commitFailureStatus; }
+    public String commitFailureDetail() { return commitFailureDetail; }
+    public List<ItemStack> committedFragments() {
         return entries.stream().flatMap(entry -> entry.extracted.stream()).map(ItemStack::copy).toList();
     }
 
-    static StorageOperationResult takeFromAccount(RuntimeMaterialAccount account, ServerPlayer player,
+    public static StorageOperationResult takeFromAccount(MaterialAccountView account, ServerPlayer player,
                                                              Ingredient ingredient,
                                                              @Nullable ItemStack exact, long amount,
                                                              boolean simulate) {
@@ -170,7 +196,7 @@ public final class ExtractionLedger implements AutoCloseable {
             if (remaining == 0) break;
         }
         if (simulate) return StorageOperationResult.extracted(StorageOperationMode.SIMULATE, amount, selected);
-        ExtractionLedger node = account.access.newLedger();
+        ExtractionLedger node = new ExtractionLedger(account);
         try {
             for (ItemStack stack : selected) {
                 if (node.reserveAccount(Ingredient.of(stack), stack, stack.getCount(), player, null).isEmpty()) {
@@ -199,7 +225,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 这条取料路径只领取外层调度已经分配给任务的材料。 */
-    ItemStack reserveAssigned(Ingredient ingredient, int count, ServerPlayer player,
+    public ItemStack reserveAssigned(Ingredient ingredient, int count, ServerPlayer player,
                               @Nullable CraftStorageEndpoint endpoint) {
         requireState(State.IDLE, State.RESERVING);
         return reserveAccount(ingredient, null, count, player, endpoint, false, false);
@@ -209,7 +235,7 @@ public final class ExtractionLedger implements AutoCloseable {
                                      ServerPlayer player, @Nullable CraftStorageEndpoint endpoint,
                                      boolean strict, boolean allowAcquisition) {
         if (count <= 0 || ingredient.isEmpty()) return ItemStack.EMPTY;
-        RuntimeMaterialAccount account = materialAccount;
+        MaterialAccountView account = materialAccount;
         if (!canUseAccount(player, endpoint)) return ItemStack.EMPTY;
         Map<MaterialKey, Long> selected = selectAccountMaterials(account.heldMaterials(), ingredient, exact, count, strict);
         if (selected == null && allowAcquisition) {
@@ -310,7 +336,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return reservationSnapshotResult;
         }
         StorageSnapshotResult loaded = acquisitionItemTypes == null ? endpoint.snapshot(player, null)
-                : TaskFluidAccess.withNativeStock(endpoint, player, acquisitionItemTypes, endpoint.snapshot(player, acquisitionItemTypes));
+                : NetworkFluidStock.withNativeStock(endpoint, player, acquisitionItemTypes, endpoint.snapshot(player, acquisitionItemTypes));
         reservationSnapshotEndpoint = endpoint;
         reservationSnapshotResult = loaded;
         reservationSnapshotTick = currentTick;
@@ -454,7 +480,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return ItemStack.EMPTY;
         }
 
-        CraftStorageEndpoint binding = CraftStorageEndpoints.resolveBinding(
+        CraftStorageEndpoint binding = bindingHook.resolveBinding(
                 player, altarDim, altarPos).orElse(null);
         if (binding != null) {
             ItemStack reserved = reserveExactFromEndpoint(template, count, binding, player);
@@ -483,7 +509,7 @@ public final class ExtractionLedger implements AutoCloseable {
             return reserveAcrossEndpointAndInventory(ingredient, count, selected, player);
         }
 
-        CraftStorageEndpoint binding = CraftStorageEndpoints.resolveBinding(
+        CraftStorageEndpoint binding = bindingHook.resolveBinding(
                 player, altarDim, altarPos).orElse(null);
         if (binding != null) {
             ItemStack matched = reserveAcrossEndpointAndInventory(
@@ -561,7 +587,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 槽位绑定是图上的精确身份，运行时不得换用其他变体。 */
-    ItemStack reserveBoundSlotInput(ItemStack template, int count,
+    public ItemStack reserveBoundSlotInput(ItemStack template, int count,
                                    @Nullable CraftStorageEndpoint endpoint, ServerPlayer player) {
         return reserveAcrossNetworkAndInventory(template, count, endpoint, player, true);
     }
@@ -614,7 +640,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 只读核对精确库存，读取失败时不能判为缺料。 */
-    @Nullable PlannedMaterialShortage readPlannedShortage(ItemStack template, long total, ServerPlayer player) {
+    public @Nullable PlannedMaterialShortage readPlannedShortage(ItemStack template, long total, ServerPlayer player) {
         var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
         if (!network.snapshotReadable()) return null;
         long inventory = countExactAvailableInInventory(player, template);
@@ -623,7 +649,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 按已确认计划中的材料源和份额补足实物缺口。 */
-    boolean reservePlannedMaterial(ItemStack template, long total, Map<ResourceLocation, Long> sources,
+    public boolean reservePlannedMaterial(ItemStack template, long total, Map<ResourceLocation, Long> sources,
                                    @Nullable RegisteredMaterialSources.StockSnapshot expectedQuote, ServerPlayer player) {
         var network = countExactAvailableInEndpoint(storageEndpoint, template, player);
         long inventory = network.snapshotReadable() && network.available() >= total ? 0L
@@ -808,7 +834,7 @@ public final class ExtractionLedger implements AutoCloseable {
         // 保留原始匹配条件，提交时可从多个符合标签或谓词的变体中扣料。
         ItemStack reserved = reservation.template();
         Entry entry = new Entry(Source.NETWORK, ingredient, reserved.copy(), null, null,
-                null, endpoint, GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient));
+                null, endpoint, CustomToolIngredientHooks.isSpecialToolIngredient(ingredient));
         entry.pendingNetworkAllocation.putAll(reservation.allocations());
         recordEntry(entry);
         return reserved;
@@ -861,7 +887,7 @@ public final class ExtractionLedger implements AutoCloseable {
             CraftStorageEndpoint endpoint, ServerPlayer player, boolean strict) {
         if (!materialSources.storageNetwork()
                 || preferredResonanceIngredients.isEmpty() || count <= 0) return ItemStack.EMPTY;
-        for (ResonanceStorageView view : ResonanceCraftingSource.viewsFor(endpoint, player)) {
+        for (ResonanceStorageView view : ResonanceStorageResolvers.resolveForEndpoint(endpoint, player)) {
             for (ResonanceStorageView.StoredStack stored : view.storedStacks()) {
                 ItemStack stack = stored.stack();
                 if (stack.isEmpty() || !IngredientMatcher.test(requested, stack)
@@ -1024,7 +1050,7 @@ public final class ExtractionLedger implements AutoCloseable {
         return commitToEndpoint(endpoint, player, () -> true);
     }
 
-    boolean commitToEndpoint(@Nullable CraftStorageEndpoint endpoint, @Nonnull ServerPlayer player,
+    public boolean commitToEndpoint(@Nullable CraftStorageEndpoint endpoint, @Nonnull ServerPlayer player,
                              BooleanSupplier stillValid) {
         if (state == State.COMMITTED) return true;
         refundOwner = player.getUUID();
@@ -1141,7 +1167,7 @@ public final class ExtractionLedger implements AutoCloseable {
             entry.confirmExtracted(record.result.extractedStacks());
             entry.accountHeld = false;
         }
-        MaterialSources.invalidateFor(player, storageEndpoint);
+        MaterialAvailabilityCache.invalidate(player.getUUID());
         pendingNet.clear();
         pendingInv.clear();
         pendingResonance.clear();
@@ -1344,8 +1370,8 @@ public final class ExtractionLedger implements AutoCloseable {
         uncertainMaterialTransfers.add(new UncertainMaterialTransfer(stack, amount));
     }
 
-    record UncertainMaterialTransfer(ItemStack stack, long amount) {
-        UncertainMaterialTransfer {
+    public record UncertainMaterialTransfer(ItemStack stack, long amount) {
+        public UncertainMaterialTransfer {
             stack = stack == null ? ItemStack.EMPTY : stack.copy();
         }
 
@@ -1404,7 +1430,10 @@ public final class ExtractionLedger implements AutoCloseable {
     public ResonanceReturnTarget resonanceReturnTarget(
             @Nonnull ItemStack reservedItem, @Nonnull Ingredient matcher) {
         if (reservedItem.isEmpty() || matcher.isEmpty()) return null;
-        if (materialAccount != null) return materialAccount.resonanceReturnTarget(reservedItem, matcher);
+        if (materialAccount != null) {
+            MaterialAccountView.ResonanceSlot found = materialAccount.findResonanceSlot(reservedItem, matcher);
+            return found == null ? null : new ResonanceReturnTarget(found.view(), found.slot());
+        }
         for (Entry entry : entries) {
             if (entry.source != Source.RESONANCE_DISK
                     || entry.resonanceView == null
@@ -1532,7 +1561,7 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     /** 正常缺料时取消尚未提交的预留，只释放占位，不退款。 */
-    void cancelUncommittedReservations() {
+    public void cancelUncommittedReservations() {
         requireState(State.IDLE, State.RESERVING, State.RESERVED);
         releaseReservationsOnClose();
     }
@@ -1655,7 +1684,7 @@ public final class ExtractionLedger implements AutoCloseable {
                 ? entry.sourceEndpoint : endpoint != null ? endpoint : storageEndpoint;
         if (entry.source == Source.NETWORK && sourceEndpoint != null) {
             StorageOperationResult result = entry.exactIdentity
-                    ? TaskFluidAccess.extractNetwork(sourceEndpoint, player, entry.template, entry.count)
+                    ? NetworkFluidStock.extractNetwork(sourceEndpoint, player, entry.template, entry.count)
                     : sourceEndpoint.extractMatching(
                             player, entry.originalIngredient, entry.count, false);
             if (entry.exactIdentity && !entry.strictSlotIdentity && acquisitionItemTypes == null
@@ -1742,7 +1771,7 @@ public final class ExtractionLedger implements AutoCloseable {
                             .extractedStacks().stream().findFirst().orElse(ItemStack.EMPTY);
                 }
                 // Use original Ingredient to avoid errors from aggregated extraction
-                yield AltarBindingRegistry.tryExtractFromBindings(player,
+                yield bindingHook.tryExtractFromBindings(player,
                         entry.altarDim, entry.altarPos,
                         entry.originalIngredient, entry.count);
             }
@@ -1868,7 +1897,7 @@ public final class ExtractionLedger implements AutoCloseable {
         if (!materialSources.storageNetwork()) return 0;
         if (template.isEmpty() || !matchesPreferredResonanceIngredient(template)) return 0;
         long available = 0L;
-        for (ResonanceStorageView view : ResonanceCraftingSource.viewsFor(endpoint, player)) {
+        for (ResonanceStorageView view : ResonanceStorageResolvers.resolveForEndpoint(endpoint, player)) {
             for (ResonanceStorageView.StoredStack stored : view.storedStacks()) {
                 ItemStack stack = stored.stack();
                 if (stack.isEmpty() || !matchesIdentity(template, stack, strict)) continue;
@@ -1959,9 +1988,9 @@ public final class ExtractionLedger implements AutoCloseable {
         try {
             List<ItemStack> stacks = endpointEntries(endpoint, player);
             if (stacks.isEmpty()) return ItemStack.EMPTY;
-            if (GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient)) {
+            if (CustomToolIngredientHooks.isSpecialToolIngredient(ingredient)) {
                 stacks = new ArrayList<>(stacks);
-                stacks.sort(Comparator.comparingInt(GoetySoulTotemCrafting::storedSouls).reversed());
+                stacks.sort(Comparator.comparingInt(CustomToolIngredientHooks::priorityScore).reversed());
             }
 
             // Single-stack fast path: one stack has enough → track pendingNet here
@@ -2043,15 +2072,15 @@ public final class ExtractionLedger implements AutoCloseable {
     }
 
     private ItemStack findAvailableInInventory(ServerPlayer player, Ingredient ingredient, int needed) {
-        if (GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient)) {
+        if (CustomToolIngredientHooks.isSpecialToolIngredient(ingredient)) {
             ItemStack best = ItemStack.EMPTY;
             for (ItemStack stack : selectedMainInventory(player)) {
                 if (!IngredientMatcher.test(ingredient, stack)) continue;
                 long available = stack.getCount()
                         - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                 if (available >= needed && (best.isEmpty()
-                        || GoetySoulTotemCrafting.storedSouls(stack)
-                        > GoetySoulTotemCrafting.storedSouls(best))) {
+                        || CustomToolIngredientHooks.priorityScore(stack)
+                        > CustomToolIngredientHooks.priorityScore(best))) {
                     best = stack;
                 }
             }
@@ -2063,8 +2092,8 @@ public final class ExtractionLedger implements AutoCloseable {
                     long available = stack.getCount()
                             - pendingInv.getOrDefault(StackKey.of(stack, true), 0L);
                     if (available >= needed && (best.isEmpty()
-                            || GoetySoulTotemCrafting.storedSouls(stack)
-                            > GoetySoulTotemCrafting.storedSouls(best))) {
+                            || CustomToolIngredientHooks.priorityScore(stack)
+                            > CustomToolIngredientHooks.priorityScore(best))) {
                         best = stack;
                     }
                 }
@@ -2236,40 +2265,12 @@ public final class ExtractionLedger implements AutoCloseable {
         return result;
     }
 
-    @SuppressWarnings("unchecked")
     private static void scanCurioSlotsForBackpacks(ServerPlayer player, List<IItemHandler> sink) {
-        if (!ModList.get().isLoaded(ModIds.CURIOS)) return;
-        try {
-            Class<?> curiosApiClass = Class.forName("top.theillusivec4.curios.api.CuriosApi");
-            Object result = curiosApiClass.getMethod("getCuriosInventory",
-                    LivingEntity.class).invoke(null, player);
-            if (result == null) return;
-            Object handler;
-            try {
-                Object opt = result.getClass().getMethod("resolve").invoke(result);
-                if (opt instanceof Optional<?> o) {
-                    handler = o.orElse(null);
-                } else {
-                    return;
-                }
-            } catch (NoSuchMethodException e) {
-                return;
-            }
-            if (handler == null) return;
-            Object curios = handler.getClass().getMethod("getCurios").invoke(handler);
-            Map<String, ?> curiosMap = (Map<String, ?>) curios;
-            for (var entry : curiosMap.values()) {
-                Object stacks = entry.getClass().getMethod("getStacks").invoke(entry);
-                if (stacks instanceof IItemHandler itemHandler) {
-                    for (int s = 0; s < itemHandler.getSlots(); s++) {
-                        IItemHandler bh = getBackpackInventory(itemHandler.getStackInSlot(s));
-                        if (bh != null) sink.add(bh);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.warn("[RSI-Ledger] Curios backpack scan failed", e);
-        }
+        if (!CuriosAccess.isPresent()) return;
+        CuriosAccess.forEachNonEmptyStack(player, stack -> {
+            IItemHandler bh = getBackpackInventory(stack);
+            if (bh != null) sink.add(bh);
+        });
     }
 
     /** Extract up to {@code limit} items from backpack internals for the given entry. */
@@ -2385,7 +2386,7 @@ public final class ExtractionLedger implements AutoCloseable {
             ItemStack leftover = refund;
             if (destination != null) {
                 StorageOperationResult result = player != null
-                        ? TaskFluidAccess.refundNetwork(destination, player, refund)
+                        ? NetworkFluidStock.refundNetwork(destination, player, refund)
                         : CraftStorageEndpoint.insertInternal(destination, refund, false);
                 leftover = refundRemainder(result, e.id, refund);
             }
@@ -2637,11 +2638,20 @@ public final class ExtractionLedger implements AutoCloseable {
                 }
             }
         }
-        // Remove matched entries by id (in reverse to avoid index shifting issues).
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            if (idsToRemove.contains(entries.get(i).id)) {
-                Entry removed = entries.remove(i);
-                forgetEntry(removed);
+        // 单遍紧凑移除，避免逆序 entries.remove(i) 的 O(E^2) 数组搬移。
+        if (!idsToRemove.isEmpty()) {
+            int write = 0;
+            for (int read = 0, n = entries.size(); read < n; read++) {
+                Entry current = entries.get(read);
+                if (idsToRemove.contains(current.id)) {
+                    forgetEntry(current);
+                } else {
+                    if (write != read) entries.set(write, current);
+                    write++;
+                }
+            }
+            if (write < entries.size()) {
+                entries.subList(write, entries.size()).clear();
             }
         }
     }
@@ -2649,18 +2659,24 @@ public final class ExtractionLedger implements AutoCloseable {
     private List<ItemStack> endpointEntries(@Nullable CraftStorageEndpoint endpoint,
                                             @Nullable ServerPlayer player) {
         if (!materialSources.storageNetwork()) return List.of();
-        List<ItemStack> cached = endpointEntryCache.get(endpoint);
+        CraftStorageEndpoint selected = endpoint != null ? endpoint : storageEndpoint;
+        List<ItemStack> cached = endpointEntryCache.get(selected);
         if (cached != null) return cached;
 
         List<ItemStack> loaded;
-        CraftStorageEndpoint selected = endpoint != null ? endpoint : storageEndpoint;
         if (selected != null && player != null) {
             loaded = selected.snapshot(player).snapshot()
-                    .map(snapshot -> snapshot.items().stream().map(item -> {
-                        ItemStack stack = item.stack();
-                        stack.setCount((int) Math.min(Integer.MAX_VALUE, item.amount()));
-                        return stack;
-                    }).toList())
+                    .map(snapshot -> {
+                        var items = snapshot.items();
+                        List<ItemStack> list = new ArrayList<>(items.size());
+                        for (int i = 0, n = items.size(); i < n; i++) {
+                            var item = items.get(i);
+                            ItemStack stack = item.stack();
+                            stack.setCount((int) Math.min(Integer.MAX_VALUE, item.amount()));
+                            list.add(stack);
+                        }
+                        return List.copyOf(list);
+                    })
                     .orElseGet(List::of);
         } else {
             loaded = List.of();

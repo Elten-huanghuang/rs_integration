@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.experience.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.experience.client.ExperienceWandGeometry.CorePixel;
 import com.huanghuang.rsintegration.feature.experience.client.ExperienceWandGeometry.Orbit;
 import com.huanghuang.rsintegration.feature.experience.client.ExperienceWandGeometry.Point;
@@ -25,7 +25,7 @@ import java.util.List;
 
 /** 实体短弧配合无方向光的共面像素光核。 */
 public final class ResonantExperienceWandRenderer extends BlockEntityWithoutLevelRenderer {
-    private static final ResourceLocation SURFACE = new ResourceLocation(RSIntegrationMod.MOD_ID,
+    private static final ResourceLocation SURFACE = new ResourceLocation(RsiCore.MOD_ID,
             "textures/item/resonant_experience_wand_surface.png");
     private static final RenderType RENDER_TYPE = RenderType.entityCutoutNoCull(SURFACE);
 

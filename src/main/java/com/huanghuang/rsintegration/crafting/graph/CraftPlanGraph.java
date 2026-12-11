@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.crafting.model.CraftGraphVersion;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 
 import java.util.ArrayList;
 import java.util.HashSet;

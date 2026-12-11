@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.resonance.magic;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 
 import com.huanghuang.rsintegration.mixin.core.BlockEntityTypeAccessor;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;

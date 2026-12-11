@@ -1,15 +1,11 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 
 import net.minecraftforge.event.TickEvent;
 
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
-import com.huanghuang.rsintegration.network.binding.MachineFavoritesSavedData;
-import com.huanghuang.rsintegration.mods.goety.GoetyInfuserMachineSupport;
-import com.huanghuang.rsintegration.mods.wishingfountain.WishingFountainStructure;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageStructure;
 import com.huanghuang.rsintegration.util.Reflect;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.core.Direction;
@@ -27,20 +23,13 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
-import com.huanghuang.rsintegration.network.gui.MachineInteractionCheckEvent;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
-import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicStorage;
-import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.huanghuang.rsintegration.machine.MachineInteractionCheckEvent;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.machine.FurnaceMachineAccess;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.goety.brewing.CauldronAccess;
-import com.huanghuang.rsintegration.mods.touhoulittlemaid.TlmAltarStructure;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.mods.youkaishomecoming.YoukaiRegistryIds;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -72,7 +61,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class BindingEventHandler {
 
     private static final List<MachineBindingTarget> TARGETS = new ArrayList<>();
@@ -80,6 +69,64 @@ public final class BindingEventHandler {
     private static final Object BINDING_LOCK = new Object();
     private static final ThreadLocal<Boolean> EXPLICIT_BIND_REQUEST =
             ThreadLocal.withInitial(() -> false);
+
+    @FunctionalInterface
+    public interface RootPosHook {
+        @Nullable BlockPos resolve(Level level, BlockPos pos, Block block, String className);
+    }
+
+    private static final List<java.util.function.Predicate<Block>> EXCLUDED_BLOCKS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final List<java.util.function.BiPredicate<PlayerInteractEvent.RightClickBlock, ServerPlayer>> SPECIAL_INTERACT_HANDLERS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final Map<String, java.util.function.BiFunction<Level, BlockPos, Component>> BINDING_VALIDATORS =
+            new ConcurrentHashMap<>();
+    private static final Map<String, java.util.function.Predicate<Block>> DYNAMIC_BLOCK_MATCHERS =
+            new ConcurrentHashMap<>();
+    private static final List<RootPosHook> ROOT_POS_HOOKS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public static void registerExcludedBlock(java.util.function.Predicate<Block> predicate) {
+        if (predicate != null && !EXCLUDED_BLOCKS.contains(predicate)) EXCLUDED_BLOCKS.add(predicate);
+    }
+
+    public static boolean isExcludedBlock(Block block) {
+        for (var p : EXCLUDED_BLOCKS) if (p.test(block)) return true;
+        return false;
+    }
+
+    public static void registerSpecialInteractHandler(
+            java.util.function.BiPredicate<PlayerInteractEvent.RightClickBlock, ServerPlayer> handler) {
+        if (handler != null && !SPECIAL_INTERACT_HANDLERS.contains(handler)) SPECIAL_INTERACT_HANDLERS.add(handler);
+    }
+
+    public static void registerBindingValidator(String modTypeId,
+                                                java.util.function.BiFunction<Level, BlockPos, Component> validator) {
+        if (modTypeId != null && validator != null) BINDING_VALIDATORS.put(modTypeId, validator);
+    }
+
+    public static void registerDynamicBlockMatcher(String modTypeId, java.util.function.Predicate<Block> matcher) {
+        if (modTypeId != null && matcher != null) DYNAMIC_BLOCK_MATCHERS.put(modTypeId, matcher);
+    }
+
+    public static void registerCustomRootPosResolver(RootPosHook hook) {
+        if (hook != null && !ROOT_POS_HOOKS.contains(hook)) ROOT_POS_HOOKS.add(hook);
+    }
+
+    public static void runUnderBindingLock(ServerPlayer player, Runnable action) {
+        synchronized (BINDING_LOCK) {
+            action.run();
+            sendBindingRefresh(player);
+        }
+    }
+
+    static {
+        registerRootPosResolver();
+    }
+
+    public static void registerRootPosResolver() {
+        AltarBindingRegistry.registerRootPosResolver(BindingEventHandler::resolveRootPos);
+    }
 
     private BindingEventHandler() {}
 
@@ -186,20 +233,17 @@ public final class BindingEventHandler {
 
         MachineBindingService.prepareHeldBook(player, player.getItemInHand(event.getHand()));
         Block block = event.getLevel().getBlockState(event.getPos()).getBlock();
-        if (CauldronAccess.isTarget(block)) return;
+        if (isExcludedBlock(block)) return;
         String className = block.getClass().getName();
 
-        // 共振方块复用本入口的 Shift + 右键绑定协议；处理完成后不再进入
-        // 普通机器绑定存储，避免无线终端的 useOn 抢先打开界面。
-        if (block instanceof ResonantMagicBlockMarker) {
-            handleResonantMagicBinding(event, player);
-            return;
+        for (var special : SPECIAL_INTERACT_HANDLERS) {
+            if (special.test(event, player)) return;
         }
 
         MachineBindingTarget matched = findEnabledTarget(block);
 
         if (matched == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Bind] No match: class={} regName={}",
+            RsiCore.LOGGER.debug("[RSI-Bind] No match: class={} regName={}",
                     className,
                     ForgeRegistries.BLOCKS.getKey(block));
         }
@@ -250,8 +294,9 @@ public final class BindingEventHandler {
         BlockPos clickedPos = event.getPos();
         BlockPos pos = clickedPos;
         BlockPos bindingPos = resolveRootPos(event.getLevel(), pos, block, className);
-        if ("goety_cursed_infuser".equals(matched.modType.id())) {
-            Component problem = GoetyInfuserMachineSupport.bindingProblem(event.getLevel(), bindingPos);
+        var validator = BINDING_VALIDATORS.get(matched.modType.id());
+        if (validator != null) {
+            Component problem = validator.apply(event.getLevel(), bindingPos);
             if (problem != null) {
                 player.displayClientMessage(problem, true);
                 event.setCanceled(true);
@@ -368,93 +413,7 @@ public final class BindingEventHandler {
         event.setCanceled(true);
     }
 
-    private static void handleResonantMagicBinding(PlayerInteractEvent.RightClickBlock event,
-                                                    ServerPlayer player) {
-        ItemStack held = player.getItemInHand(event.getHand());
-        if (!(held.getItem() instanceof NetworkItem)) return;
-
-        event.setCancellationResult(InteractionResult.CONSUME);
-        event.setCanceled(true);
-        Optional<AltarBinding> selected = RSBindingHook.INSTANCE.createBinding(held);
-        if (selected.isEmpty()) {
-            player.displayClientMessage(Component.translatable(
-                    "block.rs_integration.resonant_magic.connect_network"), true);
-            return;
-        }
-        BlockEntity raw = event.getLevel().getBlockEntity(event.getPos());
-        if (!(raw instanceof ResonantMagicStorage entity)) {
-            player.displayClientMessage(Component.translatable(
-                    "block.rs_integration.resonant_magic.unavailable"), true);
-            return;
-        }
-        INetwork network = RSIntegrationNetwork.resolveNetworkForBindingData(
-                player.server, selected.get().data());
-        if (network == null) {
-            player.displayClientMessage(Component.translatable(
-                    "block.rs_integration.resonant_magic.unreachable"), true);
-            return;
-        }
-        AltarBinding selectedBinding = selected.orElseThrow();
-        BlockPos bindingPos = event.getPos().immutable();
-        synchronized (BINDING_LOCK) {
-            if (entity.isBoundTo(selectedBinding.data())) {
-                entity.clearBinding();
-                removeResonantMachineBinding(player, event.getLevel(), held, bindingPos,
-                        selectedBinding.type());
-                player.displayClientMessage(Component.translatable(
-                        "block.rs_integration.resonant_magic.unbound"), true);
-            } else {
-                entity.setBinding(selectedBinding.data());
-                updateResonantMachineBinding(player, event.getLevel(), held,
-                        bindingPos, selectedBinding);
-                player.displayClientMessage(Component.translatable(
-                        "block.rs_integration.resonant_magic.bound"), true);
-            }
-            sendBindingRefresh(player);
-        }
-    }
-
-    /**
-     * 共振魔力池同时承担 RS 库存入口与 Botania 机器实体。这里把两种身份写进
-     * 同一份终端绑定，后续 JEI、EMI 和合成执行器只看到普通的 mana_pool 机器。
-     */
-    private static void updateResonantMachineBinding(ServerPlayer player, Level level,
-                                                      ItemStack held, BlockPos pos,
-        AltarBinding binding) {
-        removeResonantMachineBinding(player, level, held, pos, binding.type());
-        if (!isBotaniaManaPoolBinding(pos, level)) return;
-
-        Block block = level.getBlockState(pos).getBlock();
-        ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(block);
-        if (blockId == null) return;
-        String blockKey = "mana_pool||" + block.getDescriptionId();
-        ItemStack displayStack = new ItemStack(block.asItem());
-        AltarBindingRegistry.bind(player.getUUID(), level.dimension(), pos, binding);
-        BindingStorage.addBinding(player.server, held, level.dimension().location(), pos,
-                blockKey, blockId.toString(), displayStack, player.getUUID());
-        AltarBindingRegistry.invalidateScanCache();
-        RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
-    }
-
-    private static void removeResonantMachineBinding(ServerPlayer player, Level level,
-                                                      ItemStack held, BlockPos pos,
-                                                      ResourceLocation bindingType) {
-        if (!isBotaniaManaPoolBinding(pos, level) || !BindingStorage.hasBinding(player.server, held, level.dimension().location(), pos)) {
-            return;
-        }
-        BindingStorage.removeBinding(player.server, held, level.dimension().location(), pos);
-        AltarBindingRegistry.unbind(player.getUUID(), level.dimension(), pos, bindingType);
-        MachineFavoritesSavedData.get(player.server).removeAt(
-                player.getUUID(), level.dimension().location(), pos);
-        AltarBindingRegistry.invalidateScanCache();
-        RSIntegrationNetwork.invalidateNetworkResolution(player.getUUID());
-    }
-
-    private static boolean isBotaniaManaPoolBinding(BlockPos pos, Level level) {
-        if (!ModList.get().isLoaded(ModIds.BOTANIA)) return false;
-        return level.getBlockEntity(pos) instanceof ResonantMagicStorage entity
-                && entity.resourceKind() == MagicResourceKind.MANA;
-    }
+    // Resonant magic block binding moved to feature.resonance.magic.ResonantMagicBindingHandler.
 
     /** Reuses the normal binding path for client-configurable mouse chords. */
     public static void handleExplicitBind(ServerPlayer player, BlockPos pos,
@@ -474,7 +433,7 @@ public final class BindingEventHandler {
     }
 
     public static boolean isPotentialBindingTarget(Block block) {
-        if (CauldronAccess.isTarget(block)) return false;
+        if (isExcludedBlock(block)) return false;
         if (isEnabledRegisteredTarget(block)) return true;
         ResourceLocation id = ForgeRegistries.BLOCKS.getKey(block);
         return id != null && RSIntegrationConfig.CUSTOM_GUI_MACHINE_MODS.get().stream()
@@ -489,7 +448,7 @@ public final class BindingEventHandler {
     static NearbyTarget prepareNearbyTarget(ServerLevel level,
                                             BlockPos clickedPos) {
         Block block = level.getBlockState(clickedPos).getBlock();
-        if (CauldronAccess.isTarget(block)) return null;
+        if (isExcludedBlock(block)) return null;
         String className = block.getClass().getName();
         MachineBindingTarget target = findEnabledTarget(block);
         if (target == null) {
@@ -506,9 +465,8 @@ public final class BindingEventHandler {
         }
 
         BlockPos rootPos = resolveRootPos(level, clickedPos, block, className);
-        if ("goety_cursed_infuser".equals(target.modType.id())
-                && GoetyInfuserMachineSupport
-                .bindingProblem(level, rootPos) != null) {
+        var validator = BINDING_VALIDATORS.get(target.modType.id());
+        if (validator != null && validator.apply(level, rootPos) != null) {
             return null;
         }
         if ("forbidden_arcanus_clibano".equals(target.modType.id())
@@ -569,7 +527,7 @@ public final class BindingEventHandler {
     }
 
     private static MachineBindingTarget findEnabledTarget(Block block) {
-        if (CauldronAccess.isTarget(block)) return null;
+        if (isExcludedBlock(block)) return null;
         String className = block.getClass().getName();
         MachineBindingTarget best = null;
         for (MachineBindingTarget target : TARGETS) {
@@ -625,7 +583,7 @@ public final class BindingEventHandler {
             if (id != null && "blasting".equals(id.getPath())) return "ironfurnaces_blast_furnace";
             if (id != null && "smoking".equals(id.getPath())) return "ironfurnaces_smoker";
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Bind] Iron Furnaces recipe type probe failed", exception);
+            RsiCore.LOGGER.debug("[RSI-Bind] Iron Furnaces recipe type probe failed", exception);
         }
         return "ironfurnaces_furnace";
     }
@@ -682,11 +640,8 @@ public final class BindingEventHandler {
         public ModType modType() { return modType; }
 
         boolean matches(Block block, String className) {
-            // PMMO's salvage block belongs to the active world's server config,
-            // which is not available when common setup registers targets.
-            if (PmmoRSModule.TYPE_ID.equals(modType.id())
-                    && PmmoSalvageStructure
-                    .isBindingBlock(block)) {
+            var dynamic = DYNAMIC_BLOCK_MATCHERS.get(modType.id());
+            if (dynamic != null && dynamic.test(block)) {
                 return true;
             }
             return matchesRegisteredBlock(block, className);
@@ -833,7 +788,7 @@ public final class BindingEventHandler {
     }
 
     private static Component pmmoSalvageDisplayName() {
-        return Component.translatable(SharedText.machineTypeKey(PmmoRSModule.TYPE_ID));
+        return Component.translatable(SharedText.machineTypeKey(ModIds.ID_PMMO_SALVAGE));
     }
 
     public static final Map<String, MachineBindingTarget> CLASS_TARGET_MAP = new LinkedHashMap<>();
@@ -1096,7 +1051,7 @@ public final class BindingEventHandler {
     @SubscribeEvent
     public static void prepareCarriedBindings(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.START && event.player instanceof ServerPlayer player) {
-            MachineBindingService.prepareHeldBooks(player);
+            MachineBindingService.prepareHeldBooksIfNeeded(player);
         }
     }
 
@@ -1104,6 +1059,7 @@ public final class BindingEventHandler {
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             BindingSyncRequestRateLimiter.onPlayerLogout(player.getUUID());
+            MachineBindingService.clearPlayerState(player.getUUID());
         }
     }
 
@@ -1128,10 +1084,9 @@ public final class BindingEventHandler {
                 }
             }
         }
-        if (ModList.get().isLoaded(ModIds.PMMO)) {
-            BlockPos pmmoRoot = PmmoSalvageStructure
-                    .resolveRoot(level, pos);
-            if (pmmoRoot != null) return pmmoRoot;
+        for (RootPosHook hook : ROOT_POS_HOOKS) {
+            BlockPos resolved = hook.resolve(level, pos, block, className);
+            if (resolved != null) return resolved;
         }
         // Forbidden & Arcanus Clibano: visible shell parts resolve the hidden
         // main-part POI through the mod's own public structure contract.
@@ -1153,7 +1108,7 @@ public final class BindingEventHandler {
                     }
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.warn("[RSI-Bind] Clibano main-pos resolution failed at {}", pos, e);
+                RsiCore.LOGGER.warn("[RSI-Bind] Clibano main-pos resolution failed at {}", pos, e);
             }
             // ClibanoPart.findMainPos() is server-only: its implementation
             // returns Optional.empty() for an ordinary client Level. The HUD
@@ -1174,7 +1129,7 @@ public final class BindingEventHandler {
                     return root;
                 }
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Bind] TACZ root-pos resolution failed", e);
+                RsiCore.LOGGER.debug("[RSI-Bind] TACZ root-pos resolution failed", e);
             }
             return pos;
         }
@@ -1228,14 +1183,9 @@ public final class BindingEventHandler {
         if (className.equals("com.github.tartaricacid.touhoulittlemaid.block.BlockAltar")) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be != null) {
-                BlockPos centre = resolveTlmAltarCentre(be, pos);
+                BlockPos centre = resolveTlmAltarCentreFallback(be, pos);
                 if (centre != null) return centre;
             }
-        }
-
-        if (className.equals("io.github.poisonsheep.wishingfountain.block.WFBlock")) {
-            BlockPos core = WishingFountainStructure.resolveCorePosition(level, pos);
-            if (core != null) return core;
         }
 
         // Youkai's Homecoming: Steamer multiblock (pot + racks + lid).
@@ -1245,7 +1195,7 @@ public final class BindingEventHandler {
             ResourceLocation regKey = ForgeRegistries.BLOCKS.getKey(block);
             if (regKey != null) {
                 String namespace = regKey.getNamespace();
-                if (YoukaiRegistryIds.isSupportedNamespace(namespace)
+                if ((ModIds.YOUKAISHOMECOMING.equals(namespace) || ModIds.YOUKAISFEASTS.equals(namespace))
                         && ("steamer_rack".equals(regKey.getPath())
                         || "steamer_lid".equals(regKey.getPath()))) {
                     // Walk downward to find the steamer pot
@@ -1308,12 +1258,7 @@ public final class BindingEventHandler {
      * so we use the first entry — it is always inside the altar and consistent
      * across all clicks on the same multiblock.
      */
-    private static BlockPos resolveTlmAltarCentre(BlockEntity be, BlockPos pos) {
-        if (be.getLevel() instanceof ServerLevel serverLevel) {
-            TlmAltarStructure.Resolved resolved = TlmAltarStructure.resolve(serverLevel, be);
-            if (resolved != null && !resolved.mainPos().equals(pos)) return resolved.mainPos();
-        }
-
+    private static BlockPos resolveTlmAltarCentreFallback(BlockEntity be, BlockPos pos) {
         // The client cannot run the server-side render/main resolver. Use the
         // structure's stable first position there; the HUD also compares the
         // clicked target against every stored binding entry, including server
@@ -1327,7 +1272,7 @@ public final class BindingEventHandler {
                 if (value instanceof BlockPos candidatePos) return candidatePos.immutable();
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Bind] TLM structure root-pos resolution failed at {}", pos);
+            RsiCore.LOGGER.debug("[RSI-Bind] TLM structure root-pos resolution failed at {}", pos);
         }
         return null;
     }

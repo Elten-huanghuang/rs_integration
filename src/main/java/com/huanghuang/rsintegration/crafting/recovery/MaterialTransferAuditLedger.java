@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
-import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -188,7 +187,7 @@ public final class MaterialTransferAuditLedger extends SavedData {
                 setDirty();
             }
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.error("[RSI-Materials] 核对 {} 无法确认原退款决定，保留待核对状态", attemptId, failure);
+            RsiCore.LOGGER.error("[RSI-Materials] 核对 {} 无法确认原退款决定，保留待核对状态", attemptId, failure);
             return false;
         }
         Resolved decision = refundIntents.get(attemptId);
@@ -220,7 +219,7 @@ public final class MaterialTransferAuditLedger extends SavedData {
         try {
             return queueRefund(server, decision);
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.error("[RSI-Materials] 核对退款 {} 入队失败，保留原结论等待重放",
+            RsiCore.LOGGER.error("[RSI-Materials] 核对退款 {} 入队失败，保留原结论等待重放",
                     decision.attempt().attemptId(), failure);
             return false;
         }
@@ -233,14 +232,16 @@ public final class MaterialTransferAuditLedger extends SavedData {
             if (recovery.hasLegacyRefund(attempt.attemptId())) {
                 throw new IllegalStateException("旧版退款只有去重记录，需人工核对原退款数量");
             }
-            return recovery.refundDecision(attempt.attemptId());
+            CompoundTag tag = recovery.refundDecisionTag(attempt.attemptId());
+            return tag == null ? null : readResolution(tag);
         }
         if (attempt.type() == ResourceType.FLUID) {
             FluidRecoveryStore recovery = FluidRecoveryStore.get(server);
             if (recovery.hasLegacyRefund(attempt.attemptId())) {
                 throw new IllegalStateException("旧版流体退款只有去重记录，需人工核对原退款数量");
             }
-            return recovery.refundDecision(attempt.attemptId());
+            CompoundTag tag = recovery.refundDecisionTag(attempt.attemptId());
+            return tag == null ? null : readResolution(tag);
         }
         return null;
     }
@@ -250,10 +251,11 @@ public final class MaterialTransferAuditLedger extends SavedData {
         long refundAmount = decision.refundAmount();
         if (refundAmount <= 0L || attempt.resourceId() == null
                 || attempt.type() == ResourceType.UNKNOWN) return false;
+        CompoundTag serializedDecision = writeResolution(decision);
         // 决定、分片进度和可领取余额在同一 SavedData 中保存，不能分别落盘。
         if (attempt.type() == ResourceType.ITEM) {
-            if (!CraftItemRecovery.get(server).lockRefundDecision(decision)) return false;
-        } else if (!FluidRecoveryStore.get(server).lockRefundDecision(decision)) return false;
+            if (!CraftItemRecovery.get(server).lockRefundDecisionTag(attempt.attemptId(), serializedDecision)) return false;
+        } else if (!FluidRecoveryStore.get(server).lockRefundDecisionTag(attempt.attemptId(), serializedDecision)) return false;
         long remaining = refundAmount;
         int partIndex = 0;
         while (remaining > 0L) {
@@ -280,14 +282,21 @@ public final class MaterialTransferAuditLedger extends SavedData {
 
     /** 先从恢复队列还原首次决定，再按稳定分片 ID 补齐余额；领取过的分片不会重发。 */
     public void replayRefunds(MinecraftServer server) {
-        List<Resolved> receipts = new ArrayList<>(CraftItemRecovery.get(server).refundDecisions());
-        receipts.addAll(FluidRecoveryStore.get(server).refundDecisions());
+        List<Resolved> receipts = new ArrayList<>();
+        for (CompoundTag tag : CraftItemRecovery.get(server).refundDecisionTags()) {
+            Resolved r = readResolution(tag);
+            if (r != null) receipts.add(r);
+        }
+        for (CompoundTag tag : FluidRecoveryStore.get(server).refundDecisionTags()) {
+            Resolved r = readResolution(tag);
+            if (r != null) receipts.add(r);
+        }
         for (Resolved receipt : receipts) {
             UUID id = receipt.attempt().attemptId();
             Pending existing = pending.get(id);
             if (existing == null && resolved.containsKey(id)) existing = resolved.get(id).attempt();
             if (existing != null && !existing.equals(receipt.attempt())) {
-                RSIntegrationMod.LOGGER.error("[RSI-Materials] 退款 {} 的材料身份冲突，停止重放", id);
+                RsiCore.LOGGER.error("[RSI-Materials] 退款 {} 的材料身份冲突，停止重放", id);
                 continue;
             }
             pending.put(id, receipt.attempt());

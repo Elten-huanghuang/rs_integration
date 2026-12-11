@@ -1,25 +1,25 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons.ButtonBounds;
-import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons.ButtonBounds;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetPicker;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
 import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionSnapshot;
-import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionTargetIds;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 import com.huanghuang.rsintegration.machine.client.BindingBackendResolver;
 import com.huanghuang.rsintegration.mods.goety.GoetyRitualPolicy;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronAlchemistJeiBridge;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
-import com.huanghuang.rsintegration.mods.jei.LongTravailCrownRecipeIdResolver;
+import com.huanghuang.rsintegration.mods.jei.support.LongTravailCrownRecipeIdResolver;
 import com.huanghuang.rsintegration.mods.lychee.LycheeBlockInteractingRecipeHandler;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualRecipeHandler;
 import com.huanghuang.rsintegration.mods.malum.MalumVoidFavorVirtualRecipeHandler;
 import com.huanghuang.rsintegration.mods.wizardsreborn.WRAlchemyRecipeHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeCraftTooltip;
 import com.huanghuang.rsintegration.recipe.viewer.RecipeIdNormalizer;
 import com.huanghuang.rsintegration.recipe.viewer.WishingFountainRecipeIdResolver;
@@ -58,19 +58,19 @@ public final class JeiRecipeLayoutButtons {
 
     public void onLayoutsSetHead(List<?> layouts) {
         if (layouts != null && !layouts.isEmpty()) {
-            RSIntegrationMod.debug("[RSI-JEI-DIAG] setRecipeLayoutsWithButtons invoked: layouts={} firstClass={}",
+            RsiCore.debug("[RSI-JEI-DIAG] setRecipeLayoutsWithButtons invoked: layouts={} firstClass={}",
                     layouts.size(), layouts.get(0).getClass().getName());
         }
         if (layouts == null || layouts.isEmpty()) {
-            RSIntegrationMod.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: EMPTY list");
+            RsiCore.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: EMPTY list");
         } else {
             try {
                 String catUid = JeiRecipeLayoutAccess.getRecipeLayout(layouts.get(0)).getRecipeCategory()
                         .getRecipeType().getUid().toString();
-                RSIntegrationMod.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: {} recipes, uid={}",
+                RsiCore.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: {} recipes, uid={}",
                         layouts.size(), catUid);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: {} recipes, uid=?",
+                RsiCore.LOGGER.trace("[RSI-JEI-Mixin] setRecipeLayoutsWithButtons HEAD: {} recipes, uid=?",
                         layouts.size(), e);
             }
         }
@@ -124,9 +124,9 @@ public final class JeiRecipeLayoutButtons {
                     String catUid = recipeLayout.getRecipeCategory().getRecipeType().getUid().toString();
                     if (catUid.startsWith(ModIds.FORBIDDEN_ARCANUS)) {
                         faNoRecipe++;
-                        RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA category {} returned null recipe from getRecipe()", catUid);
+                        RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA category {} returned null recipe from getRecipe()", catUid);
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] category uid check failed", e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-JEI-Mixin] category uid check failed", e); }
                 skippedNoRecipe++; continue;
             }
 
@@ -177,7 +177,7 @@ public final class JeiRecipeLayoutButtons {
             if (recipeClassName.equals("snownee.lychee.item_inside.ItemInsideRecipe")
                     && !LycheeVirtualRecipeHandler
                     .isSupported(recipe)) {
-                RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] Lychee recipe rejected: id={} reason={}",
+                RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Lychee recipe rejected: id={} reason={}",
                         JeiRecipeIdentity.getRecipeIdSafe(recipe),
                         LycheeVirtualRecipeHandler
                                 .unsupportedReason(recipe));
@@ -187,7 +187,7 @@ public final class JeiRecipeLayoutButtons {
             if (recipeClassName.equals("snownee.lychee.interaction.BlockInteractingRecipe")
                     && !LycheeBlockInteractingRecipeHandler
                     .isSupported(recipe)) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI-Mixin] Lychee block interaction rejected: id={} reason={}",
                         JeiRecipeIdentity.getRecipeIdSafe(recipe),
                         LycheeBlockInteractingRecipeHandler
@@ -205,7 +205,7 @@ public final class JeiRecipeLayoutButtons {
                     || recipeClassName.startsWith("com.github.tartaricacid.touhoulittlemaid.");
             if (isFa) {
                 faSeen++;
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA recipe detected: class={}, uid={}",
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA recipe detected: class={}, uid={}",
                         recipeClassName, JeiRecipeLayoutAccess.safeCategoryUid(recipeLayout));
             }
 
@@ -221,7 +221,7 @@ public final class JeiRecipeLayoutButtons {
                 } else {
                     if (isFa) faNoFilter++;
                     if (isFaOrTlm) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe '{}' (class={}) got null filter — skipped",
+                        RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe '{}' (class={}) got null filter — skipped",
                                 JeiRecipeIdentity.getRecipeIdSafe(recipe), recipeClassName);
                     }
                     skippedNoFilter++;
@@ -242,7 +242,7 @@ public final class JeiRecipeLayoutButtons {
             if (!RecipeIdNormalizer.canRequestJeiRecipe(recipeId)) {
                 if (isFa) faNoRecipeId++;
                 if (isFaOrTlm) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe class={} unusable recipe ID={} — skipped",
+                    RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe class={} unusable recipe ID={} — skipped",
                             recipeClassName, recipeId);
                 }
                 skippedNoRecipeId++;
@@ -268,7 +268,7 @@ public final class JeiRecipeLayoutButtons {
             // Only explicitly unsupported variants (currently teleport) are hidden.
             if (JeiRecipeMachineBinding.isGoetyRitual(recipe)
                     && JeiRecipeMachineBinding.goetyExecution(recipe) == GoetyRitualPolicy.Execution.UNSUPPORTED) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI-Mixin] Goety ritual hidden by policy: id={} category={} class={}",
                         recipeId, JeiRecipeLayoutAccess.safeCategoryUid(recipeLayout), recipeClassName);
                 continue;
@@ -295,7 +295,7 @@ public final class JeiRecipeLayoutButtons {
                 if (binding == null) {
                     if (isFa) faNoBinding++;
                     if (isFaOrTlm) {
-                        RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe {} (filter={}) findBinding returned null — no bound item in inventory?",
+                        RsiCore.LOGGER.warn("[RSI-JEI-Mixin] FA/TLM recipe {} (filter={}) findBinding returned null — no bound item in inventory?",
                                 recipeId, filter);
                     }
                     skippedNoBinding++;
@@ -313,16 +313,16 @@ public final class JeiRecipeLayoutButtons {
                     || recipeId.getNamespace().equals(ModIds.FORBIDDEN_ARCANUS));
             if (faSmithing && selectable == null) {
                 faSmithingBase = JeiRecipeLayoutAccess.extractFaSmithingBaseItem(recipeLayout);
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] FA smithing base extraction: result={} isFa={} class={}",
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] FA smithing base extraction: result={} isFa={} class={}",
                         faSmithingBase != null ? faSmithingBase.getHoverName().getString() : "null",
                         isFa, recipeClassName);
             } else if (isSmithingFilter && !faSmithing) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Non-FA smithing filter matched, class={}", recipeClassName);
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Non-FA smithing filter matched, class={}", recipeClassName);
             }
             ItemStack concreteTargetOutput = recipe instanceof IronSpellBooksRecipe ironRecipe
                     ? ironRecipe.getResultItem(player.level().registryAccess()) : ironSpellBooksTarget;
             if (ironSpellBooksTarget != null && !ironSpellBooksTarget.isEmpty()) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-JEI-Mixin] Iron's Spell Books output capture: recipeId={} output={}",
                         recipeId, ironSpellBooksTarget.getHoverName().getString());
             } else if (recipe instanceof Recipe<?> alchemyRecipe
@@ -382,13 +382,13 @@ public final class JeiRecipeLayoutButtons {
         }
 
         refreshButtonPositions(layouts);
-        RSIntegrationMod.debug("[RSI-JEI-DIAG] Layouts processed: category={} layouts={} totalRecipes={} buttonsAdded={} positions={} "
+        RsiCore.debug("[RSI-JEI-DIAG] Layouts processed: category={} layouts={} totalRecipes={} buttonsAdded={} positions={} "
                         + "skipped(filter={} recipeId={} binding={} noRecipe={})",
                 categoryUid,
                 layouts.size(),
                 totalRecipes, buttonsAdded, positions.size(),
                 skippedNoFilter, skippedNoRecipeId, skippedNoBinding, skippedNoRecipe);
-        RSIntegrationMod.LOGGER.trace("[RSI-JEI-Mixin] Layouts processed: totalRecipes={} buttonsAdded={} "
+        RsiCore.LOGGER.trace("[RSI-JEI-Mixin] Layouts processed: totalRecipes={} buttonsAdded={} "
                         + "skipped(filter={} recipeId={} binding={} noRecipe={}) "
                         + "| FA: seen={} noRecipe={} noFilter={} noRecipeId={} noBinding={}",
                 totalRecipes, buttonsAdded,

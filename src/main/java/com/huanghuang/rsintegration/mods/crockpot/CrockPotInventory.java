@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.crockpot;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.reflection.probes.CrockPotReflection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -12,6 +12,8 @@ import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 
 public final class CrockPotInventory {
+    static final int INPUT_SLOT_COUNT = 4;
+
     private CrockPotInventory() {}
 
     private static class Access {
@@ -23,7 +25,7 @@ public final class CrockPotInventory {
                 field.setAccessible(true);
                 return field;
             } catch (Exception failure) {
-                RSIntegrationMod.LOGGER.debug("无法读取烹饪锅物品栏字段", failure);
+                RsiCore.LOGGER.debug("无法读取烹饪锅物品栏字段", failure);
                 return null;
             }
         }
@@ -34,7 +36,7 @@ public final class CrockPotInventory {
             try {
                 return (IItemHandler) Access.HANDLER.get(be);
             } catch (IllegalAccessException failure) {
-                RSIntegrationMod.LOGGER.debug("无法访问烹饪锅物品栏", failure);
+                RsiCore.LOGGER.debug("无法访问烹饪锅物品栏", failure);
             }
         }
         return be.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
@@ -50,6 +52,6 @@ public final class CrockPotInventory {
 
     public static int planningSlots(Level level, @Nullable BlockPos pos) {
         int slots = getBlockPotLevel(level, pos);
-        return slots > 0 ? slots : CrockPotRecipeHandler.INPUT_SLOT_COUNT;
+        return slots > 0 ? slots : INPUT_SLOT_COUNT;
     }
 }

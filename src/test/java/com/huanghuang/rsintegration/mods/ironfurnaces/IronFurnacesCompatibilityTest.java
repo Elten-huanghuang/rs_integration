@@ -1,10 +1,11 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaFurnaceFuelPolicy;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -363,6 +364,6 @@ class IronFurnacesCompatibilityTest extends BootstrapTest {
     }
 
     private static ModType register(String id) {
-        return ModType.register(id, new String[0], new String[0], new String[0], () -> null);
+        return BatchDelegateRegistry.register(id, new String[0], new String[0], new String[0], () -> null);
     }
 }

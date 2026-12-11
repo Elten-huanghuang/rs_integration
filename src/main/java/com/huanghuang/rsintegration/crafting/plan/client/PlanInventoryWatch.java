@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /** 管理当前窗口的服务端库存订阅；重同步时用新订阅编号替换旧订阅。 */
-final class PlanInventoryWatch {
+public final class PlanInventoryWatch {
     private final LongSupplier nextWatchId;
     private final Consumer<PlanInventoryWatchPacket> send;
     private PlanInventoryClientState state;

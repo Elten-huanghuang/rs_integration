@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
 import com.google.gson.JsonParseException;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import dev.ftb.mods.ftbquests.quest.BaseQuestFile;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
@@ -143,7 +143,7 @@ public final class FtbQuestSubmissionScanner {
                 return (Boolean) method.invoke(task);
             }
         } catch (ReflectiveOperationException | ClassCastException e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Failed to inspect optional task state for {}",
+            RsiCore.LOGGER.warn("[RSI-FTBQuests] Failed to inspect optional task state for {}",
                     FtbQuestObjectId.getId(task), e);
             return false;
         }

@@ -1,4 +1,9 @@
 package com.huanghuang.rsintegration.crafting.progress;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureContext;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureHistory;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureNbt;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftFailureReport;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot;
 
 import com.google.gson.JsonParser;
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
@@ -22,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static com.huanghuang.rsintegration.crafting.progress.CraftProgressSnapshot.*;
+import static com.huanghuang.rsintegration.crafting.progress.snapshot.CraftProgressSnapshot.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CraftFailureMetadataTest extends BootstrapTest {

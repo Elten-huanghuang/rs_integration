@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.mixin.minecraft.ItemEntityAccessor;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.ItemEntityAccessor;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * handlers can move them. Each armed craft owns a unique, one-shot handle so
  * overlapping or consecutive crafts cannot overwrite or drain one another.
  */
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class CraftOutputInterceptor {
 
     private CraftOutputInterceptor() {}
@@ -109,6 +109,12 @@ public final class CraftOutputInterceptor {
     private static boolean outputsMayOverlap(ItemStack first, ItemStack second) {
         if (first == null || first.isEmpty() || second == null || second.isEmpty()) return true;
         return ItemStack.isSameItem(first, second);
+    }
+
+    public static boolean hasActiveZones(Level level) {
+        if (level == null || ZONES.isEmpty()) return false;
+        Map<UUID, ActiveZone> dimZones = ZONES.get(level.dimension());
+        return dimZones != null && !dimZones.isEmpty();
     }
 
     public static int activeZoneCount() {

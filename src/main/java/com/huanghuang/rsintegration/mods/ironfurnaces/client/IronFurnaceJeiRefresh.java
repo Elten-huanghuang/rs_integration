@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.ironfurnaces.client;
 
-import com.huanghuang.rsintegration.mixin.jei.RecipesGuiMixin;
+import com.huanghuang.rsintegration.mixin.jei.accessor.RecipesGuiMixin;
 import net.minecraft.client.Minecraft;
 
 public final class IronFurnaceJeiRefresh {

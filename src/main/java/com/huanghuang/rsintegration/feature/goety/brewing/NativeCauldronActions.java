@@ -4,7 +4,6 @@ import com.Polarice3.Goety.common.blocks.BrewCauldronBlock;
 import com.Polarice3.Goety.common.blocks.entities.BrewCauldronBlockEntity;
 import com.Polarice3.Goety.utils.BrewUtils;
 import com.Polarice3.Goety.utils.SEHelper;
-import com.huanghuang.rsintegration.feature.goety.integration.GoetyCauldronCompat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;

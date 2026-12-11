@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.mods.slashblade;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import net.minecraft.Util;
@@ -11,10 +11,10 @@ import net.minecraft.nbt.Tag;
 import com.huanghuang.rsintegration.crafting.planning.CustomNbtMatcher;
 import com.huanghuang.rsintegration.crafting.planning.RecipeOutputNbtSpecializer;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -32,8 +32,25 @@ public final class SlashBladePlanning {
 
     private SlashBladePlanning() {}
 
+    private static final String SB_INGREDIENT_CLASS =
+            "mods.flammpfeil.slashblade.recipe.SlashBladeIngredient";
+    private static final String SB_INGREDIENT_TYPE = "slashblade:blade";
+
+    public static boolean isSlashBladeIngredient(Ingredient ingredient) {
+        if (ingredient == null || ingredient.getClass() == Ingredient.class) return false;
+        if (ingredient.getClass().getName().equals(SB_INGREDIENT_CLASS)) return true;
+        try {
+            JsonElement json = ingredient.toJson();
+            return json.isJsonObject()
+                    && json.getAsJsonObject().has("type")
+                    && SB_INGREDIENT_TYPE.equals(json.getAsJsonObject().get("type").getAsString());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     public static void register() {
-        CustomNbtMatcher.register(NbtMatchMode.SLASHBLADE, SlashBladeRecipeHandler::isSlashBladeIngredient,
+        CustomNbtMatcher.register(NbtMatchMode.SLASHBLADE, SlashBladePlanning::isSlashBladeIngredient,
                 SlashBladePlanning::requirement, SlashBladePlanning::matches);
         RecipeOutputNbtSpecializer.register("slashblade", SlashBladePlanning::freezeOutput,
                 SlashBladePlanning::bindOutput);
@@ -92,7 +109,7 @@ public final class SlashBladePlanning {
 
     @Nullable
     public static CompoundTag requirement(Ingredient ingredient) {
-        if (!SlashBladeRecipeHandler.isSlashBladeIngredient(ingredient)) return null;
+        if (!isSlashBladeIngredient(ingredient)) return null;
         try {
             JsonObject json = ingredient.toJson().getAsJsonObject();
             JsonObject request = json.getAsJsonObject("request");
@@ -171,7 +188,7 @@ public final class SlashBladePlanning {
         int refine = state.getInt("RepairCounter");
         for (IngredientSpec spec : specs) {
             if (spec.isEmpty() || spec.role() != DemandRole.CONSUMED
-                    || !SlashBladeRecipeHandler.isSlashBladeIngredient(spec.ingredient())) continue;
+                    || !isSlashBladeIngredient(spec.ingredient())) continue;
             CompoundTag input = requirement(spec.ingredient());
             if (input == null) return null;
             CompoundTag required = input.getCompound("bladeState");
@@ -236,7 +253,7 @@ public final class SlashBladePlanning {
         int bladeInput = -1;
         for (int i = 0; i < specs.size(); i++) {
             IngredientSpec spec = specs.get(i);
-            if (!SlashBladeRecipeHandler.isSlashBladeIngredient(spec.ingredient())) continue;
+            if (!isSlashBladeIngredient(spec.ingredient())) continue;
             if (bladeInput >= 0 || spec.count() != 1 || spec.role() != DemandRole.CONSUMED) return specs;
             bladeInput = i;
         }

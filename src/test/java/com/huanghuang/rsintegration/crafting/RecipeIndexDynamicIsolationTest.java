@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext.MainThreadPlanningRequiredException;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext.MainThreadPlanningRequiredException;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftProbe;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs.DriftResult;

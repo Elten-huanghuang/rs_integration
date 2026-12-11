@@ -3,7 +3,7 @@ package com.huanghuang.rsintegration.network.transfer;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.storage.ContainerTransferLogic;
+import com.huanghuang.rsintegration.storage.service.ContainerTransferLogic;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;

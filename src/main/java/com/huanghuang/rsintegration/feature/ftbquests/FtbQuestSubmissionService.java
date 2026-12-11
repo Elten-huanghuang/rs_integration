@@ -1,20 +1,21 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
 
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import java.util.Map;
 import java.util.Set;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.ExecutionEquivalence;
+import com.huanghuang.rsintegration.crafting.graph.ExecutionEquivalence;
 import com.huanghuang.rsintegration.crafting.CraftingPlanningTimeoutException;
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
 import com.huanghuang.rsintegration.crafting.plan.server.PlanResponsePublisher;
-import com.huanghuang.rsintegration.storage.StorageRestockSupport;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.TickTask;
@@ -35,7 +36,7 @@ public final class FtbQuestSubmissionService {
     public static void preview(ServerPlayer player, long questId, int repeatCount) {
         QuestSubmissionSnapshot snapshot = FtbQuestSubmissionScanner.findServer(player, questId);
         if (snapshot == null || !snapshot.eligible()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FTBQuests] Preview rejected player={} quest={} reason={}",
+            RsiCore.LOGGER.warn("[RSI-FTBQuests] Preview rejected player={} quest={} reason={}",
                     player.getGameProfile().getName(), Long.toHexString(questId),
                     snapshot == null ? "quest-or-team-unavailable" : snapshot.eligibility());
             sendPreviewFailure(player, questId, repeatCount, snapshot,
@@ -61,7 +62,7 @@ public final class FtbQuestSubmissionService {
                 List.of(), RSIntegrationConfig.clampServerRepeatCount(repeatCount), null, null, null, 0L,
                 false, false, false, null, Set.of(), Map.of(),
                 null, questPlan.graphView());
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-FTBQuests] Preview ready player={} quest={} feasible={} steps={} missing={}",
                 player.getGameProfile().getName(), Long.toHexString(questId),
                 questPlan.feasible(), plan.steps().size(), questPlan.missing().size());

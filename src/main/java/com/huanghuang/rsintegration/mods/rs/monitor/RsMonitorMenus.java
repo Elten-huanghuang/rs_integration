@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
 import com.refinedmods.refinedstorage.container.GridContainerMenu;
@@ -23,12 +23,16 @@ import net.minecraftforge.registries.RegistryObject;
 /** 增加进入 RS 原生监控器的菜单工厂，不要求额外的监控器方块或物品。 */
 public final class RsMonitorMenus {
     private static final DeferredRegister<MenuType<?>> MENUS =
-            DeferredRegister.create(ForgeRegistries.MENU_TYPES, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.MENU_TYPES, RsiCore.MOD_ID);
     public static final RegistryObject<MenuType<CraftingMonitorContainerMenu>> NETWORK_MONITOR = MENUS.register(
             "rs_network_monitor", () -> IForgeMenuType.create(RsMonitorMenus::createClient));
     public static final RegistryObject<MenuType<GridContainerMenu>> REMOTE_CRAFTING_GRID = MENUS.register(
             "rs_remote_crafting_grid", () -> IForgeMenuType.create((id, inventory, data) ->
                     new RemoteCraftingGridMenu(new RemoteCraftingGridView(), null, inventory.player, id, data.readGlobalPos())));
+
+    static {
+        RemoteCraftingGridMenu.registerMenuType(REMOTE_CRAFTING_GRID::get);
+    }
 
     private RsMonitorMenus() {}
 
@@ -36,7 +40,7 @@ public final class RsMonitorMenus {
 
     private static CraftingMonitorContainerMenu createClient(int id, Inventory inventory, FriendlyByteBuf data) {
         return new NetworkCraftingMonitorMenu(NETWORK_MONITOR.get(), new NetworkCraftingMonitor(
-                selected -> BatchCraftNetworkHandler.CHANNEL.sendToServer(
+                selected -> NetworkHandler.CHANNEL.sendToServer(
                         new RsNetworkMonitorSelectPacket(id, selected.orElse(null)))), inventory.player, id);
     }
 

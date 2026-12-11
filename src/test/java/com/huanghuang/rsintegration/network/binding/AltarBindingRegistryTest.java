@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.api.RSIIntegrationServices;
 import com.huanghuang.rsintegration.api.RegistrationOptions;
 import com.huanghuang.rsintegration.api.machine.MachineBinding;
@@ -8,7 +10,6 @@ import com.huanghuang.rsintegration.api.machine.MachineIntegration;
 import com.huanghuang.rsintegration.crafting.external.ExternalMachineBindingIndex;
 import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRSModule;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -42,37 +43,37 @@ class AltarBindingRegistryTest {
     @BeforeAll
     static void registerGoetyType() {
         if (ModType.byId("goety") == ModType.GENERIC) {
-            ModType.register("goety", new String[0], new String[]{"goety"},
+            BatchDelegateRegistry.register("goety", new String[0], new String[]{"goety"},
                     new String[]{"goety", "goety_altar", "goety_component"}, () -> null);
         }
         if (ModType.byId("goety_cursed_infuser") == ModType.GENERIC) {
-            ModType.register("goety_cursed_infuser", new String[0], new String[]{"goety"},
+            BatchDelegateRegistry.register("goety_cursed_infuser", new String[0], new String[]{"goety"},
                     new String[]{"goety_cursed_infuser"}, () -> null);
         }
         if (ModType.byId("pmmo_salvage") == ModType.GENERIC) {
-            ModType.register("pmmo_salvage", new String[0], new String[]{"pmmo_salvage"},
+            BatchDelegateRegistry.register("pmmo_salvage", new String[0], new String[]{"pmmo_salvage"},
                     new String[]{"pmmo_salvage"}, () -> null);
         }
         if (ModType.byId(ModIds.ID_ARS_APPARATUS) == ModType.GENERIC) {
-            ModType.register(ModIds.ID_ARS_APPARATUS, new String[0], new String[]{"apparatus"},
+            BatchDelegateRegistry.register(ModIds.ID_ARS_APPARATUS, new String[0], new String[]{"apparatus"},
                     new String[]{"apparatus"}, () -> null);
         }
         if (ModType.byId(ModIds.ID_ARS_IMBUEMENT) == ModType.GENERIC) {
-            ModType.register(ModIds.ID_ARS_IMBUEMENT, new String[0], new String[]{"imbuement"},
+            BatchDelegateRegistry.register(ModIds.ID_ARS_IMBUEMENT, new String[0], new String[]{"imbuement"},
                     new String[]{"imbuement"}, () -> null);
         }
         if (ModType.byId(ModIds.ID_FD_SKILLET) == ModType.GENERIC) {
-            ModType.register(ModIds.ID_FD_SKILLET, new String[0],
+            BatchDelegateRegistry.register(ModIds.ID_FD_SKILLET, new String[0],
                     new String[]{"skillet", "campfire"},
                     new String[]{ModIds.ID_FD_SKILLET}, () -> null);
         }
         if (ModType.byId("farmersdelight_cooking_pot") == ModType.GENERIC) {
-            ModType.register("farmersdelight_cooking_pot", new String[0],
+            BatchDelegateRegistry.register("farmersdelight_cooking_pot", new String[0],
                     new String[]{"cooking_pot"},
                     new String[]{"farmersdelight_cooking_pot"}, () -> null);
         }
         if (ModType.byId(ModIds.ID_MD_COPPER_POT) == ModType.GENERIC) {
-            ModType.register(ModIds.ID_MD_COPPER_POT, new String[0],
+            BatchDelegateRegistry.register(ModIds.ID_MD_COPPER_POT, new String[0],
                     new String[]{"copper_pot"},
                     new String[]{ModIds.ID_MD_COPPER_POT}, () -> null);
         }
@@ -80,7 +81,7 @@ class AltarBindingRegistryTest {
             DungeonsDelightRSModule.INSTANCE.registerModType();
         }
         if (ModType.byId(ModIds.ID_FD_CUTTING_BOARD) == ModType.GENERIC) {
-            ModType.register(ModIds.ID_FD_CUTTING_BOARD, new String[0],
+            BatchDelegateRegistry.register(ModIds.ID_FD_CUTTING_BOARD, new String[0],
                     new String[]{"cutting_board"},
                     new String[]{ModIds.ID_FD_CUTTING_BOARD}, () -> null);
         }
@@ -254,7 +255,7 @@ class AltarBindingRegistryTest {
 
     private static void registerLeafType(String id) {
         if (ModType.byId(id) == ModType.GENERIC) {
-            ModType.register(id, new String[0], new String[]{id}, new String[]{id}, () -> null);
+            BatchDelegateRegistry.register(id, new String[0], new String[]{id}, new String[]{id}, () -> null);
         }
     }
 

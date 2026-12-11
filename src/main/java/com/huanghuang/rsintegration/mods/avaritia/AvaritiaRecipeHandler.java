@@ -2,9 +2,8 @@ package com.huanghuang.rsintegration.mods.avaritia;
 
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.mods.avaritia.CraftingTableBatchDelegate;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.InstantRecipePolicy;
@@ -91,7 +90,7 @@ public final class AvaritiaRecipeHandler extends AbstractRecipeHandler {
                 specs.addAll(getSmithingAdditionSpecs(additions));
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Avaritia] Failed to reflect smithing ingredients", e);
+            RsiCore.LOGGER.warn("[RSI-Avaritia] Failed to reflect smithing ingredients", e);
         }
         return specs.isEmpty() ? null : specs;
     }

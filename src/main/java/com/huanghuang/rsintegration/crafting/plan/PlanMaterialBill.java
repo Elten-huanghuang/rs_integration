@@ -39,17 +39,7 @@ public final class PlanMaterialBill {
     /** 草稿只汇总已分配的外部材料，不把未结算的需求提示当成缺料。 */
     static Map<IngredientKey, PlanResponse.Availability> completedAllocations(
             @Nullable PlanGraphView graph, Map<StackKey, Long> snapshotStock) {
-        if (graph == null) return Map.of();
-        Map<IngredientKey, Long> needed = new LinkedHashMap<>();
-        graph.visitInitialAllocations((stack, count) -> mergeDemand(needed, stack, count));
-        Map<IngredientKey, Long> extensionAmounts = graph.extensionAmounts();
-        Map<IngredientKey, PlanResponse.Availability> materials = new LinkedHashMap<>();
-        needed.forEach((key, count) -> {
-            long available = SaturatingLongMath.add(snapshotStock.getOrDefault(StackKey.of(key.stack(1), true), 0L),
-                    extensionAmounts.getOrDefault(key, 0L));
-            materials.put(key, new PlanResponse.Availability(count, available, 0L));
-        });
-        return Collections.unmodifiableMap(materials);
+        return PlanResponse.completedAllocations(graph, snapshotStock);
     }
 
     private static void mergeDemand(Map<IngredientKey, Long> demand,

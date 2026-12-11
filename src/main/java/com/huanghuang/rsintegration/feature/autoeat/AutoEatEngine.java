@@ -1,9 +1,11 @@
 package com.huanghuang.rsintegration.feature.autoeat;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatPreferences;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.Context;
 import com.huanghuang.rsintegration.feature.autoeat.AutoEatFoodBatch.Candidate;
-import com.huanghuang.rsintegration.feature.autoeat.network.AutoEatSyncPacket;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatSyncPacket;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.mojang.logging.LogUtils;
@@ -192,7 +194,7 @@ public final class AutoEatEngine {
                     again = false;
                 }
             } catch (Throwable error) {
-                RSIntegrationMod.LOGGER.error("[RSI-AutoEat] request failed for {}", playerId, error);
+                RsiCore.LOGGER.error("[RSI-AutoEat] request failed for {}", playerId, error);
                 again = false;
             }
             if (!again || !runningTasks.contains(playerId)) {
@@ -215,7 +217,7 @@ public final class AutoEatEngine {
 
     private static void failState(ServerPlayer player, AutoEatMode mode,
                                   String translationKey, String reason) {
-        RSIntegrationMod.debug("[RSI-AutoEat] request rejected for {}: {}",
+        RsiCore.debug("[RSI-AutoEat] request rejected for {}: {}",
                 player.getGameProfile().getName(), reason);
         sendFailure(player, mode, translationKey);
     }
@@ -287,7 +289,7 @@ public final class AutoEatEngine {
             return FoodEffectBlacklist.matches(properties, effectBlacklist);
         } catch (RuntimeException | LinkageError error) {
             ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
-            RSIntegrationMod.debug("[RSI-AutoEat] Failed to inspect food effects for {}: {}",
+            RsiCore.debug("[RSI-AutoEat] Failed to inspect food effects for {}: {}",
                     itemId, error.toString());
             return false;
         }
@@ -319,7 +321,7 @@ public final class AutoEatEngine {
         if (!requiredEffect.isEmpty()) {
             String[] parts = requiredEffect.split(":", 2);
             if (parts.length != 2) {
-                RSIntegrationMod.LOGGER.warn("[RSI-AutoEat] requiredEffect '{}' is malformed — must be namespace:path. "
+                RsiCore.LOGGER.warn("[RSI-AutoEat] requiredEffect '{}' is malformed — must be namespace:path. "
                         + "Auto-eat blocked until config is fixed.", requiredEffect);
                 NetworkHandler.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                         new AutoEatSyncPacket(mode, 0,

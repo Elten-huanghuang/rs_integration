@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
 /** 无限水盘、岩浆盘的空岛底图；普通和展开提示共用一张图。 */
-final class FluidDiskTooltipArt {
+public final class FluidDiskTooltipArt {
     static final int TEXTURE_WIDTH = 384;
     static final int TEXTURE_HEIGHT = 216;
 

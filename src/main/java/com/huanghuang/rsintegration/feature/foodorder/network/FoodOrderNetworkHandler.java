@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.network;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;

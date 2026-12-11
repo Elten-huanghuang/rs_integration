@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.crafting;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -22,7 +22,7 @@ public final class RecipeIndexDiagnostics {
 
     public static synchronized void unprojectedInput(Object recipeId, int slot, Class<?> inputClass) {
         unprojectedInputs++;
-        RSIntegrationMod.LOGGER.debug("[RecipeIndexDiagnostics] 未投影配料 recipe={} slot={} ingredient={}",
+        RsiCore.LOGGER.debug("[RecipeIndexDiagnostics] 未投影配料 recipe={} slot={} ingredient={}",
                 recipeId, slot + 1, inputClass.getName());
     }
 
@@ -47,7 +47,7 @@ public final class RecipeIndexDiagnostics {
             suppressed++;
             if (timing == null && !limitReported) {
                 limitReported = true;
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RecipeIndexDiagnostics] detail limit reached max={}; "
                                 + "further slow samples remain in the summary",
                         MAX_DETAILS);
@@ -55,7 +55,7 @@ public final class RecipeIndexDiagnostics {
             return;
         }
         timing.count++;
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RecipeIndexDiagnostics] slow stage={} recipe={} type={} class={} "
                         + "elapsedMs={} slots={} candidates={} thread={}",
                 key.stage(), key.recipe(), key.type(), key.recipeClass(),
@@ -65,11 +65,11 @@ public final class RecipeIndexDiagnostics {
 
     public static synchronized void summarize(String reason) {
         if (unprojectedInputs != 0L) {
-            RSIntegrationMod.LOGGER.info("[RecipeIndexDiagnostics] 未投影配料 reason={} count={}", reason, unprojectedInputs);
+            RsiCore.LOGGER.info("[RecipeIndexDiagnostics] 未投影配料 reason={} count={}", reason, unprojectedInputs);
         }
         if (calls == 0L) return;
         Key currentWorst = worst;
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RecipeIndexDiagnostics] summary reason={} calls={} logged={} suppressed={} "
                         + "maxMs={} worstStage={} worstRecipe={} worstType={} worstClass={}",
                 reason, calls, SLOW.size(), suppressed,

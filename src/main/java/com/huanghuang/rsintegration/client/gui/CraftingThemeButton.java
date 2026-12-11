@@ -3,11 +3,10 @@ package com.huanghuang.rsintegration.client.gui;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanScreenHost;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanTooltips;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundEditorOverlay;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -63,7 +62,7 @@ public final class CraftingThemeButton extends Button {
     }
 
     public static Component themeName(CraftingUiTheme theme) {
-        return Component.translatable("config.rs_integration.crafting_theme." + theme.name().toLowerCase(Locale.ROOT));
+        return CraftingThemeWheel.themeName(theme);
     }
 
     private void toggleWheel() {

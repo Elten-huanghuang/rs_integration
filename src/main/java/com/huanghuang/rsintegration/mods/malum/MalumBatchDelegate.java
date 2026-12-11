@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.util.SharedText;
@@ -14,7 +14,7 @@ import java.util.Arrays;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
@@ -22,8 +22,8 @@ import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
@@ -154,7 +154,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 return false;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed — assuming busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed — assuming busy", e);
             validationFailureDetail = "无法读取祭坛主槽状态";
             return false;
         }
@@ -173,17 +173,17 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Spirit stray recovery failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Spirit stray recovery failed", e);
         }
         if (hadStray) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Recovered stray spirits from altar at {}", pos);
+            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Recovered stray spirits from altar at {}", pos);
         }
 
         // Require enough empty pedestals for this recipe (not ALL pedestals)
         try {
             this.pedestals = capturePedestals();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Malum] Cannot capture pedestals — assuming busy", e);
+            RsiCore.LOGGER.warn("[RSI-Batch-Malum] Cannot capture pedestals — assuming busy", e);
             validationFailureDetail = "无法读取祭坛周围底座状态";
             return false;
         }
@@ -200,14 +200,14 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             }
         }
 
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] validateAndInit OK: recipe={}", recipeId);
+        RsiCore.LOGGER.debug("[RSI-Batch-Malum] validateAndInit OK: recipe={}", recipeId);
         return true;
     }
 
     private void logPreparationRejection(ResourceLocation recipeId, String check) {
         // 同一座祭坛会被多个配方轮询，按位置去重并保留各类失败原因。
         if (PREPARATION_LOGS.allow(myDim.location() + ":" + myPos.asLong() + ":" + check)) {
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Batch-Malum] Preparation rejected: recipe={} pos={} reason={}",
                     recipeId, myPos, validationFailureDetail);
         }
@@ -259,7 +259,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             boolean mainEmpty = (boolean) invMain.getClass().getMethod("isEmpty").invoke(invMain);
             if (!mainEmpty) return false;
         } catch (Exception ex) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
+            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
             return false;
         }
 
@@ -268,7 +268,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         try {
             pedestals = capturePedestals();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
             return false;
         }
         int emptyPedestalCount = countEmptyPedestalSlots(pedestals);
@@ -331,15 +331,15 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
             extractionOk = true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Extraction/placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Extraction/placement failed:", e);
         }
 
         if (!extractionOk) {
             clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             if (spirits != null) {
                 for (int i = 0; i < spirits.size(); i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
                 }
             }
             return false;
@@ -347,7 +347,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
         // Phase 2: commit all extractions atomically
         if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Ledger commit failed");
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Ledger commit failed");
             clearPedestals();
             return false;
         }
@@ -365,14 +365,14 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         try {
             altar.getClass().getMethod("init").invoke(altar);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
             recoverFromAltar();
             return false;
         }
 
         Object recipeObj = getField(altar, "recipe");
         if (recipeObj == null) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
             recoverFromAltar();
             return false;
@@ -382,7 +382,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
         craftStarted = true;
         craftWasSeenActive = false;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Craft started via native tick: recipe={}", recipe.getId());
+        RsiCore.LOGGER.debug("[RSI-Batch-Malum] Craft started via native tick: recipe={}", recipe.getId());
         return true;
     }
 
@@ -646,7 +646,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             boolean mainEmpty = (boolean) invMain.getClass().getMethod("isEmpty").invoke(invMain);
             if (!mainEmpty) return false;
         } catch (Exception ex) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
+            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
             return false;
         }
 
@@ -657,7 +657,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 specs, normalizedExtraCount, normalizedSpiritCount,
                 Math.max(1, bufferedOperations), materials);
         if (placementMaterials == null) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-Malum] Material layout mismatch before altar placement: recipe={} pos={} expectedSlots={} actualStacks={} operations={}",
                     recipe.getId(), myPos,
                     1 + normalizedExtraCount + normalizedSpiritCount,
@@ -673,13 +673,13 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         int spiritCount = spirits != null ? spirits.size() : 0;
         int expectedMaterialCount = (inputObj != null ? 1 : 0) + extraCount + spiritCount;
         if (placementMaterials.size() != expectedMaterialCount) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-Malum] Material count mismatch before altar placement: recipe={} pos={} expected={} actual={}",
                     recipe.getId(), myPos, expectedMaterialCount, placementMaterials.size());
             return false;
         }
 
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-Batch-Malum] Placing materials: recipe={} pos={} center={} extras={} spirits={} materials={}",
                 recipe.getId(), myPos, inputObj != null, extraCount, spiritCount,
                 describeMaterials(placementMaterials));
@@ -687,7 +687,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         try {
             pedestals = capturePedestals();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
             return false;
         }
         int emptyPedestalCount = countEmptyPedestalSlots(pedestals);
@@ -732,17 +732,17 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 }
             }
             refreshInventoryCaches();
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-Batch-Malum] Materials placed: recipe={} pos={} center={} spiritSlots={} pedestalsFilled={}",
                     recipe.getId(), myPos, stackSummary(invMain, 0), spiritCount,
                     filledPedestalIndices == null ? 0 : filledPedestalIndices.size());
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Material placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Material placement failed:", e);
             clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             if (spirits != null) {
                 for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
                 }
             }
             return false;
@@ -752,12 +752,12 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         try {
             altar.getClass().getMethod("init").invoke(altar);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
             clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             if (spirits != null) {
                 for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
                 }
             }
             return false;
@@ -765,13 +765,13 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
         Object recipeObj = getField(altar, "recipe");
         if (recipeObj == null) {
-            RSIntegrationMod.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
             CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
             clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             if (spirits != null) {
                 for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
                 }
             }
             return false;
@@ -781,7 +781,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
         craftStarted = true;
         craftWasSeenActive = false;
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Craft (with materials) started via native tick: recipe={}", recipe.getId());
+        RsiCore.LOGGER.debug("[RSI-Batch-Malum] Craft (with materials) started via native tick: recipe={}", recipe.getId());
         return true;
     }
 
@@ -916,7 +916,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         } catch (NoSuchMethodException e) {
             return false;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-Batch-Malum] Altar accelerator recalibration unavailable", e);
             return false;
         }
@@ -983,7 +983,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 entity.getItem().shrink(collected.getCount());
                 entity.setItem(entity.getItem().copy());
                 if (entity.getItem().isEmpty()) entity.discard();
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Collected ItemEntity: {} x{}",
+                RsiCore.LOGGER.debug("[RSI-Batch-Malum] Collected ItemEntity: {} x{}",
                         collected.getHoverName().getString(), collected.getCount());
                 return collected;
             }
@@ -1026,7 +1026,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 recovered.add(mainStack.copy());
             }
             setIHandlerSlot(invMain, 0, ItemStack.EMPTY);
-        } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
 
         // Recover pedestal slots
         if (pedestals != null && filledPedestalIndices != null) {
@@ -1041,7 +1041,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                         recovered.add(stack.copy());
                     }
                     inv.getClass().getMethod("setStackInSlot", int.class, ItemStack.class).invoke(inv, 0, ItemStack.EMPTY);
-                } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
             }
         }
 
@@ -1057,7 +1057,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                     if (stack != null && !stack.isEmpty()) recovered.add(stack.copy());
                     setIHandlerSlot(invExtras, i, ItemStack.EMPTY);
                 }
-            } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
         }
 
         // Recover spirit slots
@@ -1071,16 +1071,16 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                             recovered.add(stack.copy());
                         }
                         setIHandlerSlot(invSpirit, i, ItemStack.EMPTY);
-                    } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+                    } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
                 }
             }
-        } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
 
         // Reset altar state
         try {
             altar.getClass().getMethod("init").invoke(altar);
             setField(altar, "isCrafting", false);
-        } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
         return recovered;
     }
 
@@ -1103,7 +1103,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         clearPedestals();
         try {
             setIHandlerSlot(invMain, 0, ItemStack.EMPTY);
-        } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
         try {
             List<?> spirits = (List<?>) getField(recipe, "spirits");
             if (spirits != null) {
@@ -1111,7 +1111,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                     setIHandlerSlot(invSpirit, i, ItemStack.EMPTY);
                 }
             }
-        } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
         resetState();
     }
 
@@ -1220,7 +1220,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             Object inventory = pedestal.getClass().getMethod("getSuppliedInventory").invoke(pedestal);
             return (boolean) inventory.getClass().getMethod("isEmpty").invoke(inventory);
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Cannot read pedestal inventory", exception);
+            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Cannot read pedestal inventory", exception);
             return false;
         }
     }
@@ -1308,7 +1308,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 }
                 inv.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
                         .invoke(inv, 0, ItemStack.EMPTY);
-            } catch (Exception ex) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+            } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
         }
     }
 
@@ -1324,7 +1324,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             } catch (NoSuchFieldException e) {
                 clazz = clazz.getSuperclass();
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] getFieldValue probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Batch-Malum] getFieldValue probe failed", e);
                 return null;
             }
         }
@@ -1404,7 +1404,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                         }
                     }
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Plan spirit check failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Malum] Plan spirit check failed", e); }
         }
 
         if (!spiritNames.isEmpty()) {
@@ -1437,7 +1437,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                         "rsi.malum.warn.pedestals_insufficient", needed, empty));
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Plan pedestal check failed", e);
+            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Plan pedestal check failed", e);
         }
     }
 
@@ -1471,7 +1471,7 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
                 boolean empty = (boolean) inv.getClass().getMethod("isEmpty").invoke(inv);
                 if (empty) count++;
             } catch (Exception ex) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-Malum] Pedestal probe failed", ex);
+                RsiCore.LOGGER.debug("[RSI-Batch-Malum] Pedestal probe failed", ex);
             }
         }
         return count;

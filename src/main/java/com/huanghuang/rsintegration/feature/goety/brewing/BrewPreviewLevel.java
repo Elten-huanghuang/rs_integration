@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Never forwards writes, sounds, entities or chunk access to the real server world. */
-final class BrewPreviewLevel extends Level {
+public final class BrewPreviewLevel extends Level {
     private final Level source;
     private final BlockPos pos;
     private BlockState state;

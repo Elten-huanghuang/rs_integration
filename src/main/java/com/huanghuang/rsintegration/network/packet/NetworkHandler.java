@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.network.packet;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
@@ -13,7 +13,7 @@ public final class NetworkHandler {
     private static final String PROTOCOL_VERSION = "98";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(RSIntegrationMod.MOD_ID, "main"),
+            new ResourceLocation(RsiCore.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
             PROTOCOL_VERSION::equals,
             PROTOCOL_VERSION::equals
@@ -23,6 +23,6 @@ public final class NetworkHandler {
 
     /** 初始化时记录通道版本。 */
     public static void init() {
-        RSIntegrationMod.LOGGER.info("[RSI-Network] Unified channel ready (protocol v{})", PROTOCOL_VERSION);
+        RsiCore.LOGGER.info("[RSI-Network] Unified channel ready (protocol v{})", PROTOCOL_VERSION);
     }
 }

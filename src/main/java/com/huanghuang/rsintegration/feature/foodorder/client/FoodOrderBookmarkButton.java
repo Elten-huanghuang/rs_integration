@@ -11,7 +11,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 
 /** 贴在详情纸页右下方的红色燕尾书签。 */
 @OnlyIn(Dist.CLIENT)
-final class FoodOrderBookmarkButton extends Button {
+public final class FoodOrderBookmarkButton extends Button {
     private boolean favorite;
 
     FoodOrderBookmarkButton(int x, int y, int width, int height, OnPress onPress) {

@@ -12,6 +12,7 @@ import net.minecraft.nbt.Tag;
 
 /** 与规范编码相同的身份语义；热路径无需排序 Compound 键或生成字节流。 */
 final class NbtIdentity {
+    static final int MAX_BYTES = 1048576;
     private int bytes;
     private boolean malformed;
 
@@ -44,7 +45,7 @@ final class NbtIdentity {
     }
 
     private void add(long count) {
-        if (count > FrozenKey.MAX_BYTES - bytes) throw new IllegalArgumentException("统一盘资源身份过大");
+        if (count > MAX_BYTES - bytes) throw new IllegalArgumentException("统一盘资源身份过大");
         bytes += (int) count;
     }
 

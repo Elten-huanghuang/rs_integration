@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.network.packet;
+import com.huanghuang.rsintegration.network.sync.JeiNetworkInventoryPacket;
 
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import io.netty.buffer.Unpooled;

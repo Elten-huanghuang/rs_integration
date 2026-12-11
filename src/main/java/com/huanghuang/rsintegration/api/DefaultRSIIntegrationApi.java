@@ -114,20 +114,12 @@ public final class DefaultRSIIntegrationApi implements RSIIntegrationApi {
         }
     }
 
-    synchronized List<RSIIntegrationServices.RecipeRegistration>
-    recipeRegistrations() {
-        return recipes.stream()
-                .map(entry -> new RSIIntegrationServices.RecipeRegistration(
-                        entry.integration(), entry.options()))
-                .toList();
+    synchronized List<Registered<RecipeIntegration<?>>> registeredRecipes() {
+        return List.copyOf(recipes);
     }
 
-    synchronized List<RSIIntegrationServices.MachineRegistration>
-    machineRegistrations() {
-        return machines.stream()
-                .map(entry -> new RSIIntegrationServices.MachineRegistration(
-                        entry.integration(), entry.options()))
-                .toList();
+    synchronized List<Registered<MachineIntegration>> registeredMachines() {
+        return List.copyOf(machines);
     }
 
     private synchronized RegistrationResult register(
@@ -241,12 +233,12 @@ public final class DefaultRSIIntegrationApi implements RSIIntegrationApi {
                 status, registeredId, phase, List.of(diagnostic));
     }
 
-    private record Registered<T>(
+    record Registered<T>(
             ResourceLocation id,
             RegistrationOptions options,
             T integration
     ) {
-        private Registered {
+        Registered {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(options, "options");
             Objects.requireNonNull(integration, "integration");

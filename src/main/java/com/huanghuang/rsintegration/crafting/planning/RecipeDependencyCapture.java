@@ -1,9 +1,10 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.ResourceKind;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.ResourceKind;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -82,7 +83,7 @@ public final class RecipeDependencyCapture {
         this.variants = List.copyOf(variants);
         this.checkpoint = checkpoint;
         this.captureProducers = captureProducers;
-        this.published = ImmutableRecipeGraphProjector.publishedProducerIndex(graph);
+        this.published = PublishedProjectionStore.publishedProducerIndex(graph);
         this.buildLocalIndex = sliced && published == null;
 
         RecipeNode target = dynamicRoot == null ? graph.recipesById().get(targetId) : dynamicRoot;

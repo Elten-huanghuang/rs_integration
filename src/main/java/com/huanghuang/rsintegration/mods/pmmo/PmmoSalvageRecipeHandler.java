@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -13,10 +13,12 @@ import javax.annotation.Nullable;
 import java.util.List;
 
 public final class PmmoSalvageRecipeHandler implements ModRecipeHandler {
+    public static final String TYPE_ID = "pmmo_salvage";
+
     @Nonnull
     @Override
     public ModType modType() {
-        return ModType.byId(PmmoRSModule.TYPE_ID);
+        return ModType.byId(TYPE_ID);
     }
 
     @Override

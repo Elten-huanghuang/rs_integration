@@ -1,11 +1,11 @@
 package com.huanghuang.rsintegration.mods.dungeonsdelight;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -29,7 +29,7 @@ public final class DungeonsDelightRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(ModIds.ID_DD_MONSTER_POT,
+        BatchDelegateRegistry.register(ModIds.ID_DD_MONSTER_POT,
                 new String[]{DungeonsDelightRecipeHandler.RECIPE_CLASS},
                 new String[]{"monster_pot"}, new String[]{ModIds.ID_DD_MONSTER_POT},
                 MonsterPotBatchDelegate::new)

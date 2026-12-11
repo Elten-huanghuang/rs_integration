@@ -4,7 +4,7 @@ import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -17,7 +17,6 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.mods.bossesdelight.BossesDelightRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.BossesDelightReflection;
 import net.minecraft.core.BlockPos;
@@ -150,9 +149,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
 
     /** 只接受灵魂锅自己的配方类，且排除玩家给锅具点亮的特殊配方。 */
     public static boolean isSupportedRecipe(Recipe<?> candidate) {
-        return candidate != null
-                && BossesDelightRecipeHandler.RECIPE_CLASS.equals(candidate.getClass().getName())
-                && !candidate.isSpecial();
+        return BossesDelightRecipeHandler.isSupportedRecipe(candidate);
     }
 
     private static boolean isSupportedBlockEntity(BlockEntity blockEntity) {
@@ -334,12 +331,12 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
         }
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isSupportedBlockEntity(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-SoulPot] Wrong block entity at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-SoulPot] Wrong block entity at {}", myPos);
             return false;
         }
         IItemHandler handler = getInventory(be);
         if (handler == null || handler.getSlots() < INVENTORY_SIZE) {
-            RSIntegrationMod.LOGGER.warn("[RSI-Batch-SoulPot] Cannot access item handler at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-Batch-SoulPot] Cannot access item handler at {}", myPos);
             return false;
         }
         if (!isHeated(be)) {
@@ -410,7 +407,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
         // 原生配方复核：6 份食材中若有重复物品，锅会一直不开火，
         // 这时必须整批回滚，而不是让材料烂在锅里。
         if (!matchesPreparedRecipe(be)) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-SoulPot] Recipes {} rejected its prepared slots at {}",
                     recipe.getId(), myPos);
             rollbackInputs(handler, insertedSlots);
@@ -419,7 +416,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
         }
 
         markCraftStarted();
-        RSIntegrationMod.LOGGER.debug("[RSI-Batch-SoulPot] Materials inserted at {}", myPos);
+        RsiCore.LOGGER.debug("[RSI-Batch-SoulPot] Materials inserted at {}", myPos);
         return true;
     }
 
@@ -439,7 +436,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
                     myLevel);
             return matched;
         } catch (RuntimeException e) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-Batch-SoulPot] Recipe {} match probe failed", recipe.getId(), e);
             return false;
         }
@@ -807,7 +804,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
                     inventoryField = type.getDeclaredField("inventory");
                     inventoryField.setAccessible(true);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn(
+                    RsiCore.LOGGER.warn(
                             "[RSI-Batch-SoulPot] Inventory reflection probe failed", e);
                 }
             }
@@ -822,7 +819,7 @@ public final class SoulCookingPotBatchDelegate extends AbstractBatchDelegate {
             try {
                 return (IItemHandler) inventoryField.get(be);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Batch-SoulPot] field access failed", e);
+                RsiCore.LOGGER.debug("[RSI-Batch-SoulPot] field access failed", e);
             }
         }
         // 灵魂锅把库存挂在物品处理器能力上，字段反射失败时退回能力查询。

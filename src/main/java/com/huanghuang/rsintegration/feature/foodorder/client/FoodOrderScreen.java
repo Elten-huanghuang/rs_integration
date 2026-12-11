@@ -1,11 +1,13 @@
 package com.huanghuang.rsintegration.feature.foodorder.client;
 
 import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.feature.foodorder.FoodOrderClient;
-import com.huanghuang.rsintegration.feature.foodorder.FoodOrderEntry;
-import com.huanghuang.rsintegration.feature.foodorder.FoodOrderSnapshot;
-import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderListPacket;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderRequestListPacket;
+import com.huanghuang.rsintegration.feature.foodorder.network.FoodOrderSubmitPacket;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderEntry;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderSnapshot;
+import com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -109,7 +111,7 @@ public final class FoodOrderScreen extends Screen {
             favoritesPath = FMLPaths.CONFIGDIR.get().resolve("rs_integration")
                     .resolve("food-order-favorites.json");
             if (!favorites.load(favoritesPath)) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FoodOrder] 无法读取食物收藏：{}", favoritesPath);
+                RsiCore.LOGGER.warn("[RSI-FoodOrder] 无法读取食物收藏：{}", favoritesPath);
             }
         }
 
@@ -134,12 +136,12 @@ public final class FoodOrderScreen extends Screen {
                 button -> {
                     loading = true;
                     receivedAt = System.currentTimeMillis();
-                    FoodOrderClient.requestList();
+                    NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
                 }));
         orderAllButton = addRenderableWidget(new FoodOrderButton(
                 listX, buttonY, listW, 16,
                 Component.translatable("rsi.food_order.order_all"),
-                button -> FoodOrderClient.submit(null, true, epoch)));
+                button -> NetworkHandler.CHANNEL.sendToServer(new FoodOrderSubmitPacket(net.minecraft.world.item.ItemStack.EMPTY, true, null, epoch))));
         orderOneButton = addRenderableWidget(new FoodOrderButton(
                 detailX, buttonY, Math.min(96, Math.max(40, detailW)), 16,
                 Component.translatable("rsi.food_order.order_one"),
@@ -149,7 +151,7 @@ public final class FoodOrderScreen extends Screen {
                 detailX + detailW - bookmarkWidth + 4, detailY + detailCardHeight() - 34,
                 bookmarkWidth, 16, button -> toggleFavorite()));
 
-        FoodOrderClient.requestList();
+        NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
         rebuild();
     }
 
@@ -261,7 +263,7 @@ public final class FoodOrderScreen extends Screen {
             }
         } catch (IOException exception) {
             favorites.toggle(key);
-            RSIntegrationMod.LOGGER.warn("[RSI-FoodOrder] 保存食物收藏失败", exception);
+            RsiCore.LOGGER.warn("[RSI-FoodOrder] 保存食物收藏失败", exception);
             if (minecraft != null && minecraft.player != null) {
                 minecraft.player.displayClientMessage(
                         Component.translatable("rsi.food_order.favorite.save_failed"), true);
@@ -591,7 +593,7 @@ public final class FoodOrderScreen extends Screen {
         if (keyCode == GLFW.GLFW_KEY_R && Screen.hasControlDown()) {
             loading = true;
             receivedAt = System.currentTimeMillis();
-            FoodOrderClient.requestList();
+            NetworkHandler.CHANNEL.sendToServer(new FoodOrderRequestListPacket());
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -610,7 +612,7 @@ public final class FoodOrderScreen extends Screen {
         if (!entry.orderable()) {
             return;
         }
-        FoodOrderClient.submit(entry, false, epoch);
+        NetworkHandler.CHANNEL.sendToServer(new FoodOrderSubmitPacket(entry.stack().copy(), false, entry.recipeId(), epoch));
     }
 
     private boolean isInList(double mouseX, double mouseY) {

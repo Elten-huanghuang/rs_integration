@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /** 仓储和玩家物品任务扫描共用的物品、数量快照。 */
-final class QuestScanItems {
+public final class QuestScanItems {
 
     private QuestScanItems() {
     }

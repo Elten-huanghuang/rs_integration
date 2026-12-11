@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.google.common.collect.MapMaker;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -13,12 +13,12 @@ import com.huanghuang.rsintegration.crafting.graph.CraftNode.MachineTarget;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger.ReservationToken;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.InstantBatchDelegate;
+import com.huanghuang.rsintegration.crafting.service.InstantBatchDelegate;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.util.PlayerUtils;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -1072,11 +1072,20 @@ final class BiomancyBatchDelegate extends InstantBatchDelegate {
         };
     }
 
+    private static boolean matchesBiomancyRecipe(Recipe<?> recipe, String simpleName) {
+        try {
+            return Class.forName("com.github.elenterius.biomancy.crafting.recipe." + simpleName)
+                    .isInstance(recipe);
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            return false;
+        }
+    }
+
     private static String typeForRecipe(Recipe<?> recipe) {
-        if (BiomancyRecipeHandler.matchesKind(recipe, BiomancyRecipeHandler.Kind.DIGESTER)) return ModIds.ID_BIOMANCY_DIGESTER;
-        if (BiomancyRecipeHandler.matchesKind(recipe, BiomancyRecipeHandler.Kind.BIO_LAB)) return ModIds.ID_BIOMANCY_BIO_LAB;
-        if (BiomancyRecipeHandler.matchesKind(recipe, BiomancyRecipeHandler.Kind.DECOMPOSER)) return ModIds.ID_BIOMANCY_DECOMPOSER;
-        if (BiomancyRecipeHandler.matchesKind(recipe, BiomancyRecipeHandler.Kind.BIO_FORGE)) return ModIds.ID_BIOMANCY_BIO_FORGE;
+        if (matchesBiomancyRecipe(recipe, "DigestingRecipe")) return ModIds.ID_BIOMANCY_DIGESTER;
+        if (matchesBiomancyRecipe(recipe, "BioBrewingRecipe")) return ModIds.ID_BIOMANCY_BIO_LAB;
+        if (matchesBiomancyRecipe(recipe, "DecomposingRecipe")) return ModIds.ID_BIOMANCY_DECOMPOSER;
+        if (matchesBiomancyRecipe(recipe, "BioForgingRecipe")) return ModIds.ID_BIOMANCY_BIO_FORGE;
         return "";
     }
 

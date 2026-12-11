@@ -92,6 +92,6 @@ public interface RSIIntegrationApi {
     }
 
     static Optional<RSIIntegrationApi> get() {
-        return RSIIntegrationServices.current();
+        return ApiServiceRegistry.get(RSIIntegrationApi.class);
     }
 }

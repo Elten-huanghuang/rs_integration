@@ -13,15 +13,21 @@ public record StorageFluidKey(
         ResourceLocation fluidId,
         CompoundTag tag
 ) {
+    private static final CompoundTag EMPTY_TAG = new CompoundTag();
+
     public StorageFluidKey {
         Objects.requireNonNull(backendId, "backendId");
         Objects.requireNonNull(fluidId, "fluidId");
-        tag = tag == null ? new CompoundTag() : tag.copy();
+        tag = (tag == null || tag.isEmpty()) ? EMPTY_TAG : tag.copy();
     }
 
     @Override
     public CompoundTag tag() {
-        return tag.copy();
+        return tag.isEmpty() ? new CompoundTag() : tag.copy();
+    }
+
+    boolean sameTag(StorageFluidKey other) {
+        return tag.equals(other.tag);
     }
 
     public static StorageFluidKey fromStack(
@@ -36,11 +42,7 @@ public record StorageFluidKey(
         if (id == null) {
             throw new IllegalArgumentException("unregistered fluid");
         }
-        return new StorageFluidKey(
-                backendId,
-                id,
-                stack.getTag() == null ? new CompoundTag() : stack.getTag()
-        );
+        return new StorageFluidKey(backendId, id, stack.getTag());
     }
 
     public FluidStack toStack(long amount) {

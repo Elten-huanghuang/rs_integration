@@ -1,29 +1,10 @@
 package com.huanghuang.rsintegration.mods;
 
-import com.huanghuang.rsintegration.mods.forbidden.FaCraftPacket;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
-import java.util.Optional;
-import net.minecraftforge.network.NetworkDirection;
-
 public final class ModCraftNetworkHandlers {
-
-    private static boolean faRegistered;
 
     private ModCraftNetworkHandlers() {}
 
-    public static void registerFa() {
-        if (faRegistered) return;
-        var ch = NetworkHandler.CHANNEL;
-        ch.registerMessage(NetworkPacketIds.FA_CRAFT, FaCraftPacket.class,
-                FaCraftPacket::encode, FaCraftPacket::decode, FaCraftPacket::handle,
-                Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        faRegistered = true;
-    }
-
     public static void registerArsNouveau() {
         // Ars Nouveau uses the GenericCraftPacket system via IBatchDelegate
-        // No custom packet registration needed
     }
-
 }

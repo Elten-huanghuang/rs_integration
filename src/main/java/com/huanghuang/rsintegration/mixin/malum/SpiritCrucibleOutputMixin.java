@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mixin.malum;
 
-import com.huanghuang.rsintegration.crafting.batch.NativeItemOutput;
+import com.huanghuang.rsintegration.crafting.service.NativeItemOutput;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.sammy.malum.common.recipe.SpiritFocusingRecipe;

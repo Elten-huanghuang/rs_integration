@@ -1,8 +1,9 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.PlannedStep;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.sun.management.ThreadMXBean;
@@ -157,7 +158,7 @@ public final class SharedDependencyPlanningProbe extends BootstrapTest {
 
     private static void verifyCompiled(Fixture fixture, Request request, DeterministicRecipePlanner.Plan plan) {
         Map<ResourceLocation, Long> batches = new LinkedHashMap<>();
-        for (PlannedStep step : plan.steps()) {
+        for (var step : plan.steps()) {
             if (batches.put(step.recipeId(), step.batches()) != null) {
                 throw new AssertionError("共享生产者被拆成多个步骤: " + step);
             }

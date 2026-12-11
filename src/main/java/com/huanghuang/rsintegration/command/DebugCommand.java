@@ -1,36 +1,42 @@
 package com.huanghuang.rsintegration.command;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
+import com.huanghuang.rsintegration.magic.route.MagicResourceRouter;
 
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 
-import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryDelivery;
+import com.huanghuang.rsintegration.crafting.recovery.delivery.FluidRecoveryDelivery;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.Diagnostics;
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
 import net.minecraft.world.item.crafting.Ingredient;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.*;
-import com.huanghuang.rsintegration.crafting.batch.CraftPlanningApplicationService;
-import com.huanghuang.rsintegration.crafting.tree.RecipeBrowserSlowCallDiagnostics;
+import com.huanghuang.rsintegration.crafting.service.CraftPlanningApplicationService;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.network.binding.BindingStorage;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.mods.embers.KnownCodeSavedData;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyProgressSavedData;
 import com.huanghuang.rsintegration.mods.embers.EreAlchemyLock;
 import com.huanghuang.rsintegration.mods.goety.magic.GoetySoulCraftingTask;
-import com.huanghuang.rsintegration.magic.MagicResourceDiagnostics;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
-import com.huanghuang.rsintegration.magic.MagicResourceRouteCounters;
+import com.huanghuang.rsintegration.magic.route.MagicResourceDiagnostics;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.route.MagicResourceRouteCounters;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskLedger;
 import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.mods.goety.magic.SoulPlanPreview;
@@ -59,7 +65,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.*;
 
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID)
 public final class DebugCommand {
 
     private DebugCommand() {}
@@ -429,7 +435,7 @@ public final class DebugCommand {
 
     private static int dumpIndex(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
-        Map<Item, List<RecipeIndex.Entry>> index = RecipeIndex.get(player.serverLevel());
+        Map<Item, List<RecipeCatalogEntry>> index = RecipeIndex.get(player.serverLevel());
         int totalEntries = 0;
         int genericEntries = 0;
         int modEntries = 0;
@@ -599,7 +605,7 @@ public final class DebugCommand {
                 if (stepRecipe != null) {
                     ItemStack stepOut = ModRecipeHandlers.tryGetResultItem(stepRecipe, player.serverLevel().registryAccess());
                     if (!stepOut.isEmpty()) {
-                        List<RecipeIndex.Entry> entries = recipeIndex.get(stepOut.getItem());
+                        List<RecipeCatalogEntry> entries = recipeIndex.get(stepOut.getItem());
                         if (entries != null && entries.size() > 1) {
                             ctx.getSource().sendSuccess(() -> Component.literal(
                                     "      OR alternatives for " + ForgeRegistries.ITEMS.getKey(stepOut.getItem()) + ":"), false);
@@ -654,7 +660,7 @@ public final class DebugCommand {
                 handled++;
             } else {
                 unhandled++;
-                RSIntegrationMod.LOGGER.info("[RSI-Audit] Unhandled: {} (type={}, class={})",
+                RsiCore.LOGGER.info("[RSI-Audit] Unhandled: {} (type={}, class={})",
                         recipe.getId(), type.id(), recipe.getClass().getName());
             }
         }
@@ -766,10 +772,10 @@ public final class DebugCommand {
                         + " 链路=" + MagicResourceDiagnostics.linkName(scope)), false);
         boolean soulUnreachable = false;
         for (MagicResourceKind kind : MagicResourceKind.values()) {
-            BackendResolution resolution = RSIntegrationMod.MAGIC_ROUTER
+            BackendResolution resolution = MagicResourceRouter.global()
                     .resolveCounted(kind, scope, false);
             List<MagicStorageBackendDescriptor> candidates =
-                    RSIntegrationMod.MAGIC_ROUTER.candidates(kind);
+                    MagicResourceRouter.global().candidates(kind);
             StringBuilder declared = new StringBuilder();
             for (MagicStorageBackendDescriptor descriptor : candidates) {
                 if (declared.length() > 0) declared.append(", ");

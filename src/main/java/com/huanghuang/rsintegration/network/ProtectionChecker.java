@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.network;
 
 import java.lang.reflect.Field;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -72,7 +72,7 @@ public final class ProtectionChecker {
     public static boolean canInteract(ServerPlayer player, ServerLevel level, BlockPos pos) {
         ProtectionResult result = check(player, level, pos);
         if (!result.permitted()) {
-            RSIntegrationMod.LOGGER.info("{} {} denied {} at {} in {}", TAG, result.provider(),
+            RsiCore.LOGGER.info("{} {} denied {} at {} in {}", TAG, result.provider(),
                     player.getGameProfile().getName(), pos, level.dimension().location());
         }
         return result.permitted();
@@ -88,7 +88,7 @@ public final class ProtectionChecker {
         try {
             Method m = Reflect.findMethod(clazz, methodName, new Class<?>[0]);
             if (m != null) return m.invoke(null);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
         return null;
     }
 
@@ -100,7 +100,7 @@ public final class ProtectionChecker {
         try {
             Method m = Reflect.findMethod(clazz, methodName, paramTypes);
             if (m != null) return m.invoke(null, args);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
         return null;
     }
 
@@ -175,7 +175,7 @@ public final class ProtectionChecker {
             return false;
 
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("{} FTB Chunks check error; treating result as unknown", TAG, e);
+            RsiCore.LOGGER.warn("{} FTB Chunks check error; treating result as unknown", TAG, e);
             return ProtectionFailurePolicy.permitsUnknown();
         }
     }
@@ -215,7 +215,7 @@ public final class ProtectionChecker {
                     manager, player, InteractionHand.MAIN_HAND, pos, protection, null);
             return prevented instanceof Boolean value ? !value : null;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            RSIntegrationMod.LOGGER.debug("{} FTB Chunks public API probe failed", TAG, e);
+            RsiCore.LOGGER.debug("{} FTB Chunks public API probe failed", TAG, e);
             return null;
         }
     }
@@ -235,7 +235,7 @@ public final class ProtectionChecker {
         try {
             Optional<Field> f = Reflect.findField(ccClass, "INSTANCE");
             if (f.isPresent()) return f.get().get(null);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         return null;
     }
@@ -254,7 +254,7 @@ public final class ProtectionChecker {
                 Object claim = getChunk.invoke(manager, chunkPos);
                 return claim != null;
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Approach 2: getChunk(ServerLevel, BlockPos)
         try {
@@ -265,7 +265,7 @@ public final class ProtectionChecker {
                 Object claim = getChunk.invoke(manager, level, pos);
                 return claim != null;
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Approach 3: isWithinClaimedChunk(ServerLevel, BlockPos)
         try {
@@ -275,7 +275,7 @@ public final class ProtectionChecker {
                 Object result = m.invoke(manager, level, pos);
                 if (result instanceof Boolean b) return b;
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Approach 4: isClaimed(ChunkPos)
         try {
@@ -285,7 +285,7 @@ public final class ProtectionChecker {
                 Object result = m.invoke(manager, chunkPos);
                 if (result instanceof Boolean b) return b;
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         return null;
     }
@@ -301,7 +301,7 @@ public final class ProtectionChecker {
             Method getChunk = Reflect.findMethod(
                     manager.getClass(), "getChunk", new Class<?>[]{ChunkPos.class});
             if (getChunk != null) claim = getChunk.invoke(manager, chunkPos);
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         if (claim == null) {
             try {
@@ -309,7 +309,7 @@ public final class ProtectionChecker {
                         manager.getClass(), "getChunk",
                         new Class<?>[]{ServerLevel.class, BlockPos.class});
                 if (getChunk != null) claim = getChunk.invoke(manager, level, pos);
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
         }
 
         if (claim == null) return null;
@@ -335,7 +335,7 @@ public final class ProtectionChecker {
                 Optional<Object> owner = invokeInstance(teamData.get(), "getOwner");
                 if (owner.isPresent()) return owner.get();
             }
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Try getTeamId() directly on the claim
         Optional<Object> teamId = invokeInstance(claim, "getTeamId");
@@ -369,7 +369,7 @@ public final class ProtectionChecker {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("{} FTBTeamsAPI lookup failed", TAG, e);
+            RsiCore.LOGGER.debug("{} FTBTeamsAPI lookup failed", TAG, e);
         }
 
         // Approach 2: TeamManager.getPlayerTeam(uuid) static
@@ -382,7 +382,7 @@ public final class ProtectionChecker {
                 if (result != null) return result;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("{} TeamManager static lookup failed", TAG, e);
+            RsiCore.LOGGER.debug("{} TeamManager static lookup failed", TAG, e);
         }
 
         // Approach 3: getTeamForPlayer(ServerPlayer) through the manager
@@ -400,19 +400,19 @@ public final class ProtectionChecker {
                                 Method m = Reflect.findMethod(manager.getClass(), name,
                                         new Class<?>[]{UUID.class});
                                 if (m != null) return m.invoke(manager, player.getUUID());
-                            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+                            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
                             try {
                                 // Also try with ServerPlayer parameter
                                 Method m = Reflect.findMethod(manager.getClass(), name,
                                         new Class<?>[]{ServerPlayer.class});
                                 if (m != null) return m.invoke(manager, player);
-                            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+                            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
                         }
                     }
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("{} FTB Teams alt lookup failed", TAG, e);
+            RsiCore.LOGGER.debug("{} FTB Teams alt lookup failed", TAG, e);
         }
 
         return null;
@@ -435,13 +435,13 @@ public final class ProtectionChecker {
         try {
             Optional<Object> result = invokeInstance(playerTeam, "isAlly", claimOwnerId);
             if (result.isPresent() && result.get() instanceof Boolean b) return b;
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Try isAllied(teamId)
         try {
             Optional<Object> result = invokeInstance(playerTeam, "isAllied", claimOwnerId);
             if (result.isPresent() && result.get() instanceof Boolean b) return b;
-        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+        } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
         // Try isAllied(UUID)
         if (claimOwnerId instanceof UUID) {
@@ -452,7 +452,7 @@ public final class ProtectionChecker {
                     Object r = m.invoke(playerTeam, (UUID) claimOwnerId);
                     if (r instanceof Boolean b) return b;
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
         }
 
         return false;
@@ -479,7 +479,7 @@ public final class ProtectionChecker {
                     claimInfo = getClaim.invoke(null, level, pos);
                     if (claimInfo == null) return true;
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
 
             if (claimInfo == null && !claimLookupSupported) {
                 try {
@@ -492,7 +492,7 @@ public final class ProtectionChecker {
                         claimInfo = getClaim.invoke(null, level, chunkPos);
                         if (claimInfo == null) return true;
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
             }
 
             if (claimInfo == null && !claimLookupSupported) {
@@ -507,7 +507,7 @@ public final class ProtectionChecker {
                         // don't have a claimInfo object, so skip to deny
                         if (result instanceof Boolean) return false;
                     }
-                } catch (Exception e) { RSIntegrationMod.LOGGER.debug("{} reflection probe failed", TAG, e); }
+                } catch (Exception e) { RsiCore.LOGGER.debug("{} reflection probe failed", TAG, e); }
                 return resolveUnknown("Cadmus", "claim lookup API is unavailable");
             }
 
@@ -533,14 +533,14 @@ public final class ProtectionChecker {
             return resolveUnknown("Cadmus", "claimed chunk owner lookup failed");
 
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("{} Cadmus check error; treating result as unknown", TAG, e);
+            RsiCore.LOGGER.warn("{} Cadmus check error; treating result as unknown", TAG, e);
             return ProtectionFailurePolicy.permitsUnknown();
         }
     }
 
     static boolean resolveUnknown(String provider, String detail) {
         if (FAILURE_LOGS.allow(provider + ':' + detail)) {
-            RSIntegrationMod.LOGGER.warn("{} {} protection lookup failed ({}); denying interaction because permission could not be verified",
+            RsiCore.LOGGER.warn("{} {} protection lookup failed ({}); denying interaction because permission could not be verified",
                     TAG, provider, detail);
         }
         return ProtectionFailurePolicy.permitsUnknown();

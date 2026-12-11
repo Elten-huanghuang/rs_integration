@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.autoeat.client;
 
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatMode;
-import com.huanghuang.rsintegration.feature.autoeat.AutoEatPreferences;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatMode;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatPreferences;
 import com.huanghuang.rsintegration.feature.autoeat.network.UpdateAutoEatPreferencesPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.resources.ResourceLocation;

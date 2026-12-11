@@ -5,7 +5,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
 /** 保存分批任务扫描的游标，预算耗尽后在下一个 tick 继续。 */
-final class QuestTaskScan {
+public final class QuestTaskScan {
 
     private final List<Long> taskIds;
     private int cursor;

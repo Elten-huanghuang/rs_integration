@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.apotheosis.client;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApothSpawnerModels.Entry;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerModels.Entry;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerRefreshPacket;
-import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerStatePacket;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.client.Minecraft;

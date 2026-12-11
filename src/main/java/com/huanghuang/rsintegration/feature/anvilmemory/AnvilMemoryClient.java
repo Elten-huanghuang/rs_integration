@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.anvilmemory;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -267,6 +267,6 @@ public final class AnvilMemoryClient {
     }
 
     private static ResourceLocation texture(String name) {
-        return new ResourceLocation(RSIntegrationMod.MOD_ID, "textures/gui/anvil_memory/" + name);
+        return new ResourceLocation(RsiCore.MOD_ID, "textures/gui/anvil_memory/" + name);
     }
 }

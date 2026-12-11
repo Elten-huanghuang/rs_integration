@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.apotheosis.network;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryModels;
 
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryModels.ImportStats;
-import com.huanghuang.rsintegration.mods.apotheosis.ApotheosisLibraryService;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApotheosisLibraryModels.ImportStats;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApotheosisLibraryService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -53,7 +53,7 @@ public record ApotheosisLibraryImportResultPacket(ResourceLocation dimension, Bl
                               Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ApotheosisClientPacketHandler.onImportResult(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

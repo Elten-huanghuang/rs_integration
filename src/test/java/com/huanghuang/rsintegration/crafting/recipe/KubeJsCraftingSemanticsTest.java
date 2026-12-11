@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.crafting.recipe;
+import com.huanghuang.rsintegration.crafting.recipe.ops.CraftingGridOperations;
 
 import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;

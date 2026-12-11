@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.advancement;
 
-import com.huanghuang.rsintegration.ModItems;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiItems;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.execution.RecursiveCraftSucceededEvent;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.nbt.CompoundTag;
@@ -13,11 +13,11 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-@Mod.EventBusSubscriber(modid = RSIntegrationMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = RsiCore.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class RecursiveCraftAdvancement {
     private static final ResourceLocation SKIP_LIFE =
-            ResourceLocation.fromNamespaceAndPath(RSIntegrationMod.MOD_ID, "skip_life");
-    private static final String DOLL_REWARDED = RSIntegrationMod.MOD_ID + ":skip_life_doll_rewarded";
+            ResourceLocation.fromNamespaceAndPath(RsiCore.MOD_ID, "skip_life");
+    private static final String DOLL_REWARDED = RsiCore.MOD_ID + ":skip_life_doll_rewarded";
 
     private RecursiveCraftAdvancement() {}
 
@@ -55,7 +55,7 @@ public final class RecursiveCraftAdvancement {
         CompoundTag persisted = data.getCompound(ServerPlayer.PERSISTED_NBT_TAG);
         if (persisted.getBoolean(DOLL_REWARDED)) return;
 
-        player.getInventory().placeItemBackInInventory(new ItemStack(ModItems.HUANG_LOVE_DOLL.get()));
+        player.getInventory().placeItemBackInInventory(new ItemStack(RsiItems.HUANG_LOVE_DOLL.get()));
         persisted.putBoolean(DOLL_REWARDED, true);
         data.put(ServerPlayer.PERSISTED_NBT_TAG, persisted);
     }

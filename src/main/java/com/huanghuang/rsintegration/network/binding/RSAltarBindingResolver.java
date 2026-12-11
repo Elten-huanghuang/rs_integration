@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.network.binding;
+import com.huanghuang.rsintegration.network.binding.model.BindingStorage;
 
 
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -21,6 +22,15 @@ import java.util.List;
  * signatures even when Refined Storage is absent.
  */
 public final class RSAltarBindingResolver {
+    static {
+        registerFallback();
+    }
+
+    public static void registerFallback() {
+        RSIntegrationNetwork.registerBindingFallback(RSAltarBindingResolver::resolveNetworkFromAnyBinding);
+        AltarBindingRegistry.registerRsBindingCheck((player, binding) -> resolveNetworkForBinding(player, binding) != null);
+    }
+
     private RSAltarBindingResolver() {}
 
     @Nullable

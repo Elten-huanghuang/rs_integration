@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.config;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.client.gui.CraftingUiStyle;
-import com.huanghuang.rsintegration.client.gui.MaterialCellStyle;
+import com.huanghuang.rsintegration.client.gui.style.CraftingUiStyle;
+import com.huanghuang.rsintegration.client.gui.style.MaterialCellStyle;
 import com.huanghuang.rsintegration.config.ConfigEditorModel.ConfigFile;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
@@ -41,8 +41,8 @@ class CraftingUiColorsTest extends BootstrapTest {
     @Test
     void loadedAndReloadedColorsReachAlreadyInitializedUiAndMaterialStyles() {
         assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
-        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MaterialCellStyle.RUNNING.color());
-        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorCellStyle.RUNNING.color());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MaterialCellStyle.RUNNING.color());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MonitorCellStyle.RUNNING.color());
 
         CommentedConfig first = CommentedConfig.inMemory();
         RSIntegrationConfig.CLIENT_SPEC.correct(first);
@@ -66,7 +66,7 @@ class CraftingUiColorsTest extends BootstrapTest {
 
         RSIntegrationConfig.CLIENT_SPEC.setConfig(null);
         assertEquals(0xFFF0F0F4, CraftingUiStyle.panel());
-        assertEquals(CraftingUiTheme.QUARTZ.craftingColor(CraftingUiColors.MATERIAL_RUNNING), MonitorCellStyle.RUNNING.color());
+        assertEquals(CraftingUiColors.MATERIAL_RUNNING.argb(CraftingUiTheme.QUARTZ), MonitorCellStyle.RUNNING.color());
     }
 
     @Test

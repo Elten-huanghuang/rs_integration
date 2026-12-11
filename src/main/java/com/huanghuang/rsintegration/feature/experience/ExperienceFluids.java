@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.feature.experience;
+import com.huanghuang.rsintegration.crafting.fluid.token.ExperienceFluidNormalization;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.feature.experience.client.ExperienceFluidClient;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
@@ -24,9 +24,15 @@ public final class ExperienceFluids {
             Registries.FLUID, new ResourceLocation("forge", "experience"));
 
     private static final DeferredRegister<FluidType> FLUID_TYPES =
-            DeferredRegister.create(ForgeRegistries.Keys.FLUID_TYPES, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.Keys.FLUID_TYPES, RsiCore.MOD_ID);
     private static final DeferredRegister<Fluid> FLUIDS =
-            DeferredRegister.create(ForgeRegistries.FLUIDS, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(ForgeRegistries.FLUIDS, RsiCore.MOD_ID);
+
+    private static volatile Consumer<Consumer<IClientFluidTypeExtensions>> clientExtensionInitializer = c -> {};
+
+    public static void registerClientExtensionInitializer(Consumer<Consumer<IClientFluidTypeExtensions>> init) {
+        if (init != null) clientExtensionInitializer = init;
+    }
 
     public static final RegistryObject<FluidType> EXPERIENCE_TYPE = FLUID_TYPES.register(
             "experience", () -> new FluidType(FluidType.Properties.create()
@@ -37,13 +43,18 @@ public final class ExperienceFluids {
                 @Override
                 public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
                     // Forge 仅在物理客户端调用此入口，服务端不加载贴图扩展。
-                    ExperienceFluidClient.initialize(consumer);
+                    clientExtensionInitializer.accept(consumer);
                 }
             });
     public static final RegistryObject<FlowingFluid> EXPERIENCE = FLUIDS.register(
             "experience", () -> new ForgeFlowingFluid.Source(properties()));
     public static final RegistryObject<FlowingFluid> FLOWING_EXPERIENCE = FLUIDS.register(
             "flowing_experience", () -> new ForgeFlowingFluid.Flowing(properties()));
+
+    static {
+        ExperienceFluidNormalization.registerExperienceFluid(
+                () -> EXPERIENCE.isPresent() ? EXPERIENCE.get() : null);
+    }
 
     private ExperienceFluids() {}
 

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.craftingstation;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.feature.craftingstation.CraftingStationMode;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;

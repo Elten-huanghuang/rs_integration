@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.crafting.batch;
 
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.graph.CraftPlanGraph;
 import com.huanghuang.rsintegration.crafting.graph.MaterialSource;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.crafting.SelfAmplifyingRecipePolicy;
+import com.huanghuang.rsintegration.crafting.planning.SelfAmplifyingRecipePolicy;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -26,11 +26,11 @@ import java.util.stream.Collectors;
 public final class CraftExecutionPolicy {
     private CraftExecutionPolicy() {}
 
-    static boolean allowsMachineDependencies() {
+    public static boolean allowsMachineDependencies() {
         return RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_MULTIBLOCK_AUTO_CRAFTING);
     }
 
-    static boolean requiresMachineDependencies(CraftPlanGraph graph, @Nullable ResourceLocation target) {
+    public static boolean requiresMachineDependencies(CraftPlanGraph graph, @Nullable ResourceLocation target) {
         var intermediates = graph.allocations().stream().map(allocation -> allocation.source())
                 .filter(MaterialSource.ProducerOutput.class::isInstance).map(MaterialSource.ProducerOutput.class::cast)
                 .map(output -> output.outputPort().nodeId()).collect(Collectors.toSet());
@@ -38,31 +38,31 @@ public final class CraftExecutionPolicy {
                 && (!node.recipeId().equals(target) || intermediates.contains(node.id())));
     }
 
-    static boolean isPhysicalMachineRecipe(Recipe<?> recipe, @Nullable ModType modType) {
+    public static boolean isPhysicalMachineRecipe(Recipe<?> recipe, @Nullable ModType modType) {
         return modType != null
                 && modType != ModType.GENERIC
                 && !modType.isVirtual()
                 && modType != ModType.byId("smithing");
     }
 
-    static boolean hasBoundMachineSlots(Recipe<?> recipe) {
+    public static boolean hasBoundMachineSlots(Recipe<?> recipe) {
         var handler = ModRecipeHandlers.claimFor(recipe).winner();
         return handler != null && !handler.machineSlotBindings(recipe).isEmpty();
     }
 
-    static boolean usesPhysicalMachineInputSlots(Recipe<?> recipe) {
+    public static boolean usesPhysicalMachineInputSlots(Recipe<?> recipe) {
         ModType type = ModType.classifyRecipe(recipe);
         if (recipe instanceof CraftingRecipe && type == ModType.CUSTOM_GUI) return false;
         return isPhysicalMachineRecipe(recipe, type) && recipe.getType() != null;
     }
 
-    static boolean requiresTypedTerminalExecution(Recipe<?> recipe,
+    public static boolean requiresTypedTerminalExecution(Recipe<?> recipe,
                                                   @Nullable ModType modType) {
         return modType != null
                 && (modType.isVirtual() || isPhysicalMachineRecipe(recipe, modType));
     }
 
-    static boolean requiresBoundMachine(@Nullable ModType modType) {
+    public static boolean requiresBoundMachine(@Nullable ModType modType) {
         return modType != null && modType != ModType.GENERIC && !modType.isVirtual();
     }
 
@@ -82,11 +82,15 @@ public final class CraftExecutionPolicy {
         return isSmithingRecipe(recipe) || requiresBoundMachine(modType);
     }
 
-    static boolean isSmithingRecipe(Recipe<?> recipe) {
+    public static boolean isFaApplyModifier(Recipe<?> recipe) {
+        return recipe != null && "ApplyModifierRecipe".equals(recipe.getClass().getSimpleName());
+    }
+
+    public static boolean isSmithingRecipe(Recipe<?> recipe) {
         return recipe instanceof SmithingTransformRecipe || recipe instanceof SmithingTrimRecipe;
     }
 
-    static boolean isSelfAmplifyingRecipe(Recipe<?> recipe, RegistryAccess access) {
+    public static boolean isSelfAmplifyingRecipe(Recipe<?> recipe, RegistryAccess access) {
         ItemStack output = ModRecipeHandlers.tryGetUncachedResultItem(recipe, access);
         if (output.isEmpty()) return false;
         List<IngredientSpec> specs = recipe instanceof CraftingRecipe crafting

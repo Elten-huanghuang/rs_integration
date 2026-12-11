@@ -28,7 +28,7 @@ public record VillagerRestockResultPacket(Status status, int inventoryCount, int
     public static void handle(VillagerRestockResultPacket p, Supplier<NetworkEvent.Context> cs) {
         NetworkEvent.Context c=cs.get();
         c.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> VillagerRestockClientPacketHandler.handle(p)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(p)));
         c.setPacketHandled(true);
     }
 }

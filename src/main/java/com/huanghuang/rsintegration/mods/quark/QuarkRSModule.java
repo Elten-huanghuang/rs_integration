@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.quark;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -56,7 +56,7 @@ public final class QuarkRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Quark slab-to-block integration initialized.");
+        RsiCore.LOGGER.debug("Quark slab-to-block integration initialized.");
     }
 
     @Override

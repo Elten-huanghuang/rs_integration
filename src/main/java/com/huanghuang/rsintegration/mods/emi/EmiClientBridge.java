@@ -35,6 +35,31 @@ public final class EmiClientBridge {
     private static Map<ResourceLocation, EmiRecipe> recipesByRecipeId = Map.of();
     private static final Map<ResourceLocation, RecipePreviewWidgets> previewWidgets = new HashMap<>();
 
+    static {
+        registerProvider();
+    }
+
+    public static void registerProvider() {
+        RecipeBrowserBridge.registerEmiProvider(new RecipeBrowserBridge.EmiProvider() {
+            @Override public RecipeBrowserBridge.FavoriteResult addFavorite(ItemStack stack) { return EmiClientBridge.addFavorite(stack); }
+            @Override public List<ItemStack> favoriteItems(int limit) { return EmiClientBridge.favoriteItems(limit); }
+            @Override public boolean hasSearchFocus() { return EmiClientBridge.hasSearchFocus(); }
+            @Override public void setSearchText(String value) { EmiClientBridge.setSearchText(value); }
+            @Override public String getSearchText() { return EmiClientBridge.getSearchText(); }
+            @Override public void showRecipesOrUses(ItemStack stack, boolean uses) { EmiClientBridge.showRecipesOrUses(stack, uses); }
+            @Override public ItemStack hoveredItem(int mouseX, int mouseY) { return EmiClientBridge.hoveredItem(mouseX, mouseY); }
+            @Override public boolean drawRecipeCategoryIcon(GuiGraphics graphics, ResourceLocation recipeId, int x, int y, int size) {
+                return EmiClientBridge.drawRecipeCategoryIcon(graphics, recipeId, x, y, size);
+            }
+            @Override public boolean renderRecipePreview(GuiGraphics graphics, ResourceLocation recipeId,
+                                                         int anchorX, int anchorY, int screenWidth, int screenHeight,
+                                                         int mouseX, int mouseY) {
+                return EmiClientBridge.renderRecipePreview(graphics, recipeId, anchorX, anchorY,
+                        screenWidth, screenHeight, mouseX, mouseY);
+            }
+        });
+    }
+
     private EmiClientBridge() {}
 
     public static RecipeBrowserBridge.FavoriteResult addFavorite(ItemStack stack) {

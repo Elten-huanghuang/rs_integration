@@ -49,11 +49,20 @@ public record MachineFavoritesSyncPacket(List<MachineFavoriteKey> favorites,
         return new MachineFavoritesSyncPacket(favorites, blocked);
     }
 
+    public static void sendTo(net.minecraft.server.level.ServerPlayer player) {
+        MachineFavoritesSavedData data = MachineFavoritesSavedData.get(player.server);
+        com.huanghuang.rsintegration.network.packet.NetworkHandler.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                new MachineFavoritesSyncPacket(
+                        data.getFavorites(player.getUUID()),
+                        data.getBlocked(player.getUUID())));
+    }
+
     public static void handle(MachineFavoritesSyncPacket packet,
                               Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> MachineFavoritesSyncClientPacketHandler.handle(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

@@ -1,30 +1,30 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
 import com.huanghuang.rsintegration.crafting.support.CraftingText;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
-import com.huanghuang.rsintegration.mixin.minecraft.AbstractFurnaceAccessor;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
+import com.huanghuang.rsintegration.mixin.minecraft.accessor.AbstractFurnaceAccessor;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
 import java.lang.reflect.Field;
 import com.huanghuang.rsintegration.recipe.CampfireRecipeSupport;
 import java.util.Arrays;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.phys.AABB;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
-import com.huanghuang.rsintegration.crafting.batch.ReceivingMachineDelegate;
+import com.huanghuang.rsintegration.crafting.service.ReceivingMachineDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.MachineSlotOwnershipPolicy;
+import com.huanghuang.rsintegration.crafting.service.MachineSlotOwnershipPolicy;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
@@ -155,7 +155,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
                 return f;
             } catch (NoSuchFieldException ignored) {}
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-Vanilla] litTime field not found (no SRG match)");
+        RsiCore.LOGGER.warn("[RSI-Vanilla] litTime field not found (no SRG match)");
         return null;
     }
 
@@ -248,13 +248,13 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             CookingMachineFamily actualFamily = CookingMachineFamily.fromBlock(
                     level.getBlockState(pos).getBlock());
             if (expectedFamily == CookingMachineFamily.UNKNOWN || expectedFamily != actualFamily) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Vanilla] Cooking family mismatch: recipe={} expected={} actual={} at {}",
+                RsiCore.LOGGER.debug("[RSI-Vanilla] Cooking family mismatch: recipe={} expected={} actual={} at {}",
                         recipe.getId(), expectedFamily, actualFamily, myPos);
                 return false;
             }
             BrickFurnaceCompat.Eligibility brickEligibility = BrickFurnaceCompat.canExecute(be, recipe);
             if (!brickEligibility.allowed()) {
-                RSIntegrationMod.LOGGER.debug("[RSI-BrickFurnace] Rejected recipe {} at {}: {}",
+                RsiCore.LOGGER.debug("[RSI-BrickFurnace] Rejected recipe {} at {}: {}",
                         recipe.getId(), myPos, brickEligibility.detail());
                 CraftChatNotifier.sendError(player, Component.translatable(
                         "rsi.brickfurnace.error.recipe_rejected", brickEligibility.detail()));
@@ -489,7 +489,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         boolean started = tryStartFurnaceWithMaterials(List.of(input.stack()));
         if (started) {
             ExpectedProduction expectedProduction = getExpectedProduction();
-            RSIntegrationMod.LOGGER.info("[RSI-Vanilla] buffered furnace start recipe={} pos={} operations={} input={} expectedOutput={}",
+            RsiCore.LOGGER.info("[RSI-Vanilla] buffered furnace start recipe={} pos={} operations={} input={} expectedOutput={}",
                     recipe == null ? "<null>" : recipe.getId(), myPos,
                     activeFurnaceOperations, input.stack().getCount(),
                     expectedProduction == null ? 0 : expectedProduction.count());
@@ -585,7 +585,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         int injectedOperations = furnaceOperationsFromMaterials(materials);
         this.plannedFurnaceOperations = Math.max(1, injectedOperations);
         this.activeFurnaceOperations = Math.max(1, injectedOperations);
-        RSIntegrationMod.LOGGER.info("[RSI-Vanilla] furnace legacy start recipe={} operations={} input={}",
+        RsiCore.LOGGER.info("[RSI-Vanilla] furnace legacy start recipe={} operations={} input={}",
                 recipe == null ? "<null>" : recipe.getId(), activeFurnaceOperations,
                 materials.isEmpty() ? 0 : materials.get(0).getCount());
 
@@ -806,7 +806,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
         try {
             return Math.max(0, LIT_TIME_FIELD.getInt(furnace));
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Vanilla] litTime probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Vanilla] litTime probe failed", e);
             return 0;
         }
     }
@@ -1008,7 +1008,7 @@ public final class VanillaMachineBatchDelegate extends ReceivingMachineDelegate 
             }
             return recipe.getResultItem(myLevel.registryAccess()).copy();
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI-Vanilla] computeResult failed for {}",
+            RsiCore.LOGGER.error("[RSI-Vanilla] computeResult failed for {}",
                     recipe.getId(), e);
         }
         return ItemStack.EMPTY;

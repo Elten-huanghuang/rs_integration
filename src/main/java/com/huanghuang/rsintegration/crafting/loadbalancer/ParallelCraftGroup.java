@@ -1,31 +1,32 @@
 package com.huanghuang.rsintegration.crafting.loadbalancer;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.batch.ProductionEvidence;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.progress.MachineCycleProgress;
+import com.huanghuang.rsintegration.crafting.progress.model.MachineCycleProgress;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.execution.CollectedOutput;
 import com.huanghuang.rsintegration.api.execution.CancelReason;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.ModVersionDelegateRegistry;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.crafting.batch.ModVersionDelegateRegistry;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.CraftOutputInterceptor;
-import com.huanghuang.rsintegration.crafting.progress.CraftFailureUserReason;
+import com.huanghuang.rsintegration.crafting.progress.model.CraftFailureUserReason;
 import net.minecraft.network.chat.Component;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.OperationExecutionKernel;
-import com.huanghuang.rsintegration.crafting.OperationResourceCoordinator;
-import com.huanghuang.rsintegration.crafting.StackCopies;
+import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.graph.OperationResourceCoordinator;
+import com.huanghuang.rsintegration.crafting.matcher.StackCopies;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities.OutputOwnership;
-import com.huanghuang.rsintegration.crafting.graph.GraphConcurrencyPolicy;
+import com.huanghuang.rsintegration.crafting.batch.GraphConcurrencyPolicy;
 import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.graph.NodeId;
@@ -46,8 +47,8 @@ import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.PreparationMessageScope;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.TaskFluidAccess;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.graph.TaskFluidAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -363,7 +364,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                     this.failureDetail = preparation.detail();
                 }
                 if (preparation.state() == ChildPreparationState.FATAL) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Rejecting worker {}: {}",
+                    RsiCore.LOGGER.warn("[RSI-ParallelGroup] Rejecting worker {}: {}",
                             machine.pos(), preparation.detail());
                 }
                 continue;
@@ -379,7 +380,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             releasePreparationResources();
             throw exception;
         }
-        RSIntegrationMod.LOGGER.debug("[RSI-ParallelGroup] Created {}/{} workers for {} operations of {}",
+        RsiCore.LOGGER.debug("[RSI-ParallelGroup] Created {}/{} workers for {} operations of {}",
                 workers.size(), machines.size(), totalOperations, recipeId);
     }
 
@@ -776,7 +777,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         } catch (RuntimeException exception) {
             if (!reusingPreparedDelegate) releasePreparationQuietly(delegate, worker.machine);
             beginDraining("worker batch preparation threw at " + worker.machine.pos());
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-ParallelGroup] Worker batch preparation threw at {}",
                     worker.machine.pos(), exception);
             return false;
@@ -789,7 +790,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         } catch (RuntimeException exception) {
             acquired = false;
             beginDraining("worker resource preparation threw at " + worker.machine.pos());
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-ParallelGroup] Worker resource preparation threw at {}",
                     worker.machine.pos(), exception);
         }
@@ -812,7 +813,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 closeOperationResources(worker);
                 releasePreparationQuietly(delegate, worker.machine);
                 beginDraining("worker reusable material handoff threw at " + worker.machine.pos());
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-ParallelGroup] Reusable material handoff failed at {}",
                         worker.machine.pos(), exception);
                 return false;
@@ -839,7 +840,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             assignedShares[worker.id] += claimedOperations.size();
         }
         if (claimedOperations.size() > 1) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-ParallelBatch] recipe={} worker={} batch={} queuedAfterClaim={}",
                     recipeId, worker.machine.pos(), claimedOperations.size(),
                     operations.queuedOperations());
@@ -918,7 +919,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             worker.hasStartedOperation = true;
             return true;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker start threw at {}",
+            RsiCore.LOGGER.warn("[RSI-ParallelGroup] Worker start threw at {}",
                     worker.machine.pos(), e);
             handleFailedStart(worker, "worker start threw at " + worker.machine.pos(), false);
             return false;
@@ -1027,7 +1028,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             try {
                 worker.operation.transferAvailable(level);
             } catch (Exception failure) {
-                RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker output transfer threw at {}",
+                RsiCore.LOGGER.warn("[RSI-ParallelGroup] Worker output transfer threw at {}",
                         worker.machine.pos(), failure);
                 operations.abandonBatch(worker.id);
                 worker.clearOperations();
@@ -1060,7 +1061,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 try {
                     observation = worker.operation.advanceAndObserve(level);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-ParallelGroup] Worker observation threw at {}",
+                    RsiCore.LOGGER.warn("[RSI-ParallelGroup] Worker observation threw at {}",
                             worker.machine.pos(), e);
                     // This worker can no longer be observed to natural completion. Its
                     // reservation stays unsettled and recover recovers its machine.
@@ -1160,7 +1161,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         }
         if (!shouldReportWait(tick, lastProgressTick, lastWaitReportTick)) return;
         lastWaitReportTick = tick;
-        RSIntegrationMod.LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-ParallelWait] craft={} node={} recipe={} completed={}/{} running={} queued={} draining={} lastStartFailure={}",
                 craftId, nodeId, recipeId, completed, operations.totalOperations(),
                 operations.runningOperations(), operations.queuedOperations(), draining,
@@ -1177,7 +1178,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             } catch (RuntimeException exception) {
                 machineState = "machine_state=unavailable error=" + exception.getClass().getSimpleName();
             }
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-ParallelWait] craft={} worker={} dimension={} machine={} operations={} phase={} "
                             + "expected={} captured={} detail={} {}",
                     craftId, worker.id, worker.machine.dim(),
@@ -1511,7 +1512,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                 } catch (Exception e) {
                     if (physicalCleanupRequired) physicalFailureCleanupCompleted = false;
                     if (physicalCleanupRequired) recoveryAudited = false;
-                    RSIntegrationMod.LOGGER.debug("[RSI-ParallelGroup] Worker cleanup failed at {}",
+                    RsiCore.LOGGER.debug("[RSI-ParallelGroup] Worker cleanup failed at {}",
                             worker.machine.pos(), e);
                 }
             }
@@ -1528,7 +1529,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             failureRecoveredProducerInputs = takeRecovered(remaining, inFlightMaterials(Origin.PRODUCER));
         }
         started = false;
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-ParallelGroup] failure cleanup recipe={} terminal={} physicalCleanupCompleted={} running={} queued={}",
                 recipeId, failureTerminalClass, physicalFailureCleanupCompleted,
                 runningBeforeCleanup, queuedBeforeCleanup);
@@ -1796,7 +1797,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             return ChildPreparation.ready(delegate);
         } catch (Exception e) {
             releasePreparationQuietly(delegate, machine);
-            RSIntegrationMod.LOGGER.debug("[RSI-ParallelGroup] Worker preparation failed at {}",
+            RsiCore.LOGGER.debug("[RSI-ParallelGroup] Worker preparation failed at {}",
                     machine.pos(), e);
             return ChildPreparation.retry("worker preparation temporarily failed at " + machine.pos());
         }
@@ -1806,7 +1807,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         try {
             delegate.releasePreparationResources();
         } catch (RuntimeException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-ParallelGroup] Preparation cleanup failed at {}", machine.pos(), exception);
         }
     }
@@ -1838,7 +1839,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         GraphConcurrencyPolicy.Decision concurrency = GraphConcurrencyPolicy.decide(
                 modType.id(), delegate, concurrencyCapabilities);
         if (!operationGroupAcceptsChild(concurrency.exclusive(), workers.size())) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-ParallelGroup] Rejecting capability-exclusive child delegate={} "
                             + "for {} workers reason={}",
                     delegate.getClass().getSimpleName(), workers.size(), concurrency.reason());
@@ -2043,16 +2044,16 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
 
     private IBatchDelegate createChildDelegate(ModType type) {
         if (type == ModType.GENERIC) return null;
-        if (inferMode) return type.createInferDelegate();
+        if (inferMode) return BatchDelegateRegistry.createInferDelegate(type);
         Class<? extends IBatchDelegate> versioned = ModVersionDelegateRegistry.resolve(type);
         if (versioned != null) {
             try {
                 return versioned.getDeclaredConstructor().newInstance();
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.error("[RSI-ParallelGroup] Versioned delegate instantiation failed: {}",
+                RsiCore.LOGGER.error("[RSI-ParallelGroup] Versioned delegate instantiation failed: {}",
                         versioned.getName(), e);
             }
         }
-        return type.createDelegate();
+        return BatchDelegateRegistry.createDelegate(type);
     }
 }

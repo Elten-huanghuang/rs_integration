@@ -1,12 +1,13 @@
 package com.huanghuang.rsintegration.crafting.external;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.RSIIntegrationApi;
 import com.huanghuang.rsintegration.api.RSIIntegrationServices;
 import com.huanghuang.rsintegration.api.machine.MachineBinding;
 import com.huanghuang.rsintegration.api.machine.PlannedConcurrency;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
@@ -30,6 +31,17 @@ import java.util.Map;
  * execution 仍由公共 claim 与 descriptor 决定。</p>
  */
 public final class ExternalIntegrationRuntime {
+    static {
+        registerBindingHook();
+    }
+
+    public static void registerBindingHook() {
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerExternalProcessIdResolver(
+                ExternalIntegrationRuntime::recipeProcessId);
+        com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.registerExternalProcessSupportCheck(
+                ExternalMachineBindingIndex::supportsProcess);
+    }
+
     private static volatile boolean initialized;
     private static volatile List<RSIIntegrationServices.MachineRegistration>
             installedMachines = List.of();
@@ -43,7 +55,7 @@ public final class ExternalIntegrationRuntime {
         initialized = true;
         RSIIntegrationApi api = RSIIntegrationApi.get().orElse(null);
         if (api == null) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-API] integration runtime initialized without API entry");
             return;
         }
@@ -114,7 +126,7 @@ public final class ExternalIntegrationRuntime {
             machineTargets++;
             boundBlockIds += blockIds.size() + classNames.size();
         }
-        RSIntegrationMod.LOGGER.info(
+        RsiCore.LOGGER.info(
                 "[RSI-API] installed {} recipe claims and {} machine bindings ({} block declarations)",
                 recipeHandlers, machineTargets, boundBlockIds);
     }

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.network.machine;
 
 import com.huanghuang.rsintegration.network.binding.BindingSyncCodec;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -50,12 +50,8 @@ public final class RSBindingSyncPacket {
 
     public static void handle(RSBindingSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> RSBindingSyncClientPacketHandler.handle(packet)));
+                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 
-    List<BindingInfo> bindings() { return bindings; }
-    int chunkIndex() { return chunkIndex; }
-    int totalChunks() { return totalChunks; }
-    long generation() { return generation; }
-}
+    public List<BindingInfo> bindings() { return bindings; }    public int chunkIndex() { return chunkIndex; }    public int totalChunks() { return totalChunks; }    public long generation() { return generation; }}

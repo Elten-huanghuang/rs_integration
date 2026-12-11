@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.farmandcharm.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.client.recipe.RecipeTargetPicker;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeTargetPicker;
 import com.huanghuang.rsintegration.crafting.batch.BatchCraftNetworkHandler;
-import com.huanghuang.rsintegration.crafting.batch.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.plan.client.ClientPlanningPreferences;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanningProgressTracker;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
 import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
-import com.huanghuang.rsintegration.crafting.progress.CraftClientChat;
+import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
@@ -57,7 +57,7 @@ public final class NativeRecipeBookCrafting {
         PlanningProgressTracker.start(requestId, packet.recipeId());
         BatchCraftNetworkHandler.CHANNEL.sendToServer(
                 packet);
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-LetsDo] Native recipe-book craft requested: recipe={}", packet.recipeId());
     }
 

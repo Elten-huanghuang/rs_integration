@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.common;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks.CandidateResult;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks.CandidateResult;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import net.minecraft.network.chat.Component;
 

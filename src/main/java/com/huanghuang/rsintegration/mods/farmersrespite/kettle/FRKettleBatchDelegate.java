@@ -1,14 +1,14 @@
 package com.huanghuang.rsintegration.mods.farmersrespite.kettle;
 
-import com.huanghuang.rsintegration.crafting.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
 import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
@@ -31,7 +31,7 @@ import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
@@ -103,7 +103,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         probeReflection();
         this.brewing = FRKettleRecipeSupport.brewing(found, level.getRecipeManager());
         if (brewing == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Recipe {} has no usable bottling plan", recipeId);
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Recipe {} has no usable bottling plan", recipeId);
             return false;
         }
         this.craftDone = false;
@@ -191,7 +191,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
 
         BlockEntity be = myLevel.getBlockEntity(myPos);
         if (be == null || !isFRKettleBE(be)) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] BE not found at {}", myPos);
+            RsiCore.LOGGER.warn("[RSI-FRKettle] BE not found at {}", myPos);
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
             forceChunkLoad(false);
             return false;
@@ -207,7 +207,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
 
         ItemStackHandler inventory = getInventory(be);
         if (inventory == null || inventory.getSlots() < 3) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Inventory missing or too small: {}",
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Inventory missing or too small: {}",
                     inventory != null ? inventory.getSlots() : -1);
             forceChunkLoad(false);
             return false;
@@ -215,7 +215,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
 
         IFluidHandler fluidHandler = getFluidHandler(be);
         if (fluidHandler == null) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Fluid handler missing");
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Fluid handler missing");
             forceChunkLoad(false);
             return false;
         }
@@ -241,7 +241,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             if (ingredient.isEmpty()) continue;
             List<ItemStack> matched = takeMatchingMaterials(remainingMaterials, ingredient, 1);
             if (countItems(matched) != 1) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Missing solid ingredient for recipe {}",
+                RsiCore.LOGGER.warn("[RSI-FRKettle] Missing solid ingredient for recipe {}",
                         recipe.getId());
                 refundAll(materials);
                 forceChunkLoad(false);
@@ -262,21 +262,21 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         }
         remainingMaterials.removeIf(ItemStack::isEmpty);
         if (requiredInputBottles > 0) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Missing {} bottled input fluids for recipe {}",
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Missing {} bottled input fluids for recipe {}",
                     requiredInputBottles, recipe.getId());
             refundAll(materials);
             forceChunkLoad(false);
             return false;
         }
         if (requiredContainers > 0) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Missing {} pouring containers for recipe {}",
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Missing {} pouring containers for recipe {}",
                     requiredContainers, recipe.getId());
             refundAll(materials);
             forceChunkLoad(false);
             return false;
         }
         if (!remainingMaterials.isEmpty()) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FRKettle] Refusing unclassified materials for recipe {}: {}",
                     recipe.getId(), remainingMaterials);
             refundAll(materials);
@@ -284,17 +284,17 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             return false;
         }
         if (solidMats.size() > 2) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Too many solid ingredients: {}", solidMats.size());
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Too many solid ingredients: {}", solidMats.size());
             refundAll(materials);
             forceChunkLoad(false);
             return false;
         }
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-FRKettle] Material slots for {}: solids={} bottledFluid={} containers={}",
                 recipe.getId(), solidMats, inputFluidMats, containerMats);
         for (int i = 0; i < 2; i++) {
             if (!inventory.getStackInSlot(i).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Input slot {} already occupied", i);
+                RsiCore.LOGGER.warn("[RSI-FRKettle] Input slot {} already occupied", i);
                 refundAll(materials);
                 forceChunkLoad(false);
                 return false;
@@ -306,7 +306,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         if (!containerMats.isEmpty() || !inputFluidMats.isEmpty()) {
             if (inventory.getSlots() < 5 || !inventory.getStackInSlot(3).isEmpty()
                     || !inventory.getStackInSlot(4).isEmpty()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Container/output slot occupied at {}", myPos);
+                RsiCore.LOGGER.warn("[RSI-FRKettle] Container/output slot occupied at {}", myPos);
                 refundAll(materials);
                 forceChunkLoad(false);
                 return false;
@@ -320,7 +320,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             // slot. Starting from a non-empty tank would make ownership and the
             // number of consumed bottles ambiguous, so preserve it and fail closed.
             if (!tankFluid.isEmpty()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FRKettle] Native bottled input requires an empty tank; preserving {}",
                         tankFluid);
                 CraftChatNotifier.sendError(player, Component.translatable(
@@ -331,7 +331,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             }
         } else if (!recipeFluidIn.isEmpty()) {
             if (!tankFluid.isEmpty() && tankFluid.getFluid() != recipeFluidIn.getFluid()) {
-                RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Tank contains {}, recipe requires {}; preserving tank",
+                RsiCore.LOGGER.warn("[RSI-FRKettle] Tank contains {}, recipe requires {}; preserving tank",
                         tankFluid.getFluid(), recipeFluidIn.getFluid());
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.farmersrespite.kettle.wrong_fluid"));
                 refundAll(materials);
@@ -343,7 +343,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
                 fluidToFill = new FluidStack(recipeFluidIn.getFluid(), missing);
                 int accepted = fluidHandler.fill(fluidToFill.copy(), IFluidHandler.FluidAction.SIMULATE);
                 if (accepted < missing) {
-                    RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Tank cannot accept required fluid: {} of {}",
+                    RsiCore.LOGGER.warn("[RSI-FRKettle] Tank cannot accept required fluid: {} of {}",
                             accepted, missing);
                     refundAll(materials);
                     forceChunkLoad(false);
@@ -372,7 +372,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             pendingNativeSolidMats.addAll(solidMats.stream().map(ItemStack::copy).toList());
             ItemStack bottledInput = mergeStacks(inputFluidMats);
             if (bottledInput.isEmpty() || bottledInput.getCount() != input.drink().getCount()) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FRKettle] Bottled input variants cannot share the native container slot: {}",
                         inputFluidMats);
                 refundAll(materials);
@@ -447,7 +447,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
                     return;
                 }
                 nativeInputPhase = NativeInputPhase.BREWING;
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-FRKettle] Native input emptied for {}; tank={} returned={}",
                         recipe.getId(), tank, returnedContainers);
             }
@@ -485,7 +485,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         inventory.setStackInSlot(3, outputContainers.copyWithCount(bottlesPerCraft));
         nativeInputPhase = NativeInputPhase.BOTTLING_OUTPUT;
         be.setChanged();
-        RSIntegrationMod.LOGGER.debug(
+        RsiCore.LOGGER.debug(
                 "[RSI-FRKettle] Native brew finished for {}; moved {} to output-container slot",
                 recipe.getId(), outputContainers);
     }
@@ -521,7 +521,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         if (!result.isEmpty()) {
             be.setChanged();
             craftDone = true;
-            RSIntegrationMod.LOGGER.debug("[RSI-FRKettle] Collected {} x{} tag={}",
+            RsiCore.LOGGER.debug("[RSI-FRKettle] Collected {} x{} tag={}",
                     result.getItem(), result.getCount(), result.getTag());
         }
         ItemStack returned = returnedInputContainers;
@@ -583,7 +583,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             getInventoryMethod = FRReflection.kettleBEClass.getMethod("getInventory");
             isHeatedMethod = FRReflection.kettleBEClass.getMethod("isHeated");
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-FRKettle] Reflection probe failed", e);
+            RsiCore.LOGGER.warn("[RSI-FRKettle] Reflection probe failed", e);
         }
     }
 
@@ -665,7 +665,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
             try {
                 Object result = getInventoryMethod.invoke(be);
                 if (result instanceof ItemStackHandler h) return h;
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI-FRKettle] reflection invoke failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-FRKettle] reflection invoke failed", e); }
         }
         return null;
     }
@@ -675,7 +675,7 @@ public final class FRKettleBatchDelegate extends AbstractBatchDelegate {
         try {
             return (boolean) isHeatedMethod.invoke(be);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FRKettle] isHeated invoke failed", e);
+            RsiCore.LOGGER.debug("[RSI-FRKettle] isHeated invoke failed", e);
         }
         return true;
     }

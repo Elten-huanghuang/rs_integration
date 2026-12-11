@@ -1,4 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.graph.OperationResourceCoordinator;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.MachineDispatchPlanner;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 
 import com.huanghuang.rsintegration.crafting.graph.CaptureLeaseRegistry;

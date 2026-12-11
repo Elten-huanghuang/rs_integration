@@ -1,10 +1,9 @@
 package com.huanghuang.rsintegration.recipe.catalog;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -41,12 +40,18 @@ public final class VirtualRecipeCatalogs {
     @Nullable private volatile Published published;
     private volatile long epoch;
 
-    public record Capture(Level level, Map<Item, List<Entry>> knownIndex,
-                          Map<Item, List<Entry>> entries, Set<ResourceLocation> seen,
+    private static volatile java.util.function.BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> catalogProjector = (e, out) -> null;
+
+    public static void registerCatalogProjector(java.util.function.BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> projector) {
+        if (projector != null) catalogProjector = projector;
+    }
+
+    public record Capture(Level level, Map<Item, List<RecipeCatalogEntry>> knownIndex,
+                          Map<Item, List<RecipeCatalogEntry>> entries, Set<ResourceLocation> seen,
                           Map<MaterialRef, List<RecipeNode>> projected, BooleanSupplier current) {
-        public void addDeterministicEntry(Entry entry, ItemStack output) {
+        public void addDeterministicEntry(RecipeCatalogEntry entry, ItemStack output) {
             if (output.isEmpty()) return;
-            RecipeNode node = RecipeIndex.projectCatalogRecipe(entry, output);
+            RecipeNode node = catalogProjector.apply(entry, output);
             entries.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(entry);
             if (node != null) projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
         }
@@ -136,7 +141,7 @@ public final class VirtualRecipeCatalogs {
         }
     }
 
-    public CollectionSession collect(Level level, Map<Item, List<Entry>> index, Set<ResourceLocation> seen,
+    public CollectionSession collect(Level level, Map<Item, List<RecipeCatalogEntry>> index, Set<ResourceLocation> seen,
                                      Map<MaterialRef, List<RecipeNode>> projected, BooleanSupplier current) {
         var ordered = sources.values().stream()
                 .sorted(Comparator.comparingInt(Source::order).thenComparing(Source::id)).toList();
@@ -203,7 +208,7 @@ public final class VirtualRecipeCatalogs {
     public final class CollectionSession {
         private final List<Source> ordered;
         private final Level level;
-        private final Map<Item, List<Entry>> index;
+        private final Map<Item, List<RecipeCatalogEntry>> index;
         private final Set<ResourceLocation> seen;
         private final Map<MaterialRef, List<RecipeNode>> projected;
         private final BooleanSupplier current;
@@ -212,15 +217,15 @@ public final class VirtualRecipeCatalogs {
         private int sourceIndex;
         private Work work;
         private Capture stage;
-        private Iterator<Map.Entry<Item, List<Entry>>> entryGroups;
-        private Iterator<Entry> entries = Collections.emptyIterator();
+        private Iterator<Map.Entry<Item, List<RecipeCatalogEntry>>> entryGroups;
+        private Iterator<RecipeCatalogEntry> entries = Collections.emptyIterator();
         private Item output;
         private Iterator<Map.Entry<MaterialRef, List<RecipeNode>>> graphGroups;
         private Iterator<RecipeNode> nodes = Collections.emptyIterator();
         private MaterialRef material;
         private Set<ResourceLocation> accepted = new HashSet<>();
 
-        private CollectionSession(List<Source> ordered, Level level, Map<Item, List<Entry>> index,
+        private CollectionSession(List<Source> ordered, Level level, Map<Item, List<RecipeCatalogEntry>> index,
                                   Set<ResourceLocation> seen, Map<MaterialRef, List<RecipeNode>> projected,
                                   BooleanSupplier current) {
             this.ordered = ordered;
@@ -263,7 +268,7 @@ public final class VirtualRecipeCatalogs {
         private void mergeOne() {
             // 原版管理器先占用 ID；虚拟目录按明确顺序取第一个完成的来源。
             if (entries.hasNext()) {
-                Entry entry = entries.next();
+                RecipeCatalogEntry entry = entries.next();
                 ResourceLocation id = entry.recipe().getId();
                 if (seen.add(id)) {
                     byId.put(id, entry.recipe());

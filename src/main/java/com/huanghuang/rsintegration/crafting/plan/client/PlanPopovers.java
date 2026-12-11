@@ -1,11 +1,15 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.PlanTooltips;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
 
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
 import com.huanghuang.rsintegration.crafting.MaterialSourceSelection.Source;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceLayout.Rect;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
@@ -26,7 +30,7 @@ import java.util.function.IntConsumer;
 
 /** 计划右栏的数量、来源与机器弹层，统一处理呈现、命中和关闭顺序。 */
 @OnlyIn(Dist.CLIENT)
-final class PlanPopovers {
+public final class PlanPopovers {
     enum Kind { NONE, QUANTITY, SOURCES, MACHINES }
 
     record View(PlanWorkspaceLayout workspace, @Nullable Rect anchor, MaterialSourceSelection sources,

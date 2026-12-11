@@ -8,7 +8,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.function.Consumer;
 
 /** 菜单选项在屏幕最后绘制，展开时优先处理输入，避免点击穿透到食物列表。 */
-final class FoodOrderDropdown extends Button {
+public final class FoodOrderDropdown extends Button {
     private static final int OPTION_HEIGHT = 18;
     private static final FoodOrderViewMode[] MODES = FoodOrderViewMode.values();
     private final Font font;

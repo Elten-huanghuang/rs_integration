@@ -1,23 +1,16 @@
 package com.huanghuang.rsintegration.crafting.tree;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
 
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoRSModule;
-import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.mods.pmmo.client.PmmoSalvageAccess;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 
 import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
 import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipe;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.IronSpellBooksRecipeCatalog;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
-import com.huanghuang.rsintegration.mods.pmmo.PmmoSalvageCatalog;
-import com.huanghuang.rsintegration.mods.vanilla.brewing.VanillaBrewingCatalog;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.forge.ForgeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
@@ -74,13 +67,17 @@ public final class RecipePreviewRenderer {
         this.mc = Minecraft.getInstance();
     }
 
+    @Nullable
+    private static IJeiRuntime resolveJeiRuntime() {
+        Object runtime = RecipePreviewHooks.getJeiRuntime();
+        return runtime instanceof IJeiRuntime jei ? jei : null;
+    }
+
     public void clear() {
         clearJeiCaches();
-        cachedJeiRuntime = RSJeiPlugin.getRuntime();
+        cachedJeiRuntime = resolveJeiRuntime();
         gemCuttingTableItem = null;  // Clear cached item on reset
         marketItem = null;
-        scrollForgeItem = null;
-        arcaneAnvilItem = null;
         goetyDarkAltarItem = null;
     }
 
@@ -94,7 +91,7 @@ public final class RecipePreviewRenderer {
 
     @Nullable
     private IJeiRuntime currentJeiRuntime() {
-        IJeiRuntime current = RSJeiPlugin.getRuntime();
+        IJeiRuntime current = resolveJeiRuntime();
         if (current != cachedJeiRuntime) {
             clearJeiCaches();
             cachedJeiRuntime = current;
@@ -157,7 +154,7 @@ public final class RecipePreviewRenderer {
     }
 
     private Optional<IRecipeLayoutDrawable<?>> createDrawable(ResourceLocation recipeId) {
-        IJeiRuntime jei = RSJeiPlugin.getRuntime();
+        IJeiRuntime jei = resolveJeiRuntime();
         if (jei == null || mc.level == null) return Optional.empty();
 
         Recipe<?> vanilla = resolveRecipe(recipeId);
@@ -365,21 +362,9 @@ public final class RecipePreviewRenderer {
      */
     public boolean drawCategoryIcon(GuiGraphics gfx, ResourceLocation recipeId,
                                     int x, int y, int size) {
-        if (isIronSpellBooksRecipe(recipeId)) {
-            if (recipeId.getPath().startsWith("irons_spellbooks/recycle/")
-                    || recipeId.getPath().startsWith("irons_spellbooks/bottle/")) {
-                return renderItemIcon(gfx, ForgeRegistries.ITEMS.getValue(
-                        new ResourceLocation("irons_spellbooks", "alchemist_cauldron")), x, y, size);
-            }
-            boolean scrollForge = recipeId.getPath().startsWith("irons_spellbooks/scroll_forge/");
-            Item item = scrollForge ? scrollForgeItem : arcaneAnvilItem;
-            if (item == null) {
-                item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(
-                        "irons_spellbooks", scrollForge ? "scroll_forge" : "arcane_anvil"));
-                if (scrollForge) scrollForgeItem = item;
-                else arcaneAnvilItem = item;
-            }
-            if (renderItemIcon(gfx, item, x, y, size)) return true;
+        ItemStack customStation = RecipePreviewHooks.workstationStack(recipeId);
+        if (!customStation.isEmpty()) {
+            return renderItemIcon(gfx, customStation.getItem(), x, y, size);
         }
         if (isGoetyRitualRecipe(recipeId)) {
             if (goetyDarkAltarItem == null) {
@@ -387,13 +372,6 @@ public final class RecipePreviewRenderer {
                         .getValue(new ResourceLocation("goety", "dark_altar"));
             }
             if (renderItemIcon(gfx, goetyDarkAltarItem, x, y, size)) return true;
-        }
-        if (isPmmoSalvageRecipe(recipeId)) {
-            ItemStack salvageBlock = PmmoSalvageAccess.salvageBlock();
-            if (!salvageBlock.isEmpty()) {
-                gfx.renderItem(salvageBlock, x, y);
-                return true;
-            }
         }
         if (isSyntheticBrewingRecipe(recipeId)) {
             gfx.renderItem(new ItemStack(Items.BREWING_STAND), x, y);
@@ -461,7 +439,7 @@ public final class RecipePreviewRenderer {
     }
 
     private Optional<IDrawable> lookupCategoryIcon(ResourceLocation recipeId) {
-        IJeiRuntime jei = RSJeiPlugin.getRuntime();
+        IJeiRuntime jei = resolveJeiRuntime();
         if (jei == null || mc.level == null) return Optional.empty();
         Recipe<?> vanilla = resolveRecipe(recipeId);
         if (vanilla == null) return Optional.empty();
@@ -546,21 +524,11 @@ public final class RecipePreviewRenderer {
     }
 
     private ItemStack resolveWorkstationStack(ResourceLocation recipeId) {
-        if (isIronSpellBooksRecipe(recipeId)) {
-            String path = recipeId.getPath();
-            String id = (path.startsWith("irons_spellbooks/recycle/") || path.startsWith("irons_spellbooks/bottle/"))
-                    ? "alchemist_cauldron"
-                    : path.startsWith("irons_spellbooks/scroll_forge/") ? "scroll_forge" : "arcane_anvil";
-            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("irons_spellbooks", id));
-            if (item != null && item != Items.AIR) return new ItemStack(item);
-        }
+        ItemStack customStation = RecipePreviewHooks.workstationStack(recipeId);
+        if (!customStation.isEmpty()) return customStation;
         if (isGoetyRitualRecipe(recipeId)) {
             Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("goety", "dark_altar"));
             if (item != null && item != Items.AIR) return new ItemStack(item);
-        }
-        if (isPmmoSalvageRecipe(recipeId)) {
-            ItemStack salvage = PmmoSalvageAccess.salvageBlock();
-            if (!salvage.isEmpty()) return salvage;
         }
         if (isSyntheticBrewingRecipe(recipeId)) return new ItemStack(Items.BREWING_STAND);
         if (isSyntheticGemCuttingRecipe(recipeId)) {
@@ -621,18 +589,8 @@ public final class RecipePreviewRenderer {
      * resolved from the category that actually handles the recipe. Cached; empty when JEI is off.
      */
     public Optional<Component> categoryTitle(ResourceLocation recipeId) {
-        if (isIronSpellBooksRecipe(recipeId)) {
-            String path = recipeId.getPath();
-            String key = path.startsWith("irons_spellbooks/scroll_forge/")
-                    ? "rsi.batch.mod.irons_spellbooks_scroll_forge"
-                    : path.startsWith("irons_spellbooks/recycle/") || path.startsWith("irons_spellbooks/bottle/")
-                    ? "gui.rs_integration.jei.irons_spellbooks_alchemist_cauldron"
-                    : "rsi.batch.mod.irons_spellbooks_arcane_anvil";
-            return Optional.of(Component.translatable(key));
-        }
-        if (isPmmoSalvageRecipe(recipeId)) {
-            return Optional.of(Component.translatable(SharedText.machineTypeKey(PmmoRSModule.TYPE_ID)));
-        }
+        Component customTitle = RecipePreviewHooks.categoryTitle(recipeId);
+        if (customTitle != null) return Optional.of(customTitle);
         if (isVirtualMarketRecipe(recipeId)) {
             return Optional.of(Component.translatable("block.farmingforblockheads.market"));
         }
@@ -642,7 +600,7 @@ public final class RecipePreviewRenderer {
     }
 
     private Optional<Component> lookupCategoryTitle(ResourceLocation recipeId) {
-        IJeiRuntime jei = RSJeiPlugin.getRuntime();
+        IJeiRuntime jei = resolveJeiRuntime();
         if (jei == null || mc.level == null) return Optional.empty();
         Recipe<?> vanilla = resolveRecipe(recipeId);
         if (vanilla == null) return Optional.empty();
@@ -664,9 +622,8 @@ public final class RecipePreviewRenderer {
         Recipe<?> recipe = mc.level.getRecipeManager().byKey(recipeId).orElse(null);
         if (recipe != null) return recipe;
         try {
-            if (isIronSpellBooksRecipe(recipeId)) return IronSpellBooksRecipeCatalog.byId(mc.level, recipeId);
-            if (isPmmoSalvageRecipe(recipeId)) return PmmoSalvageCatalog.byId(recipeId);
-            if (isSyntheticBrewingRecipe(recipeId)) return VanillaBrewingCatalog.byId(recipeId);
+            Recipe<?> provided = RecipePreviewHooks.resolveRecipe(mc.level, recipeId);
+            if (provided != null) return provided;
             if (isFluidContainerRecipe(recipeId)) return FluidContainerClientCatalog.resolve(mc.level, recipeId);
         } catch (RuntimeException | LinkageError ignored) {
             // 可选模组或客户端目录尚未就绪时，仍保留候选和配方 ID。
@@ -705,15 +662,9 @@ public final class RecipePreviewRenderer {
                                 + " → " + output.getHoverName().getString();
                     }
                 }
-                if (recipe instanceof IronSpellBooksRecipe iron && iron.isScrollRecycling()) {
-                    ResourceLocation spell = ResourceLocation.tryParse(iron.spellId());
-                    if (spell != null) {
-                        String key = "spell." + spell.getNamespace() + "." + spell.getPath();
-                        String spellName = I18n.exists(key) ? I18n.get(key) : spell.getPath();
-                        String level = id.getPath().substring(id.getPath().lastIndexOf('/') + 1);
-                        name = Component.translatable("rsi.plan.recipe_picker.spell_level",
-                                spellName, level).getString();
-                    }
+                String customName = RecipePreviewHooks.customCandidateName(id, recipe);
+                if (customName != null) {
+                    name = customName;
                 }
                 StringBuilder search = new StringBuilder(id.toString()).append(' ').append(name);
                 for (ItemStack input : inputs) {
@@ -876,8 +827,9 @@ public final class RecipePreviewRenderer {
     }
 
     private static List<ItemStack> previewInputs(Recipe<?> recipe) {
-        if (recipe instanceof IronSpellBooksRecipe iron) {
-            return iron.previewInputs();
+        List<ItemStack> custom = RecipePreviewHooks.customPreviewInputs(recipe);
+        if (custom != null) {
+            return custom;
         }
         List<ItemStack> inputs = new ArrayList<>();
         for (Ingredient ingredient : recipe.getIngredients()) {

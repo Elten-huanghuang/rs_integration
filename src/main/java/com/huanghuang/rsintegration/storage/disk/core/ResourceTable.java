@@ -97,14 +97,14 @@ public final class ResourceTable {
         if (source.isEmpty()) return -1;
         ItemStack normalized = ItemStackUtils.normalizeEmptyTag(source);
         int slot = FrozenKey.plainItem(normalized) ? plain.getInt(normalized.getItem())
-                : exact.getInt(FrozenKey.queryItem(normalized));
+                : exact.getInt(FrozenKey.ephemeralQueryItem(normalized));
         // 兼容已经保存的空 tag 条目；新插入路径不会再创建这类条目。
         return slot >= 0 || normalized == source || source.getTag() == null
-                ? slot : exact.getInt(FrozenKey.queryItem(source));
+                ? slot : exact.getInt(FrozenKey.ephemeralQueryItem(source));
     }
     public int exactSlot(FluidStack source) {
         if (source.isEmpty()) return -1;
-        return source.getTag() == null ? plain.getInt(source.getFluid()) : exact.getInt(FrozenKey.queryFluid(source));
+        return source.getTag() == null ? plain.getInt(source.getFluid()) : exact.getInt(FrozenKey.ephemeralQueryFluid(source));
     }
     public boolean canCreate() { return !free.isEmpty() || allocated < maxEntries; }
 

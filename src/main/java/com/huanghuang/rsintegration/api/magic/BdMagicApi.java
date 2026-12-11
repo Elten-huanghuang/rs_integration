@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.api.magic;
 
-import com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet;
 import com.wintercogs.beyonddimensions.api.dimensionnet.UnifiedStorage;
 import com.wintercogs.beyonddimensions.api.dimensionnet.helper.UnifiedStorageBeforeExtractHandler;

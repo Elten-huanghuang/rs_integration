@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.storage.disk.rs;
 
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskSummary;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -42,7 +42,7 @@ public record UnifiedDiskTooltipResponsePacket(UUID world, UUID disk, UnifiedDis
     public static void handle(UnifiedDiskTooltipResponsePacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> UnifiedDiskTooltipClientPacketHandler.handle(packet)));
+                () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

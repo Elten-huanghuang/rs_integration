@@ -1,15 +1,15 @@
 package com.huanghuang.rsintegration.crafting.fluid;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredients;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.crafting.RecipeIndexDiagnostics;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraphProjector;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -41,7 +41,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.function.BooleanSupplier;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.planning.PlanningThreadContext;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -53,6 +53,14 @@ import java.util.function.Function;
 
 /** 从真实 Forge 容器能力生成执行与 JEI 共用的转换定义。 */
 public final class FluidContainerCatalog {
+    static {
+        registerHandlerValidator();
+    }
+
+    public static void registerHandlerValidator() {
+        FluidContainerRecipeHandler.registerValidator(FluidContainerCatalog::isValid);
+    }
+
     private static final Logger LOGGER = LogUtils.getLogger();
     // 每个 manager 独占一份完整目录；弱键释放时，其 ID 子表也一并释放。
     private static final Map<RecipeManager, PublishedCatalog> CATALOGS = new WeakHashMap<>();
@@ -75,7 +83,7 @@ public final class FluidContainerCatalog {
     private FluidContainerCatalog() {}
 
     /** 显式同步兼容入口与增量入口使用同一个状态机。 */
-    public static void index(Level level, Map<Item, List<RecipeIndex.Entry>> index,
+    public static void index(Level level, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         IncrementalIndex build = incrementalIndex(level, index, seen, projected, () -> true);
@@ -88,14 +96,14 @@ public final class FluidContainerCatalog {
     }
 
     public static synchronized IncrementalIndex incrementalIndex(Level level,
-            Map<Item, List<RecipeIndex.Entry>> index, Set<ResourceLocation> seen,
+            Map<Item, List<RecipeCatalogEntry>> index, Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
             BooleanSupplier current) {
         return incrementalIndex(level, index, index, seen, projected, current);
     }
 
     private static synchronized IncrementalIndex incrementalIndex(Level level,
-            Map<Item, List<RecipeIndex.Entry>> knownIndex, Map<Item, List<RecipeIndex.Entry>> index,
+            Map<Item, List<RecipeCatalogEntry>> knownIndex, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
             BooleanSupplier current) {
@@ -108,7 +116,7 @@ public final class FluidContainerCatalog {
     }
 
     /** 同步完整定义列表的兼容入口；增量会话只调用 stage，完成前不走此入口。 */
-    static synchronized void publish(List<FluidContainerRecipe> definitions, Map<Item, List<RecipeIndex.Entry>> index,
+    static synchronized void publish(List<FluidContainerRecipe> definitions, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         Map<ResourceLocation, FluidContainerRecipe> complete = new LinkedHashMap<>();
@@ -119,12 +127,12 @@ public final class FluidContainerCatalog {
         COMPATIBILITY_BY_ID.putAll(complete);
     }
 
-    private static void stage(FluidContainerRecipe recipe, Map<Item, List<RecipeIndex.Entry>> index,
+    private static void stage(FluidContainerRecipe recipe, Map<Item, List<RecipeCatalogEntry>> index,
             Set<ResourceLocation> seen,
             Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected) {
         if (!seen.add(recipe.getId())) return;
         index.computeIfAbsent(recipe.output().getItem(), ignored -> new ArrayList<>())
-                .add(new RecipeIndex.Entry(recipe, ModType.FLUID_CONTAINER, FluidContainerRecipe.TYPE_ID, true));
+                .add(new RecipeCatalogEntry(recipe, ModType.FLUID_CONTAINER, FluidContainerRecipe.TYPE_ID, true));
         var node = ImmutableRecipeGraphProjector.projectRecipe(recipe.getId(), recipe.output(),
                 recipe.specs(), ModType.FLUID_CONTAINER.id(), FluidContainerRecipe.TYPE_ID);
         if (node != null) projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
@@ -216,6 +224,14 @@ public final class FluidContainerCatalog {
         PENDING.clear();
     }
 
+    private static volatile java.util.function.BiConsumer<net.minecraft.server.MinecraftServer, List<FluidContainerRecipe>> publishBroadcaster =
+            (server, recipes) -> {};
+
+    static void setPublishBroadcaster(
+            java.util.function.BiConsumer<net.minecraft.server.MinecraftServer, List<FluidContainerRecipe>> broadcaster) {
+        publishBroadcaster = broadcaster == null ? (s, r) -> {} : broadcaster;
+    }
+
     /** RecipeIndex 整代发布后，再公开并同步此代完整的服务端流体目录。 */
     public static synchronized void publishStagedServerCatalog(Level level) {
         if (level.isClientSide()) throw new IllegalArgumentException("Expected a server level");
@@ -226,7 +242,7 @@ public final class FluidContainerCatalog {
         if (staged.encoder() != null) FluidContainerDiskCache.write(staged.cacheMatch(), staged.encoder());
         LOGGER.info("[FluidContainerCatalog] ready recipes={}", staged.catalog().recipes().size());
         if (level.getServer() != null) {
-            FluidContainerCatalogSyncPacket.broadcast(level.getServer(), staged.catalog().recipes());
+            publishBroadcaster.accept(level.getServer(), staged.catalog().recipes());
         }
     }
 
@@ -259,8 +275,8 @@ public final class FluidContainerCatalog {
         private final long revision = CraftPlanningRevision.current();
         private final Thread owner = Thread.currentThread();
         private final BooleanSupplier current;
-        private final Map<Item, List<RecipeIndex.Entry>> knownIndex;
-        private final Map<Item, List<RecipeIndex.Entry>> index;
+        private final Map<Item, List<RecipeCatalogEntry>> knownIndex;
+        private final Map<Item, List<RecipeCatalogEntry>> index;
         private final Set<ResourceLocation> seen;
         private final Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected;
         private final List<ItemStack> samples = new ArrayList<>();
@@ -270,8 +286,8 @@ public final class FluidContainerCatalog {
         private Iterator<Item> items;
         private Iterator<Fluid> registryFluids;
         private Iterator<Recipe<?>> nativeRecipes;
-        private Iterator<List<RecipeIndex.Entry>> entryGroups;
-        private Iterator<RecipeIndex.Entry> entries = Collections.emptyIterator();
+        private Iterator<List<RecipeCatalogEntry>> entryGroups;
+        private Iterator<RecipeCatalogEntry> entries = Collections.emptyIterator();
         private Iterator<FluidContainerRecipe> staged;
         private RecipeSamples reading;
         private Discovery discovery;
@@ -290,8 +306,8 @@ public final class FluidContainerCatalog {
         private long maxAdvanceNanos;
         private boolean cacheHit;
 
-        private IncrementalIndex(Level level, Map<Item, List<RecipeIndex.Entry>> knownIndex,
-                Map<Item, List<RecipeIndex.Entry>> index,
+        private IncrementalIndex(Level level, Map<Item, List<RecipeCatalogEntry>> knownIndex,
+                Map<Item, List<RecipeCatalogEntry>> index,
                 Set<ResourceLocation> seen,
                 Map<ImmutableRecipeGraph.MaterialRef, List<ImmutableRecipeGraph.RecipeNode>> projected,
                 BooleanSupplier current) {
@@ -539,7 +555,7 @@ public final class FluidContainerCatalog {
         }
     }
     private static IFluidHandlerItem handler(ItemStack stack) {
-        IFluidHandlerItem bottle = InkBottleFluidHandler.create(stack.copyWithCount(1));
+        IFluidHandlerItem bottle = FluidContainerHooks.createHandler(stack.copyWithCount(1));
         return bottle != null ? bottle : FluidUtil.getFluidHandler(stack.copyWithCount(1)).orElse(null);
     }
 

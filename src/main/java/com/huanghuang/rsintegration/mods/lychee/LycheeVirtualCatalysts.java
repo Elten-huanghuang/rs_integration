@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.lychee;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.planning.VirtualCatalystHooks;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -13,6 +14,14 @@ import java.util.Collection;
 
 /** Presence-only substrate catalysts stored in ordinary Resonance Disk slots. */
 public final class LycheeVirtualCatalysts {
+    static {
+        register();
+    }
+
+    public static void register() {
+        VirtualCatalystHooks.registerMaskProvider(
+                player -> catalystMask(ResonanceInventoryBridge.getViews(player)));
+    }
 
     public static final int POWDER_SNOW_BUCKET = 1;
     public static final int GREEK_FIRE_BUCKET = 1 << 1;
@@ -47,10 +56,10 @@ public final class LycheeVirtualCatalysts {
         var views = ResonanceInventoryBridge.getViews(player);
         int availableMask = catalystMask(views);
         if (views.isEmpty()) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Lychee] no Resonance Disk for player={} requiredMask={}",
+            RsiCore.LOGGER.debug("[RSI-Lychee] no Resonance Disk for player={} requiredMask={}",
                     player.getGameProfile().getName(), requiredMask);
         } else {
-            RSIntegrationMod.LOGGER.debug("[RSI-Lychee] catalyst check player={} requiredMask={} availableMask={} stacks={}",
+            RsiCore.LOGGER.debug("[RSI-Lychee] catalyst check player={} requiredMask={} availableMask={} stacks={}",
                     player.getGameProfile().getName(), requiredMask, availableMask,
                     views.stream().flatMap(view -> view.storedStacks().stream())
                             .map(ResonanceStorageView.StoredStack::stack)

@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.external;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.api.IntegrationResourceKey;
 import com.huanghuang.rsintegration.api.ResourceMatchMode;
 import com.huanghuang.rsintegration.api.consumer.ConsumerCapabilities;
@@ -15,7 +16,7 @@ import com.huanghuang.rsintegration.api.diagnostic.IntegrationSeverity;
 import com.huanghuang.rsintegration.api.recipe.RecipeExecutionKind;
 import com.huanghuang.rsintegration.api.recipe.RecipeView;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
-import com.huanghuang.rsintegration.crafting.RecipeIndex;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
@@ -169,10 +170,10 @@ public final class ExternalConsumerCatalogService {
     private static List<ConsumerRecipeCandidate> buildCandidates(
             ServerLevel level
     ) {
-        Map<ResourceLocation, RecipeIndex.Entry> unique = new TreeMap<>(
+        Map<ResourceLocation, RecipeCatalogEntry> unique = new TreeMap<>(
                 Comparator.comparing(ResourceLocation::toString));
-        for (List<RecipeIndex.Entry> entries : RecipeIndex.get(level).values()) {
-            for (RecipeIndex.Entry entry : entries) {
+        for (List<RecipeCatalogEntry> entries : RecipeIndex.get(level).values()) {
+            for (RecipeCatalogEntry entry : entries) {
                 ResourceLocation recipeId = entry.recipe().getId();
                 if (recipeId != null) unique.putIfAbsent(recipeId, entry);
             }
@@ -202,10 +203,10 @@ public final class ExternalConsumerCatalogService {
             ));
             externalIds.add(recipe.getId());
         }
-        for (Map.Entry<ResourceLocation, RecipeIndex.Entry> item
+        for (Map.Entry<ResourceLocation, RecipeCatalogEntry> item
                 : unique.entrySet()) {
             if (externalIds.contains(item.getKey())) continue;
-            RecipeIndex.Entry entry = item.getValue();
+            RecipeCatalogEntry entry = item.getValue();
             Recipe<?> recipe = entry.recipe();
             ModRecipeHandlers.Claim claim = ModRecipeHandlers.claimFor(recipe);
             ModRecipeHandler handler = claim.ambiguous()
@@ -222,7 +223,7 @@ public final class ExternalConsumerCatalogService {
 
     private static ConsumerRecipeCandidate candidate(
             Recipe<?> recipe,
-            RecipeIndex.Entry entry,
+            RecipeCatalogEntry entry,
             ModRecipeHandler handler,
             ServerLevel level
     ) {
@@ -243,7 +244,7 @@ public final class ExternalConsumerCatalogService {
         }
 
         ResourceLocation processId = new ResourceLocation(
-                RSIntegrationMod.MOD_ID, entry.modType().id());
+                RsiCore.MOD_ID, entry.modType().id());
         if (handler == null) {
             return new ConsumerRecipeCandidate(
                     recipe.getId(),

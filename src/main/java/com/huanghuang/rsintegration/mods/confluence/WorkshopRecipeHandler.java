@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.mods.confluence;
 
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.RegistryAccess;
@@ -59,7 +59,7 @@ public final class WorkshopRecipeHandler implements ModRecipeHandler {
                 if (val instanceof Integer count && count > 0) return count;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Confluence] AmountIngredient.getCount() failed", e);
+            RsiCore.LOGGER.debug("[RSI-Confluence] AmountIngredient.getCount() failed", e);
         }
         return 1;
     }

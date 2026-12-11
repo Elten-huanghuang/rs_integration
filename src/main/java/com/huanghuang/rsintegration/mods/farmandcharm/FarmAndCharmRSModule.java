@@ -1,11 +1,10 @@
 package com.huanghuang.rsintegration.mods.farmandcharm;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.farmandcharm.LetsDoCookingPotRecipeHandler;
-import com.huanghuang.rsintegration.mods.farmandcharm.LetsDoRoasterRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -50,33 +49,33 @@ public final class FarmAndCharmRSModule implements IModIntegration {
     @Override
     public void registerModType() {
         // ── 烹饪锅（宴会锅） ──
-        ModType.register(ModIds.ID_FC_COOKING_POT,
+        BatchDelegateRegistry.register(ModIds.ID_FC_COOKING_POT,
                 new String[]{LetsDoCookingPotRecipeHandler.RECIPE_CLASS},
                 new String[]{"cooking_pot"},
                 new String[]{ModIds.ID_FC_COOKING_POT},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.farmandcharm.FarmAndCharmCookingPotBatchDelegate"));
         ModType.configureJei(ModIds.ID_FC_COOKING_POT,
                 new String[][]{{"farm_and_charm:cooking_pot", ModIds.ID_FC_COOKING_POT}},
                 new String[][]{{LetsDoCookingPotRecipeHandler.RECIPE_CLASS, ModIds.ID_FC_COOKING_POT}});
 
         // ── 烘焙机 ──
-        ModType.register(ModIds.ID_FC_ROASTER,
+        BatchDelegateRegistry.register(ModIds.ID_FC_ROASTER,
                 new String[]{LetsDoRoasterRecipeHandler.RECIPE_CLASS},
                 new String[]{"roaster"},
                 new String[]{ModIds.ID_FC_ROASTER},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.farmandcharm.RoasterBlockBatchDelegate"));
         ModType.configureJei(ModIds.ID_FC_ROASTER,
                 new String[][]{{"farm_and_charm:roaster", ModIds.ID_FC_ROASTER}},
                 new String[][]{{LetsDoRoasterRecipeHandler.RECIPE_CLASS, ModIds.ID_FC_ROASTER}});
 
         // ── 大汤锅（复用 pot_cooking 配方类型） ──
-        ModType.register(ModIds.ID_CANDLELIGHT_COOKING_POT,
+        BatchDelegateRegistry.register(ModIds.ID_CANDLELIGHT_COOKING_POT,
                 new String[]{LetsDoCookingPotRecipeHandler.RECIPE_CLASS},
                 new String[]{"cooking_pot"},
                 new String[]{ModIds.ID_CANDLELIGHT_COOKING_POT},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.farmandcharm.CandlelightCookingPotBatchDelegate"));
         ModType.configureJei(ModIds.ID_CANDLELIGHT_COOKING_POT,
                 new String[][]{{"farm_and_charm:cooking_pot", ModIds.ID_CANDLELIGHT_COOKING_POT}},
@@ -84,16 +83,19 @@ public final class FarmAndCharmRSModule implements IModIntegration {
                         ModIds.ID_CANDLELIGHT_COOKING_POT}});
 
         // ── 小烹饪锅（bakery，同样复用 pot_cooking 配方类型） ──
-        ModType.register(ModIds.ID_BAKERY_COOKING_POT,
+        BatchDelegateRegistry.register(ModIds.ID_BAKERY_COOKING_POT,
                 new String[]{LetsDoCookingPotRecipeHandler.RECIPE_CLASS},
                 new String[]{"small_cooking_pot"},
                 new String[]{ModIds.ID_BAKERY_COOKING_POT},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.farmandcharm.BakeryCookingPotBatchDelegate"));
         ModType.configureJei(ModIds.ID_BAKERY_COOKING_POT,
                 new String[][]{{"farm_and_charm:cooking_pot", ModIds.ID_BAKERY_COOKING_POT}},
                 new String[][]{{LetsDoCookingPotRecipeHandler.RECIPE_CLASS,
                         ModIds.ID_BAKERY_COOKING_POT}});
+        ModType.registerClassClassifier("farm_and_charm_cooking_pot", className ->
+                className.startsWith(LetsDoCookingPotRecipeHandler.RECIPE_CLASS)
+                        ? ModType.findById(ModIds.ID_FC_COOKING_POT) : null);
     }
 
     @Override

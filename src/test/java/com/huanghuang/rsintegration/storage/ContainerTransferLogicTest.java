@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.storage;
+import com.huanghuang.rsintegration.storage.service.ContainerTransferLogic;
 
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Modifier;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Target;

@@ -105,19 +105,19 @@ public final class RSIntegrationConfig {
             "minecraft:redstone_block",
             "minecraft:coal_block",
             "minecraft:netherite_block");
-    public static final int DEFAULT_CRAFTING_PLANNING_WORKERS = CraftingPlanningConfig.DEFAULT_WORKERS;
+    public static final int DEFAULT_CRAFTING_PLANNING_WORKERS = ConfigDefaults.DEFAULT_WORKERS;
     public static final int DEFAULT_CRAFTING_PLANNING_QUEUE_CAPACITY =
-            CraftingPlanningConfig.DEFAULT_QUEUE_CAPACITY;
+            ConfigDefaults.DEFAULT_QUEUE_CAPACITY;
     public static final int DEFAULT_CRAFTING_PURE_SEARCH_MAX_STATES =
-            CraftingPlanningConfig.DEFAULT_SEARCH_STATES;
+            ConfigDefaults.DEFAULT_SEARCH_STATES;
     public static final int DEFAULT_CRAFTING_PURE_SEARCH_MAX_MEMOIZED_FAILURES =
-            CraftingPlanningConfig.DEFAULT_MEMOIZED_FAILURES;
+            ConfigDefaults.DEFAULT_MEMOIZED_FAILURES;
     public static final int DEFAULT_CRAFTING_PURE_DEMAND_MAX_NODES =
-            CraftingPlanningConfig.DEFAULT_DEMAND_TREE_NODES;
+            ConfigDefaults.DEFAULT_DEMAND_TREE_NODES;
     public static final int DEFAULT_CRAFTING_PURE_PLANNING_TIMEOUT_MS =
-            CraftingPlanningConfig.DEFAULT_PURE_TIMEOUT_MS;
+            ConfigDefaults.DEFAULT_PURE_TIMEOUT_MS;
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_TIMEOUT_MS =
-            CraftingPlanningConfig.DEFAULT_TYPED_PREVIEW_TIMEOUT_MS;
+            ConfigDefaults.DEFAULT_TYPED_PREVIEW_TIMEOUT_MS;
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_QUEUE_CAPACITY = 32;
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_ADMISSIONS_PER_TICK = 1;
     public static final int DEFAULT_CRAFTING_TYPED_PREVIEW_QUEUE_TIMEOUT_MS = 3_000;
@@ -138,18 +138,18 @@ public final class RSIntegrationConfig {
     public static final int MIN_CRAFTING_MAX_GRAPH_NODES = 256;
     public static final int MAX_CRAFTING_MAX_GRAPH_NODES = 65_536;
     public static final int DEFAULT_CRAFTING_PREVIEW_RATE_LIMIT_MS =
-            CraftingPreviewPolicy.DEFAULT_RATE_LIMIT_MS;
+            ConfigDefaults.DEFAULT_RATE_LIMIT_MS;
     public static final int DEFAULT_CRAFTING_PLAN_CACHE_TTL_MS =
-            CraftingPreviewPolicy.DEFAULT_CACHE_TTL_MS;
+            ConfigDefaults.DEFAULT_CACHE_TTL_MS;
     public static final int DEFAULT_CRAFTING_PLAN_CACHE_MAX_ENTRIES =
-            CraftingPreviewPolicy.DEFAULT_CACHE_MAX_ENTRIES;
+            ConfigDefaults.DEFAULT_CACHE_MAX_ENTRIES;
     public static final int DEFAULT_CRAFTING_PLAN_CACHE_MAX_NODES = 131_072;
     public static final int MIN_CRAFTING_PLAN_CACHE_MAX_NODES = 4_096;
     public static final int MAX_CRAFTING_PLAN_CACHE_MAX_NODES = 1_048_576;
     public static final int DEFAULT_GUI_OPEN_RATE_LIMIT_MS =
-            GuiTimingConfig.DEFAULT_OPEN_RATE_LIMIT_MS;
+            ConfigDefaults.DEFAULT_OPEN_RATE_LIMIT_MS;
     public static final int DEFAULT_SIDE_PANEL_NAVIGATION_TIMEOUT_MS =
-            GuiTimingConfig.DEFAULT_NAVIGATION_TIMEOUT_MS;
+            ConfigDefaults.DEFAULT_NAVIGATION_TIMEOUT_MS;
     public static final int DEFAULT_CATALYST_RECIPE_PREFERENCE_BONUS = 1000;
     public static final int DEFAULT_GRID_SEARCH_IDLE_BUDGET_MICROS = 1_000;
     public static final int DEFAULT_GRID_SEARCH_ACTIVE_BUDGET_MICROS = 3_000;
@@ -1256,79 +1256,79 @@ public final class RSIntegrationConfig {
         CRAFTING_PLANNING_SLICE_MS = s
                 .comment("预览依赖采集等准备工作在服务器主线程每 tick 共用的基础预算（毫秒）；单个原生配方回调不可抢占。",
                         "不限制只读快照的后台规划。")
-                .defineInRange("craftingPlanningSliceMs", CraftingPlanningConfig.DEFAULT_SLICE_MS,
-                        1, CraftingPlanningConfig.PERIOD_MS);
+                .defineInRange("craftingPlanningSliceMs", ConfigDefaults.DEFAULT_SLICE_MS,
+                        1, ConfigDefaults.PERIOD_MS);
         CRAFTING_TYPED_IDLE_SLICE_MS = s
                 .comment("服务器 tick 有余量时，兼容预览可使用的总预算上限（毫秒），不是额外增加的时间。",
                         "保留 12ms 余量；来不及或已落后时使用基础预算。0 关闭空闲加速。")
-                .defineInRange("craftingTypedIdleSliceMs", CraftingPlanningConfig.DEFAULT_TYPED_IDLE_SLICE_MS,
-                        0, CraftingPlanningConfig.PERIOD_MS);
+                .defineInRange("craftingTypedIdleSliceMs", ConfigDefaults.DEFAULT_TYPED_IDLE_SLICE_MS,
+                        0, ConfigDefaults.PERIOD_MS);
         CRAFTING_PLANNING_BACKGROUND_SLICE_MS = s
                 .comment("后台规划每个计算通道每 50ms 的预算（毫秒）。",
                         "默认 50ms，无人为停顿；检查点仍会让给排队任务，服务器主线程预算不变。")
-                .defineInRange("craftingPlanningBackgroundSliceMs", CraftingPlanningConfig.DEFAULT_BACKGROUND_SLICE_MS,
-                        1, CraftingPlanningConfig.PERIOD_MS);
+                .defineInRange("craftingPlanningBackgroundSliceMs", ConfigDefaults.DEFAULT_BACKGROUND_SLICE_MS,
+                        1, ConfigDefaults.PERIOD_MS);
         CRAFTING_PLANNING_BACKGROUND_TIMEOUT_MS = s
                 .comment("后台规划总超时（毫秒，包含时间片等待）；0 表示持续计算到完成、取消或搜索状态上限。",
                         "Background planning total timeout in milliseconds; 0 disables the wall-clock timeout.")
                 .defineInRange("craftingPlanningBackgroundTimeoutMs",
-                        CraftingPlanningConfig.DEFAULT_BACKGROUND_TIMEOUT_MS, 0, Integer.MAX_VALUE);
+                        ConfigDefaults.DEFAULT_BACKGROUND_TIMEOUT_MS, 0, Integer.MAX_VALUE);
         CRAFTING_PLANNING_WORKERS = s
                 .comment("后台规划线程数",
                         "只执行不可变预览规划，世界、方块实体和 RS 修改仍在服务端线程；配置重载后生效。")
                 .defineInRange("craftingPlanningWorkers",
                         DEFAULT_CRAFTING_PLANNING_WORKERS,
-                        CraftingPlanningConfig.MIN_WORKERS, CraftingPlanningConfig.MAX_WORKERS);
+                        ConfigDefaults.MIN_WORKERS, ConfigDefaults.MAX_WORKERS);
         CRAFTING_PLANNING_QUEUE_CAPACITY = s
                 .comment("后台规划等待队列上限",
                         "等待后台线程的预览数量；满队列时返回可重试的繁忙提示。")
                 .defineInRange("craftingPlanningQueueCapacity",
                         DEFAULT_CRAFTING_PLANNING_QUEUE_CAPACITY,
-                        CraftingPlanningConfig.MIN_QUEUE_CAPACITY,
-                        CraftingPlanningConfig.MAX_QUEUE_CAPACITY);
+                        ConfigDefaults.MIN_QUEUE_CAPACITY,
+                        ConfigDefaults.MAX_QUEUE_CAPACITY);
         CRAFTING_PURE_SEARCH_MAX_STATES = s
                 .comment("纯规划搜索状态上限",
                         "单次回溯搜索最多展开的状态数量；耗尽后返回未知结果，不回退到其他规划器。")
                 .defineInRange("craftingPureSearchMaxStates",
                         DEFAULT_CRAFTING_PURE_SEARCH_MAX_STATES,
-                        CraftingPlanningConfig.MIN_SEARCH_STATES,
-                        CraftingPlanningConfig.MAX_SEARCH_STATES);
+                        ConfigDefaults.MIN_SEARCH_STATES,
+                        ConfigDefaults.MAX_SEARCH_STATES);
         CRAFTING_PURE_SEARCH_MAX_MEMOIZED_FAILURES = s
                 .comment("纯规划失败缓存上限",
                         "缓存已证实失败的状态，减少重复回溯；增大将占用更多临时内存，0 表示关闭。")
                 .defineInRange("craftingPureSearchMaxMemoizedFailures",
                         DEFAULT_CRAFTING_PURE_SEARCH_MAX_MEMOIZED_FAILURES,
-                        CraftingPlanningConfig.MIN_MEMOIZED_FAILURES,
-                        CraftingPlanningConfig.MAX_MEMOIZED_FAILURES);
+                        ConfigDefaults.MIN_MEMOIZED_FAILURES,
+                        ConfigDefaults.MAX_MEMOIZED_FAILURES);
         CRAFTING_PURE_DEMAND_MAX_NODES = s
                 .comment("纯需求树检查节点上限",
                         "库存感知路线检查最多访问的节点数量；达到上限时转交类型化解析器。")
                 .defineInRange("craftingPureDemandMaxNodes",
                         DEFAULT_CRAFTING_PURE_DEMAND_MAX_NODES,
-                        CraftingPlanningConfig.MIN_DEMAND_TREE_NODES,
-                        CraftingPlanningConfig.MAX_DEMAND_TREE_NODES);
+                        ConfigDefaults.MIN_DEMAND_TREE_NODES,
+                        ConfigDefaults.MAX_DEMAND_TREE_NODES);
         CRAFTING_PURE_PLANNING_TIMEOUT_MS = s
                 .comment("非分片纯规划调用的搜索预算（毫秒）；超时返回未知。",
                         "后台预览采用 craftingPlanningSliceMs 续算和 craftingPlanningBackgroundTimeoutMs 总超时。")
                 .defineInRange("craftingPurePlanningTimeoutMs",
                         DEFAULT_CRAFTING_PURE_PLANNING_TIMEOUT_MS,
-                        CraftingPlanningConfig.MIN_PURE_TIMEOUT_MS,
-                        CraftingPlanningConfig.MAX_PURE_TIMEOUT_MS);
+                        ConfigDefaults.MIN_PURE_TIMEOUT_MS,
+                        ConfigDefaults.MAX_PURE_TIMEOUT_MS);
         CRAFTING_PURE_AUXILIARY_MAX_DEPTH = s
                 .comment("配方排序估算和失败诊断的辅助展开深度",
                         "不限制主求解器的配方链长度。降低可减少辅助开销，但排序和缺料说明可能不完整；",
                         "辅助过程仍使用递归，因此最高保持原有栈保护范围。")
-                .defineInRange("craftingPureAuxiliaryMaxDepth", PurePlannerLimits.DEFAULT_AUXILIARY_MAX_DEPTH,
-                        1, PurePlannerLimits.MAX_RECURSIVE_AUXILIARY_DEPTH);
+                .defineInRange("craftingPureAuxiliaryMaxDepth", ConfigDefaults.DEFAULT_AUXILIARY_MAX_DEPTH,
+                        1, ConfigDefaults.MAX_RECURSIVE_AUXILIARY_DEPTH);
         CRAFTING_PURE_SEED_PROBE_MAX_NODES = s
                 .comment("候选配方的局部原料可达性探测节点预算",
                         "仅用于候选排序和筛选；预算耗尽视为未知，交给主求解器继续验证。")
-                .defineInRange("craftingPureSeedProbeMaxNodes", PurePlannerLimits.DEFAULT_SEED_PROBE_MAX_NODES,
-                        1, PurePlannerLimits.MAX_RECURSIVE_AUXILIARY_DEPTH);
+                .defineInRange("craftingPureSeedProbeMaxNodes", ConfigDefaults.DEFAULT_SEED_PROBE_MAX_NODES,
+                        1, ConfigDefaults.MAX_RECURSIVE_AUXILIARY_DEPTH);
         CRAFTING_PURE_DIAGNOSTIC_MAX_OPERATIONS = s
                 .comment("主求解超时后补充缺料说明的操作预算",
                         "仅限制诊断展开工作量，不会把超时改成缺料，也不限制成功计划规模。")
-                .defineInRange("craftingPureDiagnosticMaxOperations", PurePlannerLimits.DEFAULT_DIAGNOSTIC_MAX_OPERATIONS,
+                .defineInRange("craftingPureDiagnosticMaxOperations", ConfigDefaults.DEFAULT_DIAGNOSTIC_MAX_OPERATIONS,
                         1, Integer.MAX_VALUE);
         CRAFTING_PREVIEW_INVENTORY_REFRESHES = s
                 .comment("同一次预览因相关库存变化而自动重算的次数",
@@ -1354,8 +1354,8 @@ public final class RSIntegrationConfig {
                         "跨 tick 累计求解时间，不包括排队；每 tick 仍受服务端预算限制。超时不当作缺料。")
                 .defineInRange("craftingTypedPreviewTimeoutMs",
                         DEFAULT_CRAFTING_TYPED_PREVIEW_TIMEOUT_MS,
-                        CraftingPlanningConfig.MIN_TYPED_PREVIEW_TIMEOUT_MS,
-                        CraftingPlanningConfig.MAX_TYPED_PREVIEW_TIMEOUT_MS);
+                        ConfigDefaults.MIN_TYPED_PREVIEW_TIMEOUT_MS,
+                        ConfigDefaults.MAX_TYPED_PREVIEW_TIMEOUT_MS);
         CRAFTING_TYPED_PREVIEW_QUEUE_CAPACITY = s
                 .comment("类型化预览排队人数上限",
                         "每位玩家只保留最新请求。")
@@ -1376,24 +1376,24 @@ public final class RSIntegrationConfig {
                         "限制同一玩家发送合成预览请求的频率。")
                 .defineInRange("craftingPreviewRateLimitMs",
                         DEFAULT_CRAFTING_PREVIEW_RATE_LIMIT_MS,
-                        CraftingPreviewPolicy.MIN_RATE_LIMIT_MS,
-                        CraftingPreviewPolicy.MAX_RATE_LIMIT_MS);
+                        ConfigDefaults.MIN_RATE_LIMIT_MS,
+                        ConfigDefaults.MAX_RATE_LIMIT_MS);
         CRAFTING_PLAN_CACHE_TTL_MS = s
                 .comment("合成预览缓存有效期（毫秒）",
                         "相同预览请求去重的有效期；已发布任务的执行凭据另受缓存数量和节点预算约束。",
                         "确认已有计划仍检查其实际材料及网络、机器状态。")
                 .defineInRange("craftingPlanCacheTtlMs",
                         DEFAULT_CRAFTING_PLAN_CACHE_TTL_MS,
-                        CraftingPreviewPolicy.MIN_CACHE_TTL_MS,
-                        CraftingPreviewPolicy.MAX_CACHE_TTL_MS);
+                        ConfigDefaults.MIN_CACHE_TTL_MS,
+                        ConfigDefaults.MAX_CACHE_TTL_MS);
         CRAFTING_PLAN_CACHE_MAX_ENTRIES = s
                 .comment("合成预览缓存数量上限",
                         "分别限制可复用预览、已发布任务执行凭据及库存订阅的保留数量；",
                         "当前打开的库存订阅不因其他任务完成而淘汰。")
                 .defineInRange("craftingPlanCacheMaxEntries",
                         DEFAULT_CRAFTING_PLAN_CACHE_MAX_ENTRIES,
-                        CraftingPreviewPolicy.MIN_CACHE_MAX_ENTRIES,
-                        CraftingPreviewPolicy.MAX_CACHE_MAX_ENTRIES);
+                        ConfigDefaults.MIN_CACHE_MAX_ENTRIES,
+                        ConfigDefaults.MAX_CACHE_MAX_ENTRIES);
         CRAFTING_PLAN_CACHE_MAX_NODES = s
                 .comment("合成预览缓存节点预算",
                         "分别限制预览缓存和任务执行凭据的图节点数；库存订阅还计入材料行数。",
@@ -1541,8 +1541,8 @@ public final class RSIntegrationConfig {
                         "按玩家限制机器和支持的背包远程打开请求频率。")
                 .defineInRange("guiOpenRateLimitMs",
                         DEFAULT_GUI_OPEN_RATE_LIMIT_MS,
-                        GuiTimingConfig.MIN_OPEN_RATE_LIMIT_MS,
-                        GuiTimingConfig.MAX_OPEN_RATE_LIMIT_MS);
+                        ConfigDefaults.MIN_OPEN_RATE_LIMIT_MS,
+                        ConfigDefaults.MAX_OPEN_RATE_LIMIT_MS);
         s.pop();
 
         s.comment("远程机器").push("remoteMachineGui");
@@ -1643,8 +1643,8 @@ public final class RSIntegrationConfig {
                         "从远程机器界面返回 RS 网格的最长等待时间；超时丢弃旧导航状态。")
                 .defineInRange("navigationTimeoutMs",
                         DEFAULT_SIDE_PANEL_NAVIGATION_TIMEOUT_MS,
-                        GuiTimingConfig.MIN_NAVIGATION_TIMEOUT_MS,
-                        GuiTimingConfig.MAX_NAVIGATION_TIMEOUT_MS);
+                        ConfigDefaults.MIN_NAVIGATION_TIMEOUT_MS,
+                        ConfigDefaults.MAX_NAVIGATION_TIMEOUT_MS);
         cl.pop();
         cl.comment("自动进食").push("autoEat");
         AUTO_EAT_MENU_EXPANDED = cl
@@ -1788,6 +1788,7 @@ public final class RSIntegrationConfig {
                 .define("enableHud", true);
         cl.pop();
         CLIENT_SPEC = cl.build();
+        CraftingUiTheme.attachClientConfig(CLIENT_SPEC::isLoaded, RSIntegrationConfig::saveClientConfig);
     }
 
     private RSIntegrationConfig() {}

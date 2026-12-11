@@ -15,7 +15,23 @@ import java.util.function.Supplier;
  * Server→Client: synchronizes server-authoritative config values to the client.
  * Sent on PlayerLoggedInEvent. Values override client-local config in memory only.
  */
-public class ConfigSyncPacket {
+public class ConfigSyncPacket implements com.huanghuang.rsintegration.config.ClientSyncedConfig.Snapshot {
+    @Override public boolean enableMachineGuiTabs() { return enableMachineGuiTabs; }
+    @Override public int machineTabThreshold() { return machineTabThreshold; }
+    @Override public boolean requireBoundMachineForVirtualStation() { return requireBoundMachineForVirtualStation; }
+    @Override public boolean enableAutoEat() { return enableAutoEat; }
+    @Override public boolean enableJei() { return enableJei; }
+    @Override public boolean enableJeiNetworkOverlay() { return enableJeiNetworkOverlay; }
+    @Override public boolean enableJeiCraftingShortageOverlay() { return enableJeiCraftingShortageOverlay; }
+    @Override public boolean enableJeiMarquee() { return enableJeiMarquee; }
+    @Override public boolean enableJeiBookmarkMarquee() { return enableJeiBookmarkMarquee; }
+    @Override public boolean enableGridSwipeExtract() { return enableGridSwipeExtract; }
+    @Override public boolean enableApotheosis() { return enableApotheosis; }
+    @Override public boolean enableDistantWorlds() { return enableDistantWorlds; }
+    @Override public boolean enableEmbersAlchemySeedMode() { return enableEmbersAlchemySeedMode; }
+    @Override public boolean enableFtbQuestCheckmarkButton() { return enableFtbQuestCheckmarkButton; }
+    @Override public boolean enableFtbQuestStorageScanButton() { return enableFtbQuestStorageScanButton; }
+    @Override public int repeatCountMax() { return repeatCountMax; }
     private static boolean registered;
 
     public final boolean enableMachineGuiTabs;
@@ -128,7 +144,7 @@ public class ConfigSyncPacket {
 
     public static void handle(ConfigSyncPacket packet, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ConfigSyncClientPacketHandler.handle(packet)));
+                () -> () -> ClientPacketBridge.dispatch(packet)));
         ctx.get().setPacketHandled(true);
     }
 }

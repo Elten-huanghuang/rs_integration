@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeHintHooks;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.util.ModIds;
 
 import javax.annotation.Nullable;
@@ -8,6 +9,14 @@ import java.util.List;
 
 /** JEI、EMI 和递归树共享的余烬机器使用条件提示。 */
 public final class EmbersMachineHints {
+    static {
+        register();
+    }
+
+    public static void register() {
+        PlanTreeHintHooks.register(EmbersMachineHints::tooltipKeys);
+    }
+
     private EmbersMachineHints() {}
 
     public static List<String> tooltipKeys(@Nullable ModType type) {

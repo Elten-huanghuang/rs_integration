@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.vanilla;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -57,7 +57,7 @@ public final class BrickFurnaceCompat {
             return allowed ? Eligibility.allow()
                     : Eligibility.denied("recipe is blacklisted by Brick Furnace");
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-BrickFurnace] Config check failed", exception);
+            RsiCore.LOGGER.warn("[RSI-BrickFurnace] Config check failed", exception);
             return Eligibility.denied("Brick Furnace config check failed");
         }
     }
@@ -68,7 +68,7 @@ public final class BrickFurnaceCompat {
         try {
             return (AbstractCookingRecipe) getRecipe.invoke(be);
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-BrickFurnace] Recipe probe failed", exception);
+            RsiCore.LOGGER.warn("[RSI-BrickFurnace] Recipe probe failed", exception);
             return null;
         }
     }
@@ -80,7 +80,7 @@ public final class BrickFurnaceCompat {
             currentRecipe.set(be, null);
             failedMatch.set(be, ItemStack.EMPTY);
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-BrickFurnace] Recipe cache reset failed", exception);
+            RsiCore.LOGGER.warn("[RSI-BrickFurnace] Recipe cache reset failed", exception);
         }
     }
 
@@ -116,7 +116,7 @@ public final class BrickFurnaceCompat {
             Object value = cookTimeFactor.get(null);
             return ((Number) value.getClass().getMethod("get").invoke(value)).doubleValue();
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-BrickFurnace] Cook-time factor check failed", exception);
+            RsiCore.LOGGER.warn("[RSI-BrickFurnace] Cook-time factor check failed", exception);
             return 0;
         }
     }
@@ -138,7 +138,7 @@ public final class BrickFurnaceCompat {
                 failedMatch = beBase.getDeclaredField("failedMatch");
                 failedMatch.setAccessible(true);
             } catch (ReflectiveOperationException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.warn("[RSI-BrickFurnace] Compatibility probe failed", exception);
+                RsiCore.LOGGER.warn("[RSI-BrickFurnace] Compatibility probe failed", exception);
             } finally {
                 probed = true;
             }

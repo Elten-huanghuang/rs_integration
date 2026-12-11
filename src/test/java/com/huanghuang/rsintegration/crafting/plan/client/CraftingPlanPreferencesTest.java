@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
 
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
 import com.huanghuang.rsintegration.crafting.OutputDestination;

@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
 import com.huanghuang.rsintegration.crafting.batch.CraftStartedPacket;
-import com.huanghuang.rsintegration.crafting.progress.CraftOutputProgress;
-import com.huanghuang.rsintegration.crafting.progress.MonitorNavigationResultPacket;
-import com.huanghuang.rsintegration.crafting.progress.MonitorOpenPacket;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftOutputProgress;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorNavigationResultPacket;
+import com.huanghuang.rsintegration.crafting.progress.protocol.MonitorOpenPacket;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

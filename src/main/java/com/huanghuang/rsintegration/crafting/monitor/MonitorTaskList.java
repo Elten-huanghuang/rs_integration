@@ -2,12 +2,12 @@ package com.huanghuang.rsintegration.crafting.monitor;
 
 import com.huanghuang.rsintegration.client.gui.ControlCenterChrome;
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.client.gui.ListScrollBar;
-import com.huanghuang.rsintegration.client.gui.ListScrollState;
-import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;

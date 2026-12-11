@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.client.gui.ListScrollState;
-import com.huanghuang.rsintegration.client.gui.ListScrollBar;
-import com.huanghuang.rsintegration.client.gui.ScrollBarStyle;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollState;
+import com.huanghuang.rsintegration.client.gui.style.ListScrollBar;
+import com.huanghuang.rsintegration.client.gui.style.ScrollBarStyle;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.blockentity.craftingmonitor.ICraftingMonitor;
 import org.junit.jupiter.api.Test;

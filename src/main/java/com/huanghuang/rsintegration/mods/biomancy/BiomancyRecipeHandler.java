@@ -1,10 +1,10 @@
 package com.huanghuang.rsintegration.mods.biomancy;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.ScaledIngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
-import com.huanghuang.rsintegration.crafting.planning.FrozenTerminalPlan;
+import com.huanghuang.rsintegration.crafting.planning.model.FrozenTerminalPlan;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;

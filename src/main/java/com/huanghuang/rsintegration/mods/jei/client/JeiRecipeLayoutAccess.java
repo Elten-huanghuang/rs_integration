@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;
 
@@ -34,7 +34,7 @@ final class JeiRecipeLayoutAccess {
                 // JEI 15.49 renamed the accessor; try the other supported name.
             }
         }
-        RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] Unsupported recipe layout wrapper: {}",
+        RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Unsupported recipe layout wrapper: {}",
                 layout.getClass().getName());
         return null;
     }
@@ -48,7 +48,7 @@ final class JeiRecipeLayoutAccess {
             // A few optional JEI integrations ship layouts compiled against a
             // different API revision. Keep the rest of JEI usable, but retain
             // the exception so the incompatibility is diagnosable.
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] getRecipe() failed: layoutClass={} category={} error={}",
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] getRecipe() failed: layoutClass={} category={} error={}",
                     layout.getClass().getName(), safeCategoryUid(layout), e.toString());
         }
 
@@ -61,14 +61,14 @@ final class JeiRecipeLayoutAccess {
                 field.setAccessible(true);
                 Object recipe = field.get(layout);
                 if (recipe != null) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] recovered recipe from {}.recipe (layoutClass={})",
+                    RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recovered recipe from {}.recipe (layoutClass={})",
                             type.getName(), layout.getClass().getName());
                     return recipe;
                 }
             } catch (NoSuchFieldException ignored) {
                 // Continue through the superclass chain.
             } catch (Throwable e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] recipe field probe failed: layoutClass={}",
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recipe field probe failed: layoutClass={}",
                         layout.getClass().getName(), e);
                 break;
             }
@@ -79,7 +79,7 @@ final class JeiRecipeLayoutAccess {
 
         String category = safeCategoryUid(layout);
         if (category != null && category.startsWith("lychee:")) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] Lychee layout has no recipe: layoutClass={} category={}",
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Lychee layout has no recipe: layoutClass={} category={}",
                     layout.getClass().getName(), category);
         }
         return null;
@@ -123,18 +123,18 @@ final class JeiRecipeLayoutAccess {
                     ItemStack expected = new LycheeVirtualRecipeHandler()
                             .getResultItem(recipe, Minecraft.getInstance().level.registryAccess());
                     if (!expected.isEmpty() && ItemStack.isSameItemSameTags(renderedOutput, expected)) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] recovered Lychee recipe by output: {}", recipe.getId());
+                        RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recovered Lychee recipe by output: {}", recipe.getId());
                         return candidate;
                     }
                 }
             }
             if (supportedCount == 1) {
-                RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] recovered sole Lychee recipe: {}",
+                RsiCore.LOGGER.debug("[RSI-JEI-Mixin] recovered sole Lychee recipe: {}",
                         ((Recipe<?>) soleCandidate).getId());
                 return soleCandidate;
             }
         } catch (Throwable e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-JEI-Mixin] Lychee category recipe recovery failed", e);
+            RsiCore.LOGGER.debug("[RSI-JEI-Mixin] Lychee category recipe recovery failed", e);
         }
         return null;
     }
@@ -163,7 +163,7 @@ final class JeiRecipeLayoutAccess {
                 if (out != null && !out.isEmpty()) return out.copy();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] Failed to extract output stack", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Failed to extract output stack", e);
         }
         return null;
     }
@@ -185,7 +185,7 @@ final class JeiRecipeLayoutAccess {
             }
             return null;
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI] Failed to extract displayed input",
                     failure
             );
@@ -211,7 +211,7 @@ final class JeiRecipeLayoutAccess {
                 }
             }
         } catch (RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-JEI] Failed to extract named resolver input",
                     failure
             );
@@ -253,7 +253,7 @@ final class JeiRecipeLayoutAccess {
                 return inputSlots.get(1).getDisplayedItemStack().orElse(null);
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.warn("[RSI-JEI-Mixin] Failed to extract FA smithing base item", e);
+            RsiCore.LOGGER.warn("[RSI-JEI-Mixin] Failed to extract FA smithing base item", e);
         }
         return null;
     }

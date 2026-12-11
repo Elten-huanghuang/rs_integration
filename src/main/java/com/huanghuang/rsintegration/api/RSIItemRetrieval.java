@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.api;
 
-import com.huanghuang.rsintegration.storage.ItemRetrievalService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
@@ -12,7 +11,9 @@ public final class RSIItemRetrieval {
 
     /** 在服务端主线程调用。提示消息和收藏反馈由调用方处理。 */
     public static Result retrieve(Request request) {
-        return ItemRetrievalService.retrieve(Objects.requireNonNull(request));
+        Objects.requireNonNull(request);
+        Object result = ApiServiceRegistry.retrieveItem(request);
+        return result instanceof Result typed ? typed : new Result(Status.BACKEND_FAILURE, 0);
     }
 
     public enum Scene { JEI, WORLD_PICK }

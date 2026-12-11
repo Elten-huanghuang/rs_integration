@@ -6,8 +6,8 @@ import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
@@ -154,14 +154,14 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
                         Object r = m.invoke(recipe, access);
                         if (r instanceof ItemStack s && !s.isEmpty()) return s;
                     } catch (Exception e) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                        RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                     }
                 } else if (m.getParameterCount() == 0) {
                     try {
                         Object r = m.invoke(recipe);
                         if (r instanceof ItemStack s && !s.isEmpty()) return s;
                     } catch (Exception e) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                        RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                     }
                 }
             }
@@ -186,7 +186,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
                         ItemStack s = (ItemStack) f.get(recipe);
                         if (s != null && !s.isEmpty()) return s.copy();
                     } catch (Exception e) {
-                        RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                        RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                     }
                 }
             }
@@ -264,7 +264,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] Failed to build ArcaneIterator book output", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] Failed to build ArcaneIterator book output", e);
         }
         return ItemStack.EMPTY;
     }
@@ -289,7 +289,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
             }
             if (invokeBool(recipe, "hasArcaneEnchantment")) return 1;
         } catch (Exception failure) {
-            RSIntegrationMod.LOGGER.debug("读取迭代器最低等级失败", failure);
+            RsiCore.LOGGER.debug("读取迭代器最低等级失败", failure);
         }
         return 0;
     }
@@ -304,7 +304,7 @@ public final class WRRecipeHandler extends AbstractRecipeHandler {
                 if (enchantment != null && invoke(enchantment, "getMaxLevel") instanceof Integer max) return max;
             }
         } catch (Exception failure) {
-            RSIntegrationMod.LOGGER.debug("读取迭代器最高等级失败", failure);
+            RsiCore.LOGGER.debug("读取迭代器最高等级失败", failure);
         }
         return 0;
     }

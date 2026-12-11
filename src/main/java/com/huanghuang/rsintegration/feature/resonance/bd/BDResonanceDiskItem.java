@@ -14,7 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
-import com.huanghuang.rsintegration.storage.bd.BeyondDimensionsReflection;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 
 import java.util.List;
 import java.util.UUID;

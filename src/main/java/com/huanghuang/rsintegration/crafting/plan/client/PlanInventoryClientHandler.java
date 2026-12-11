@@ -10,7 +10,7 @@ public final class PlanInventoryClientHandler {
     private PlanInventoryClientHandler() {}
 
     public static void handle(PlanInventoryUpdatePacket packet) {
-        CraftingPlanScreen screen = PlanScreenHost.currentPlan();
+        CraftingPlanScreen screen = CraftingPlanScreen.current();
         if (screen != null) screen.updateInventory(packet);
     }
 }

@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.model;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.magic.MagicResourceCost;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 

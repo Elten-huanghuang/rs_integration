@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.recentsearch;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.machine.client.MachineHub;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
@@ -61,7 +61,8 @@ public final class RecentSearchClient {
         renderingSearchField = field;
         try {
             RecentSearchOverlay.render(event.getGuiGraphics(), Minecraft.getInstance().font,
-                    field, layout, selectedIndex, event.getMouseX(), event.getMouseY());
+                    field, layout, selectedIndex, isCurrentQueryFavorite(),
+                    event.getMouseX(), event.getMouseY());
         } finally {
             renderingSearchField = null;
         }
@@ -246,9 +247,9 @@ public final class RecentSearchClient {
         storageWritable = result.accepted() || result.corrupt();
         selectedIndex = -1;
         if (result.corrupt()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-RecentSearch] Ignoring corrupt history file {}", path);
+            RsiCore.LOGGER.warn("[RSI-RecentSearch] Ignoring corrupt history file {}", path);
         } else if (!result.accepted()) {
-            RSIntegrationMod.LOGGER.warn("[RSI-RecentSearch] Ignoring unsupported history file {}", path);
+            RsiCore.LOGGER.warn("[RSI-RecentSearch] Ignoring unsupported history file {}", path);
         }
         return true;
     }
@@ -261,7 +262,7 @@ public final class RecentSearchClient {
         } catch (IOException exception) {
             if (!saveErrorReported) {
                 saveErrorReported = true;
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-RecentSearch] Failed to save search history {}", loadedPath, exception);
             }
         }

@@ -1,14 +1,15 @@
 package com.huanghuang.rsintegration.mods.apotheosis;
+import com.huanghuang.rsintegration.mods.apotheosis.service.ApothSpawnerInteractionHandler;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
-import com.huanghuang.rsintegration.crafting.RecipeIndex.Entry;
+import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import com.huanghuang.rsintegration.mods.apotheosis.client.ApotheosisLibraryClientEvents;
 import java.util.Optional;
 import net.minecraftforge.network.NetworkDirection;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
@@ -21,7 +22,7 @@ import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibrarySca
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApotheosisLibraryScanResponsePacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerExecutePacket;
 import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerRefreshPacket;
-import com.huanghuang.rsintegration.mods.apotheosis.network.ApothSpawnerStatePacket;
+import com.huanghuang.rsintegration.mods.apotheosis.model.ApothSpawnerStatePacket;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.MinecraftForge;
@@ -36,7 +37,7 @@ public final class ApotheosisRSModule implements IModIntegration {
 
     public static final String FLETCHING_TYPE = "apotheosis_fletching";
     public static final String LIBRARY_TYPE = "apotheosis_library";
-    public static final String GEM_CUTTING_TYPE = "apotheosis_gem_cutting";
+    public static final String GEM_CUTTING_TYPE = ApotheosisGemCuttingRecipeHandler.GEM_CUTTING_TYPE;
 
     private ApotheosisRSModule() {}
 
@@ -52,25 +53,25 @@ public final class ApotheosisRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register(
+        BatchDelegateRegistry.register(
                 FLETCHING_TYPE,
                 new String[]{"dev.shadowsoffire.apotheosis.village.fletching.FletchingRecipe"},
                 new String[]{"fletching_table", "fletching"},
                 new String[]{"apotheosis_fletching"},
-                ModType.delegateSupplier(
+                BatchDelegateRegistry.delegateSupplier(
                         "com.huanghuang.rsintegration.mods.apotheosis.ApotheosisFletchingBatchDelegate"));
-        ModType.register(
+        BatchDelegateRegistry.register(
                 LIBRARY_TYPE,
                 new String[0],
                 new String[]{"library", "ender_library"},
                 new String[]{LIBRARY_TYPE},
                 () -> null);
-        ModType.register(
+        BatchDelegateRegistry.register(
                 GEM_CUTTING_TYPE,
                 new String[]{ApotheosisGemCuttingRecipe.class.getName()},
                 new String[]{"gem_cutting_table", "gem_cutting"},
                 new String[]{GEM_CUTTING_TYPE},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.apotheosis.ApotheosisGemCuttingBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.apotheosis.ApotheosisGemCuttingBatchDelegate"));
         // Apotheosis 7.4.3 exposes FletchingCategory.TYPE as apotheosis:fletching.
         ModType.configureJei(
                 "apotheosis_fletching",
@@ -185,7 +186,7 @@ public final class ApotheosisRSModule implements IModIntegration {
                     if (!capture.seen().add(recipe.getId())) return;
                     ItemStack output = recipe.getResultItem(capture.level().registryAccess());
                     capture.addDeterministicEntry(
-                            new Entry(recipe, ModType.byId("apotheosis_gem_cutting"),
+                            new RecipeCatalogEntry(recipe, ModType.byId("apotheosis_gem_cutting"),
                                     ResourceLocation.fromNamespaceAndPath("apotheosis", "gem_cutting"), true), output);
                 }));
         MinecraftForge.EVENT_BUS.register(ApothSpawnerInteractionHandler.class);
@@ -193,7 +194,6 @@ public final class ApotheosisRSModule implements IModIntegration {
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
-        return () -> () -> MinecraftForge.EVENT_BUS.register(
-                ApotheosisLibraryClientEvents.class);
+        return null; // Client hooks registered in ClientEventBootstrap to keep module -> client acyclic.
     }
 }

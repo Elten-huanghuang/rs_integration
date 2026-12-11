@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.voidupgrade.network;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeConfig;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -78,8 +78,8 @@ public record SaveVoidUpgradeConfigPacket(Target target, int slot, VoidUpgradeCo
     }
 
     private static boolean isUpgrade(ItemStack stack) {
-        return !stack.isEmpty() && ModItems.RS_VOID_UPGRADE != null
-                && stack.is(ModItems.RS_VOID_UPGRADE.get());
+        return !stack.isEmpty() && RsiItems.RS_VOID_UPGRADE != null
+                && stack.is(RsiItems.RS_VOID_UPGRADE.get());
     }
 
     static void clearServerState() {

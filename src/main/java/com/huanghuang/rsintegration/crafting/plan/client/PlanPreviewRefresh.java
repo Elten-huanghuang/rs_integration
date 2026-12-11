@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
 
 /** 以界面 tick 调度预览，仍由同一个请求状态关联响应和执行资格。 */
-final class PlanPreviewRefresh {
+public final class PlanPreviewRefresh {
     private final PlanResponseRequestState requests;
     private int ticksOpen;
     private int refreshTick = -1;

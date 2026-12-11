@@ -1,12 +1,14 @@
 package com.huanghuang.rsintegration.client.gui;
+import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
+import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
 
 import com.huanghuang.rsintegration.config.CraftingUiTheme;
 import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.plan.client.CraftingPlanScreen;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanUiDraw;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanWorkspaceChrome;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundRenderer;
-import com.huanghuang.rsintegration.feature.uibackground.client.UiBackgroundTarget;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundRenderer;
+import com.huanghuang.rsintegration.client.gui.style.UiBackgroundTarget;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.PinyinUtil;
 import net.minecraft.ChatFormatting;

@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.feature.resonance.bridge;
 
-import com.huanghuang.rsintegration.mods.lychee.LycheeVirtualCatalysts;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
 /** 服务端同步的共振盘客户端缓存，供资源提示和 TaCZ 换弹预检查使用。 */
 public final class ClientDiskData {
+    private static final int POWDER_SNOW_BUCKET = 1;
 
     private static int gemCount;
     private static int lycheeCatalystMask;
@@ -27,8 +27,7 @@ public final class ClientDiskData {
     }
 
     public static boolean hasPowderSnowBucket() {
-        return hasLycheeCatalyst(
-                LycheeVirtualCatalysts.POWDER_SNOW_BUCKET);
+        return hasLycheeCatalyst(POWDER_SNOW_BUCKET);
     }
 
     public static boolean hasLycheeCatalyst(int requiredMask) {
@@ -36,8 +35,7 @@ public final class ClientDiskData {
     }
 
     public static boolean hasCatalyst(int requiredMask) {
-        return LycheeVirtualCatalysts
-                .hasCatalyst(lycheeCatalystMask, requiredMask);
+        return requiredMask != 0 && (lycheeCatalystMask & requiredMask) == requiredMask;
     }
 
     public static int lycheeCatalystMask() {

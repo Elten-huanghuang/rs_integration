@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.distantworlds;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.resources.ResourceLocation;
@@ -41,7 +41,7 @@ public final class DistantWorldsResearchBypass {
     private static void revoke(ServerPlayer player, Advancement advancement, List<String> criteria) {
         for (String criterion : criteria) {
             if (!player.getAdvancements().revoke(advancement, criterion)) {
-                RSIntegrationMod.LOGGER.error("[RSI-DW] Failed to restore temporary research criterion {}", criterion);
+                RsiCore.LOGGER.error("[RSI-DW] Failed to restore temporary research criterion {}", criterion);
             }
         }
     }

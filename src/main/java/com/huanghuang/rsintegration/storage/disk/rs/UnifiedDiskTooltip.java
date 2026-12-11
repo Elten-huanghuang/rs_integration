@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.storage.disk.rs;
 
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskSummary;
 import com.huanghuang.rsintegration.crafting.quantity.CompactQuantityFormat;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.util.DiskTooltipEffects;
 import com.huanghuang.rsintegration.util.TextBuilder;
 import net.minecraft.ChatFormatting;

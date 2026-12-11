@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei;
 
-import com.huanghuang.rsintegration.ModItems;
+import com.huanghuang.rsintegration.core.RsiItems;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import net.minecraft.world.item.ItemStack;
 import vazkii.botania.client.integration.jei.ManaPoolRecipeCategory;
@@ -11,7 +11,7 @@ public final class BotaniaManaPoolJeiWorkstations {
 
     public static void register(IRecipeCatalystRegistration registration) {
         registration.addRecipeCatalyst(
-                new ItemStack(ModItems.RESONANT_MANA_POOL.get()),
+                new ItemStack(RsiItems.RESONANT_MANA_POOL.get()),
                 ManaPoolRecipeCategory.TYPE);
     }
 }

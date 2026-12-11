@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.model.ResolutionStep;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
@@ -65,7 +67,7 @@ final class GraphPreparationFixture implements AutoCloseable {
             loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
             Class.forName("com.huanghuang.rsintegration.RSIntegrationMod");
         }
-        type = ModType.register("graph_preparation_fixture", new String[0],
+        type = BatchDelegateRegistry.register("graph_preparation_fixture", new String[0],
                 new String[0], new String[0], () -> CURRENT.get().newDelegate());
     }
 

@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.update;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
@@ -24,7 +24,7 @@ public final class UpdateCheckClient {
                 || !RSIntegrationConfig.ENABLE_UPDATE_CHECK.get()) return;
         if (!started) {
             started = true;
-            String current = ModList.get().getModContainerById(RSIntegrationMod.MOD_ID)
+            String current = ModList.get().getModContainerById(RsiCore.MOD_ID)
                     .orElseThrow().getModInfo().getVersion().toString();
             String minecraft = SharedConstants.getCurrentVersion().getName();
             Thread checker = new Thread(() -> {
@@ -33,7 +33,7 @@ public final class UpdateCheckClient {
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 } catch (Exception failure) {
-                    RSIntegrationMod.debug("[RSI-Update] Modrinth 更新检测失败：{}", failure.toString());
+                    RsiCore.debug("[RSI-Update] Modrinth 更新检测失败：{}", failure.toString());
                 }
             }, "RSI Modrinth Update Check");
             checker.setDaemon(true);

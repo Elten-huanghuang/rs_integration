@@ -4,12 +4,11 @@ import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
 import java.lang.reflect.Method;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.planning.DynamicTargetRecipeProvider;
-import com.huanghuang.rsintegration.mods.forbidden.FaRitualWrapper;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.SimpleContainer;
@@ -158,7 +157,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
                 if (assembled instanceof ItemStack st && !st.isEmpty()) return st;
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-FaHandler] assemble failed", e);
+            RsiCore.LOGGER.debug("[RSI-FaHandler] assemble failed", e);
         }
         return ItemStack.EMPTY;
     }
@@ -182,7 +181,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
             try {
                 Ingredient ing = (Ingredient) f.get(target);
                 if (ing != null && !ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
 
         // inputs field — list of objects with ingredient + amount (Hephaestus Forge)
@@ -206,7 +205,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
                     }
                     specs.add(new IngredientSpec(ing, amt));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
         });
 
         // ApplyModifierRecipe — has getTemplate() + getAddition() (not on SmithingRecipe
@@ -225,7 +224,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
                     Ingredient add = (Ingredient) getAddition.invoke(recipe);
                     if (add != null && !add.isEmpty()) specs.add(new IngredientSpec(add, 1));
                 }
-            } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Smithing ingredient extraction failed", e); }
+            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Smithing ingredient extraction failed", e); }
         }
 
         // Fallback: for non-FaRitualWrapper recipes, try recipe.getIngredients()
@@ -253,7 +252,7 @@ public final class FaRecipeHandler extends AbstractRecipeHandler {
             List<ItemStack> valid = (List<ItemStack>) getValidItems.invoke(modifier);
             return valid == null ? List.of() : valid;
         } catch (ReflectiveOperationException | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug("读取禁忌魔法修饰底材失败", failure);
+            RsiCore.LOGGER.debug("读取禁忌魔法修饰底材失败", failure);
             return List.of();
         }
     }

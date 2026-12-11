@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.crafting.planning;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.recipe.ops.CraftingGridOperations;
 import com.huanghuang.rsintegration.crafting.recipe.KubeJsCraftingSemantics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -14,7 +14,7 @@ import javax.annotation.Nullable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-final class CraftingInputTransitions {
+public final class CraftingInputTransitions {
     private CraftingInputTransitions() {}
 
     @Nullable
@@ -28,15 +28,15 @@ final class CraftingInputTransitions {
             ItemStack replacement = CraftingGridOperations.fixedInputReplacement(recipe, slot);
             if (replacement != null && spec.count() == 1) {
                 var remainder = replacement.isEmpty() ? null : new FrozenInputTransition.Remainder(
-                        ImmutableRecipeGraphProjector.material(replacement, true), replacement.getCount());
-                IngredientRef input = ImmutableRecipeGraphProjector.projectIngredient(
+                        RecipeMaterialProjection.material(replacement, true), replacement.getCount());
+                IngredientRef input = RecipeMaterialProjection.projectIngredient(
                         spec.ingredient(), 1, DemandRole.TRANSFORMED);
                 return input == null ? null : input.withTransition(
                         new FrozenInputTransition.Replace(remainder), DemandRole.TRANSFORMED);
             }
             if (KubeJsCraftingSemantics.isKubeJsRecipe(recipe)) return null;
         }
-        return ImmutableRecipeGraphProjector.projectIngredient(spec);
+        return RecipeMaterialProjection.projectIngredient(spec);
     }
 
     @Nullable
@@ -53,7 +53,7 @@ final class CraftingInputTransitions {
             maximumDamage.put(BuiltInRegistries.ITEM.getKey(candidate.getItem()), candidate.getMaxDamage());
         }
         if (maximumDamage.isEmpty()) return null;
-        IngredientRef input = ImmutableRecipeGraphProjector.projectIngredient(spec.ingredient(), 1, DemandRole.DURABILITY);
+        IngredientRef input = RecipeMaterialProjection.projectIngredient(spec.ingredient(), 1, DemandRole.DURABILITY);
         return input == null ? null : input.withTransition(new FrozenInputTransition.Wear(
                 spec.consumption().unitsPerOperation(), maximumDamage, returnsAtLimit, requiresExactDamage), DemandRole.DURABILITY);
     }

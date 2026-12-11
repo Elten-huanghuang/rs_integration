@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.mods.jei;
+import com.huanghuang.rsintegration.mods.jei.support.JeiRecipeButtonPlacement;
+import com.huanghuang.rsintegration.mods.jei.support.LongTravailCrownRecipeIdResolver;
 
 import com.huanghuang.rsintegration.client.recipe.FluidContainerRecipeCategory;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;

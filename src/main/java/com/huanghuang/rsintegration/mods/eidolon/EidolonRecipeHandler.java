@@ -3,8 +3,8 @@ package com.huanghuang.rsintegration.mods.eidolon;
 import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
@@ -74,7 +74,7 @@ public final class EidolonRecipeHandler extends AbstractRecipeHandler {
                                 if (!ing.isEmpty()) result.add(new IngredientSpec(ing, 1));
                             }
                         }
-                    } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                 }
                 if (!result.isEmpty()) return result;
                 // Fall through — step matches may have been empty or unreadable
@@ -93,12 +93,12 @@ public final class EidolonRecipeHandler extends AbstractRecipeHandler {
                     List<Ingredient> focusItems = readRitualItems(ritualClass, recipe, "focusItems");
                     return ritualNetworkIngredients(reagent, pedestalItems, focusItems);
                 } catch (Exception e) {
-                    RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                    RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
                 }
                 return null;
             }
         } catch (ClassNotFoundException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
         }
 
         // WorktableRecipe: Ingredient[] core + Ingredient[] extras

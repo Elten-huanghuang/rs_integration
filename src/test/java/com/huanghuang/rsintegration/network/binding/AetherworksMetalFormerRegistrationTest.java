@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.binding;
 
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.mods.aetherworks.AetherworksRSModule;
 import com.huanghuang.rsintegration.mods.aetherworks.AetherworksMetalFormerRecipeHandler;
 import com.huanghuang.rsintegration.util.ModIds;

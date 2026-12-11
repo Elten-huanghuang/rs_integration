@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import net.minecraft.network.FriendlyByteBuf;
@@ -47,7 +47,7 @@ public final class QuestSubmissionRequestPacket {
         context.enqueueWork(() -> {
             var player = context.getSender();
             if (player != null) {
-                RSIntegrationMod.LOGGER.info(
+                RsiCore.LOGGER.info(
                         "[RSI-FTBQuests] JEI request player={} quest={} preview={} repeat={}",
                         player.getGameProfile().getName(), Long.toHexString(packet.questId),
                         packet.preview, packet.repeatCount);
@@ -57,7 +57,7 @@ public final class QuestSubmissionRequestPacket {
                     else FtbQuestSubmissionService.execute(player, packet.questId,
                             packet.repeatCount);
                 } catch (RuntimeException | LinkageError failure) {
-                    RSIntegrationMod.LOGGER.error(
+                    RsiCore.LOGGER.error(
                             "[RSI-FTBQuests] JEI request failed quest={} preview={}",
                             Long.toHexString(packet.questId), packet.preview, failure);
                     Component message = Component.translatable("rsi.plan.failure.internal_error");

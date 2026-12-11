@@ -2,16 +2,15 @@ package com.huanghuang.rsintegration.machine.client;
 
 
 
-import com.huanghuang.rsintegration.network.machine.MachineNetworkHandler;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.network.machine.RSBindingSyncRequestPacket;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.machine.MachineSlotType;
 import com.huanghuang.rsintegration.machine.client.data.BindingCache;
-import com.huanghuang.rsintegration.network.binding.BindingInfo;
+import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.feature.resonance.backpack.OpenResonanceBackpackPacket;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.crafting.client.MachineManagementScreen;
-import com.huanghuang.rsintegration.machine.client.MachineHub;
+import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
 import net.minecraft.client.Minecraft;
 
 import java.util.ArrayList;
@@ -33,14 +32,7 @@ public final class MachineTabHandler {
 
     /** Get all bound machines regardless of threshold (for Hub mode), filtered by whitelist. */
     public static List<BindingInfo> getAllMachines() {
-        var cache = BindingCache.getInstance();
-        if (cache.getMachineCount() == 0) return EMPTY;
-        return filterEntries(new ArrayList<>(cache.getAll()));
-    }
-
-    private static List<BindingInfo> filterEntries(List<BindingInfo> list) {
-        list.removeIf(info -> !MachineEntryPolicy.isSelectable(info));
-        return list;
+        return MachineEntryPolicy.selectableMachines();
     }
 
     /** P 管理页使用的完整绑定列表，不受 GUI 和自动化黑名单过滤。 */
@@ -57,8 +49,7 @@ public final class MachineTabHandler {
     public static void setMachineCenterHovered(boolean hovered) { machineCenterHovered = hovered; }
 
     public static void openMachineCenter() {
-        Minecraft.getInstance().setScreen(new MachineManagementScreen(
-                null, MachineManagementScreen.View.GUI_ONLY));
+        CraftWorkspaceNavigation.openGuiMachines();
     }
 
     /** 请求服务端权威绑定快照，避免每个终端界面自行扫描背包。 */
@@ -68,7 +59,7 @@ public final class MachineTabHandler {
         lastBindingSyncRequest = now;
         if (ModList.get().isLoaded("refinedstorage")
                 || ModList.get().isLoaded("beyonddimensions")) {
-            MachineNetworkHandler.sendBindingSyncRequest();
+            NetworkHandler.CHANNEL.sendToServer(new RSBindingSyncRequestPacket());
         }
     }
 
@@ -88,7 +79,7 @@ public final class MachineTabHandler {
 
     /** Open the backend-local resonance space from a terminal-specific button. */
     public static void toggleResonanceBackpack(boolean preferBeyondDimensions) {
-        RSIntegrationMod.LOGGER.info("[RSI-Backpack] Button clicked, sending open packet to server");
+        RsiCore.LOGGER.info("[RSI-Backpack] Button clicked, sending open packet to server");
         NetworkHandler.CHANNEL.sendToServer(new OpenResonanceBackpackPacket(preferBeyondDimensions));
     }
 
@@ -97,7 +88,7 @@ public final class MachineTabHandler {
         if (info == null) return;
         if (!MachineEntryPolicy.isSelectable(info)) return;
         if (!checkCooldown()) return;
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Clicked: {}", info.displayName());
+        RsiCore.LOGGER.debug("[RSI-MachineTab] Clicked: {}", info.displayName());
         if (MachineActionTransport.backendOf(info) == MachineActionTransport.Backend.REFINED_STORAGE) {
             GuiNavStack.pushCurrent();
         }
@@ -108,7 +99,7 @@ public final class MachineTabHandler {
     public static void onCollect(BindingInfo info, boolean toRS) {
         if (info == null) return;
         if (!checkCooldown()) return;
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Collect: {} toRS={}", info.displayName(), toRS);
+        RsiCore.LOGGER.debug("[RSI-MachineTab] Collect: {} toRS={}", info.displayName(), toRS);
         MachineActionTransport.collect(info, toRS);
     }
 
@@ -116,7 +107,7 @@ public final class MachineTabHandler {
     public static void onInsert(BindingInfo info, MachineSlotType slot) {
         if (info == null) return;
         if (!checkCooldown()) return;
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Insert: {} slot={}", info.displayName(), slot);
+        RsiCore.LOGGER.debug("[RSI-MachineTab] Insert: {} slot={}", info.displayName(), slot);
         MachineActionTransport.insert(info, slot);
     }
 
@@ -124,7 +115,7 @@ public final class MachineTabHandler {
     public static boolean onUnbind(BindingInfo info) {
         if (info == null) return false;
         if (!checkCooldown()) return false;
-        RSIntegrationMod.LOGGER.debug("[RSI-MachineTab] Unbind: {}", info.displayName());
+        RsiCore.LOGGER.debug("[RSI-MachineTab] Unbind: {}", info.displayName());
         MachineActionTransport.unbind(info);
         return true;
     }

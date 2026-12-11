@@ -1,13 +1,13 @@
 package com.huanghuang.rsintegration.mods.eidolon;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.eidolon.EidolonRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 
@@ -31,16 +31,16 @@ public final class EidolonRSModule implements IModIntegration {
 
     @Override
     public void registerModType() {
-        ModType.register("eidolon_worktable",
+        BatchDelegateRegistry.register("eidolon_worktable",
                 new String[]{"elucent.eidolon.recipe.WorktableRecipe"},
                 new String[]{"worktable"},
                 new String[]{"worktable"},
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.eidolon.EidolonBatchDelegate"));
-        ModType.register("eidolon",
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.eidolon.EidolonBatchDelegate"));
+        BatchDelegateRegistry.register("eidolon",
                 new String[]{"elucent.eidolon."},
                 new String[]{"eidolon"},
                 new String[0],
-                ModType.delegateSupplier("com.huanghuang.rsintegration.mods.eidolon.EidolonBatchDelegate"));
+                BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.eidolon.EidolonBatchDelegate"));
         ModType.configureJei("eidolon_worktable",
                 new String[][]{{"eidolon:worktable", "worktable"}},
                 new String[][]{{"elucent.eidolon.recipe.WorktableRecipe", "worktable"}});
@@ -74,6 +74,6 @@ public final class EidolonRSModule implements IModIntegration {
 
     @Override
     public void initCommon() {
-        RSIntegrationMod.LOGGER.debug("Eidolon RS module common init done.");
+        RsiCore.LOGGER.debug("Eidolon RS module common init done.");
     }
 }

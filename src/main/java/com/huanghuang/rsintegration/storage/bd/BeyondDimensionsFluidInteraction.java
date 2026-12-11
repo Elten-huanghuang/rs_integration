@@ -2,10 +2,9 @@ package com.huanghuang.rsintegration.storage.bd;
 
 import com.huanghuang.rsintegration.crafting.MaterialSources;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerBucketSupport;
+import com.huanghuang.rsintegration.crafting.fluid.FluidContainerHooks;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerTransfer;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRefundItem;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler;
 import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.wintercogs.beyonddimensions.api.storage.key.KeyAmount;
 import com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey;
@@ -37,13 +36,13 @@ public final class BeyondDimensionsFluidInteraction {
 
         // Shift 装普通桶已有原生实现，装瓶借用网络空瓶并送入玩家背包。
         FluidStack fluid = selected.key() instanceof FluidStackKey key ? key.copyStack() : FluidStack.EMPTY;
-        boolean bottle = !cursor.isEmpty() && InkBottleFluidHandler.create(cursor.copyWithCount(1)) != null;
+        boolean bottle = !cursor.isEmpty() && FluidContainerHooks.createHandler(cursor.copyWithCount(1)) != null;
         boolean specialBucket = !cursor.isEmpty() && FluidContainerBucketSupport.needsFallback(cursor);
         boolean customBucket = !cursor.isEmpty() && cursor.hasCraftingRemainingItem()
                 && !cursor.getCraftingRemainingItem().isEmpty() && !cursor.getCraftingRemainingItem().is(Items.BUCKET);
         boolean fill = !fluid.isEmpty() && (cursor.isEmpty() || button == 1);
         boolean taggedFluid = !fluid.isEmpty() && fluid.hasTag() && !fluid.getTag().isEmpty();
-        if (shift && (!cursor.isEmpty() || !AlchemistBottleSupport.canBottle(fluid) && !taggedFluid)) return false;
+        if (shift && (!cursor.isEmpty() || !FluidContainerHooks.canBottle(fluid) && !taggedFluid)) return false;
         if (!cursor.isEmpty() && !bottle && !specialBucket && !customBucket && !taggedFluid
                 && cursor.getCount() == 1) return false;
         if (!fill && (button != 1 || cursor.isEmpty())) return false;

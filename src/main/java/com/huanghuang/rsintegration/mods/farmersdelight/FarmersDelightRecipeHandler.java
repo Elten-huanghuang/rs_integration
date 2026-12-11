@@ -1,15 +1,14 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.crafting.recipe.CraftingGridOperations;
-import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRecipeHandler;
+import com.huanghuang.rsintegration.crafting.recipe.ops.CraftingGridOperations;
 import com.huanghuang.rsintegration.mods.goetydelight.GoetyDelightCookingPotSupport;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
 import com.huanghuang.rsintegration.recipe.CampfireRecipeSupport;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.recipe.RecipeOutputSpec;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.api.recipe.OutputSemantics;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
@@ -18,7 +17,7 @@ import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 import com.huanghuang.rsintegration.crafting.model.OutputKind;
-import com.huanghuang.rsintegration.crafting.graph.OutputProbability;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -157,7 +156,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
             }
             if (specs.isEmpty()) return null;
             ItemStack container = FarmersSpellPotSupport.isRecipe(recipe)
-                    ? CookingPotBatchDelegate.getContainerItem(recipe, RegistryAccess.EMPTY)
+                    ? getContainerItem(recipe, RegistryAccess.EMPTY)
                     : getOutputContainer(recipe);
             return appendOutputContainerSpec(specs, container);
         }
@@ -173,7 +172,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
             try {
                 return (int) recipe.getClass().getMethod("getCookTime").invoke(recipe);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
             }
         }
         return 200; // fallback
@@ -189,7 +188,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
                 ItemStack result = recipe.getResultItem(RegistryAccess.EMPTY);
                 return withResultCount(container, result);
             } catch (Exception e) {
-                RSIntegrationMod.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
+                RsiCore.LOGGER.debug("[RSI-Recipe] reflection probe failed", e);
             }
         }
         return ItemStack.EMPTY;
@@ -201,9 +200,27 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
                 || GoetyDelightCookingPotSupport.isWorkstationRecipe(recipe);
     }
 
+    public static ItemStack getContainerItem(Recipe<?> recipe, @Nullable RegistryAccess access) {
+        ItemStack declared = getOutputContainer(recipe);
+        if (!declared.isEmpty()) return declared;
+        if (!(recipe instanceof net.minecraft.world.item.crafting.CraftingRecipe)) {
+            try {
+                ItemStack result = ModRecipeHandlers.tryGetResultItem(recipe, access);
+                if (!result.isEmpty() && result.hasCraftingRemainingItem()) {
+                    ItemStack rem = result.getCraftingRemainingItem();
+                    if (!rem.isEmpty()) return rem.copyWithCount(Math.max(1, result.getCount()));
+                }
+            } catch (Exception e) {
+                RsiCore.LOGGER.debug("[RSI-Recipe-CookingPot] meal-container fallback failed", e);
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     private static boolean isCookingPotRecipe(Recipe<?> recipe) {
         return recipe != null && (isHandledCookingPotRecipe(recipe)
-                || DungeonsDelightRecipeHandler.RECIPE_CLASS.equals(recipe.getClass().getName()));
+                || "net.yirmiri.dungeonsdelight.common.block.entity.container.MonsterPotRecipe"
+                        .equals(recipe.getClass().getName()));
     }
 
     @Override
@@ -263,7 +280,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
             }
             return List.copyOf(outputs);
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] cutting board outputs probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] cutting board outputs probe failed", e);
             return List.of();
         }
     }
@@ -328,7 +345,7 @@ public final class FarmersDelightRecipeHandler extends AbstractRecipeHandler {
             return tool instanceof Ingredient ingredient && !ingredient.isEmpty()
                     ? ingredient : null;
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI-Recipe] cutting board tool probe failed", e);
+            RsiCore.LOGGER.debug("[RSI-Recipe] cutting board tool probe failed", e);
             return null;
         }
     }

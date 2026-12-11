@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.transmutation;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.PacketDistributor;
@@ -33,7 +33,7 @@ public final class AlexsMobsTransmutation {
                     possibilities.get(0), possibilities.get(1), possibilities.get(2));
             BINDINGS.channel().send(PacketDistributor.PLAYER.with(() -> player), message);
         } catch (ReflectiveOperationException e) {
-            RSIntegrationMod.LOGGER.warn("无法同步 Alex’s Mobs 嬗变候选", e);
+            RsiCore.LOGGER.warn("无法同步 Alex’s Mobs 嬗变候选", e);
         }
     }
 
@@ -46,7 +46,7 @@ public final class AlexsMobsTransmutation {
                     .getConstructor(int.class, ItemStack.class, ItemStack.class, ItemStack.class);
             return new Bindings(cost, channel, packet);
         } catch (ReflectiveOperationException | LinkageError e) {
-            RSIntegrationMod.LOGGER.warn("无法找到 Alex’s Mobs 嬗变台的原生接口", e);
+            RsiCore.LOGGER.warn("无法找到 Alex’s Mobs 嬗变台的原生接口", e);
             return null;
         }
     }

@@ -1,4 +1,5 @@
 package com.huanghuang.rsintegration.feature.autoeat.network;
+import com.huanghuang.rsintegration.feature.autoeat.model.AutoEatSyncPacket;
 
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;

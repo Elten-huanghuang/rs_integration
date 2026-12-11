@@ -1,4 +1,7 @@
 package com.huanghuang.rsintegration.storage;
+import com.huanghuang.rsintegration.storage.service.ItemRetrievalFallbacks;
+import com.huanghuang.rsintegration.storage.service.ItemRetrievalService;
+import com.huanghuang.rsintegration.storage.service.StorageRestockSupport;
 
 import com.huanghuang.rsintegration.api.RSIItemRetrieval;
 import com.huanghuang.rsintegration.api.RSIItemRetrievalFallback.Delivered;
@@ -9,8 +12,8 @@ import com.huanghuang.rsintegration.api.RSIItemRetrievalFallback.Result;
 import com.huanghuang.rsintegration.api.RSIItemRetrievalFallback.Scene;
 import com.huanghuang.rsintegration.crafting.TaskOutputReception;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
-import com.huanghuang.rsintegration.storage.rs.RefinedStorageOutputReception;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftStorageEndpoints;
+import com.huanghuang.rsintegration.crafting.runtime.RefinedStorageOutputReception;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.security.ISecurityManager;

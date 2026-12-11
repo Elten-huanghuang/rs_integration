@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.crafting.AsyncCraftChain;
-import com.huanghuang.rsintegration.crafting.AsyncCraftManager;
-import com.huanghuang.rsintegration.crafting.batch.CraftStatusRequestPacket;
-import com.huanghuang.rsintegration.mixin.refinedstorage.CraftingManagerNetworkAccessor;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
+import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftManager;
+import com.huanghuang.rsintegration.crafting.service.CraftStatusRequestPacket;
+import com.huanghuang.rsintegration.mixin.refinedstorage.accessor.CraftingManagerNetworkAccessor;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.storage.rs.RefinedStorageReference;
@@ -20,6 +20,15 @@ import java.util.UUID;
 
 /** 原生监控菜单的网络范围。进度仍走本人的既有全量/增量通道。 */
 public final class RsMonitorServer {
+    static {
+        registerMenuExtractor();
+    }
+
+    public static void registerMenuExtractor() {
+        com.huanghuang.rsintegration.network.RSIntegrationNetwork.registerMenuNetworkExtractor(
+                menu -> menu instanceof CraftingMonitorContainerMenu monitor ? network(monitor) : null);
+    }
+
     private RsMonitorServer() {}
 
     @Nullable
@@ -86,13 +95,13 @@ public final class RsMonitorServer {
         return noNativeTasks ? chains.get(0) : null;
     }
 
-    public static void cancel(ServerPlayer player, RsMonitorCancelPacket packet) {
+    public static void cancel(ServerPlayer player, int containerId, java.util.UUID session, java.util.UUID craftId) {
         if (!(player.containerMenu instanceof CraftingMonitorContainerMenu menu)
-                || menu.containerId != packet.containerId()
+                || menu.containerId != containerId
                 || !(menu instanceof MonitorMenuAccess access)) return;
         StorageReference reference = authorizedNetwork(player, menu);
-        if (!access.rsi$monitorScope().allows(packet.session(), packet.craftId(), reference)) return;
-        AsyncCraftChain chain = AsyncCraftManager.getInstance().getCraft(packet.craftId());
+        if (!access.rsi$monitorScope().allows(session, craftId, reference)) return;
+        AsyncCraftChain chain = AsyncCraftManager.getInstance().getCraft(craftId);
         if (chain == null || chain.isDone() || !chain.belongsTo(player.getUUID())
                 || !reference.equals(chain.monitorStorageReference())) return;
         chain.cancel("Player cancelled from RS crafting monitor",

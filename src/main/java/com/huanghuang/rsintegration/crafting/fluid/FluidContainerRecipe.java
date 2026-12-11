@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.fluid;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
@@ -19,6 +20,16 @@ import java.util.List;
 /** 确定的容器转换；流体凭据数量以 mB 计，空容器作为真实材料消耗。 */
 public final class FluidContainerRecipe implements Recipe<Container> {
     public static final ResourceLocation TYPE_ID = new ResourceLocation("rs_integration", "fluid_container");
+
+    static {
+        ModType.setRecipePrefixes("fluid_container", FluidContainerRecipe.class.getName());
+        ModType.configureJei("fluid_container",
+                new String[][]{{"rs_integration:fluid_container"}},
+                new String[][]{{FluidContainerRecipe.class.getName()}},
+                "gui.rs_integration.jei.fluid_container_craft");
+        ModType.registerRecipeClassifier("fluid_container",
+                recipe -> recipe instanceof FluidContainerRecipe ? ModType.FLUID_CONTAINER : null);
+    }
     private final ResourceLocation id;
     private final boolean filling;
     private final ItemStack empty;

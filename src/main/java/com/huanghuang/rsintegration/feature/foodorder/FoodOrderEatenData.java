@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
@@ -55,7 +55,7 @@ public final class FoodOrderEatenData extends SavedData {
         try (InputStream input = Files.newInputStream(legacyPath)) {
             root = NbtIo.readCompressed(input);
         } catch (Throwable throwable) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-FoodOrder] 读取旧附属已吃记录失败，跳过迁移", throwable);
             return;
         }
@@ -88,7 +88,7 @@ public final class FoodOrderEatenData extends SavedData {
         }
         if (migrated > 0) {
             data.setDirty();
-            RSIntegrationMod.LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-FoodOrder] 已从旧附属存档迁移 {} 条已吃记录", migrated);
         }
     }

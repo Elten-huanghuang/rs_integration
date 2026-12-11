@@ -2,15 +2,10 @@ package com.huanghuang.rsintegration.network;
 
 
 import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
-import com.refinedmods.refinedstorage.container.CraftingMonitorContainerMenu;
-import com.huanghuang.rsintegration.mods.rs.monitor.RsMonitorServer;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.util.PerformanceMonitor;
-import com.huanghuang.rsintegration.crafting.MaterialMatcher;
-import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry;
-import com.huanghuang.rsintegration.network.binding.RSAltarBindingResolver;
-import com.huanghuang.rsintegration.feature.resonance.backpack.ResonanceBackpackContainer;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.util.metrics.PerformanceMonitor;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
 import com.huanghuang.rsintegration.storage.StorageReference;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.refinedmods.refinedstorage.api.network.INetwork;
@@ -54,8 +49,25 @@ public final class RSIntegrationNetwork {
             new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, INetwork> ACTIVE_SIDE_PANEL_NETWORKS =
             new ConcurrentHashMap<>();
+    private static final java.util.List<java.util.function.Function<AbstractContainerMenu, INetwork>> MENU_NETWORK_EXTRACTORS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<java.util.function.Predicate<AbstractContainerMenu>> AUTHENTICATED_MENU_CHECKS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile java.util.function.Function<ServerPlayer, INetwork> bindingFallbackResolver = p -> null;
 
     private RSIntegrationNetwork() {}
+
+    public static void registerMenuNetworkExtractor(java.util.function.Function<AbstractContainerMenu, INetwork> extractor) {
+        if (extractor != null && !MENU_NETWORK_EXTRACTORS.contains(extractor)) MENU_NETWORK_EXTRACTORS.add(extractor);
+    }
+
+    public static void registerAuthenticatedMenuCheck(java.util.function.Predicate<AbstractContainerMenu> check) {
+        if (check != null && !AUTHENTICATED_MENU_CHECKS.contains(check)) AUTHENTICATED_MENU_CHECKS.add(check);
+    }
+
+    public static void registerBindingFallback(java.util.function.Function<ServerPlayer, INetwork> resolver) {
+        if (resolver != null) bindingFallbackResolver = resolver;
+    }
 
     /** 根据 RS 网络物品绑定数据解析网络；不依赖玩家当前所在维度。 */
     @Nullable
@@ -113,15 +125,24 @@ public final class RSIntegrationNetwork {
         Object dimension = player.level().dimension();
         AbstractContainerMenu menu = player.containerMenu;
         long tick = server.getTickCount();
+        var inv = player.getInventory();
+        int invVersion = inv == null ? 0 : inv.getTimesChanged();
         PlayerNetworkResolutionCache.Entry<INetwork> cached =
-                RESOLUTION_CACHE.get(playerId, server, dimension, menu, tick);
-        if (cached != null && cached.value() != null) {
-            PerformanceMonitor.recordNetworkResolve(true, cached.value() != null);
-            LAST_RESOLVED_NETWORKS.put(playerId, cached.value());
-            return cached.value();
+                RESOLUTION_CACHE.get(playerId, server, dimension, menu, tick, invVersion);
+        if (cached != null) {
+            if (cached.value() != null) {
+                PerformanceMonitor.recordNetworkResolve(true, true);
+                LAST_RESOLVED_NETWORKS.put(playerId, cached.value());
+                return cached.value();
+            }
+            // 同刻且背包/菜单均未变动时复用空结果，避免同 tick 内高频被动/战斗混入重复全扫背包与 Curios。
+            if (inv != null && cached.tick() == tick) {
+                PerformanceMonitor.recordNetworkResolve(true, false);
+                return null;
+            }
         }
 
-        // Do not treat a cached null as authoritative. A wireless terminal can
+        // Do not treat a cached null as authoritative across ticks. A wireless terminal can
         // be moved into the player's inventory, curios, or an RS container
         // after the negative lookup was cached; execution must retry the
         // player's own terminal before considering secondary integrations.
@@ -147,7 +168,7 @@ public final class RSIntegrationNetwork {
         } else {
             rememberResolvedNetwork(player, network);
         }
-        RESOLUTION_CACHE.put(playerId, server, dimension, menu, tick, network);
+        RESOLUTION_CACHE.put(playerId, server, dimension, menu, tick, invVersion, network);
         PerformanceMonitor.recordNetworkResolve(false, network != null);
         return network;
     }
@@ -181,7 +202,7 @@ public final class RSIntegrationNetwork {
 
         // A machine binding is an explicit, player-owned RS access path and
         // remains valid even when no terminal is held.
-        return RSAltarBindingResolver.resolveNetworkFromAnyBinding(player);
+        return bindingFallbackResolver.apply(player);
     }
 
     /** Returns whether the supplied RS reference is backed by a current access context. */
@@ -225,7 +246,7 @@ public final class RSIntegrationNetwork {
             return net;
         }
 
-        net = RSAltarBindingResolver.resolveNetworkFromAnyBinding(player);
+        net = bindingFallbackResolver.apply(player);
         if (net != null) return net;
 
         // Do not guess a network from spatial proximity.  A nearby node may
@@ -248,15 +269,16 @@ public final class RSIntegrationNetwork {
     }
 
     private static void logResolved(String source, INetwork net) {
-        if (RSIntegrationMod.LOGGER.isDebugEnabled()) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Resolved network via {}", source);
+        if (RsiCore.LOGGER.isDebugEnabled()) {
+            RsiCore.LOGGER.debug("[RSI] Resolved network via {}", source);
         }
     }
 
     private static INetwork getNetworkFromContainer(AbstractContainerMenu container) {
         if (container == null) return null;
-        if (container instanceof CraftingMonitorContainerMenu monitor) {
-            return RsMonitorServer.network(monitor);
+        for (var extractor : MENU_NETWORK_EXTRACTORS) {
+            INetwork net = extractor.apply(container);
+            if (net != null) return net;
         }
         try {
             // Probe any RS grid container (GridContainerMenu, CraftingGridContainerMenu,
@@ -281,7 +303,7 @@ public final class RSIntegrationNetwork {
                 clazz = clazz.getSuperclass();
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] getNetworkFromContainer error", e);
+            RsiCore.LOGGER.debug("[RSI] getNetworkFromContainer error", e);
         }
         return null;
     }
@@ -315,7 +337,7 @@ public final class RSIntegrationNetwork {
         try {
             return resolveNetworkStrict(server, dimension, controllerPos);
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork error", e);
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork error", e);
         }
         return null;
     }
@@ -327,8 +349,16 @@ public final class RSIntegrationNetwork {
      */
     @Nullable
     private static INetwork resolveAuthenticatedResonanceMenuNetwork(ServerPlayer player) {
-        if (!(player.containerMenu instanceof ResonanceBackpackContainer backpack)
-                || !backpack.usesBackend("refinedstorage")) return null;
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu == null) return null;
+        boolean authenticated = false;
+        for (var check : AUTHENTICATED_MENU_CHECKS) {
+            if (check.test(menu)) {
+                authenticated = true;
+                break;
+            }
+        }
+        if (!authenticated) return null;
         INetwork network = LAST_RESOLVED_NETWORKS.get(player.getUUID());
         if (network == null) return null;
         try {
@@ -358,14 +388,14 @@ public final class RSIntegrationNetwork {
                     && !security.hasPermission(Permission.INSERT, player)
                     && !security.hasPermission(Permission.EXTRACT, player)
                     && !security.hasPermission(Permission.AUTOCRAFTING, player)) {
-                RSIntegrationMod.LOGGER.debug("[RSI] Nearby RS network rejected: no storage permission");
+                RsiCore.LOGGER.debug("[RSI] Nearby RS network rejected: no storage permission");
                 return null;
             }
-            RSIntegrationMod.LOGGER.debug("[RSI] Resolved crafting network via nearby RS node at {}",
+            RsiCore.LOGGER.debug("[RSI] Resolved crafting network via nearby RS node at {}",
                     network.getPosition());
             return network;
         } catch (RuntimeException | LinkageError failure) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Nearby crafting network probe failed", failure);
+            RsiCore.LOGGER.debug("[RSI] Nearby crafting network probe failed", failure);
             return null;
         }
     }
@@ -379,24 +409,24 @@ public final class RSIntegrationNetwork {
         if (server == null || dimension == null || controllerPos == null) return null;
         ServerLevel level = server.getLevel(dimension);
         if (level == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: null level for dim {}", dimension.location());
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork: null level for dim {}", dimension.location());
             return null;
         }
         if (!level.isLoaded(controllerPos)) {
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: chunk not loaded at pos={} dim={}",
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork: chunk not loaded at pos={} dim={}",
                     controllerPos, dimension.location());
             return null;
         }
         BlockEntity be = level.getBlockEntity(controllerPos);
         if (be == null) {
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: no BlockEntity at pos={} dim={}",
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork: no BlockEntity at pos={} dim={}",
                     controllerPos, dimension.location());
             return null;
         }
         if (be instanceof INetworkNode node) {
             INetwork net = node.getNetwork();
             if (net != null) return net;
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: INetworkNode at {} has null network", controllerPos);
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork: INetworkNode at {} has null network", controllerPos);
         }
         // 磁盘驱动器等 RS 方块实体通过代理提供节点，终端可以绑定到这些坐标。
         if (be instanceof INetworkNodeProxy<?> proxy) {
@@ -409,12 +439,12 @@ public final class RSIntegrationNetwork {
             Object result = getNetwork.invoke(be);
             if (result instanceof INetwork net) return net;
         } catch (NoSuchMethodException e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: getNetwork() not available on {}",
+            RsiCore.LOGGER.debug("[RSI] resolveNetwork: getNetwork() not available on {}",
                     be.getClass().getName());
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("RS block entity getNetwork() failed", e);
         }
-        RSIntegrationMod.LOGGER.debug("[RSI] resolveNetwork: BE at {} is {} (no network accessible)",
+        RsiCore.LOGGER.debug("[RSI] resolveNetwork: BE at {} is {} (no network accessible)",
                 controllerPos, be.getClass().getName());
         return null;
     }
@@ -438,7 +468,7 @@ public final class RSIntegrationNetwork {
                     return net;
                 }
             } catch (RuntimeException | LinkageError failure) {
-                RSIntegrationMod.LOGGER.debug("[RSI] NetworkItem provider resolution failed for {}",
+                RsiCore.LOGGER.debug("[RSI] NetworkItem provider resolution failed for {}",
                         stack.getItem(), failure);
             }
         }
@@ -631,7 +661,7 @@ public final class RSIntegrationNetwork {
             // RS container without getGrid() - not an error
             return null;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Container terminal resolve failed", e);
+            RsiCore.LOGGER.debug("[RSI] Container terminal resolve failed", e);
             return null;
         }
     }
@@ -648,7 +678,7 @@ public final class RSIntegrationNetwork {
             if (player != null) {
                 var sec = network.getSecurityManager();
                 if (sec != null && !sec.hasPermission(Permission.EXTRACT, player)) {
-                    RSIntegrationMod.LOGGER.warn("[RSI] extractFromNetwork: player {} lacks EXTRACT permission",
+                    RsiCore.LOGGER.warn("[RSI] extractFromNetwork: player {} lacks EXTRACT permission",
                             player.getGameProfile().getName());
                     return ItemStack.EMPTY;
                 }
@@ -692,7 +722,7 @@ public final class RSIntegrationNetwork {
             }
 
             if (!result.isEmpty() && !simulate) {
-                RSIntegrationMod.LOGGER.warn("[RSI] extractFromNetwork: partial extraction — "
+                RsiCore.LOGGER.warn("[RSI] extractFromNetwork: partial extraction — "
                         + "requested {} but only got {}", count, result.getCount());
                 // A ledger reservation is atomic from the caller's point of
                 // view. Never leave a partial intermediate-material debit in
@@ -703,13 +733,13 @@ public final class RSIntegrationNetwork {
                 ItemStack refund = InternalStorageWrite.run(
                         () -> network.insertItem(refunding, refunding.getCount(), Action.PERFORM));
                 if (!refund.isEmpty()) {
-                    RSIntegrationMod.LOGGER.error("[RSI] partial extraction refund was rejected: {} x{}",
+                    RsiCore.LOGGER.error("[RSI] partial extraction refund was rejected: {} x{}",
                             itemId(refund), refund.getCount());
                 }
             }
             return ItemStack.EMPTY;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI] extractFromNetwork error — items may have been lost", e);
+            RsiCore.LOGGER.error("[RSI] extractFromNetwork error — items may have been lost", e);
         }
         return ItemStack.EMPTY;
     }
@@ -732,7 +762,7 @@ public final class RSIntegrationNetwork {
             if (player != null) {
                 var sec = network.getSecurityManager();
                 if (sec != null && !sec.hasPermission(Permission.EXTRACT, player)) {
-                    RSIntegrationMod.LOGGER.warn("[RSI] extractExactFromNetwork: player {} lacks EXTRACT permission",
+                    RsiCore.LOGGER.warn("[RSI] extractExactFromNetwork: player {} lacks EXTRACT permission",
                             player.getGameProfile().getName());
                     return ItemStack.EMPTY;
                 }
@@ -748,36 +778,36 @@ public final class RSIntegrationNetwork {
                 return extracted;
             }
             if (MaterialMatcher.sameRuntimeFragment(template, extracted)) {
-                RSIntegrationMod.LOGGER.warn("[RSI] extractExactFromNetwork: partial extraction — requested {} but only got {}",
+                RsiCore.LOGGER.warn("[RSI] extractExactFromNetwork: partial extraction — requested {} but only got {}",
                         count, extracted.getCount());
                 if (!simulate) {
                     ItemStack partialRefund = InternalStorageWrite.run(
                             () -> network.insertItem(extracted.copy(), extracted.getCount(), Action.PERFORM));
                     if (!partialRefund.isEmpty()) {
-                        RSIntegrationMod.LOGGER.error("[RSI] partial exact extraction refund was rejected: {} x{}",
+                        RsiCore.LOGGER.error("[RSI] partial exact extraction refund was rejected: {} x{}",
                                 itemId(partialRefund), partialRefund.getCount());
                     }
                 }
                 return ItemStack.EMPTY;
             }
             if (simulate) {
-                RSIntegrationMod.LOGGER.warn("[RSI] Simulated exact extraction returned the wrong identity: {} x{}",
+                RsiCore.LOGGER.warn("[RSI] Simulated exact extraction returned the wrong identity: {} x{}",
                         itemId(extracted), extracted.getCount());
                 return ItemStack.EMPTY;
             }
-            RSIntegrationMod.LOGGER.error("[RSI] Exact extraction returned the wrong identity; refunding {} x{}",
+            RsiCore.LOGGER.error("[RSI] Exact extraction returned the wrong identity; refunding {} x{}",
                     itemId(extracted), extracted.getCount());
             ItemStack leftover = InternalStorageWrite.run(
                     () -> network.insertItem(extracted, extracted.getCount(), Action.PERFORM));
             if (!leftover.isEmpty()) {
-                RSIntegrationMod.LOGGER.error("[RSI] Exact extraction identity refund left {} x{} unreturned",
+                RsiCore.LOGGER.error("[RSI] Exact extraction identity refund left {} x{} unreturned",
                         itemId(leftover), leftover.getCount());
             }
             // Return only the unrefunded fragment so the ledger can account for
             // and roll it back through its normal partial-extraction path.
             return leftover;
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.error("[RSI] extractExactFromNetwork error", e);
+            RsiCore.LOGGER.error("[RSI] extractExactFromNetwork error", e);
             return ItemStack.EMPTY;
         }
     }
@@ -802,7 +832,7 @@ public final class RSIntegrationNetwork {
                 }
             }
         } catch (Exception e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] hasItemInNetwork error", e);
+            RsiCore.LOGGER.debug("[RSI] hasItemInNetwork error", e);
         }
         return false;
     }

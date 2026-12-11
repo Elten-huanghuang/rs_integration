@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.crafting.graph;
 
 import com.huanghuang.rsintegration.crafting.model.MaterialKey;
 
-import com.huanghuang.rsintegration.crafting.IngredientMatcher;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.quantity.SaturatingLongMath;
 
 import java.util.ArrayList;
@@ -40,9 +40,11 @@ public final class CraftPlanValidator {
         }
 
         private Validation(CraftPlanGraph graph) {
-            Map<NodeId, CraftNode> nodes = new HashMap<>();
-            Map<InputPortId, InputDemand> inputs = new HashMap<>();
-            Map<OutputPortId, OutputDeclaration> outputs = new HashMap<>();
+            int nodeCap = Math.max(4, graph.nodes().size() * 4 / 3 + 1);
+            int allocCap = Math.max(4, graph.allocations().size() * 4 / 3 + 1);
+            Map<NodeId, CraftNode> nodes = new HashMap<>(nodeCap);
+            Map<InputPortId, InputDemand> inputs = new HashMap<>(allocCap);
+            Map<OutputPortId, OutputDeclaration> outputs = new HashMap<>(nodeCap);
 
             scan(graph.nodes()::iterator, node -> {
                 if (nodes.putIfAbsent(node.id(), node) != null) {
@@ -66,9 +68,9 @@ public final class CraftPlanValidator {
                 }
             });
 
-            Set<AllocationId> allocationIds = new HashSet<>();
-            Map<InputPortId, Long> suppliedByInput = new HashMap<>();
-            Map<OutputPortId, Long> consumedByOutput = new HashMap<>();
+            Set<AllocationId> allocationIds = new HashSet<>(allocCap);
+            Map<InputPortId, Long> suppliedByInput = new HashMap<>(allocCap);
+            Map<OutputPortId, Long> consumedByOutput = new HashMap<>(nodeCap);
             scan(graph.allocations()::iterator, allocation -> {
                 if (!allocationIds.add(allocation.id())) {
                     errors.add("duplicate allocation " + allocation.id());

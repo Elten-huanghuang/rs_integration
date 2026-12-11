@@ -2,7 +2,7 @@ package com.huanghuang.rsintegration.client.input;
 
 import java.util.function.Consumer;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.feature.resonance.magic.ResonantMagicBlockMarker;
 import com.huanghuang.rsintegration.network.binding.AltarBinding;
@@ -131,7 +131,7 @@ public final class RSIKeyBindings {
                     InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_SPACE, "key.categories.rsi");
         }
 
-        RSIntegrationMod.modBus().addListener(
+        RsiCore.modBus().addListener(
                 (RegisterKeyMappingsEvent e) -> {
                     e.register(KEY_CLEAR_SEARCH);
                     e.register(KEY_MOD_FILTER);

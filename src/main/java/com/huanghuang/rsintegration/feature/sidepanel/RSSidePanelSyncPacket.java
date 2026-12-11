@@ -16,37 +16,23 @@ public final class RSSidePanelSyncPacket {
     // Chunking: for panels with >CHUNK_SIZE items, the server sends multiple
     // packets. The client accumulates chunks by checking totalChunks>1 and
     // only applies when all chunks are received. §13.5 N-1
-    static final int CHUNK_SIZE = 120;
-
-    final List<UUID> ids;
-    final List<ItemStack> items;
-    final List<Long> timestamps;
-    final List<Boolean> craftableFlags;
-    final int totalSlotCount;
-    final boolean networkAvailable;
-    final String networkName;
-    final int chunkIndex;
-    final int totalChunks;
-    /** Monotonic server-side snapshot generation; prevents stale chunk sets overwriting newer state. */
-    final long generation;
-
-    RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
-                          List<Boolean> craftableFlags,
+    public static final int CHUNK_SIZE = 120;
+    public final List<UUID> ids;    public final List<ItemStack> items;    public final List<Long> timestamps;    public final List<Boolean> craftableFlags;    public final int totalSlotCount;    public final boolean networkAvailable;    public final String networkName;    public final int chunkIndex;    public final int totalChunks;    /** Monotonic server-side snapshot generation; prevents stale chunk sets overwriting newer state. */
+    public final long generation;
+    public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,                          List<Boolean> craftableFlags,
                           int totalSlotCount, boolean networkAvailable, String networkName) {
         this(ids, items, timestamps, craftableFlags, totalSlotCount, networkAvailable,
                 networkName, 0, 1, 0L);
     }
 
-    RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
-                          List<Boolean> craftableFlags,
+    public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,                          List<Boolean> craftableFlags,
                           int totalSlotCount, boolean networkAvailable, String networkName,
                           int chunkIndex, int totalChunks) {
         this(ids, items, timestamps, craftableFlags, totalSlotCount, networkAvailable,
                 networkName, chunkIndex, totalChunks, 0L);
     }
 
-    RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,
-                          List<Boolean> craftableFlags,
+    public RSSidePanelSyncPacket(List<UUID> ids, List<ItemStack> items, List<Long> timestamps,                          List<Boolean> craftableFlags,
                           int totalSlotCount, boolean networkAvailable, String networkName,
                           int chunkIndex, int totalChunks, long generation) {
         this.ids = ids;
@@ -61,8 +47,7 @@ public final class RSSidePanelSyncPacket {
         this.generation = generation;
     }
 
-    void encode(FriendlyByteBuf buf) {
-        buf.writeVarInt(items.size());
+    public void encode(FriendlyByteBuf buf) {        buf.writeVarInt(items.size());
         for (int i = 0; i < items.size(); i++) {
             buf.writeUUID(ids != null && i < ids.size() ? ids.get(i) : UUID.randomUUID());
             ItemStack stack = items.get(i);
@@ -82,8 +67,7 @@ public final class RSSidePanelSyncPacket {
         buf.writeVarLong(generation);
     }
 
-    static RSSidePanelSyncPacket decode(FriendlyByteBuf buf) {
-        int count = Math.max(0, Math.min(buf.readVarInt(), 4096));
+    public static RSSidePanelSyncPacket decode(FriendlyByteBuf buf) {        int count = Math.max(0, Math.min(buf.readVarInt(), 4096));
         List<UUID> ids = new ArrayList<>(count);
         List<ItemStack> items = new ArrayList<>(count);
         List<Long> timestamps = new ArrayList<>(count);
@@ -112,14 +96,12 @@ public final class RSSidePanelSyncPacket {
                 name, chunkIdx, totalChunks, generation);
     }
 
-    boolean isChunked() { return totalChunks > 1; }
-
+    public boolean isChunked() { return totalChunks > 1; }
     @SuppressWarnings("resource")
-    static void handle(RSSidePanelSyncPacket packet,
-                       Supplier<NetworkEvent.Context> contextSupplier) {
+    public static void handle(RSSidePanelSyncPacket packet,                       Supplier<NetworkEvent.Context> contextSupplier) {
         NetworkEvent.Context context = contextSupplier.get();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(
-                Dist.CLIENT, () -> () -> RSSidePanelClientPacketHandler.onSync(packet)));
+                Dist.CLIENT, () -> () -> com.huanghuang.rsintegration.network.packet.ClientPacketBridge.dispatch(packet)));
         context.setPacketHandled(true);
     }
 }

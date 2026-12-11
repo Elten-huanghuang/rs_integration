@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.feature.autoeat;
 
+import com.huanghuang.rsintegration.api.ApiServiceRegistry;
+import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.Context;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.Source;
 import com.huanghuang.rsintegration.api.RSIAutoEatFoodSources.TakeResult;
@@ -21,7 +23,6 @@ import java.util.function.Predicate;
 /** 记录单个玩家在当前服务端刻内的候选食物与结算状态。 */
 public final class AutoEatFoodBatch {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Map<ResourceLocation, Source> SOURCES = new TreeMap<>();
     private static final String NETWORK_FAILURE = "rsi.autoeat.error.network_unavailable";
     private final Map<CompoundTag, Candidate> candidates = new LinkedHashMap<>();
     private final AutoEatStorage storage;
@@ -29,12 +30,13 @@ public final class AutoEatFoodBatch {
     private final ItemStack cost;
     private String failure;
 
-    public static synchronized boolean register(ResourceLocation id, Source source) {
-        return SOURCES.putIfAbsent(Objects.requireNonNull(id), Objects.requireNonNull(source)) == null;
+    public static boolean register(ResourceLocation id, Source source) {
+        return RSIAutoEatFoodSources.register(id, source);
     }
 
-    private static synchronized List<Map.Entry<ResourceLocation, Source>> sources() {
-        return SOURCES.entrySet().stream().map(Map.Entry::copyOf).toList();
+    private static List<Map.Entry<ResourceLocation, Source>> sources() {
+        return ApiServiceRegistry.sortedSnapshot(RSIAutoEatFoodSources.class, Source.class)
+                .entrySet().stream().map(Map.Entry::copyOf).toList();
     }
 
     static final class Candidate {

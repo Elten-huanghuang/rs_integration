@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.huanghuang.rsintegration.crafting.batch.PlanMaterialSummary;
-import com.huanghuang.rsintegration.crafting.batch.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
+import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
 import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;

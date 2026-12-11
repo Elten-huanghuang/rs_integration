@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.summoningrituals;
 
-import com.huanghuang.rsintegration.ModType;
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
@@ -88,7 +88,7 @@ public final class SummoningRitualRecipeHandler extends AbstractRecipeHandler {
                         items.add(stack.copyWithCount(number.intValue()));
                     }
                 } catch (ReflectiveOperationException exception) {
-                    RSIntegrationMod.LOGGER.debug(
+                    RsiCore.LOGGER.debug(
                             "[RSI-SummoningRituals] Failed reading item output", exception);
                 }
             };
@@ -96,7 +96,7 @@ public final class SummoningRitualRecipeHandler extends AbstractRecipeHandler {
             forEach.invoke(outputs, consumer);
             return items.isEmpty() ? ItemStack.EMPTY : items.get(0);
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-SummoningRituals] Failed reading recipe outputs", exception);
             return ItemStack.EMPTY;
         }
@@ -138,7 +138,7 @@ public final class SummoningRitualRecipeHandler extends AbstractRecipeHandler {
                 }
             }
         } catch (ReflectiveOperationException exception) {
-            RSIntegrationMod.LOGGER.warn(
+            RsiCore.LOGGER.warn(
                     "[RSI-SummoningRituals] Failed reading recipe inputs", exception);
         }
         return result;

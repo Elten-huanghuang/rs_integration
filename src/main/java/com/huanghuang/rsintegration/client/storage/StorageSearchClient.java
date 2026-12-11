@@ -1,8 +1,7 @@
 package com.huanghuang.rsintegration.client.storage;
 
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.mods.jei.RSJeiPlugin;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.client.input.RSIKeyBindings;
 import com.huanghuang.rsintegration.util.ModIds;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -94,13 +93,13 @@ public final class StorageSearchClient {
                     return new SearchCandidate(stack.getHoverName().getString());
                 }
             } catch (LinkageError | RuntimeException failure) {
-                RSIntegrationMod.LOGGER.debug(
+                RsiCore.LOGGER.debug(
                         "[RSI-StorageSearch] EMI ingredient lookup failed", failure);
             }
         }
 
         if (!ModList.get().isLoaded(ModIds.JEI)) return null;
-        IJeiRuntime runtime = RSJeiPlugin.getRuntime();
+        IJeiRuntime runtime = RecipeBrowserBridge.getJeiRuntime();
         if (runtime == null) return null;
 
         try {
@@ -111,7 +110,7 @@ public final class StorageSearchClient {
             ItemStack item = stack.get();
             return new SearchCandidate(jeiDisplayName(runtime, typed, item));
         } catch (LinkageError | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-StorageSearch] JEI ingredient lookup failed", failure);
             return null;
         }
@@ -153,7 +152,7 @@ public final class StorageSearchClient {
             String displayName = helper.getDisplayName(ingredient);
             if (displayName != null && !displayName.isBlank()) return displayName;
         } catch (LinkageError | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-StorageSearch] JEI display-name lookup failed", failure);
         }
         return fallback.getHoverName().getString();
@@ -176,7 +175,7 @@ public final class StorageSearchClient {
             field.moveCursorToEnd();
             return true;
         } catch (LinkageError | ReflectiveOperationException | RuntimeException failure) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-StorageSearch] Failed to write search field for {}",
                     screen.getClass().getName(), failure);
             return false;
@@ -193,7 +192,7 @@ public final class StorageSearchClient {
         Screen screen = minecraft.screen;
         if (!(screen instanceof AbstractContainerScreen<?> container)
                 || container.getMenu().containerId != containerId) {
-            RSIntegrationMod.LOGGER.debug(
+            RsiCore.LOGGER.debug(
                     "[RSI-StorageSearch] Ignoring stale server search update: expected container {}, current {}",
                     containerId,
                     screen instanceof AbstractContainerScreen<?> current

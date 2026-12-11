@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mods.rs.monitor;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
-import com.huanghuang.rsintegration.crafting.progress.CraftMaterialView;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.progress.snapshot.CraftMaterialView;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorCellStyle;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorMaterialCell;
 import com.huanghuang.rsintegration.crafting.monitor.MonitorVisualStyle;
@@ -15,7 +15,7 @@ import java.util.List;
 
 /** 一种具体材料占一格；数量来自任务账本，不用加工次数代替材料数量。 */
 public final class RsiMonitorElement implements ICraftingMonitorElement {
-    private static final ResourceLocation ID = new ResourceLocation(RSIntegrationMod.MOD_ID, "monitor_material");
+    private static final ResourceLocation ID = new ResourceLocation(RsiCore.MOD_ID, "monitor_material");
     private final CraftMaterialView.Row row;
     private final MonitorMaterialCell cell;
 

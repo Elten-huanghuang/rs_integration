@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.crafting.recipe;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.mods.goety.GoetySoulTotemCrafting;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 
@@ -15,20 +14,18 @@ public final class CraftingIngredientRoles {
 
     private CraftingIngredientRoles() {}
 
-    static void clearCache() {
-        craftingDemandRoleCache.clear();
+    public static void clearCache() {        craftingDemandRoleCache.clear();
     }
 
     /** 仅当标签下所有候选项都原样返回自身时才视为可复用，否则按单次消耗计账。 */
-    static DemandRole craftingDemandRole(Ingredient ingredient) {
-        return craftingDemandRoleCache.computeIfAbsent(ingredient,
+    public static DemandRole craftingDemandRole(Ingredient ingredient) {        return craftingDemandRoleCache.computeIfAbsent(ingredient,
                 key -> craftingDemandRole(key, ItemStack::getCraftingRemainingItem));
     }
 
     public static DemandRole craftingDemandRole(
             Ingredient ingredient,
             Function<ItemStack, ItemStack> remainderLookup) {
-        if (GoetySoulTotemCrafting.isSoulTotemIngredient(ingredient)) {
+        if (CustomToolIngredientHooks.isSpecialToolIngredient(ingredient)) {
             return DemandRole.CATALYST;
         }
         ItemStack[] candidates;

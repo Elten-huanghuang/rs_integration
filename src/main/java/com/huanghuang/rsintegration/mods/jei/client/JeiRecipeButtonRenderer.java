@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.jei.client;
 
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons;
-import com.huanghuang.rsintegration.client.recipe.AltarCraftButtons.ButtonBounds;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons;
+import com.huanghuang.rsintegration.client.recipe.screen.AltarCraftButtons.ButtonBounds;
 import com.huanghuang.rsintegration.client.recipe.CraftButtonTextures;
-import com.huanghuang.rsintegration.client.recipe.RecipeAvailabilityClient;
+import com.huanghuang.rsintegration.client.recipe.screen.RecipeAvailabilityClient;
 import com.huanghuang.rsintegration.crafting.availability.RecipeAvailabilityKey;
 import com.huanghuang.rsintegration.mods.embers.EmbersMachineHints;
 import com.huanghuang.rsintegration.util.SharedText;

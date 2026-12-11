@@ -1,10 +1,12 @@
 package com.huanghuang.rsintegration.crafting.planning;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
+import com.huanghuang.rsintegration.crafting.planning.model.PlanningThreadContext;
 
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.IngredientRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.MaterialRef;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.NbtMatchMode;
-import com.huanghuang.rsintegration.crafting.planning.ImmutableRecipeGraph.RecipeNode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
@@ -252,16 +254,16 @@ public final class PureSupplyProof {
         }
     }
 
-    static PurePlanningCoverage.Probe check(PurePlanningCoverage.Probe coverage, ImmutableRecipeGraph graph,
+    @Nullable
+    static Witness proveGap(MaterialRef uncovered, ImmutableRecipeGraph graph,
             ResourceLocation targetId, Map<MaterialRef, Long> stock, Map<ResourceLocation, ResourceLocation> forced,
             PlanningPreferences preferences, Set<ResourceLocation> catalystOutputs, Set<ResourceLocation> catalystRecipes,
             int work, long deadline) {
-        if (coverage.status() != PurePlanningCoverage.Status.GAP || coverage.uncovered() == null
-                || !preferences.ingredientChoices().isEmpty()) return coverage;
+        if (uncovered == null || !preferences.ingredientChoices().isEmpty()) return null;
         RecipeNode target = graph.recipesById().get(targetId);
         // 有其他终端生产者时，反向换算策略可能改为直接规划终端产物。
         if (target == null || graph.recipesByOutput().getOrDefault(target.output(), List.of()).size() != 1
-                || !fixed(target) || catalystRecipes.contains(targetId)) return coverage;
+                || !fixed(target) || catalystRecipes.contains(targetId)) return null;
         var budget = new Budget(work, deadline);
         try {
             // 根复制配方按净增量规划，不能把其输入当作必经根槽。
@@ -269,7 +271,7 @@ public final class PureSupplyProof {
                 budget.tick();
                 for (var alt : input.alternatives()) {
                     budget.tick();
-                    if (alt.resourceId().equals(target.output().resourceId())) return coverage;
+                    if (alt.resourceId().equals(target.output().resourceId())) return null;
                 }
             }
             var outputs = index(graph.recipesByOutput().keySet(), budget);
@@ -294,10 +296,10 @@ public final class PureSupplyProof {
                     var only = source.recipe();
                     var path = new Path(new Port(visit.recipe.recipeId(), i, wanted, input.nbtMatchMode()),
                             source.reliesOnSelection(), visit.parent);
-                    if (only == null && wanted.kind() == coverage.uncovered().kind()
-                            && wanted.resourceId().equals(coverage.uncovered().resourceId())) {
+                    if (only == null && wanted.kind() == uncovered.kind()
+                            && wanted.resourceId().equals(uncovered.resourceId())) {
                         var witness = verifyPath(graph, path, budget);
-                        if (witness != null) return new PurePlanningCoverage.Probe(coverage.uncovered(), coverage.status(), witness);
+                        if (witness != null) return witness;
                     }
                     if (only != null && !preferences.isNoRecipe(wanted) && !catalystRecipes.contains(only.recipeId())
                             && visited.add(only.recipeId())) pending.addLast(new Visit(only, path));
@@ -306,7 +308,7 @@ public final class PureSupplyProof {
         } catch (Limit ignored) {
             // 证据不完整时继续既有有界搜索。
         }
-        return coverage;
+        return null;
     }
 
     private static Source source(ImmutableRecipeGraph graph, IngredientRef input, MaterialRef wanted,

@@ -1,12 +1,12 @@
 package com.huanghuang.rsintegration.mods.aether;
+import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.crafting.batch.CraftPrerequisiteChecks;
+import com.huanghuang.rsintegration.crafting.service.CraftPrerequisiteChecks;
 import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.ModType;
+import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.mods.IModIntegration;
 import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.mods.aether.AetherRecipeHandler;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.DistExecutor;
@@ -33,7 +33,7 @@ public final class AetherRSModule implements IModIntegration {
     @Override
     public void registerModType() {
         // ── Freezer ──
-        ModType.register("aether_freezer",
+        BatchDelegateRegistry.register("aether_freezer",
                 new String[]{"com.aetherteam.aether.recipe.recipes.item.FreezingRecipe",
                         "com.aetherteam.aether.recipe.recipes.item.Freezable"},
                 new String[]{"freezer"},
@@ -45,7 +45,7 @@ public final class AetherRSModule implements IModIntegration {
                         {"com.aetherteam.aether.recipe.recipes.item.Freezable", "aether_freezer"}});
 
         // ── Incubator ──
-        ModType.register("aether_incubator",
+        BatchDelegateRegistry.register("aether_incubator",
                 new String[]{"com.aetherteam.aether.recipe.recipes.item.Incubation"},
                 new String[]{"incubator"},
                 new String[]{"aether_incubator"},
@@ -55,7 +55,7 @@ public final class AetherRSModule implements IModIntegration {
                 new String[][]{{"com.aetherteam.aether.recipe.recipes.item.Incubation", "aether_incubator"}});
 
         // ── Altar (enchanting + repairing) ──
-        ModType.register("aether_altar",
+        BatchDelegateRegistry.register("aether_altar",
                 new String[]{"com.aetherteam.aether.recipe.recipes.item.Enchanting",
                         "com.aetherteam.aether.recipe.recipes.item.Repairing"},
                 new String[]{"altar"},
@@ -68,7 +68,7 @@ public final class AetherRSModule implements IModIntegration {
                         {"com.aetherteam.aether.recipe.recipes.item.Repairing", "aether_altar"}});
 
         // ── Generic fallback (other Aether recipe types) ──
-        ModType.register("aether",
+        BatchDelegateRegistry.register("aether",
                 new String[]{"com.aetherteam.aether.recipe.recipes.item."},
                 new String[]{"freezer", "incubator", "altar"},
                 new String[0],
@@ -114,7 +114,23 @@ public final class AetherRSModule implements IModIntegration {
     public void registerNetworkPackets() {}
 
     @Override
-    public void initCommon() {}
+    public void initCommon() {
+        com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.registerFuelHook(
+                new com.huanghuang.rsintegration.crafting.batch.ModPlanningHooks.PreviewFuelHook() {
+                    @Override
+                    public void addPreviewFuel(String modTypeId,
+                                               net.minecraft.world.item.crafting.Recipe<?> recipe,
+                                               boolean draftWithoutGraph,
+                                               java.util.Map<net.minecraft.world.item.Item, Long> itemAvailable,
+                                               java.util.Map<net.minecraft.world.item.Item, net.minecraft.world.item.crafting.Ingredient> itemSource,
+                                               java.util.Map<com.huanghuang.rsintegration.crafting.model.StackKey, Long> available,
+                                               java.util.Map<net.minecraft.world.item.Item, Long> neededCounts,
+                                               int repeatCount) {
+                        AetherFurnaceBatchDelegate.addFuelIfNeeded(
+                                modTypeId, recipe, itemAvailable, itemSource, neededCounts, repeatCount);
+                    }
+                });
+    }
 
     @Override
     public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {

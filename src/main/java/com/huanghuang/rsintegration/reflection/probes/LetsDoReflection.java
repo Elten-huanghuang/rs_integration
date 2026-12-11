@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import com.huanghuang.rsintegration.reflection.contract.ContractValidation;
+import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
 import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -54,9 +54,9 @@ public final class LetsDoReflection {
         String description = modId + "." + className.substring(className.lastIndexOf('.') + 1);
         try {
             Field targetField = LetsDoReflection.class.getDeclaredField(fieldName);
-            ContractValidation.register(new ReflectionContract(
+            ContractRegistry.register(new ReflectionContract(
                     modId, description, className, required));
-            ContractValidation.registerTarget(description, targetField);
+            ContractRegistry.registerTarget(description, targetField);
         } catch (NoSuchFieldException e) {
             throw new RuntimeException("LetsDoReflection field not found: " + fieldName, e);
         }

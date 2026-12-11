@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.network.machine;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.machine.MachineInteractType;
 import com.huanghuang.rsintegration.machine.MachineStatus;
 import com.huanghuang.rsintegration.machine.MachineStatusKey;
@@ -160,13 +160,7 @@ public final class MachineNetworkHandler {
     }
 
     public static void sendMachineFavoritesSync(ServerPlayer player) {
-        MachineFavoritesSavedData data =
-                MachineFavoritesSavedData.get(player.server);
-        CHANNEL.send(
-                PacketDistributor.PLAYER.with(() -> player),
-                new MachineFavoritesSyncPacket(
-                        data.getFavorites(player.getUUID()),
-                        data.getBlocked(player.getUUID())));
+        MachineFavoritesSyncPacket.sendTo(player);
     }
 
     @SubscribeEvent
@@ -213,7 +207,7 @@ public final class MachineNetworkHandler {
         for (MachineBindingService.PlayerEndpoint endpoint : endpoints) {
             var entry = endpoint.entry();
             if (entry.dim() == null) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-Delta] Skipping binding with invalid dim: dim={} blockKey={}",
                         entry.dim(), entry.blockKey());
                 continue;

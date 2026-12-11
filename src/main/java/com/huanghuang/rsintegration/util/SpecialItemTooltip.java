@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.util;
 
-import com.huanghuang.rsintegration.feature.experience.ExperienceWandSettings;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
@@ -11,16 +10,16 @@ import java.util.Locale;
 public final class SpecialItemTooltip {
     private SpecialItemTooltip() {}
 
-    public static void appendExperience(List<Component> tooltip, ExperienceWandSettings settings,
-                                        boolean expanded) {
+    public static void appendExperience(List<Component> tooltip, String modeName, int targetLevel,
+                                        boolean mending, boolean expanded) {
         var theme = DiskTooltipEffects.Theme.EXPERIENCE;
         Component mode = Component.translatable("experience.rs_integration.mode."
-                + settings.mode().name().toLowerCase(Locale.ROOT));
+                + modeName.toLowerCase(Locale.ROOT));
         tooltip.add(DiskTooltipEffects.tint("experience.rs_integration.mode_label",
                 theme, DiskTooltipEffects.Tone.MAIN, mode));
         tooltip.add(DiskTooltipEffects.tint("experience.rs_integration.target",
-                theme, DiskTooltipEffects.Tone.MUTED, settings.targetLevel()));
-        if (settings.mending()) {
+                theme, DiskTooltipEffects.Tone.MUTED, targetLevel));
+        if (mending) {
             tooltip.add(DiskTooltipEffects.tint("experience.rs_integration.mending",
                     theme, DiskTooltipEffects.Tone.FLUID));
         }

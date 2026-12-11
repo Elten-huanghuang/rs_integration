@@ -2,8 +2,8 @@ package com.huanghuang.rsintegration.storage.disk.rs;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
-import com.huanghuang.rsintegration.magic.MagicResourceDiskStore;
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceDiskStore;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import com.huanghuang.rsintegration.storage.disk.core.UnifiedDiskCore;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;

@@ -5,7 +5,7 @@ import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.mods.vanilla.VanillaFurnaceFuelPolicy;
-import com.huanghuang.rsintegration.util.InsertedStackDelta;
+import com.huanghuang.rsintegration.storage.transfer.InsertedStackDelta;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 

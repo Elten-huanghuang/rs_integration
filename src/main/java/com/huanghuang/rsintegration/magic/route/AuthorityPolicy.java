@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.magic.route;
 
-import com.huanghuang.rsintegration.magic.MagicResourceKind;
+import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
 import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;

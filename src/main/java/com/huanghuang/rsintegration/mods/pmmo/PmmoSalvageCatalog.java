@@ -1,6 +1,6 @@
 package com.huanghuang.rsintegration.mods.pmmo;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.fml.LogicalSide;
 
@@ -40,7 +40,7 @@ public final class PmmoSalvageCatalog {
                 }
             }
         } catch (ReflectiveOperationException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.warn("[RSI-PMMO] Unable to read server salvage data", exception);
+            RsiCore.LOGGER.warn("[RSI-PMMO] Unable to read server salvage data", exception);
         }
         recipes = Map.copyOf(decoded);
         return sortedRecipes(recipes);
@@ -67,7 +67,7 @@ public final class PmmoSalvageCatalog {
             Object rawId = configValue.getClass().getMethod("get").invoke(configValue);
             return rawId instanceof String value ? ResourceLocation.tryParse(value) : null;
         } catch (ReflectiveOperationException | LinkageError exception) {
-            RSIntegrationMod.LOGGER.debug("[RSI-PMMO] Salvage block config unavailable", exception);
+            RsiCore.LOGGER.debug("[RSI-PMMO] Salvage block config unavailable", exception);
             return null;
         }
     }

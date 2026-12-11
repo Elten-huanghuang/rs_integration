@@ -1,8 +1,8 @@
 package com.huanghuang.rsintegration.feature.ftbquests;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.mixin.ftbquests.ItemTaskSequenceAccessor;
+import com.huanghuang.rsintegration.mixin.ftbquests.accessor.ItemTaskSequenceAccessor;
 import com.huanghuang.rsintegration.util.RsiChatNotifier;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
@@ -91,7 +91,7 @@ public final class CheckmarkConfirmService {
                 int attempted = processBatch(player, entry.getKey(), job, allowance);
                 remainingServerBudget -= attempted;
             } catch (RuntimeException | LinkageError exception) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Failed to process bulk checkmark confirmation for team {}",
                         entry.getKey(), exception);
                 iterator.remove();
@@ -167,7 +167,7 @@ public final class CheckmarkConfirmService {
             try {
                 result.add(Long.parseUnsignedLong(configuredId, 16));
             } catch (NumberFormatException exception) {
-                RSIntegrationMod.LOGGER.warn(
+                RsiCore.LOGGER.warn(
                         "[RSI-FTBQuests] Ignoring invalid checkmark blacklist ID: {}",
                         configuredId);
             }

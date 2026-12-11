@@ -6,7 +6,7 @@ import net.minecraft.world.food.FoodProperties;
 
 import java.util.Set;
 
-final class FoodEffectBlacklist {
+public final class FoodEffectBlacklist {
 
     private FoodEffectBlacklist() {}
 

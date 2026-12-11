@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 直接复用 Forge 提示组件，保留 AppleSkin 等模组的图像、数值修正和自定义渲染。 */
-final class FoodOrderTooltip {
+public final class FoodOrderTooltip {
     private FoodOrderTooltip() {}
 
     static List<ClientTooltipComponent> gather(Minecraft minecraft, Font font,

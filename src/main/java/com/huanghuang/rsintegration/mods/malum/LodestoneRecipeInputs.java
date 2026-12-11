@@ -1,7 +1,8 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.recipe.RecipeIngredientHooks;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -16,6 +17,15 @@ import java.util.stream.Collectors;
 
 /** 读取 Lodestone 计数材料和 Malum 额外消耗，缓存可选依赖探测结果。 */
 public final class LodestoneRecipeInputs {
+    static {
+        register();
+    }
+
+    public static void register() {
+        RecipeIngredientHooks.registerCountedExtractor(LodestoneRecipeInputs::tryExtractIngredientSpecsWithCount);
+        RecipeIngredientHooks.registerFallbackExtractor(LodestoneRecipeInputs::extractLodestoneIngredients);
+    }
+
     private LodestoneRecipeInputs() {}
 
     private static final String INGREDIENT_WITH_COUNT_CLASS =
@@ -85,14 +95,14 @@ public final class LodestoneRecipeInputs {
                                 int count = Reflect.getIntField(swc, "count").orElse(1);
                                 result.add(new IngredientSpec(Ingredient.of(it), count));
                             }
-                        } catch (Exception e) { RSIntegrationMod.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
                     }
                 }
             }
 
             return result.isEmpty() ? null : result;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            RSIntegrationMod.LOGGER.debug("[RSI] Lodestone IngredientWithCount parse failed for {}: {}",
+            RsiCore.LOGGER.debug("[RSI] Lodestone IngredientWithCount parse failed for {}: {}",
                     recipe.getClass().getName(), e.toString());
             return null;
         }
@@ -125,7 +135,7 @@ public final class LodestoneRecipeInputs {
                 // 这是未安装相关可选依赖时的正常情况，不记录逐配方告警。
                 cached = UNAVAILABLE_INGREDIENT_WITH_COUNT;
             } catch (ReflectiveOperationException | RuntimeException e) {
-                RSIntegrationMod.LOGGER.warn("[RSI] Lodestone IngredientWithCount API unavailable: {}",
+                RsiCore.LOGGER.warn("[RSI] Lodestone IngredientWithCount API unavailable: {}",
                         e.toString());
                 cached = UNAVAILABLE_INGREDIENT_WITH_COUNT;
             }

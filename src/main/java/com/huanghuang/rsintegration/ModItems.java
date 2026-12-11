@@ -1,5 +1,8 @@
 package com.huanghuang.rsintegration;
 
+import com.huanghuang.rsintegration.core.RsiBlocks;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.doll.DollBlockItem;
 import com.huanghuang.rsintegration.feature.doll.DollRegistry;
 import com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem;
@@ -29,14 +32,8 @@ import java.util.function.Supplier;
 
 public final class ModItems {
 
-    private static final DeferredRegister<Item> ITEMS =
-            DeferredRegister.create(ForgeRegistries.ITEMS, RSIntegrationMod.MOD_ID);
-
-    private static final DeferredRegister<MenuType<?>> MENUS =
-            DeferredRegister.create(ForgeRegistries.MENU_TYPES, RSIntegrationMod.MOD_ID);
-
     private static final DeferredRegister<CreativeModeTab> TABS =
-            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, RSIntegrationMod.MOD_ID);
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, RsiCore.MOD_ID);
 
     /** Optional RS-owned entries are registered only by RSOptionalBootstrap. */
     public static RegistryObject<Item> RESONANCE_STORAGE_DISK;
@@ -45,30 +42,14 @@ public final class ModItems {
     public static RegistryObject<Item> UNIFIED_STORAGE_DISK;
     public static RegistryObject<Item> RESONANT_MANA_POOL;
     public static RegistryObject<Item> RESONANT_SOURCE_TANK;
-    public static final RegistryObject<Item> ALCHEMIST_INK_FLUID =
-            ITEMS.register("alchemist_ink_fluid", () -> new FluidTokenItem(tag -> FluidRefundItem.create(tag, null)));
-    public static final RegistryObject<Item> FLUID_REFUND =
-            ITEMS.register("fluid_refund", FluidRefundItem::new);
-    // 原版进度图标使用物品模型，这个物品仅负责显示图标。
-    private static final RegistryObject<Item> SKIP_LIFE_ICON =
-            ITEMS.register("skip_life_icon", () -> new Item(new Item.Properties()));
-    public static final RegistryObject<Item> ORDER_TERMINAL =
-            ITEMS.register("order_terminal", FoodOrderTerminalItem::new);
-    public static final RegistryObject<Item> RESONANT_EXPERIENCE_WAND =
-            ITEMS.register("resonant_experience_wand", ResonantExperienceWandItem::new);
-    public static final RegistryObject<Item> INFINITY_WATER_DISK =
-            ITEMS.register("infinity_water_disk", () -> ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                    ? RSOptionalBootstrap.createInfiniteWaterDisk() : new Item(new Item.Properties().stacksTo(1)));
-    public static final RegistryObject<Item> INFINITY_LAVA_DISK =
-            ITEMS.register("infinity_lava_disk", () -> ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                    ? RSOptionalBootstrap.createInfiniteLavaDisk() : new Item(new Item.Properties().stacksTo(1)));
-    // 彩蛋玩偶，默认不加入创造模式标签页，也不在 JEI / EMI 公开展示。
-    public static final RegistryObject<Item> HUANG_LOVE_DOLL =
-            ITEMS.register("huang_love_doll",
-                    () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()));
-    public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = MENUS.register(
-            "resonance_backpack",
-            () -> IForgeMenuType.create(ResonanceBackpackContainer::new));
+    public static final RegistryObject<Item> ALCHEMIST_INK_FLUID = RsiItems.ALCHEMIST_INK_FLUID;
+    public static final RegistryObject<Item> FLUID_REFUND = RsiItems.FLUID_REFUND;
+    public static final RegistryObject<Item> ORDER_TERMINAL = RsiItems.ORDER_TERMINAL;
+    public static final RegistryObject<Item> RESONANT_EXPERIENCE_WAND = RsiItems.RESONANT_EXPERIENCE_WAND;
+    public static final RegistryObject<Item> INFINITY_WATER_DISK = RsiItems.INFINITY_WATER_DISK;
+    public static final RegistryObject<Item> INFINITY_LAVA_DISK = RsiItems.INFINITY_LAVA_DISK;
+    public static final RegistryObject<Item> HUANG_LOVE_DOLL = RsiItems.HUANG_LOVE_DOLL;
+    public static final RegistryObject<MenuType<?>> RESONANCE_BACKPACK = RsiItems.RESONANCE_BACKPACK;
 
     public static final RegistryObject<CreativeModeTab> RSI_TAB = TABS.register("main",
             () -> CreativeModeTab.builder()
@@ -109,41 +90,67 @@ public final class ModItems {
 
     private static void acceptIfPresent(CreativeModeTab.Output output, String path) {
         Item item = ForgeRegistries.ITEMS.getValue(
-                new ResourceLocation(RSIntegrationMod.MOD_ID, path));
+                new ResourceLocation(RsiCore.MOD_ID, path));
         if (item != null && item != Items.AIR) {
             output.accept(item);
         }
     }
 
+    private static volatile Supplier<Item> infiniteWaterDiskFactory =
+            () -> new Item(new Item.Properties().stacksTo(1));
+    private static volatile Supplier<Item> infiniteLavaDiskFactory =
+            () -> new Item(new Item.Properties().stacksTo(1));
+
+    public static void setInfiniteDiskFactories(Supplier<Item> waterFactory, Supplier<Item> lavaFactory) {
+        infiniteWaterDiskFactory = waterFactory;
+        infiniteLavaDiskFactory = lavaFactory;
+    }
+
     public static void init(IEventBus modBus) {
-        ITEMS.register(modBus);
-        MENUS.register(modBus);
+        RsiItems.bindCoreFactories(
+                () -> new FluidTokenItem(tag -> FluidRefundItem.create(tag, null)),
+                FluidRefundItem::new,
+                FoodOrderTerminalItem::new,
+                ResonantExperienceWandItem::new,
+                () -> infiniteWaterDiskFactory.get(),
+                () -> infiniteLavaDiskFactory.get(),
+                () -> new DollBlockItem(DollRegistry.HUANG_LOVE_DOLL.get(), new Item.Properties()),
+                () -> IForgeMenuType.create(ResonanceBackpackContainer::new),
+                RSI_TAB
+        );
+        RsiItems.init(modBus);
         TABS.register(modBus);
     }
 
     public static void registerOptionalResonance(IEventBus modBus,
                                                   Supplier<? extends Item> diskSupplier) {
-        RESONANCE_STORAGE_DISK = ITEMS.register("resonance_storage_disk", diskSupplier);
+        RESONANCE_STORAGE_DISK = RsiItems.registerOptionalItem("resonance_storage_disk", diskSupplier);
+        RsiItems.RESONANCE_STORAGE_DISK = RESONANCE_STORAGE_DISK;
     }
 
     public static void registerOptionalVoidUpgrade(IEventBus modBus,
                                                     Supplier<? extends Item> supplier) {
-        RS_VOID_UPGRADE = ITEMS.register("rs_void_upgrade", supplier);
+        RS_VOID_UPGRADE = RsiItems.registerOptionalItem("rs_void_upgrade", supplier);
+        RsiItems.RS_VOID_UPGRADE = RS_VOID_UPGRADE;
     }
 
     public static void registerOptionalUnifiedDisk(Supplier<? extends Item> supplier) {
-        UNIFIED_STORAGE_DISK = ITEMS.register("unified_storage_disk", supplier);
+        UNIFIED_STORAGE_DISK = RsiItems.registerOptionalItem("unified_storage_disk", supplier);
+        RsiItems.UNIFIED_STORAGE_DISK = UNIFIED_STORAGE_DISK;
     }
 
     public static void registerOptionalBeyondDimensions(IEventBus modBus,
                                                          Supplier<? extends Item> diskSupplier) {
-        DIMENSIONAL_RESONANCE_DISK = ITEMS.register("resonance_network_generator", diskSupplier);
+        DIMENSIONAL_RESONANCE_DISK = RsiItems.registerOptionalItem("resonance_network_generator", diskSupplier);
+        RsiItems.DIMENSIONAL_RESONANCE_DISK = DIMENSIONAL_RESONANCE_DISK;
     }
 
     public static void registerOptionalMagicBlocks() {
-        RESONANT_MANA_POOL = ITEMS.register("resonant_mana_pool",
-                () -> new BlockItem(ModBlocks.RESONANT_MANA_POOL.get(), new Item.Properties()));
-        RESONANT_SOURCE_TANK = ITEMS.register("resonant_source_tank",
-                () -> new BlockItem(ModBlocks.RESONANT_SOURCE_TANK.get(), new Item.Properties()));
+        RESONANT_MANA_POOL = RsiItems.registerOptionalItem("resonant_mana_pool",
+                () -> new BlockItem(RsiBlocks.RESONANT_MANA_POOL.get(), new Item.Properties()));
+        RsiItems.RESONANT_MANA_POOL = RESONANT_MANA_POOL;
+        RESONANT_SOURCE_TANK = RsiItems.registerOptionalItem("resonant_source_tank",
+                () -> new BlockItem(RsiBlocks.RESONANT_SOURCE_TANK.get(), new Item.Properties()));
+        RsiItems.RESONANT_SOURCE_TANK = RESONANT_SOURCE_TANK;
     }
 }

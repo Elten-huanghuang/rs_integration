@@ -1,7 +1,7 @@
 package com.huanghuang.rsintegration.mixin.reliquary;
 
 
-import com.huanghuang.rsintegration.RSIntegrationMod;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceInventoryBridge;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -49,7 +49,7 @@ public abstract class PyromancerStaffMixin {
                                                Item item, int cost,
                                                IntConsumer chargeCallback, CallbackInfo ci) {
         if (rsi$diagEntry++ < 10)
-            RSIntegrationMod.LOGGER.info("[RSI-Staff] consumeAndCharge called: item={}"
+            RsiCore.LOGGER.info("[RSI-Staff] consumeAndCharge called: item={}"
                     + " unitWorth={} chargeLimit={} cost={} isClient={}",
                     item.getDescription().getString(), unitWorth, chargeLimit, cost,
                     player.level().isClientSide());
@@ -57,7 +57,7 @@ public abstract class PyromancerStaffMixin {
         int count = Math.min(unitWorth / chargeLimit, cost);
         if (count <= 0) {
             if (rsi$diagNoCount++ < 5)
-                RSIntegrationMod.LOGGER.info("[RSI-Staff] consumeAndCharge skip: count={}"
+                RsiCore.LOGGER.info("[RSI-Staff] consumeAndCharge skip: count={}"
                         + " (unitWorth={} / chargeLimit={} = {})",
                         count, unitWorth, chargeLimit, unitWorth / chargeLimit);
             return;
@@ -69,14 +69,14 @@ public abstract class PyromancerStaffMixin {
                 sp, stack -> stack.getItem() == item, count, false);
         if (extracted.isEmpty()) {
             if (rsi$diagNoDisk++ < 3)
-                RSIntegrationMod.LOGGER.info("[RSI-Staff] consumeAndCharge: no disk for {}",
+                RsiCore.LOGGER.info("[RSI-Staff] consumeAndCharge: no disk for {}",
                         player.getName().getString());
             return;
         }
         int charge = extracted.getCount() * chargeLimit;
         if (charge > 0) chargeCallback.accept(charge);
         if (rsi$diagHit++ < 5)
-            RSIntegrationMod.LOGGER.info("[RSI-Staff] consumeAndCharge from resonance storage:"
+            RsiCore.LOGGER.info("[RSI-Staff] consumeAndCharge from resonance storage:"
                     + " {}x {} -> charge {} for {}",
                     extracted.getCount(), extracted.getDisplayName().getString(),
                     charge, sp.getName().getString());
@@ -93,7 +93,7 @@ public abstract class PyromancerStaffMixin {
                                                     boolean simulate, Player player,
                                                     CallbackInfoReturnable<Boolean> cir) {
         if (rsi$diagRemove++ < 10)
-            RSIntegrationMod.LOGGER.info("[RSI-Staff] removeItemFromInternalStorage: item={} count={}"
+            RsiCore.LOGGER.info("[RSI-Staff] removeItemFromInternalStorage: item={} count={}"
                     + " simulate={} isClient={}",
                     item.getDescription().getString(), count, simulate, player.level().isClientSide());
 
@@ -104,17 +104,17 @@ public abstract class PyromancerStaffMixin {
                 sp, stack -> stack.getItem() == item, count, simulate);
         if (extracted.isEmpty() || extracted.getCount() < count) {
             if (rsi$diagNoDisk++ < 3)
-                RSIntegrationMod.LOGGER.info("[RSI-Staff] no resonance disk for {}, item={}, count={}",
+                RsiCore.LOGGER.info("[RSI-Staff] no resonance disk for {}, item={}, count={}",
                         sp.getName().getString(), item.getDescription().getString(), count);
             return;
         }
         if (rsi$diagHit++ < 5)
-            RSIntegrationMod.LOGGER.info("[RSI-Staff] extracted {}x {} from resonance storage for {}",
+            RsiCore.LOGGER.info("[RSI-Staff] extracted {}x {} from resonance storage for {}",
                     count, item.getDescription().getString(), sp.getName().getString());
         cir.setReturnValue(true);
 
         if (rsi$diagMiss++ < 3)
-            RSIntegrationMod.LOGGER.info("[RSI-Staff] item {} not found in disk for {}",
+            RsiCore.LOGGER.info("[RSI-Staff] item {} not found in disk for {}",
                     item.getDescription().getString(), sp.getName().getString());
     }
 }
