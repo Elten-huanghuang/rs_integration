@@ -363,10 +363,11 @@ public final class PlanningLookupCache {
     }
 
     static List<MaterialRef> outputVariants(ImmutableRecipeGraph graph, ResourceLocation itemId) {
-        List<MaterialRef> published = PublishedProjectionStore.publishedOutputVariants(graph, itemId);
+        ImmutableRecipeGraph keySource = graph.outputKeySource();
+        List<MaterialRef> published = PublishedProjectionStore.publishedOutputVariants(keySource, itemId);
         if (published != null) return published;
         PlanningLookupCache cache = CURRENT.get();
-        return cache == null ? scanOutputs(graph, itemId) : cache.findOutputs(graph, itemId);
+        return cache == null ? scanOutputs(keySource, itemId) : cache.findOutputs(keySource, itemId);
     }
 
     static List<ImmutableRecipeGraph.RecipeNode> producers(

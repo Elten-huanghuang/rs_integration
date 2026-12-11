@@ -1060,14 +1060,29 @@ class PlanningLookupCacheTest extends BootstrapTest {
             return PlanningLookupCache.currentStats();
         });
 
-        assertEquals(1, stats.reachabilityBuilds());
-        assertEquals(101, stats.reachabilitySeedCandidates());
-        assertEquals(101, stats.reachabilitySeeds());
-        // 无状态继承配方时无需提前构建全局生产者索引，因此索引边数不超过图规模（最优为 0）。
-        assertTrue(stats.reachabilityIndexedEdges() <= 5);
-        assertTrue(stats.localProbeWork() <= 30);
-        assertEquals(0, stats.localProbeExhaustions());
-        assertEquals(0, stats.reachabilityStateAllocations());
+        // 所有候选输入均已在现货中满足时，排序无需构建 SeededReachability（0 次全库存扫描）。
+        assertEquals(0, stats.reachabilityBuilds());
+        assertEquals(0, stats.localProbeWork());
+
+        // 加入一条缺少现货的候选以验证 SeededReachability 仅索引相关种子且零过度状态分配。
+        MaterialRef unseeded = new MaterialRef(id("unseeded_missing"), "");
+        producers.add(new RecipeNode(id("reachable_recipe_unseeded"), target, 1,
+                List.of(new IngredientRef(List.of(unseeded), 1, NbtMatchMode.EXACT))));
+        ImmutableRecipeGraph mixedGraph = new ImmutableRecipeGraph(Map.of(target, producers));
+        PlanningLookupCache.Stats unseededStats = PlanningLookupCache.run(() -> {
+            PureRecipePlanner.Result result = PureRecipePlanner.resolve(
+                    mixedGraph, stock,
+                    List.of(new IngredientRef(List.of(target), 1, NbtMatchMode.PARTIAL)), 64);
+            assertTrue(result.feasible());
+            return PlanningLookupCache.currentStats();
+        });
+        assertEquals(1, unseededStats.reachabilityBuilds());
+        assertEquals(101, unseededStats.reachabilitySeedCandidates());
+        assertEquals(101, unseededStats.reachabilitySeeds());
+        assertTrue(unseededStats.reachabilityIndexedEdges() <= 6);
+        assertTrue(unseededStats.localProbeWork() <= 30);
+        assertEquals(0, unseededStats.localProbeExhaustions());
+        assertEquals(0, unseededStats.reachabilityStateAllocations());
     }
 
     @Test
