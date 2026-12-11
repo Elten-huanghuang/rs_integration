@@ -1,22 +1,26 @@
 package com.huanghuang.rsintegration.mods.farmersdelight;
 
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
-import com.huanghuang.rsintegration.reflection.probes.FarmersDelightReflection;
 import com.huanghuang.rsintegration.feature.resonance.api.ResonanceStorageView;
+import com.huanghuang.rsintegration.feature.resonance.bridge.ResonanceCraftingSource;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.reflection.probes.FarmersDelightReflection;
+import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
+import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -27,17 +31,14 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.wrapper.RecipeWrapper;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
-import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
+
 import javax.annotation.Nullable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -46,22 +47,13 @@ import java.util.List;
 /**
  * Recursive execution for Farmer's Delight cutting-board recipes.
  *
- * <p>The board is used only as the bound machine. Recipe execution happens
- * against a temporary one-slot inventory, so a failed batch cannot leave a real
- * board half-filled and an item already resting on the board is neither consumed
- * nor duplicated by the staged run. The knife/shears tool is supplied by
- * the selected storage backend, damaged exactly once per operation, and its
- * remainder is returned with the exact rolled outputs. The two FD 1.20.1
- * releases expose different {@code rollResults} signatures, so that call is
- * deliberately probed instead of linking to either version's recipe class.</p>
+ * <p>Recipe execution runs against a temporary one-slot inventory while using
+ * the bound board as the machine anchor. The two FD 1.20.1 releases expose
+ * different {@code rollResults} signatures, so that call is probed dynamically.</p>
  */
 public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     private static final int MAX_INSTANT_BATCH = 64;
-    private static final String RECIPE_CLASS =
-            "vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe";
-    private static final String BLOCK_ENTITY_CLASS =
-            "vectorwing.farmersdelight.common.block.entity.CuttingBoardBlockEntity";
-    private static final Logger LOGGER = LogManager.getLogger("RS Integration");
+    private static final String RECIPE_CLASS = "vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe";
 
     private ServerPlayer player;
     private ServerLevel myLevel;
@@ -82,9 +74,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     private String startFailureDetail;
 
     public record ToolPlanCheck(List<Component> warnings, boolean blocksExecution) {
-        public ToolPlanCheck {
-            warnings = List.copyOf(warnings);
-        }
+        public ToolPlanCheck { warnings = List.copyOf(warnings); }
     }
 
     private record ToolSelection(ItemStack stack, boolean resonance) {}
@@ -112,23 +102,16 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         this.craftDone = false;
         this.startFailureDetail = null;
         this.pendingResults.clear();
-        this.reusableTools.clear();
-        this.toolStockInitialized = false;
-        this.resonanceToolView = null;
-        this.resonanceToolSlot = -1;
-        this.toolReturnEndpoint = null;
+        clearToolState();
         return true;
     }
 
     @Override
-    public void prepareGraphBatch(int executions) {
-        this.preparedExecutions = Math.max(1, executions);
-    }
+    public void prepareGraphBatch(int executions) { this.preparedExecutions = Math.max(1, executions); }
 
     @Override
     public int prepareFlatBatch(int remainingOperations) {
-        int limit = supportsRepeatedRolls()
-                ? Math.min(MAX_INSTANT_BATCH, selectedToolOperationCapacity()) : 1;
+        int limit = supportsRepeatedRolls() ? Math.min(MAX_INSTANT_BATCH, selectedToolOperationCapacity()) : 1;
         this.preparedExecutions = Math.min(limit, Math.max(0, remainingOperations));
         return preparedExecutions;
     }
@@ -141,42 +124,27 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
-    public boolean expandsFlatBatchOperationLimit() {
-        return supportsRepeatedRolls();
-    }
+    public boolean expandsFlatBatchOperationLimit() { return supportsRepeatedRolls(); }
 
     @Override
     public int preferredParallelBatchSize(int totalOperations, int workerCount) {
         if (!supportsRepeatedRolls()) return 1;
         return ParallelBatchSizing.boundedEvenShare(
-                totalOperations, workerCount,
-                Math.min(MAX_INSTANT_BATCH, selectedToolOperationCapacity()));
+                totalOperations, workerCount, Math.min(MAX_INSTANT_BATCH, selectedToolOperationCapacity()));
     }
 
     @Override
-    public boolean supportsReusableBatchAggregation() {
-        return supportsRepeatedRolls();
-    }
+    public boolean supportsReusableBatchAggregation() { return supportsRepeatedRolls(); }
 
-    private boolean supportsRepeatedRolls() {
-        return recipe != null && supportsRepeatedRolls(recipe.getClass());
-    }
+    private boolean supportsRepeatedRolls() { return recipe != null && supportsRepeatedRolls(recipe.getClass()); }
 
     static boolean supportsRepeatedRolls(Class<?> recipeClass) {
-        if (recipeClass == null) return false;
-        try {
-            recipeClass.getMethod("rollResults",
-                    RandomSource.class, int.class, RecipeWrapper.class);
-            return true;
-        } catch (NoSuchMethodException ignored) {
-            return false;
-        }
+        return recipeClass != null
+                && Reflect.methodHandle(recipeClass, "rollResults", RandomSource.class, int.class, RecipeWrapper.class) != null;
     }
 
     @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
-    }
+    public MaterialPlan materialPlan() { return MaterialPlan.graphSlots(recipeSlots()); }
 
     List<IngredientSpec> recipeSlots() {
         if (recipe == null || !RECIPE_CLASS.equals(recipe.getClass().getName())) return null;
@@ -185,20 +153,16 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
-    public void configureMaterialReservation(@NotNull ExtractionLedger ledger,
-                                             @NotNull ServerPlayer player) {
+    public void configureMaterialReservation(@NotNull ExtractionLedger ledger, @NotNull ServerPlayer player) {
         List<IngredientSpec> specs = recipeSlots();
-        if (specs != null && specs.size() == 2) {
-            ledger.preferResonanceFor(specs.get(1).ingredient());
-        }
+        if (specs != null && specs.size() == 2) ledger.preferResonanceFor(specs.get(1).ingredient());
     }
 
     @Nullable
     @Override
     public Component materialReservationFailureMessage(@NotNull ServerPlayer player) {
         return selectTool(materialAccess(), player, recipe, storageEndpoint()) == null
-                ? Component.translatable("rsi.farmersdelight.cutting_board.tool_missing")
-                : null;
+                ? Component.translatable("rsi.farmersdelight.cutting_board.tool_missing") : null;
     }
 
     @Override
@@ -232,14 +196,12 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
-    public boolean startPreparedOperation(@NotNull ServerPlayer player,
-                                         @NotNull List<ItemStack> materials,
+    public boolean startPreparedOperation(@NotNull ServerPlayer player, @NotNull List<ItemStack> materials,
                                          @NotNull ExtractionLedger sharedLedger) {
         this.startFailureDetail = null;
         if (recipe == null) return rejectStart("cutting board: recipe not resolved before start", materials);
         if (materials.size() != 2) {
-            return rejectStart("cutting board: expected 2 reserved materials, got " + materials.size(),
-                    materials);
+            return rejectStart("cutting board: expected 2 reserved materials, got " + materials.size(), materials);
         }
         this.player = player;
         this.sharedLedger = sharedLedger;
@@ -256,41 +218,42 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         BlockEntity board = myLevel.getBlockEntity(myPos);
         if (!isBoard(board)) {
             return rejectStart("cutting board: block entity at " + myPos
-                    + " is not a FarmersDelight cutting board (" + describeBoard(board) + ")", materials);
+                    + " is not a FarmersDelight cutting board ("
+                    + (board == null ? "no block entity" : board.getClass().getName()) + ")", materials);
         }
-        // 板上已有的物品与本次执行无关：配方始终针对临时输入槽求值，既不会消耗也不会
-        // 复制它。这里只记录一条日志，不能因为玩家把东西放在砧板上就让整条合成链失败。
         if (!isBoardEmpty(board)) {
-            LOGGER.info(
+            RsiCore.LOGGER.info(
                     "[RSI-CuttingBoard] Board at {} already holds an item; staged execution ignores it (recipe={})",
                     myPos, recipe.getId());
         }
 
-        int executions = executionsFor(materials);
-        if (executions <= 0) {
-            return rejectStart("cutting board: reserved materials do not match the planned batch (planned="
-                    + preparedExecutions + ", input=" + countOf(materials.get(0))
-                    + ", tool=" + countOf(materials.get(1)) + ")", materials);
-        }
         List<IngredientSpec> specs = recipeSlots();
         if (specs == null || specs.size() != 2) {
             return rejectStart("cutting board: recipe does not expose an input and a tool slot", materials);
         }
-        if (!specs.get(0).ingredient().test(materials.get(0))) {
-            return rejectStart("cutting board: reserved input " + materials.get(0).getItem()
+        ItemStack inputMat = materials.get(0);
+        ItemStack toolMat = materials.get(1);
+        int executions = Math.max(1, preparedExecutions);
+        if (inputMat == null || inputMat.isEmpty() || toolMat == null || toolMat.isEmpty()
+                || inputMat.getCount() != executions || toolMat.getCount() <= 0) {
+            return rejectStart("cutting board: reserved materials do not match the planned batch (planned="
+                    + preparedExecutions + ", input=" + (inputMat == null ? 0 : inputMat.getCount())
+                    + ", tool=" + (toolMat == null ? 0 : toolMat.getCount()) + ")", materials);
+        }
+        if (!specs.get(0).ingredient().test(inputMat)) {
+            return rejectStart("cutting board: reserved input " + inputMat.getItem()
                     + " does not satisfy the recipe input", materials);
         }
-        if (!specs.get(1).ingredient().test(materials.get(1))) {
-            return rejectStart("cutting board: reserved tool " + materials.get(1).getItem()
+        if (!specs.get(1).ingredient().test(toolMat)) {
+            return rejectStart("cutting board: reserved tool " + toolMat.getItem()
                     + " does not satisfy the recipe tool", materials);
         }
 
         List<ItemStack> toolStock = new ArrayList<>();
         if (toolStockInitialized) {
-            reusableTools.stream().filter(stack -> !stack.isEmpty())
-                    .map(ItemStack::copy).forEach(toolStock::add);
-        } else if (!materials.get(1).isEmpty()) {
-            toolStock.add(materials.get(1).copy());
+            reusableTools.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).forEach(toolStock::add);
+        } else if (!toolMat.isEmpty()) {
+            toolStock.add(toolMat.copy());
         }
         if (toolStock.isEmpty()) {
             return rejectStart("cutting board: no usable tool units were reserved", materials);
@@ -299,15 +262,8 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         if (!specs.get(1).ingredient().test(toolTemplate)) {
             return rejectStart("cutting board: carried tool does not satisfy the recipe tool", materials);
         }
-        if (!toolStockInitialized) {
-            if (toolReturnEndpoint == null) toolReturnEndpoint = sharedLedger.storageEndpoint();
-            ExtractionLedger.ResonanceReturnTarget target = sharedLedger
-                    .resonanceReturnTarget(toolTemplate, specs.get(1).ingredient());
-            if (target != null) {
-                resonanceToolView = target.view();
-                resonanceToolSlot = target.slot();
-            }
-        }
+        if (!toolStockInitialized) bindResonanceTarget(sharedLedger, specs.get(1).ingredient(), List.of(toolTemplate));
+
         long availableUses = toolStock.stream().mapToLong(stack ->
                 (long) CuttingBoardToolSemantics.remainingDurability(stack) * stack.getCount()).sum();
         if (availableUses < executions) {
@@ -333,17 +289,15 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
                                 + " of " + executions + " operation(s)", materials);
                     }
                 }
-                ItemStack input = materials.get(0).copyWithCount(1);
-                inputInventory.setStackInSlot(0, input);
-                stagedResults.addAll(rollResults(recipe, rollMethod, myLevel.getRandom(),
-                        fortuneLevel(tool), inputInventory));
+                inputInventory.setStackInSlot(0, inputMat.copyWithCount(1));
+                int fortune = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.BLOCK_FORTUNE, tool);
+                stagedResults.addAll(rollResults(recipe, rollMethod, myLevel.getRandom(), fortune, inputInventory));
                 CuttingBoardToolSemantics.damageOnce(tool, myLevel.getRandom(), player);
                 toolBroke |= tool.isEmpty();
             }
             reusableTools.clear();
             if (!tool.isEmpty()) reusableTools.add(tool.copy());
-            toolStock.stream().filter(stack -> !stack.isEmpty())
-                    .map(ItemStack::copy).forEach(reusableTools::add);
+            toolStock.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).forEach(reusableTools::add);
             toolStockInitialized = true;
             pendingResults.addAll(stagedResults);
             craftDone = true;
@@ -353,7 +307,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
             }
             return true;
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            LOGGER.error("[RSI-CuttingBoard] Failed to execute {}", recipe.getId(), exception);
+            RsiCore.LOGGER.error("[RSI-CuttingBoard] Failed to execute {}", recipe.getId(), exception);
             return rejectStart("cutting board: rollResults failed ("
                     + exception.getClass().getSimpleName() + ")", materials);
         }
@@ -361,14 +315,11 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
 
     @Nullable
     @Override
-    public String lastStartFailureDetail() {
-        return startFailureDetail;
-    }
+    public String lastStartFailureDetail() { return startFailureDetail; }
 
-    /** 记录启动失败原因并返回 false，便于执行链把真实原因写进日志与故障报告。 */
     private boolean rejectStart(@NotNull String detail, @NotNull List<ItemStack> materials) {
         this.startFailureDetail = detail;
-        LOGGER.warn(
+        RsiCore.LOGGER.warn(
                 "[RSI-CuttingBoard] start rejected at {} recipe={} planned={} materials={} detail={}",
                 myPos, recipe == null ? "unknown" : recipe.getId(), preparedExecutions,
                 describeMaterials(materials), detail);
@@ -380,29 +331,17 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         for (int i = 0; i < materials.size(); i++) {
             if (i > 0) text.append(", ");
             ItemStack stack = materials.get(i);
-            if (stack == null || stack.isEmpty()) {
-                text.append("empty");
-            } else {
-                text.append(stack.getCount()).append('x').append(stack.getItem());
-            }
+            if (stack == null || stack.isEmpty()) text.append("empty");
+            else text.append(stack.getCount()).append('x').append(stack.getItem());
         }
         return text.append(']').toString();
     }
 
-    private static String describeBoard(@Nullable BlockEntity board) {
-        return board == null ? "no block entity" : board.getClass().getName();
-    }
-
-    private static int countOf(@Nullable ItemStack stack) {
-        return stack == null ? 0 : stack.getCount();
-    }
+    @Override
+    protected boolean isMachineCraftFinished(@NotNull ServerLevel level, @NotNull BlockEntity be) { return craftDone; }
 
     @Override
-    protected boolean isMachineCraftFinished(@NotNull ServerLevel level, @NotNull BlockEntity be) {
-        return craftDone;
-    }
-
-    @Override public OperationOutputSource outputSource() {
+    public OperationOutputSource outputSource() {
         return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
     }
 
@@ -410,7 +349,6 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         List<ItemStack> results = new ArrayList<>(pendingResults);
         pendingResults.clear();
         if (hasPlannedDurabilityReturn() && craftDone) {
-            // 后继节点只能从产物端口领取这件已经磨损的工具。
             results.addAll(reusableTools);
             reusableTools.clear();
             toolStockInitialized = false;
@@ -424,8 +362,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         for (ItemStack stored : List.copyOf(reusableTools)) {
             ItemStack leftover = stored.copy();
             if (resonanceAvailable) {
-                leftover = resonanceToolView.insertView(
-                        resonanceToolSlot, leftover, leftover.getCount(), false);
+                leftover = resonanceToolView.insertView(resonanceToolSlot, leftover, leftover.getCount(), false);
                 resonanceToolView.markDirty(player);
                 resonanceAvailable = false;
             }
@@ -436,11 +373,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
             }
             if (!leftover.isEmpty()) PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
         }
-        reusableTools.clear();
-        toolStockInitialized = false;
-        resonanceToolView = null;
-        resonanceToolSlot = -1;
-        toolReturnEndpoint = null;
+        clearToolState();
     }
 
     @Override
@@ -454,11 +387,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         next.resonanceToolView = resonanceToolView;
         next.resonanceToolSlot = resonanceToolSlot;
         next.toolReturnEndpoint = toolReturnEndpoint;
-        reusableTools.clear();
-        toolStockInitialized = false;
-        resonanceToolView = null;
-        resonanceToolSlot = -1;
-        toolReturnEndpoint = null;
+        clearToolState();
         return true;
     }
 
@@ -473,43 +402,40 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         toolReturnEndpoint = ledger.storageEndpoint();
         List<IngredientSpec> specs = recipeSlots();
         if (specs != null && specs.size() > inputSlot) {
-            for (ItemStack tool : stock) {
-                ExtractionLedger.ResonanceReturnTarget target =
-                        ledger.resonanceReturnTarget(tool, specs.get(inputSlot).ingredient());
-                if (target != null) {
-                    resonanceToolView = target.view();
-                    resonanceToolSlot = target.slot();
-                    break;
-                }
-            }
+            bindResonanceTarget(ledger, specs.get(inputSlot).ingredient(), stock);
         }
         return true;
     }
 
-
-
-
-    @Override
-    public boolean canCollectResultWithoutWorldCapture() {
-        return true;
+    private void bindResonanceTarget(ExtractionLedger ledger, Ingredient ingredient, List<ItemStack> candidates) {
+        for (ItemStack tool : candidates) {
+            var target = ledger.resonanceReturnTarget(tool, ingredient);
+            if (target != null) {
+                resonanceToolView = target.view();
+                resonanceToolSlot = target.slot();
+                return;
+            }
+        }
     }
 
-    @Override
-    protected boolean isFailureRefundSafe() {
-        // 产物和工具耐久都在内存中模拟，失败时砧板从未接收实际输入。
-        return true;
-    }
-
-    @Override
-    protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        // Execution is staged in memory. On failure the ledger refunds the
-        // original inputs, so unpublished staged outputs must be discarded.
-        pendingResults.clear();
+    private void clearToolState() {
         reusableTools.clear();
         toolStockInitialized = false;
         resonanceToolView = null;
         resonanceToolSlot = -1;
         toolReturnEndpoint = null;
+    }
+
+    @Override
+    public boolean canCollectResultWithoutWorldCapture() { return true; }
+
+    @Override
+    protected boolean isFailureRefundSafe() { return true; }
+
+    @Override
+    protected void clearMachineState(BlockEntity be, ServerPlayer player) {
+        pendingResults.clear();
+        clearToolState();
         craftDone = false;
         resetState();
     }
@@ -535,58 +461,46 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
                                              List<PlanStep> plannedSteps) {
         ToolSelection selection = selectTool(MaterialAccess.EXTERNAL, player, recipe, endpoint);
         if (selection == null) {
-            return missingToolCheck(
-                    FarmersDelightRecipeHandler.getCuttingBoardToolIngredient(recipe),
-                    plannedSteps);
+            return missingToolCheck(FarmersDelightRecipeHandler.getCuttingBoardToolIngredient(recipe), plannedSteps);
         }
         ItemStack tool = selection.stack();
         Component source = Component.translatable(selection.resonance()
                 ? "rsi.farmersdelight.cutting_board.source_resonance"
                 : "rsi.farmersdelight.cutting_board.source_storage");
         Component durability = tool.isDamageableItem()
-                ? Component.literal(CuttingBoardToolSemantics.remainingDurability(tool)
-                        + "/" + tool.getMaxDamage())
+                ? Component.literal(CuttingBoardToolSemantics.remainingDurability(tool) + "/" + tool.getMaxDamage())
                 : Component.translatable("rsi.farmersdelight.cutting_board.unbreakable");
-        int unbreaking = EnchantmentHelper
-                .getItemEnchantmentLevel(
-                        Enchantments.UNBREAKING, tool);
+        int unbreaking = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.UNBREAKING, tool);
         return new ToolPlanCheck(List.of(
                 Component.translatable("rsi.farmersdelight.cutting_board.tool_selected",
                         tool.getHoverName(), source, durability, unbreaking),
                 Component.translatable("rsi.farmersdelight.cutting_board.tool_warning")), false);
     }
 
-    static ToolPlanCheck missingToolCheck(@Nullable Ingredient toolIngredient,
-                                          List<PlanStep> plannedSteps) {
+    static ToolPlanCheck missingToolCheck(@Nullable Ingredient toolIngredient, List<PlanStep> plannedSteps) {
         ItemStack plannedTool = plannedTool(toolIngredient, plannedSteps);
         if (plannedTool != null) {
             return new ToolPlanCheck(List.of(Component.translatable(
-                    "rsi.farmersdelight.cutting_board.tool_planned",
-                    plannedTool.getHoverName())), false);
+                    "rsi.farmersdelight.cutting_board.tool_planned", plannedTool.getHoverName())), false);
         }
-        return new ToolPlanCheck(List.of(Component.translatable(
-                "rsi.farmersdelight.cutting_board.tool_missing")), true);
+        return new ToolPlanCheck(List.of(Component.translatable("rsi.farmersdelight.cutting_board.tool_missing")), true);
     }
 
     @Nullable
-    private static ItemStack plannedTool(@Nullable Ingredient toolIngredient,
-                                         List<PlanStep> plannedSteps) {
-        if (toolIngredient == null || toolIngredient.isEmpty()
-                || plannedSteps == null || plannedSteps.isEmpty()) return null;
+    private static ItemStack plannedTool(@Nullable Ingredient toolIngredient, List<PlanStep> plannedSteps) {
+        if (toolIngredient == null || toolIngredient.isEmpty() || plannedSteps == null) return null;
         for (PlanStep step : plannedSteps) {
-            if (step == null || step.output().isEmpty()
-                    || !IngredientMatcher.test(toolIngredient, step.output())
-                    || CuttingBoardToolSemantics.remainingDurability(step.output()) <= 0) {
-                continue;
+            if (step != null && !step.output().isEmpty()
+                    && IngredientMatcher.test(toolIngredient, step.output())
+                    && CuttingBoardToolSemantics.remainingDurability(step.output()) > 0) {
+                return step.output().copyWithCount(1);
             }
-            return step.output().copyWithCount(1);
         }
         return null;
     }
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                                   @Nullable ResourceLocation dim,
-                                                   @Nullable BlockPos pos,
+                                                   @Nullable ResourceLocation dim, @Nullable BlockPos pos,
                                                    @Nullable CraftStorageEndpoint endpoint) {
         return getPlanCheck(player, recipe, endpoint).warnings();
     }
@@ -609,21 +523,11 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         if (snapshot == null) return null;
         for (var stored : snapshot.match(toolIngredient).items()) {
             ItemStack stack = stored.stack();
-            if (!stack.isEmpty()
-                    && CuttingBoardToolSemantics.remainingDurability(stack) > 0) {
+            if (!stack.isEmpty() && CuttingBoardToolSemantics.remainingDurability(stack) > 0) {
                 return new ToolSelection(stack.copyWithCount(1), false);
             }
         }
         return null;
-    }
-
-    private int executionsFor(List<ItemStack> materials) {
-        List<IngredientSpec> specs = recipeSlots();
-        if (specs == null || specs.size() != 2) return -1;
-        int executions = Math.max(1, preparedExecutions);
-        if (materials.get(0).isEmpty() || materials.get(1).isEmpty()) return -1;
-        if (materials.get(0).getCount() != executions || materials.get(1).getCount() <= 0) return -1;
-        return executions;
     }
 
     private int selectedToolOperationCapacity() {
@@ -634,8 +538,7 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
         if (player == null || recipe == null) return 1;
         ToolSelection selection = selectTool(materialAccess(), player, recipe, storageEndpoint());
         if (selection == null) return 1;
-        int remaining = CuttingBoardToolSemantics.remainingDurability(selection.stack());
-        return Math.max(1, Math.min(MAX_INSTANT_BATCH, remaining));
+        return Math.max(1, Math.min(MAX_INSTANT_BATCH, CuttingBoardToolSemantics.remainingDurability(selection.stack())));
     }
 
     private static ItemStack takeNextTool(List<ItemStack> stock) {
@@ -651,33 +554,19 @@ public final class CuttingBoardBatchDelegate extends AbstractBatchDelegate {
     }
 
     private static boolean isBoardEmpty(BlockEntity be) {
-        try {
-            Object empty = be.getClass().getMethod("isEmpty").invoke(be);
-            return Boolean.TRUE.equals(empty);
-        } catch (ReflectiveOperationException exception) {
-            return false;
-        }
-    }
-
-    private static int fortuneLevel(ItemStack tool) {
-        return EnchantmentHelper.getItemEnchantmentLevel(
-                Enchantments.BLOCK_FORTUNE, tool);
+        return Boolean.TRUE.equals(Reflect.call(Reflect.methodHandle(be.getClass(), "isEmpty"), be));
     }
 
     private static Method findRollResultsMethod(Class<?> recipeClass) throws NoSuchMethodException {
-        try {
-            return recipeClass.getMethod("rollResults",
-                    RandomSource.class, int.class, RecipeWrapper.class);
-        } catch (NoSuchMethodException ignored) {
-            return recipeClass.getMethod("rollResults", RandomSource.class, int.class);
-        }
+        Method m = Reflect.findMethod(recipeClass, "rollResults",
+                new Class<?>[]{RandomSource.class, int.class, RecipeWrapper.class});
+        if (m == null) m = Reflect.findMethod(recipeClass, "rollResults", new Class<?>[]{RandomSource.class, int.class});
+        if (m == null) throw new NoSuchMethodException(recipeClass.getName() + ".rollResults");
+        return m;
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<ItemStack> rollResults(Recipe<?> recipe, Method method,
-                                               RandomSource random, int fortune,
-                                               ItemStackHandler inventory)
-            throws ReflectiveOperationException {
+    private static List<ItemStack> rollResults(Recipe<?> recipe, Method method, RandomSource random, int fortune,
+                                               ItemStackHandler inventory) throws ReflectiveOperationException {
         Object value = method.getParameterCount() == 3
                 ? method.invoke(recipe, random, fortune, new RecipeWrapper(inventory))
                 : method.invoke(recipe, random, fortune);
