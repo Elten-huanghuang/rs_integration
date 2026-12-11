@@ -60,7 +60,21 @@ public final class PureSupplyProof {
             List<IngredientRef> roots, int work, Runnable check) {
         var proof = new RootProof(graph, stock, work, check);
         try {
-            return PureQuantitySupplyProof.findMissingRoot(proof::producerIndex, stock, roots, proof::tick);
+            return PureQuantitySupplyProof.findMissingRoot(proof::producerIndex, stock, roots, proof::tick, false, null);
+        } catch (Limit ignored) {
+            // 超出局部探测额度时，保留原来的搜索与状态判定。
+        }
+        return null;
+    }
+
+    /** 整批失败后、尝试枚举拆批前，允许证明无种子或终端拆回以外的总供给不足。 */
+    @Nullable
+    static IngredientRef findSplitShortage(ImmutableRecipeGraph graph, Map<MaterialRef, Long> stock,
+            List<IngredientRef> roots, int work, Runnable check, @Nullable TerminalReverseRecipePolicy terminalReverse) {
+        var proof = new RootProof(graph, stock, work, check);
+        try {
+            return PureQuantitySupplyProof.findMissingRoot(
+                    proof::producerIndex, stock, roots, proof::tick, true, terminalReverse);
         } catch (Limit ignored) {
             // 超出局部探测额度时，保留原来的搜索与状态判定。
         }

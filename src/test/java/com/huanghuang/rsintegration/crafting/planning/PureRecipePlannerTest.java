@@ -636,7 +636,9 @@ class PureRecipePlannerTest extends BootstrapTest {
         Map<MaterialRef, List<RecipeNode>> map = new LinkedHashMap<>();
         for (int t = 1; t < tiers.size(); t++) {
             MaterialRef lo = tiers.get(t - 1), hi = tiers.get(t); int label = startAtTwo ? t + 1 : t;
-            map.computeIfAbsent(hi, k -> new ArrayList<>()).add(rec(pfx + "compress_" + label + "x", hi, 1, req(lo, 9)));
+            var inputs = t == tiers.size() - 1 ? Collections.nCopies(9, req(lo, 1)) : List.of(req(lo, 9));
+            map.computeIfAbsent(hi, k -> new ArrayList<>()).add(new RecipeNode(
+                    id(pfx + "compress_" + label + "x"), hi, 1, inputs));
             map.computeIfAbsent(lo, k -> new ArrayList<>()).add(rec(pfx + "decompress_" + label + "x", lo, 9, req(hi, 1)));
         }
         return new ImmutableRecipeGraph(map);
@@ -646,6 +648,37 @@ class PureRecipePlannerTest extends BootstrapTest {
         List<MaterialRef> tiers = new ArrayList<>(); for (int t = 1; t <= 9; t++) tiers.add(m("full_chain_log_" + t + "x"));
         var r = PureRecipePlanner.resolve(compressionChain("full_chain_", tiers, true), Map.of(tiers.get(6), 81), List.of(req(tiers.get(7), 9)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(tiers.get(8)));
         assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("full_chain_compress_8x", 9)), r.steps());
+    }
+
+    @Test void deepCompressionProvesShortageBeforeEnumeratingSplits() {
+        List<MaterialRef> tiers = new ArrayList<>();
+        for (int t = 0; t <= 10; t++) tiers.add(m("deep_compression_" + t));
+        var graph = compressionChain("deep_compression_", tiers, false);
+        var raw = tiers.get(0);
+        var block = tiers.get(1);
+        var eight = tiers.get(9);
+        var terminal = Set.of(tiers.get(10));
+        for (var stock : List.of(Map.<MaterialRef, Long>of(), Map.of(block, 299_566_667L, tiers.get(10), 213L))) {
+            for (int repeats : List.of(1, 11)) {
+                var roots = List.of(req(eight, 9L * repeats));
+                var r = PureRecipePlanner.resolve(graph, stock, roots,
+                        4096, 65_536, 65_536, Long.MAX_VALUE, System::nanoTime, terminal,
+                        Map.of(), PlanningPreferences.empty(), false);
+                assertEquals(Status.UNRESOLVABLE, r.status(), r::toString);
+                assertEquals(Feasibility.INFEASIBLE, r.feasibility());
+                assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
+                assertEquals(roots, r.missing());
+                assertTrue(r.expandedStates() < 4_096, r::toString);
+            }
+        }
+
+        // 一个 8x 来自现货，其余八个从铜锭加工；耗用超过 int 上限。
+        long ingots = 8L * 387_420_489L;
+        var mixed = PureRecipePlanner.resolve(graph, Map.of(raw, ingots, eight, 1L),
+                List.of(req(eight, 9L)), 4096, 65_536, 65_536, Long.MAX_VALUE, System::nanoTime, terminal);
+        assertTrue(mixed.feasible(), mixed::toString);
+        assertEquals(0L, mixed.remaining().getOrDefault(raw, 0L));
+        assertEquals(0L, mixed.remaining().getOrDefault(eight, 0L));
     }
 
     @Test void plansRawDemandAboveIntegerMaxWithoutTruncatingStock() {
@@ -1060,8 +1093,13 @@ class PureRecipePlannerTest extends BootstrapTest {
 
     @Test void existingTargetSeedAllowsCrossMaterialAmplification() {
         MaterialRef sh = m("shard"), cl = m("cluster");
-        var r = PureRecipePlanner.resolve(graph(rec("unpack_cluster", sh, 2, req(cl, 1)), rec("pack_cluster", cl, 1, req(sh, 1))), Map.of(sh, 1), List.of(req(sh, 2)), 20, 8);
+        var graph = graph(rec("unpack_cluster", sh, 2, req(cl, 1)), rec("pack_cluster", cl, 1, req(sh, 1)));
+        var r = PureRecipePlanner.resolve(graph, Map.of(sh, 1), List.of(req(sh, 2)), 20, 8);
         assertTrue(r.feasible()); assertEquals(List.of(step("pack_cluster", 1), step("unpack_cluster", 1)), r.steps());
+        var terminalSeed = PureRecipePlanner.resolve(graph, Map.of(cl, 1), List.of(req(sh, 2)),
+                20, 64, 64, Long.MAX_VALUE, System::nanoTime, Set.of(cl));
+        assertTrue(terminalSeed.feasible(), terminalSeed::toString);
+        assertEquals(List.of(step("unpack_cluster", 1)), terminalSeed.steps());
     }
 
     @Test void partialTraceRanksStockForTheOutstandingOrder() {
@@ -1089,6 +1127,7 @@ class PureRecipePlannerTest extends BootstrapTest {
         MaterialRef t = m("target");
         var r = PureRecipePlanner.resolve(graph(rec("impossible_a", t, 1, req(LOG, 1)), rec("impossible_b", t, 1, req(PLANK, 1))), Map.of(LOG, 1, PLANK, 1), List.of(req(t, 2)), 20, 1);
         assertFalse(r.feasible()); assertEquals(Status.SEARCH_LIMIT, r.status()); assertTrue(r.expandedStates() > 1);
+        assertEquals(Feasibility.UNKNOWN, r.feasibility()); assertTrue(r.missing().isEmpty());
         assertTrue(r.steps().isEmpty()); assertEquals(Map.of(LOG, 1L, PLANK, 1L), r.remaining());
     }
 

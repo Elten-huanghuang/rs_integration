@@ -235,6 +235,8 @@ public final class PureRecipePlanner {
         IngredientRef provenMissing = null;
         try {
             if (sources.isEmpty()) {
+                search.terminalReverse = TerminalReverseRecipePolicy.forOrder(graph, normalizedRoots, activeRootOutputs);
+                search.compilationCache.restrictTerminalReverse(search.terminalReverse);
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
                         normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
             } else {
@@ -260,7 +262,9 @@ public final class PureRecipePlanner {
                 search.sawMissingInputFailure = true;
                 status = Status.UNRESOLVABLE;
             } else {
-                status = search.solve(pending, normalizedRoots) ? Status.SUCCESS
+                boolean solved = search.solve(pending, normalizedRoots);
+                status = solved ? Status.SUCCESS
+                        : search.provenShortage != null ? Status.UNRESOLVABLE
                         : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
                         : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
             }
@@ -271,10 +275,9 @@ public final class PureRecipePlanner {
         }
         IngredientRef unresolved = search.deepestFailure != null
                 ? search.deepestFailure : (roots.isEmpty() ? null : roots.get(0));
-        List<IngredientRef> missing = status == Status.SUCCESS || unresolved == null
-                || status != Status.UNRESOLVABLE
-                        && (search.preferredCuts > 0 || !sources.isEmpty()
-                            || roots.stream().anyMatch(root -> root.slotBinding() != null))
+        List<IngredientRef> missing = unresolved == null
+                || status != Status.UNRESOLVABLE && (status != Status.TIME_LIMIT || search.preferredCuts > 0
+                        || !sources.isEmpty() || roots.stream().anyMatch(root -> root.slotBinding() != null))
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
@@ -885,6 +888,9 @@ public final class PureRecipePlanner {
         private SearchFrame preferredBranch;
         private int preferredCuts;
         private IngredientRef deepestFailure;
+        private IngredientRef provenShortage;
+        private TerminalReverseRecipePolicy terminalReverse;
+        private boolean splitProofChecked;
         private int bestFailureDepth = -1;
         private int bestFailureStepCount = -1;
         private List<PlannedStep> bestFailureSteps = List.of();
@@ -989,7 +995,8 @@ public final class PureRecipePlanner {
                     frame.rollback();
                     indexPending(frame.rest);
                     checkPreferredBudget();
-                    pending = frame.next();
+                    pending = frame.next(roots);
+                    if (provenShortage != null) return false;
                     checkPreferredBudget();
                     if (pending == null) {
                         if (frame.key != null && frame.preferredCutMark == preferredCuts
@@ -1002,8 +1009,7 @@ public final class PureRecipePlanner {
                             var missing = PureSupplyProof.findQuantityShortage(graph, initialStock, roots,
                                     Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget);
                             if (missing != null) {
-                                deepestFailure = missing;
-                                sawMissingInputFailure = true;
+                                recordProvenShortage(missing);
                                 return false;
                             }
                         }
@@ -1019,6 +1025,22 @@ public final class PureRecipePlanner {
                     pending = null;
                 }
             }
+        }
+
+        private void recordProvenShortage(IngredientRef missing) {
+            provenShortage = missing;
+            deepestFailure = missing;
+            sawMissingInputFailure = true;
+        }
+
+        private boolean proveSplitShortage(List<IngredientRef> roots) {
+            if (splitProofChecked || sourceBudget != null) return false;
+            splitProofChecked = true;
+            var missing = PureSupplyProof.findSplitShortage(graph, initialStock, roots,
+                    Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget, terminalReverse);
+            if (missing == null) return false;
+            recordProvenShortage(missing);
+            return true;
         }
 
         @Nullable
@@ -1182,7 +1204,7 @@ public final class PureRecipePlanner {
                 return rest;
             }
 
-            private PersistentTaskQueue<Task> next() {
+            private PersistentTaskQueue<Task> next(List<IngredientRef> roots) {
                 if (task instanceof CompleteRecipeTask completed) return complete(completed);
                 DemandTask demand = (DemandTask) task;
                 IngredientRef ingredient = demand.ingredient();
@@ -1290,6 +1312,7 @@ public final class PureRecipePlanner {
                                 candidateCursor++;
                                 continue;
                             }
+                            if (proveSplitShortage(roots)) return null;
                             scheduledBatches = nextPartialBatch(candidate, batches);
                             if (scheduledBatches <= 0L) {
                                 candidateCursor++;
@@ -2424,7 +2447,8 @@ public final class PureRecipePlanner {
             RecipeNode direct = null;
             for (RecipeNode candidate : bucket) {
                 checkBudget();
-                if (preferences.excludes(candidate.recipeId())) continue;
+                if (preferences.excludes(candidate.recipeId())
+                        || terminalReverse != null && terminalReverse.rejects(candidate, this::checkBudget)) continue;
                 var inputs = candidate.inputs();
                 // 只用物品族索引证明零覆盖；有其他 NBT 变体也视为未知，交回完整排序。
                 if (inputs.size() != 1 || inputs.get(0).alternatives().size() != 1) return null;
@@ -2705,6 +2729,7 @@ public final class PureRecipePlanner {
             List<RecipeNode> forward = new ArrayList<>(candidates.size());
             List<RecipeNode> reverse = new ArrayList<>(0);
             for (RecipeNode candidate : candidates) {
+                if (terminalReverse != null && terminalReverse.rejects(candidate, this::checkBudget)) continue;
                 CandidateCycleRelation relation = cycleRelation(candidate, resolving);
                 if (isZeroGainResolvingCycle(candidate, relation.ancestorInputs())) continue;
                 (relation.consumesOnlyAncestor() ? reverse : forward).add(candidate);

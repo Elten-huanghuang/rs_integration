@@ -29,19 +29,23 @@ public final class PureQuantitySupplyProof {
 
     private final RecipeProducerIndex producers;
     private final Runnable check;
+    private final TerminalReverseRecipePolicy terminalReverse;
     private final Map<Family, Long> weights = new HashMap<>();
     private final ArrayDeque<Family> pending = new ArrayDeque<>();
     private final Set<Family> queued = new HashSet<>();
     private final Map<RecipeNode, Integer> visits = new IdentityHashMap<>();
 
-    private PureQuantitySupplyProof(RecipeProducerIndex producers, Runnable check) {
+    private PureQuantitySupplyProof(RecipeProducerIndex producers, Runnable check,
+            @Nullable TerminalReverseRecipePolicy terminalReverse) {
         this.producers = producers;
         this.check = check;
+        this.terminalReverse = terminalReverse;
     }
 
     @Nullable
     static IngredientRef findMissingRoot(Supplier<RecipeProducerIndex> producers, Map<MaterialRef, Long> stock,
-            List<IngredientRef> roots, Runnable check) {
+            List<IngredientRef> roots, Runnable check, boolean allowUnseeded,
+            @Nullable TerminalReverseRecipePolicy terminalReverse) {
         if (roots.stream().noneMatch(root -> root.role() == DemandRole.CONSUMED && root.count() > 1L)) {
             return null;
         }
@@ -53,9 +57,9 @@ public final class PureQuantitySupplyProof {
         for (var root : roots) {
             check.run();
             if (root.role() != DemandRole.CONSUMED || root.count() <= 1L) continue;
-            var proof = new PureQuantitySupplyProof(producers.get(), check);
+            var proof = new PureQuantitySupplyProof(producers.get(), check, terminalReverse);
             for (var alternative : root.alternatives()) proof.raise(Family.of(alternative), 1L);
-            if (proof.close() && proof.insufficient(stock, root)) return root;
+            if (proof.close() && proof.insufficient(stock, root, allowUnseeded)) return root;
         }
         return null;
     }
@@ -78,6 +82,7 @@ public final class PureQuantitySupplyProof {
                     producers.coProductProducers(family.id()))) {
                 for (var recipe : bucket) {
                     check.run();
+                    if (terminalReverse != null && terminalReverse.rejects(recipe, check)) continue;
                     if (!relax(recipe)) return false;
                 }
             }
@@ -145,7 +150,7 @@ public final class PureQuantitySupplyProof {
         return BigInteger.valueOf(minimum);
     }
 
-    private boolean insufficient(Map<MaterialRef, Long> stock, IngredientRef root) {
+    private boolean insufficient(Map<MaterialRef, Long> stock, IngredientRef root, boolean allowUnseeded) {
         BigInteger available = BigInteger.ZERO;
         if (stock instanceof StockViews.FrozenStockMap frozen && frozen.estimatedSize() > 512 && weights.size() <= 128) {
             for (var entry : weights.entrySet()) {
@@ -170,8 +175,8 @@ public final class PureQuantitySupplyProof {
                 }
             }
         }
-        // 无种子环仍由原搜索生成环诊断，数量证明只处理已有供给的临界点。
-        return available.signum() > 0
+        // 常规数量预检保留无种子环的诊断；只有已准备进入拆批枚举时才检查零供给。
+        return (allowUnseeded || available.signum() > 0)
                 && value(root).multiply(BigInteger.valueOf(root.count())).compareTo(available) > 0;
     }
 }
