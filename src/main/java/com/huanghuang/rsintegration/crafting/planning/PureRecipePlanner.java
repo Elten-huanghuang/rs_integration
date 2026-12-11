@@ -3997,20 +3997,20 @@ public final class PureRecipePlanner {
             this.frozenAvailable = available instanceof StockViews.FrozenStockMap frozen ? frozen : null;
             this.requestCheck = budgetCheck;
             if (this.frozenAvailable == null) {
-                ensureSeeds(budgetCheck);
+                ensureSeeds();
             } else {
                 PlanningLookupCache.recordReachability(0, 0, 0, 0, 0, 0, 0L);
             }
         }
 
-        private Map<ResourceLocation, List<MaterialRef>> ensureSeeds(Runnable budgetCheck) {
+        private Map<ResourceLocation, List<MaterialRef>> ensureSeeds() {
             if (seeds != null) return seeds;
             long started = System.nanoTime();
             long count = 0;
             Map<ResourceLocation, List<MaterialRef>> built = new HashMap<>();
             try {
                 for (Map.Entry<MaterialRef, Long> entry : available.entrySet()) {
-                    budgetCheck.run();
+                    requestCheck.run();
                     if (entry.getValue() == null || entry.getValue() <= 0) continue;
                     built.computeIfAbsent(entry.getKey().itemId(), ignored -> new ArrayList<>(1)).add(entry.getKey());
                     count++;
@@ -4075,7 +4075,7 @@ public final class PureRecipePlanner {
             private int alternative;
 
             private Propagation(Runnable budgetCheck) {
-                this.seedGroups = ensureSeeds(budgetCheck).values().iterator();
+                this.seedGroups = ensureSeeds().values().iterator();
                 index = PlanningLookupCache.producerIndex(graph, budgetCheck);
                 free = index.inputFree().iterator();
             }

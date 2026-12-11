@@ -538,6 +538,51 @@ class PlanningLookupCacheTest extends BootstrapTest {
         assertEquals(0, us.localProbeExhaustions()); assertEquals(0, us.reachabilityStateAllocations());
     }
 
+    @Test
+    void frozenInventorySeedsUseRequestBudgetInsteadOfRouteProbeBudget() {
+        MaterialRef seed = mat("route_seed");
+        RecipeNode recipe = new RecipeNode(id("route_recipe"), mat("route_output"), 1,
+                Collections.nCopies(32, ing(seed, 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(recipe.output(), List.of(recipe)));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        stock.put(seed, 64L);
+        for (int i = 0; i < 1023; i++) stock.put(mat("route_unrelated_" + i), 1L);
+        AtomicInteger requestWork = new AtomicInteger();
+        AtomicInteger routeWork = new AtomicInteger();
+        var reachability = new PureRecipePlanner.SeededReachability(graph,
+                new StockViews.IndexedStockMap(stock, null), requestWork::incrementAndGet);
+        Runnable routeBudget = () -> {
+            if (routeWork.incrementAndGet() > 1000) {
+                throw new IllegalStateException("路线预算耗尽");
+            }
+        };
+
+        assertTrue(reachability.canReach(recipe, routeBudget));
+        assertEquals(stock.size(), requestWork.get());
+        assertTrue(routeWork.get() <= 1000);
+        routeWork.set(0);
+        assertTrue(reachability.canReach(recipe, routeBudget));
+        assertEquals(stock.size(), requestWork.get(), "请求内只构建一次库存种子");
+    }
+
+    @Test
+    void deferredFrozenSeedsStillHonorRequestCancellation() {
+        MaterialRef seed = mat("cancel_seed");
+        RecipeNode recipe = new RecipeNode(id("cancel_recipe"), mat("cancel_output"), 1,
+                Collections.nCopies(32, ing(seed, 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(recipe.output(), List.of(recipe)));
+        AtomicBoolean cancelled = new AtomicBoolean();
+        var reachability = new PureRecipePlanner.SeededReachability(graph,
+                new StockViews.IndexedStockMap(Map.of(seed, 64L), null), () -> {
+                    if (cancelled.get()) throw new CancellationException();
+                });
+        cancelled.set(true);
+
+        assertThrows(CancellationException.class, () -> reachability.canReach(recipe, () -> {}));
+        cancelled.set(false);
+        assertTrue(reachability.canReach(recipe, () -> {}));
+    }
+
     @Test void changingInventoryInsideOneScopeDoesNotReuseOldFeasibility() {
         MaterialRef raw = mat(id("raw"), "{quality:1}"), out = mat(id("output"), "{quality:2}"), termOut = mat("terminal_output");
         var term = rec("terminal", termOut, 1, partial(out, 1));
