@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.network.binding.model.MachineEndpointId;
 import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 import com.huanghuang.rsintegration.network.binding.MachineFavoriteKey;
 import com.huanghuang.rsintegration.network.binding.MachineRenamePacket;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.util.ModIds;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -24,7 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
-class MachinePacketCodecTest {
+class MachinePacketCodecTest extends BootstrapTest {
     @Test
     void roundTripsChunkHeaderAndStableEndpointId() {
         UUID bookId = UUID.randomUUID();
