@@ -11,6 +11,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReflectTest {
     @Test
+    void inaccessibleJdkMembersReturnEmptyThroughHandleAndHighLevelApis() {
+        String target = "encapsulated";
+        assertNull(Reflect.getterHandle(String.class, "value"));
+        assertNull(Reflect.setterHandle(String.class, "value"));
+        assertTrue(Reflect.getField(target, "value").isEmpty());
+        assertTrue(Reflect.getIntField(target, "coder").isEmpty());
+        Reflect.setField(target, "value", new byte[0]);
+        assertEquals("encapsulated", target);
+        assertNull(Reflect.methodHandle(String.class, "coder"));
+        assertTrue(Reflect.invokeExact(target, "coder", new Class<?>[0]).isEmpty());
+        // 失败缓存仍允许候选名回退到可访问成员。
+        assertNotNull(Reflect.methodHandleAny(String.class, new String[]{"coder", "length"}));
+        assertEquals(12, Reflect.invoke(target, "length").orElseThrow());
+    }
+
+    @Test
     void inheritedStaticFieldsSupportReadingAndWritingThroughAnInstance() {
         var target = new ChildFields();
         try {

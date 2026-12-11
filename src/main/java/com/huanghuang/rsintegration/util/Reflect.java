@@ -323,31 +323,34 @@ public final class Reflect {
     }
 
     private static Optional<MethodHandle> resolveGetter(Class<?> clazz, String name) {
-        Field f = findField(clazz, name).orElse(null);
-        if (f == null) return Optional.empty();
         try {
+            Field f = findField(clazz, name).orElse(null);
+            if (f == null) return Optional.empty();
             return Optional.of(LOOKUP.unreflectGetter(f));
-        } catch (IllegalAccessException e) {
+        } catch (IllegalAccessException | RuntimeException e) {
+            LOG.debug("{} Cannot resolve getter: {}.{}", TAG, clazz.getName(), name, e);
             return Optional.empty();
         }
     }
 
     private static Optional<MethodHandle> resolveSetter(Class<?> clazz, String name) {
-        Field f = findField(clazz, name).orElse(null);
-        if (f == null) return Optional.empty();
         try {
+            Field f = findField(clazz, name).orElse(null);
+            if (f == null) return Optional.empty();
             return Optional.of(LOOKUP.unreflectSetter(f));
-        } catch (IllegalAccessException e) {
+        } catch (IllegalAccessException | RuntimeException e) {
+            LOG.debug("{} Cannot resolve setter: {}.{}", TAG, clazz.getName(), name, e);
             return Optional.empty();
         }
     }
 
     private static Optional<MethodHandle> resolveInvoker(Class<?> clazz, String name, Class<?>[] params) {
-        Method m = findMethod(clazz, name, params);
-        if (m == null) return Optional.empty();
         try {
+            Method m = findMethod(clazz, name, params);
+            if (m == null) return Optional.empty();
             return Optional.of(LOOKUP.unreflect(m));
-        } catch (IllegalAccessException e) {
+        } catch (IllegalAccessException | RuntimeException e) {
+            LOG.debug("{} Cannot resolve invoker: {}.{}", TAG, clazz.getName(), name, e);
             return Optional.empty();
         }
     }
