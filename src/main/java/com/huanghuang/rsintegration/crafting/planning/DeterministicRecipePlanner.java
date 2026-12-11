@@ -271,12 +271,6 @@ public final class DeterministicRecipePlanner {
 
         int compilationCount() { return compilationCount; }
 
-        static void clearSharedDefinitions() {
-            synchronized (SHARED_DEFINITIONS) {
-                SHARED_DEFINITIONS.clear();
-            }
-        }
-
         @Nullable
         private Definition sharedDefinition(MaterialRef material) {
             synchronized (SHARED_DEFINITIONS) {
