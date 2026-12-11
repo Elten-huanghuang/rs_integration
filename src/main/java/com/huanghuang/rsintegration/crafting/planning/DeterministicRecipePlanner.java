@@ -650,6 +650,7 @@ public final class DeterministicRecipePlanner {
             if (!preferences.isNoRecipe(material)) {
                 ResourceLocation forcedId = ForcedRecipeGraphProjector.forcedRecipeFor(material, forced);
                 ResourceLocation preferred = preferences.preferredRecipe(material);
+                int selectedTier = 0;
                 // ANY 还可能匹配带 NBT 的生产者，必须检查整个物品族。
                 for (RecipeNode recipe : ImmutableRecipeGraphProjector.candidates(graph, material, NbtMatchMode.ANY)) {
                     budget.tick();
@@ -664,10 +665,18 @@ public final class DeterministicRecipePlanner {
                             && recipe.output().resourceId().equals(material.resourceId())
                             && !recipe.output().runtimeNbt() && !recipe.output().constrainedNbt()
                             && recipe.guaranteedOutputs().size() == 1;
+                    boolean supportedInputs = true;
+                    for (IngredientRef input : recipe.inputs()) {
+                        if (!supported(input)) {
+                            supportedInputs = false;
+                            break;
+                        }
+                    }
                     if (!compatibleFamilyOutput
                             || recipe.dynamicIdentityTargetable() || recipe.hasFluidOutputs()
-                            || recipe.inputs().stream().anyMatch(input -> !supported(input))) {
+                            || !supportedInputs) {
                         selected = null;
+                        selectedTier = 0;
                         alternatives.clear();
                         break;
                     }
@@ -675,12 +684,13 @@ public final class DeterministicRecipePlanner {
                     // 分支选路暂仅覆盖静态单输出；联产的既有安全隔离保持原样。
                     branchable &= recipe.guaranteedOutputs().size() == 1;
                     alternatives.add(recipe);
-                    int tier = selected == null ? 0 : RecoveryRoutePolicy.classify(recipe)
-                            .compareTo(RecoveryRoutePolicy.classify(selected));
+                    int recipeTier = RecoveryRoutePolicy.classify(recipe).ordinal();
+                    int tier = selected == null ? 0 : Integer.compare(recipeTier, selectedTier);
                     if (selected == null || tier < 0 || tier == 0 && (recipe.recipeId().equals(preferred)
                             || !selected.recipeId().equals(preferred)
                             && recipe.recipeId().toString().compareTo(selected.recipeId().toString()) < 0)) {
                         selected = recipe;
+                        selectedTier = recipeTier;
                     }
                 }
             }
