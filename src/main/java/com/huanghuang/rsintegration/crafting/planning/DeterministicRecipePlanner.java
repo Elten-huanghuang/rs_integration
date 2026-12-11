@@ -649,6 +649,7 @@ public final class DeterministicRecipePlanner {
             boolean sawAnyCandidate = false;
             if (!preferences.isNoRecipe(material)) {
                 ResourceLocation forcedId = ForcedRecipeGraphProjector.forcedRecipeFor(material, forced);
+                ResourceLocation preferred = preferences.preferredRecipe(material);
                 // ANY 还可能匹配带 NBT 的生产者，必须检查整个物品族。
                 for (RecipeNode recipe : ImmutableRecipeGraphProjector.candidates(graph, material, NbtMatchMode.ANY)) {
                     budget.tick();
@@ -674,7 +675,6 @@ public final class DeterministicRecipePlanner {
                     // 分支选路暂仅覆盖静态单输出；联产的既有安全隔离保持原样。
                     branchable &= recipe.guaranteedOutputs().size() == 1;
                     alternatives.add(recipe);
-                    ResourceLocation preferred = preferences.preferredRecipe(material);
                     int tier = selected == null ? 0 : RecoveryRoutePolicy.classify(recipe)
                             .compareTo(RecoveryRoutePolicy.classify(selected));
                     if (selected == null || tier < 0 || tier == 0 && (recipe.recipeId().equals(preferred)

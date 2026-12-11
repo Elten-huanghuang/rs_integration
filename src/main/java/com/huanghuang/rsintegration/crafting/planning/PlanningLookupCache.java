@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -27,6 +28,10 @@ public final class PlanningLookupCache {
     static final Limits DEFAULT_LIMITS = new Limits(8_192, 4 * 1024 * 1024, 4, 65_536);
     private static volatile SharedNbtCache sharedNbtCache;
     // 未发布的派生图最多四张，按访问顺序排列；用 == 匹配，不能调用图的值相等比较。
+    // 大图输出索引按 graph 身份跨请求复用；弱引用避免目录重载后长期保留旧图。
+    private static final int MAX_SHARED_COMPACT_OUTPUTS = 8;
+    private static final List<SharedCompactOutput> SHARED_COMPACT_OUTPUTS = new ArrayList<>();
+    private record SharedCompactOutput(WeakReference<ImmutableRecipeGraph> graph, CompactOutputIndex index) {}
     private static final List<SharedProducer> SHARED_PRODUCERS = new ArrayList<>();
     private record SharedProducer(ImmutableRecipeGraph graph, RecipeProducerIndex index) {}
     private static long producerGeneration;
@@ -334,6 +339,9 @@ public final class PlanningLookupCache {
     private static synchronized void clearProducerIndexes() {
         producerGeneration++;
         SHARED_PRODUCERS.clear();
+        synchronized (SHARED_COMPACT_OUTPUTS) {
+            SHARED_COMPACT_OUTPUTS.clear();
+        }
     }
 
     /** 调用者持有类锁；容量固定很小，按身份查找并移到最近使用端。 */
@@ -436,12 +444,43 @@ public final class PlanningLookupCache {
         return result;
     }
 
+    private static CompactOutputIndex sharedCompactOutput(ImmutableRecipeGraph graph) {
+        synchronized (SHARED_COMPACT_OUTPUTS) {
+            for (int i = SHARED_COMPACT_OUTPUTS.size() - 1; i >= 0; i--) {
+                SharedCompactOutput entry = SHARED_COMPACT_OUTPUTS.get(i);
+                ImmutableRecipeGraph retained = entry.graph().get();
+                if (retained == null) {
+                    SHARED_COMPACT_OUTPUTS.remove(i);
+                } else if (retained == graph) {
+                    return entry.index();
+                }
+            }
+            return null;
+        }
+    }
+
+    private static void retainSharedCompactOutput(ImmutableRecipeGraph graph, CompactOutputIndex index) {
+        synchronized (SHARED_COMPACT_OUTPUTS) {
+            if (SHARED_COMPACT_OUTPUTS.size() >= MAX_SHARED_COMPACT_OUTPUTS) {
+                SHARED_COMPACT_OUTPUTS.remove(0);
+            }
+            SHARED_COMPACT_OUTPUTS.add(new SharedCompactOutput(new WeakReference<>(graph), index));
+        }
+    }
+
     private List<MaterialRef> findOutputs(ImmutableRecipeGraph graph, ResourceLocation itemId) {
         PlanningThreadContext.throwIfCancelled();
         Map<ResourceLocation, List<MaterialRef>> indexed = outputIndexes.get(graph);
         CompactOutputIndex compact = compactOutputIndexes.get(graph);
-        boolean canRetainGraph = outputIndexes.size() + compactOutputIndexes.size() < limits.maxGraphs();
         int outputCount = graph.recipesByOutput().size();
+        // 大图索引重建成本高，按 graph 身份跨 PlanningLookupCache 作用域复用。
+        if (compact == null && outputCount >= COMPACT_INDEX_THRESHOLD
+                && limits.maxGraphs() > 0
+                && CompactOutputIndex.estimatedBytes(outputCount) <= limits.maxCompactIndexBytes()) {
+            compact = sharedCompactOutput(graph);
+            if (compact != null) compactOutputIndexes.put(graph, compact);
+        }
+        boolean canRetainGraph = outputIndexes.size() + compactOutputIndexes.size() < limits.maxGraphs();
         // 大图优先用数组，避免刚好低于旧阈值时反而分配数万个桶对象。
         if (indexed == null && compact == null && canRetainGraph
                 && (outputCount >= COMPACT_INDEX_THRESHOLD
@@ -453,6 +492,7 @@ public final class PlanningLookupCache {
                 compactIndexBytes += bytes;
                 outputScans += outputCount;
                 outputIndexBuilds++;
+                retainSharedCompactOutput(graph, compact);
             }
         }
         if (indexed == null && compact == null && canRetainGraph
