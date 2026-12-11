@@ -47,7 +47,7 @@ import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
 import com.huanghuang.rsintegration.feature.transmutation.client.TransmutationTableClient;
 
-/** Owns client-only listener references so the common mod class remains dedicated-server safe. */
+/** 持有客户端专属监听引用，避免公共模组类在专用服务端加载客户端类。 */
 @OnlyIn(Dist.CLIENT)
 public final class ClientEventBootstrap {
     private ClientEventBootstrap() {}
@@ -168,9 +168,8 @@ public final class ClientEventBootstrap {
         if (ModList.get().isLoaded("relics")) {
             MinecraftForge.EVENT_BUS.register(RelicsRerollClient.class);
         }
-        // The auto-eat UI supports both RS Grid and the BD terminal. The
-        // listener uses class-name checks, so it remains safe in BD-only
-        // installations where RS client classes are absent.
+        // 自动进食界面同时支持 RS Grid 与 BD 终端；监听器按类名判断，
+        // 仅安装 BD 时也不会链接 RS 客户端类。
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
                 || ModList.get().isLoaded("beyonddimensions")) {
             AutoEatClientEvents.registerPageControls();

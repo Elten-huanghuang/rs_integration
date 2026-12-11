@@ -10,8 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
- * Maps {@link ModType} instances to {@link IBatchDelegate} factories so {@link ModType}
- * remains a pure identity/classification registry without execution dependencies.
+ * 将 {@link ModType} 映射到 {@link IBatchDelegate} 工厂，使 {@link ModType}
+ * 保持为纯身份/分类注册表，不携带执行依赖。
  */
 public final class BatchDelegateRegistry {
     private static final Map<String, Supplier<IBatchDelegate>> FACTORIES = new ConcurrentHashMap<>();

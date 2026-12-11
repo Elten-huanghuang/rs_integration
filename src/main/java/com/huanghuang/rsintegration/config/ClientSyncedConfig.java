@@ -4,8 +4,8 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 /**
- * Holds server-authoritative config values in client memory.
- * These override the local config file values. Never persisted to disk.
+ * 保存服务端同步到客户端的权威配置值。
+ * 这些值仅在内存中覆盖本地配置，不写入磁盘。
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientSyncedConfig {
@@ -49,14 +49,14 @@ public final class ClientSyncedConfig {
         REPEAT_COUNT_MAX = packet.repeatCountMax();
     }
 
-    /** Whether the server has sent a config sync. If not, fall back to local config. */
+    /** 服务端是否已下发配置同步；未同步时回退到本地配置。 */
     public static boolean isSynced() { return synced; }
 
     public static int repeatCountMax() {
         return isSynced() ? REPEAT_COUNT_MAX : RSIntegrationConfig.serverRepeatCountMax();
     }
 
-    /** Reset on disconnect. */
+    /** 断开连接时重置为默认值。 */
     public static void reset() {
         synced = false;
         ENABLE_MACHINE_GUI_TABS = true;
