@@ -173,6 +173,7 @@ public final class FoodOrderScreen extends Screen {
         try { if (favoritesPath != null) favorites.save(favoritesPath); }
         catch (IOException ex) {
             favorites.toggle(key);
+            RsiCore.LOGGER.warn("[RSI-FoodOrder] 保存食物收藏失败，路径 {}", favoritesPath, ex);
             if (minecraft != null && minecraft.player != null) {
                 minecraft.player.displayClientMessage(Component.translatable("rsi.food_order.favorite.save_failed"), true);
             }
