@@ -748,6 +748,7 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         }
         IBatchDelegate delegate = preparation.delegate();
         int batchSize;
+        OperationStartContext bufferedStart = null;
         try {
             int shareRemaining = worker.id < plannedShares.length && worker.id < assignedShares.length
                     ? Math.max(0, plannedShares[worker.id] - assignedShares[worker.id]) : 0;
@@ -767,6 +768,18 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
             batchSize = compatibleBatchSize(delegate, operationId,
                     Math.min(configuredLimit == 0 ? Integer.MAX_VALUE : configuredLimit,
                             Math.min(requestedBatch, operations.queuedOperations())));
+            if (sharedMaterialMode && !atomicMaterialBatch && delegate.supportsInputBuffer()) {
+                InputBufferPlan buffer = delegate.inputBufferPlan(batchSize);
+                if (buffer != null && buffer.enabled() && buffer.operations() <= batchSize) {
+                    batchSize = buffer.operations();
+                    bufferedStart = sharedStartContext(worker, operations.peekBatch(batchSize), buffer);
+                }
+                // 无法缓冲时只领取一份，避免把整批材料交给单次启动入口。
+                if (bufferedStart == null || !bufferedStart.buffered()) {
+                    if (batchSize != 1) bufferedStart = null;
+                    batchSize = 1;
+                }
+            }
             delegate.prepareGraphBatch(Math.multiplyExact(batchSize, logicalOperationsPerStart));
             delegate.prepareOperationCount(getTotalOperations());
             if (!delegate.validateExecutionContext(player)) {
@@ -862,14 +875,8 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
                     if (delegate instanceof AbstractBatchDelegate abstractDelegate) {
                         abstractDelegate.useSharedLedger(sharedLedger);
                     }
-                    List<ReservedMaterial> batchMaterials = countedMaterials == null
-                            ? aggregateOperationMaterials(claimedOperations)
-                            : countedMaterials.batchMaterials(worker.id, operationId, claimedOperations.size());
-                    InputBufferPlan inputBuffer = !atomicMaterialBatch && delegate.supportsInputBuffer()
-                            ? delegate.inputBufferPlan(claimedOperations.size())
-                            : InputBufferPlan.none();
-                    OperationStartContext startContext = OperationStartContext.chainReserved(
-                            player, sharedLedger, operationPlan, batchMaterials, inputBuffer);
+                    OperationStartContext startContext = bufferedStart != null ? bufferedStart
+                            : sharedStartContext(worker, claimedOperations, InputBufferPlan.none());
                     OperationStartContext identifiedContext = attachOperationIdentity(
                             startContext, worker.operationSession);
                     OperationExecutionKernel.StartAction start = () -> {
@@ -984,11 +991,15 @@ public final class ParallelCraftGroup implements IBatchDelegate, MachineOperatio
         return Math.max(1, compatible);
     }
 
-    private List<ReservedMaterial> aggregateOperationMaterials(List<Integer> operationIds) {
-        if (bulkOperationMaterials != null) {
-            return bulkOperationMaterials.batchMaterials(operationIds.get(0), operationIds.size());
-        }
-        return aggregateBatchMaterials(repeatedOperationPlan, operationIds);
+    private OperationStartContext sharedStartContext(WorkerSlot worker, List<Integer> operationIds,
+                                                     InputBufferPlan buffer) {
+        int first = operationIds.get(0);
+        int count = operationIds.size();
+        List<ReservedMaterial> materials = countedMaterials != null
+                ? countedMaterials.batchMaterials(worker.id, first, count)
+                : bulkOperationMaterials != null ? bulkOperationMaterials.batchMaterials(first, count)
+                : aggregateBatchMaterials(repeatedOperationPlan, operationIds);
+        return OperationStartContext.chainReserved(player, sharedLedger, operationPlan, materials, buffer);
     }
 
     static List<ReservedMaterial> aggregateBatchMaterials(RepeatedOperationPlan repeated,

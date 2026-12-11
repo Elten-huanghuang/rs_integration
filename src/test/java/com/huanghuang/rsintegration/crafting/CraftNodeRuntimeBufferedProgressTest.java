@@ -9,6 +9,7 @@ import com.huanghuang.rsintegration.crafting.runtime.TerminationCoordinator;
 import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.consumption.InputConsumption;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
@@ -71,6 +72,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.ArgumentCaptor;
@@ -651,6 +653,55 @@ class CraftNodeRuntimeBufferedProgressTest extends BootstrapTest {
         assertEquals(List.of(64, 64, 1), settled.getAllValues().stream()
                 .map(stacks -> stacks.stream().mapToInt(ItemStack::getCount).sum()).toList());
         assertEquals(operations, group.getCompletedOperations());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"4, false, 4", "0, false, 1", "4, true, 1"})
+    void workerUsesActualBufferCapacityOrStartsOneOperationWithoutBuffer(
+            int capacity, boolean mismatchedEntry, int expectedBatch) {
+        int operations = 8;
+        List<Integer> startedAmounts = new ArrayList<>();
+        List<Boolean> bufferedStarts = new ArrayList<>();
+        ModType type = BatchDelegateRegistry.register("test_buffer_capacity_" + capacity + "_" + mismatchedEntry,
+                new String[0], new String[0], new String[0], () -> new BufferedDelegate() {
+                    @Override public int preferredParallelBatchSize(int total, int workers) { return 8; }
+                    @Override public boolean supportsInputBuffer() { return true; }
+                    @Override public InputBufferPlan inputBufferPlan(int requested) {
+                        int count = Math.min(requested, capacity);
+                        if (count == 0) return InputBufferPlan.none();
+                        String id = mismatchedEntry ? "unbound" : "slot:0";
+                        return new InputBufferPlan(count, List.of(new InputBufferPlan.InputSlot(
+                                id, 0, new ItemStack(Items.IRON_INGOT, count), 1,
+                                InputConsumption.consumed())), List.of());
+                    }
+                    @Override public boolean start(OperationStartContext context) {
+                        startedAmounts.add(context.inputSlots().get(0).getCount());
+                        bufferedStarts.add(context.buffered());
+                        return true;
+                    }
+                });
+        var machine = new BoundMachine(Level.OVERWORLD.location(), BlockPos.ZERO, type, "test");
+        var group = new ParallelCraftGroup(List.of(machine), type,
+                ResourceLocation.parse("test:buffer_capacity"), player, operations);
+        var ledger = mock(ExtractionLedger.class);
+        startBulkGroup(group, ledger, false);
+
+        assertEquals(expectedBatch, group.getRunningOperations());
+        var runtime = runtime(group);
+        for (int i = 0; i < operations; i++) {
+            produceOutput();
+            tick.incrementAndGet();
+            assertEquals(i + 1 == operations ? ConcurrentNodeExecutor.Observation.SUCCEEDED
+                    : ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
+        }
+        int batches = operations / expectedBatch;
+        assertEquals(Collections.nCopies(batches, expectedBatch), startedAmounts);
+        assertEquals(Collections.nCopies(batches, expectedBatch > 1), bufferedStarts);
+        assertEquals(operations, group.getCompletedOperations());
+        var settled = stackLists();
+        verify(ledger, times(batches)).releaseCommittedEntries(settled.capture());
+        assertEquals(startedAmounts, settled.getAllValues().stream()
+                .map(stacks -> stacks.stream().mapToInt(ItemStack::getCount).sum()).toList());
     }
 
     @Test

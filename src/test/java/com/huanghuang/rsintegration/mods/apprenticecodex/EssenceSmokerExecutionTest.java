@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 class EssenceSmokerExecutionTest extends BootstrapTest {
     @Test
-    void parallelBatchRespectsEnabledInputBufferLimit() {
+    void batchSizingRespectsEnabledInputBufferLimit() {
         var spec = RSIntegrationConfig.SERVER_SPEC;
         var config = CommentedConfig.inMemory();
         spec.setConfig(config);
@@ -26,10 +26,12 @@ class EssenceSmokerExecutionTest extends BootstrapTest {
             RSIntegrationConfig.APPRENTICE_CODEX_INPUT_BUFFER_LIMIT.set(4);
             var delegate = new ApprenticeCodexEssenceSmokerBatchDelegate();
 
+            assertEquals(4, delegate.prepareFlatBatch(16));
             assertEquals(4, delegate.preferredParallelBatchSize(16, 2));
             assertEquals(2, delegate.preferredParallelBatchSize(4, 2));
 
             RSIntegrationConfig.ENABLE_APPRENTICE_CODEX_INPUT_BUFFER.set(false);
+            assertEquals(8, delegate.prepareFlatBatch(16));
             assertEquals(8, delegate.preferredParallelBatchSize(16, 2));
         } finally {
             spec.setConfig(null);
