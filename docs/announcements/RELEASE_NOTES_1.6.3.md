@@ -1,10 +1,19 @@
 # RS Integration 1.6.3 更新公告
 
-- 公告日期：2026 年 12 月 8 日
+- 公告日期：2026 年 12 月 12 日
 - 适用环境：Minecraft 1.20.1 / Forge 47+
-- 对比版本：[1.6.2](RELEASE_NOTES_1.6.2.md)。以与 Modrinth 1.6.2 正式包的语言资源和协议一致的 `4fb2179e` 为基线，截至 `7893fe00` 共 100 条提交。公告按功能合并同一改动的多轮迭代，末尾附完整提交清单。
+- 对比版本：[1.6.2](RELEASE_NOTES_1.6.2.md)。以与 Modrinth 1.6.2 正式包的语言资源和协议一致的 `4fb2179e` 为基线，截至 `529c9bcc` 共 184 条提交（首版公告 100 条，架构压缩与并行修复新增 84 条）。公告按功能合并同一改动的多轮迭代，末尾附分阶段提交清单。
 
 这次更新让成品选择界面跟随合成计划的配色，也统一了合成从预览到执行的规划逻辑。递归合成会更早考虑外部材料，遇到缺料、搜索超出预算或不支持自动执行的配方时，会分别说明原因。另外新增了可摆放的晃晃玩偶。
+
+在 1.6.3 首版基础上，本次又合入了 PR #17 的架构压缩（P0-P6）与 PR #16 的并行修复线。重构覆盖规划器、外部执行、并行派发、存储与统一盘、绑定缓存、客户端界面和测试基础设施；在保持玩法、网络协议 98 和公开 API 兼容的前提下净减约 4.3 万行代码，并修复了重构过程中暴露的边界问题。
+
+## 架构压缩与性能优化
+
+- **规划器**：新增金样本锁定与 250 例规划语料，要求计划顺序和剩余资源完整可复现；对宽配方候选分级和排序去重，复用大图输出索引与依赖裁剪结果；大规模候选的静态定义可跨请求复用（最多 8 组、每组 64 条，配方重载时清理）；请求级库存种子预算、深层压缩链拆批前缺料证明、重排图未知产物拒绝，减少重复求解和错误缺口。
+- **运行时与外部执行**：统一 MethodHandle 反射入口，支持接口默认方法、静态字段读写和异常兜底；显式校验外部执行累计数量溢出；并行派发在输入缓冲缩水时正确拆批，离线终止的未交付产物持久保留并按回执或回收结算；统一盘格式 1/2 兼容、原子检查点与租约失效、存储身份碰撞和不可读存档校验；本地缓存目录统一到 `rs_integration/cache`。
+- **绑定与端别**：绑定扫描保留 20 tick 缓存，并以绑定 revision 和背包变化即时失效；客户端包处理器经受物理端别保护的桥接分派，服务端不链接客户端类；网络协议仍为 98，`api/` 公开契约保持源码和二进制兼容并通过冒烟编译。
+- **界面与测试**：抽取叶子 UiKit 统一绘制、命中、滚动和文本裁剪，压缩计划、任务中心、机器管理、侧栏等界面；测试侧合并 50 多个大型套件、引入共享 RsiTestKit 和 `fastTest` 核心快测，最终全量 4464 项单元测试通过。
 
 ## 界面、主题和玩偶
 
@@ -55,16 +64,18 @@
 
 ## 升级说明
 
-用 `rs_integration-1.6.3.jar` 替换旧版，联机建议客户端和服务端一并升级。若升级后仍遇到合成失败，请重新生成预览并复现问题，再从失败界面导出诊断报告。
+用 `rs_integration-1.6.3.jar` 替换旧版，联机建议客户端和服务端一并升级。本次架构重构未提升网络协议版本（仍为 98），也未改动公开 API 的方法签名。若升级后仍遇到合成失败，请重新生成预览并复现问题，再从失败界面导出诊断报告。
 
 旧规划器的 `craftingMaxDepth`、`craftingMaxEnsureCalls`、`enableCraftingVariantConversionGuard` 已移除；旧批处理重试时间 `craftingStableBatchRetrySeconds` 和数量防抖设置 `recipeTreeBatchDebounceMs` 也不再使用。`craftingPlanningSliceMs` 现用于主线程预览准备工作，不限制后台求解。另清理了精妙背包旧开关 `enableSophisticatedBackpacks` 和 RS 侧栏旧 `width` / `height` 项。
 
 ## 完整提交清单
 
-[查看 GitHub 完整对比](https://github.com/Elten-huanghuang/rs_integration/compare/4fb2179e...7893fe00)。以下按 `git log --reverse` 顺序列出全部 100 条，包含合并、测试和重构；它们不等同于 100 项独立功能。
+[查看 GitHub 完整对比](https://github.com/Elten-huanghuang/rs_integration/compare/4fb2179e...529c9bcc)。以下按 `git log --reverse` 顺序分两段列出全部 184 条，包含合并、测试和重构；它们不等同于 184 项独立功能。
+
+### 1.6.3 首版（100 条，4fb2179e..7893fe00）
 
 <details>
-<summary>展开全部 100 条提交</summary>
+<summary>展开首版 100 条提交</summary>
 
 - `d87d1573` 修复大额库存合成并改进失败诊断导出
 - `7f88c0bf` 在 RSI 1.6.2 首轮递归规划中纳入外部材料
@@ -166,5 +177,97 @@
 - `7bc760cd` 修复不死护符确认并改进合成规划预览
 - `e0351fa4` 限制保存配方偏好的搜索预算并支持回退
 - `7893fe00` 统一成品选择界面与合成计划风格
+
+</details>
+
+### 架构压缩与并行修复（84 条，7893fe00..529c9bcc）
+
+<details>
+<summary>展开新增 84 条提交</summary>
+
+- `d85a5012` 更新版本至 1.6.3 并补全发布公告
+- `a3ee8cc6` 分批检查法术配方状态以减轻进服卡顿
+- `cdd8270a` 按需注册 Tetra 监听并共享服务端流体目录
+- `27384a9c` 一次扫描登记递归合成调度依赖
+- `ef9942f3` 复用同一生产事件的拆批产物端口
+- `b014cc60` 按区间登记长初始份额并保留原批次退款边界
+- `008f2b8f` 为配方和流体目录增加有界磁盘缓存
+- `465e38a0` 为晃晃玩偶增加头饰栏和跳过人生成就奖励
+- `64665063` 跳过旧合成路线失败后会丢弃的预览草稿
+- `22467e69` Add container transfer preprocessing API
+- `a6dc0140` 优化递归合成规划与执行热路径
+- `7ebb0c2b` Allow processor fallback to ordinary network insertion
+- `5a8caea4` 完善晃晃玩偶的饰品与冒险彩蛋
+- `36848b34` 支持夸克台阶还原并细化缺绑定诊断
+- `2a6bdc90` 补齐玩偶佩戴回归测试的 Curios 依赖
+- `f024d315` 优化大批量材料预留与退款匹配
+- `e9a9ca32` 为晃晃玩偶加入坚守者夜视觉醒
+- `f9996ff7` Pass held modifiers to container transfer processors
+- `63035ebb` Merge f9996ff7f420dd19d80f289bcdb0109f7ed5cbcd into e9a9ca321080abb333deb5df49f0ba9e1fbd2f49
+- `40c6e741` 清理容器批量转移依赖与结算逻辑
+- `c48d0133` 优化核心热路径性能并消除全项目类与包循环依赖
+- `7fc9b745` P0: lock golden wire-protocol digests, 250-case planner corpus, and shared RsiTestKit
+- `aed775d1` P1: MethodHandle Reflect, WireCodec/PacketRegistrar, declarative MixinPlugin/Config/Probes, unified restock toast, revision-cached binding scan
+- `2aeeadcb` P2: O(k) ReorderedOutputMap overlay graph, zero-stream/lazy-reachability candidate ranking, -51% wide-sort allocation
+- `8634d4a8` P3: zero-idle ConsumerCraftingRuntime executor, deduplicated Journal encoding, stream-free ExtractionLedger account path
+- `bfefd07b` P4 (wave 1): 4 mod kernels + migrate 8 slot/pot/kettle delegates onto BufferedSlotMachineDelegate (-2,813L, MethodHandle-backed)
+- `f41fb3d6` P4 (wave 2): migrate Steamer, Skillet, and CursedInfuser delegates onto BufferedSlotMachineDelegate (-1,091L)
+- `6e399059` P4 (wave 2b): migrate YHK CookingPot, FermentationTank, and FD CookingPot onto BufferedSlotMachineDelegate (-2,140L)
+- `b30c3310` 修复端别隔离与客户端包处理器门控
+- `06b3be2d` 清理相关路径中的无效英文注释
+- `f0841e49` 清理安全硬编码与重复常量
+- `a7460766` P4 (wave 3): compress all 40 RSModules, 23 RecipeHandlers, and 11 giant delegates/helpers (-10,200L+, static MethodHandle Reflect)
+- `1b4d7f00` refactor(p4): compress furnace, crucible, embers, biomancy, cutting board & 7 recipe handlers (-2,644 LOC)
+- `faef25fe` refactor(p5): introduce leaf UiKit, compress RSGridSearchCache & 10 major UI screens (-8,200+ LOC)
+- `789bbfb9` 修复存储身份碰撞与统一盘检查点提交
+- `e9495483` 补齐 BD 流体交互测试的瓶子处理器注册
+- `0ee1cfc4` 修复 RS 保存校验放行不可读存档
+- `af3cb45a` 修复并行派发、统一盘检查点恢复和流体快照计数
+- `2427a2f4` 修复合成输入缓冲缩水时的批次派发
+- `c64492b6` refactor(p5): compress UI overlays, JEI marquee, network lookup & binding registry (-2,449 LOC)
+- `7682b3bd` refactor(p3): compress external runtime & ParallelCraftGroup with O(N) journal trim and O(U+Q) in-flight tracking (-2,111 LOC)
+- `8e97a708` refactor(p6): expand RsiTestKit and consolidate 50 major test suites (-13,098 LOC)
+- `1e4b8123` 持久保留离线终止时未交付的合成产物
+- `a337847e` refactor(p4-p5): compress RSIntegrationMod, DebugCommand, AutoEatEngine, ProfoundCurse & SummoningRitual (-1,758 LOC)
+- `0c82128e` refactor(p6): consolidate PureRecipePlannerTest and 4 large test suites (-3,037 LOC)
+- `65091e52` 复用大图输出索引与依赖裁剪结果
+- `fd5b6632` 减少候选选路的重复分级
+- `bd7eab5f` 修复合成交付与存储转移的回执和回收
+- `a97eabc6` 优化大规模重规划的依赖裁剪与候选选路
+- `4f2b9874` 修复合成与流体数量边界及统一盘租约失效
+- `4572b4df` 复用大规模候选的静态定义
+- `5995c2ef` 重载时清理静态候选定义缓存
+- `0e70348f` 修复静态定义缓存的架构环路
+- `2b0f674a` 修复无客户端初始化模块导致的启动空指针
+- `e361f5b4` 合并 PR #16：优化核心热路径并消除循环依赖
+- `f5159bb7` 清理存储入口与玩家请求处理重复逻辑
+- `c9f98890` 修复 H-1：支持接口默认方法并拒绝未知热源机器
+- `d3219995` 修复 H-2：恢复静态方法句柄解析与调用
+- `0476b7a3` 修复 M-1：库存种子构建使用请求级预算
+- `b51be072` 修复 M-2：保留二十 tick 缓存并即时响应绑定与背包变更
+- `132a03ac` 修复 L-1：金样本锁定有序计划与完整剩余资源
+- `ed47b8b4` 修复 L-2：拒绝重排图中不存在的产物
+- `c6bbd6f7` 修复 L-3：补齐运行时空闲回收与材料结算测试
+- `58aee9b4` 修复 L-4：恢复静态字段读写并复用句柄入口
+- `2522640f` 修复 L-5：恢复反射成员解析异常兜底
+- `c3c52709` 修复 L-6：恢复三类补货横幅的原始布局
+- `d74b40ee` 修复 L-7：按实际种子构建记录可达性指标
+- `fb3c2f19` 修复 L-8：显式校验外部执行累计数量溢出
+- `740e3539` 修复 L-9：恢复搜索缓存失败路径日志
+- `4f3ec96a` 修复 L-10：记录食物收藏保存失败的路径与异常
+- `b0646065` 修复第 6 批：蒸笼仅在确认锅底受热时启动
+- `f7391ee1` 修复第 10 批：兼容统一盘格式 2 并恢复原子检查点
+- `127b260d` 修复第 11 批：统一本地目录缓存路径
+- `c8bb18bc` 修复第 12 批：在深层压缩链拆批前证明缺料
+- `52b81c95` 修复第 13 批：按祭坛实际取回量结算私有账本
+- `c6bad598` 修复第 13 批：单次私有启动仅领取任务已分配材料
+- `865dbf79` 修复第 14 批：确认仪式槽实物变更后再结算
+- `b9097c7b` 修复第 15 批：旧锅槽未清空时拒绝装料
+- `cfa4b95c` 修复第 16 批：Goety 拒绝共享启动时退回未装料材料
+- `f87783e0` 修复第 12 批：解除终端配方策略与确定性规划器的循环依赖
+- `aaddbf03` 整理第 17 批：MachineNetworkHandler 使用 import 替代全限定名
+- `cdfd9619` 合并 master 到 PR #17 审核分支（解决并行重构冲突）
+- `ac0814cf` 修复测试引导顺序：MachinePacketCodecTest 先启动原版注册表
+- `529c9bcc` 合并 PR #17：架构压缩与性能优化重构
 
 </details>
