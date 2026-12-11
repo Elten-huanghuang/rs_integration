@@ -289,22 +289,26 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
         return specs.isEmpty() ? null : specs;
     }
 
-    private boolean resetStartState(ServerPlayer player, boolean shared) {
+    private boolean resetStartState(ServerPlayer player, boolean shared, List<ItemStack> committedInputs) {
         this.player = player;
-        if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
-        }
         this.activationExtractedFromPlayer = null;
         this.pendingManualActivation = ItemStack.EMPTY;
         this.pendingRitualResult = ItemStack.EMPTY;
         this.substituteActivationTemplate = ItemStack.EMPTY;
         this.ritualPreparedForManualStart = false;
         this.unplacedRitualInputs.clear();
+        // 共享材料已经扣取；即使机器在启动前消失，也要能按未装料的实物退款。
+        for (ItemStack stack : committedInputs) {
+            if (!stack.isEmpty()) this.unplacedRitualInputs.add(stack.copy());
+        }
         this.brazierInputRecovery = new OperationInputRecovery();
         this.ritualActivationTemplate = ItemStack.EMPTY;
         this.altarStartAttempted = false;
         this.activationPlacedInAltar = false;
 
+        if (storageEndpoint() == null) {
+            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+        }
         ServerLevel machineLevel = resolveMachineLevel(player);
         if (myPos != null && machineLevel != null && machineLevel.isLoaded(myPos)) {
             BlockEntity cur = machineLevel.getBlockEntity(myPos);
@@ -322,7 +326,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
         this.ledger = materialAccess().newLedger();
-        if (!resetStartState(player, false)) return false;
+        if (!resetStartState(player, false, List.of())) return false;
         this.ledger.setStorageEndpoint(storageEndpoint());
         this.usingSharedLedger = false;
         return isBrazier ? startSingleBrazier() : startSingleDarkAltar();
@@ -332,8 +336,7 @@ public final class GoetyBatchDelegate extends AbstractBatchDelegate {
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
                                           ExtractionLedger sharedLedger) {
         useSharedLedger(sharedLedger);
-        if (!resetStartState(player, true)) return false;
-        for (ItemStack m : materials) if (!m.isEmpty()) this.unplacedRitualInputs.add(m.copy());
+        if (!resetStartState(player, true, materials)) return false;
         if (isBrazier) return placeAndActivateBrazier(materials, true);
 
         if (Reflect.getField(altar, GoetyReflection.F_CURRENT_RITUAL_RECIPE).orElse(null) != null) {

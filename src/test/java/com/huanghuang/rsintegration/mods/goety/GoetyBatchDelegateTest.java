@@ -1,12 +1,19 @@
 package com.huanghuang.rsintegration.mods.goety;
 
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.MaterialAccountView;
 import com.huanghuang.rsintegration.crafting.batch.*;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationResult;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
 import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView.State;
+import com.huanghuang.rsintegration.storage.StorageOperationMode;
+import com.huanghuang.rsintegration.storage.StorageOperationResult;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.core.*;
@@ -30,6 +37,9 @@ import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.items.*;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Method;
@@ -117,13 +127,62 @@ class GoetyBatchDelegateTest extends BootstrapTest {
         assertEquals(0, altar.stops);
     }
 
-    @Test void missingAltarStillRecoversUnplacedInputs() {
-        ServerLevel level = mock(ServerLevel.class);
-        GoetyBatchDelegate d = offlineDelegate(level, holder(level, BlockPos.ZERO));
-        RsiTestKit.<List<ItemStack>>getField(d, "unplacedRitualInputs").add(tagged(2));
-        when(level.getBlockEntity(BlockPos.ZERO)).thenReturn(null);
-        d.machineOperation().recover(null, "missing");
-        assertEquals(2, d.failureRecoveredInputs().get(0).getCount());
+    @ParameterizedTest(name = "火盆={0}, 已移除的方块实体仍可读取={1}")
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void rejectedSharedStartRecoversUnplacedInputsExactlyOnce(boolean isBrazier, boolean removed) {
+        var env = RsiTestKit.mockEnv();
+        var level = env.level();
+        var player = env.player();
+        var machine = isBrazier ? new BrazierHolder(BlockPos.ZERO) : holder(level, BlockPos.ZERO);
+        machine.setLevel(level);
+        var d = offlineDelegate(level, machine);
+        d.setStorageEndpoint(mock(CraftStorageEndpoint.class));
+        setField(d, "isBrazier", isBrazier);
+        setField(d, isBrazier ? "brazier" : "altar", machine);
+        when(level.isLoaded(BlockPos.ZERO)).thenReturn(true);
+        if (removed) machine.setRemoved();
+        when(level.getBlockEntity(BlockPos.ZERO)).thenReturn(removed ? machine : null);
+
+        ItemStack input = tagged(2);
+        Ingredient ingredient = Ingredient.of(input);
+        var account = mock(MaterialAccountView.class);
+        when(account.belongsTo(player)).thenReturn(true);
+        when(account.usable()).thenReturn(true);
+        when(account.heldMaterials()).thenReturn(Map.of(StackKey.of(input, true), 2L));
+        when(account.take(any(), eq(2))).thenReturn(
+                StorageOperationResult.extracted(StorageOperationMode.PERFORM, 2, List.of(input.copy())));
+        try (var ledger = new ExtractionLedger(account)) {
+            ItemStack reserved = ledger.reserveAssigned(ingredient, 2, player, null);
+            assertEquals(2, reserved.getCount());
+            assertTrue(ledger.commitToEndpoint(null, player));
+
+            var slot = MaterialPlan.graphSlot(1, new IngredientSpec(ingredient, 2));
+            var start = OperationStartContext.chainReserved(player, ledger, new MaterialPlan(List.of(slot)),
+                    List.of(new OperationStartContext.ReservedMaterial(slot.id(), reserved)), null);
+            var operation = d.machineOperation();
+            try (var errors = CraftChatNotifier.captureErrors(player)) {
+                assertFalse(operation.start(start));
+                assertEquals("rsi.error.machine_missing",
+                        assertInstanceOf(TranslatableContents.class, errors.firstError().getContents()).getKey());
+            }
+
+            operation.recover(player, "machine missing");
+            assertTrue(d.physicalFailureCleanupCompleted());
+            var recovered = d.failureRecoveredInputs();
+            assertEquals(1, recovered.size());
+            assertTrue(ItemStack.matches(input, recovered.get(0)));
+            verify(account, never()).add(any());
+            ledger.retainCommittedRefunds(recovered);
+            ledger.refundCommittedToEndpoint(null, player);
+
+            operation.recover(player, "repeat");
+            assertEquals(1, d.failureRecoveredInputs().size());
+            assertTrue(ItemStack.matches(input, d.failureRecoveredInputs().get(0)));
+            ledger.refundCommittedToEndpoint(null, player);
+            var refund = ArgumentCaptor.forClass(ItemStack.class);
+            verify(account, times(1)).add(refund.capture());
+            assertTrue(ItemStack.matches(input, refund.getValue()));
+        }
     }
 
     @Test void reservedActivationIsNotRecoverableBeforeCommit() {
