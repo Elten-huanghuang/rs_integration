@@ -12,6 +12,7 @@ import com.huanghuang.rsintegration.network.gui.GuiOpenRateLimiter;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import com.huanghuang.rsintegration.network.packet.NetworkPacketIds;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +23,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
@@ -33,6 +35,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** 机器标签、Hub、收藏、绑定快照和实时状态的网络入口。 */
 public final class MachineNetworkHandler {
@@ -77,9 +82,9 @@ public final class MachineNetworkHandler {
     }
 
     private static <P> void reg(SimpleChannel ch, int id, Class<P> cls,
-                                java.util.function.BiConsumer<P, net.minecraft.network.FriendlyByteBuf> enc,
-                                java.util.function.Function<net.minecraft.network.FriendlyByteBuf, P> dec,
-                                java.util.function.BiConsumer<P, java.util.function.Supplier<net.minecraftforge.network.NetworkEvent.Context>> h,
+                                BiConsumer<P, FriendlyByteBuf> enc,
+                                Function<FriendlyByteBuf, P> dec,
+                                BiConsumer<P, Supplier<NetworkEvent.Context>> h,
                                 NetworkDirection dir) {
         ch.registerMessage(id, cls, enc, dec, h, Optional.of(dir));
     }
