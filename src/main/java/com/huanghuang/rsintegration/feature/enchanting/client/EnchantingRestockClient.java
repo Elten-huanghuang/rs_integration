@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.enchanting.client;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.gui.screens.inventory.EnchantmentScreen;
 import net.minecraft.network.chat.Component;
@@ -51,7 +52,7 @@ public final class EnchantingRestockClient {
         var icon = new RestockToastRenderer.Icon(new ItemStack(Items.LAPIS_LAZULI),
                 last.missing() > 0 ? "-" + last.missing() : null);
         RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon));
+                last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon), BannerStyle.ENCHANTING);
     }
 
     private static Component message(EnchantingRestockResultPacket r) {

@@ -19,6 +19,22 @@ import java.util.List;
 public final class RestockToastRenderer {
     public record Icon(ItemStack stack, @Nullable String label) {}
 
+    public enum BannerStyle {
+        ENCHANTING(20, 11, 14),
+        REFORGING(22, 12, 12),
+        VILLAGER(20, 12, 14);
+
+        private final int iconWidth;
+        private final int iconInset;
+        private final int textInset;
+
+        BannerStyle(int iconWidth, int iconInset, int textInset) {
+            this.iconWidth = iconWidth;
+            this.iconInset = iconInset;
+            this.textInset = textInset;
+        }
+    }
+
     private RestockToastRenderer() {}
 
     public static void playFeedbackSound(boolean success) {
@@ -35,9 +51,9 @@ public final class RestockToastRenderer {
     }
 
     public static void renderBanner(GuiGraphics gfx, Screen screen, Component message,
-                                    boolean success, List<Icon> icons) {
+                                    boolean success, List<Icon> icons, BannerStyle style) {
         Minecraft mc = Minecraft.getInstance();
-        int iconArea = icons.isEmpty() ? 0 : icons.size() * 20 + 2;
+        int iconArea = icons.size() * style.iconWidth;
         int width = Math.max(180, mc.font.width(message) + 24 + iconArea);
         int x = (screen.width - width) / 2;
         int y = 8;
@@ -47,15 +63,15 @@ public final class RestockToastRenderer {
         gfx.fill(x - 1, y - 1, x + width + 1, y + 29, 0xFF000000);
         gfx.fill(x, y, x + width, y + 28, success ? 0xE0185A35 : 0xE08A321F);
         gfx.fill(x, y, x + 4, y + 28, success ? 0xFF55FF88 : 0xFFFFB04A);
-        int tx = x + 12;
+        int tx = x + style.iconInset;
         for (Icon icon : icons) {
             gfx.renderItem(icon.stack(), tx, y + 6);
             if (icon.label() != null) {
                 gfx.renderItemDecorations(mc.font, icon.stack(), tx, y + 6, icon.label());
             }
-            tx += 20;
+            tx += style.iconWidth;
         }
-        gfx.drawString(mc.font, message, icons.isEmpty() ? tx : tx + 2, y + 10, 0xFFFFFFFF, true);
+        gfx.drawString(mc.font, message, x + style.textInset + iconArea, y + 10, 0xFFFFFFFF, true);
         RenderSystem.enableDepthTest();
         gfx.pose().popPose();
     }

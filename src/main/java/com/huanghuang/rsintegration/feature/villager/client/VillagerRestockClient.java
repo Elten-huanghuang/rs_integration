@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.feature.villager.client;
 
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket;
 import com.huanghuang.rsintegration.mixin.minecraft.accessor.MerchantScreenAccessor;
@@ -55,7 +56,7 @@ public final class VillagerRestockClient {
         var icons = last.missing().stream()
                 .map(m -> new RestockToastRenderer.Icon(m.stack(), "-" + m.count())).toList();
         RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.missing().isEmpty(), icons);
+                last.missing().isEmpty(), icons, BannerStyle.VILLAGER);
     }
 
     private static Component message(VillagerRestockResultPacket r) {

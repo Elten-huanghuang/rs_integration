@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.feature.reforging.client;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket;
 import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
 import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -75,7 +76,7 @@ public final class ReforgingRestockClient {
                         ? "+" + last.inserted() : (last.missing() > 0 ? "-" + last.missing() : null)))
                 : List.of();
         RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
-                last.status() == ReforgingRestockResultPacket.Status.COMPLETE, icons);
+                last.status() == ReforgingRestockResultPacket.Status.COMPLETE, icons, BannerStyle.REFORGING);
     }
 
     private static Component message(ReforgingRestockResultPacket r) {
