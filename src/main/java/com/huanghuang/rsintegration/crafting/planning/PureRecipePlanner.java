@@ -3998,8 +3998,6 @@ public final class PureRecipePlanner {
             this.requestCheck = budgetCheck;
             if (this.frozenAvailable == null) {
                 ensureSeeds();
-            } else {
-                PlanningLookupCache.recordReachability(0, 0, 0, 0, 0, 0, 0L);
             }
         }
 

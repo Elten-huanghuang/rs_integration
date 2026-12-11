@@ -539,6 +539,38 @@ class PlanningLookupCacheTest extends BootstrapTest {
     }
 
     @Test
+    void frozenReachabilityCountsOnlyActualSeedBuilds() {
+        MaterialRef seed = mat("metric_seed");
+        RecipeNode direct = rec("metric_direct", mat("metric_direct_output"), 1, ing(seed, 1));
+        RecipeNode wide = new RecipeNode(id("metric_wide"), mat("metric_wide_output"), 1,
+                Collections.nCopies(32, ing(seed, 1)));
+        var graph = new ImmutableRecipeGraph(Map.of(
+                direct.output(), List.of(direct), wide.output(), List.of(wide)));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        stock.put(seed, 64L);
+        for (int i = 0; i < 1023; i++) stock.put(mat("metric_unrelated_" + i), 1L);
+
+        PlanningLookupCache.run(() -> {
+            var reachability = new PureRecipePlanner.SeededReachability(graph,
+                    new StockViews.IndexedStockMap(stock, null), () -> {});
+            assertEquals(0, PlanningLookupCache.currentStats().reachabilityBuilds());
+            assertTrue(reachability.canReach(direct));
+            assertEquals(0, PlanningLookupCache.currentStats().reachabilityBuilds(),
+                    "局部查询直接命中冻结索引时没有全量构建种子");
+
+            assertTrue(reachability.canReach(wide));
+            var stats = PlanningLookupCache.currentStats();
+            assertEquals(1, stats.reachabilityBuilds());
+            assertEquals(stock.size(), stats.reachabilitySeedCandidates());
+            assertEquals(stock.size(), stats.reachabilitySeeds());
+            assertTrue(reachability.canReach(wide));
+            assertEquals(1, PlanningLookupCache.currentStats().reachabilityBuilds(),
+                    "请求内复用种子时不重复计数");
+            return null;
+        });
+    }
+
+    @Test
     void frozenInventorySeedsUseRequestBudgetInsteadOfRouteProbeBudget() {
         MaterialRef seed = mat("route_seed");
         RecipeNode recipe = new RecipeNode(id("route_recipe"), mat("route_output"), 1,
