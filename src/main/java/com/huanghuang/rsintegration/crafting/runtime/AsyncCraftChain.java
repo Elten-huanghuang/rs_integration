@@ -57,6 +57,7 @@ import com.huanghuang.rsintegration.magic.MagicResourceCostCatalog;
 import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.MagicResourceTaskReservation;
 import java.util.LinkedHashMap;
+import java.util.Optional;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import com.huanghuang.rsintegration.core.RsiCore;
@@ -3726,40 +3727,27 @@ public final class AsyncCraftChain {
     private void recoverCommittedVirtual(@Nullable ServerPlayer online) {
         virtualInventory.clear();
         ServerPlayer storageActor = online != null ? online : resolvePlayer();
-        for (ItemStack owed : committedVirtual) {
-            if (owed.isEmpty()) continue;
-            if (online != null) {
-                ItemStack leftover = insertIntoStorage(online, owed);
-                boolean delivered = leftover.isEmpty();
-                if (!delivered) {
-                    delivered = safeGiveToPlayer(online, leftover);
-                }
-                recordFinalDelivery(owed, delivered);
-            } else {
-                recoverWithoutPlayer(owed, storageActor);
-            }
-        }
+        for (ItemStack owed : committedVirtual) recoverSettledOutput(owed, storageActor, online);
         committedVirtual.clear();
     }
 
-    private void recoverWithoutPlayer(ItemStack stack, @Nullable ServerPlayer storageActor) {
+    private void recoverSettledOutput(ItemStack stack, @Nullable ServerPlayer storageActor,
+                                      @Nullable ServerPlayer online) {
         if (stack.isEmpty()) return;
-        ItemStack leftover = stack;
-        if (storageEndpoint != null && storageActor != null) {
-            var result = CraftStorageEndpoint.insertInternal(storageEndpoint, storageActor, stack.copy(), false);
-            var knownRemainder = result.remainder();
-            if (knownRemainder.isEmpty()) {
-                RsiCore.LOGGER.error(ctx.format("终止回收写入结果不明，无法安全重发 {} x{}：{}"),
-                        ItemStackUtils.registryId(stack), stack.getCount(), result.diagnosticCode());
-                return;
-            }
-            leftover = knownRemainder.orElseThrow();
-            int stored = stack.getCount() - leftover.getCount();
-            if (stored > 0) recordFinalDelivery(stack.copyWithCount(stored), true);
-        }
+        insertIntoStorage(storageActor, stack).ifPresent(leftover -> deliverRemainder(online, leftover, false));
+    }
+
+    private void deliverRemainder(@Nullable ServerPlayer online, ItemStack leftover, boolean inventoryTried) {
         if (leftover.isEmpty()) return;
         if (FluidTokenItem.isToken(leftover)) {
-            CraftFluidRecovery.retainToEndpoint(server, playerId, null, leftover, storageEndpoint);
+            CraftFluidRecovery.retainToEndpoint(server, playerId, online, leftover, storageEndpoint);
+        } else if (online != null) {
+            if (!inventoryTried && online.level().hasChunkAt(online.blockPosition())) {
+                ItemStack rest = insertIntoPlayerInventory(online, leftover);
+                recordFinalDelivery(leftover.copyWithCount(leftover.getCount() - rest.getCount()), true);
+                leftover = rest;
+            }
+            PlayerUtils.dropOrRetainItem(online, leftover);
         } else {
             CraftItemRecovery.get(server).retain(playerId, leftover);
         }
@@ -3823,54 +3811,29 @@ public final class AsyncCraftChain {
                 && dispatchAllowed.getAsBoolean()) {
             ItemStack vi = virtualInventory.get(finalSettlementCursor++);
             if (!vi.isEmpty()) {
-                if (FluidTokenItem.isToken(vi)) {
-                    if (storageEndpoint == null || online == null) {
-                        finalSettlementCursor--;
-                        return false;
-                    }
-                    ItemStack remainder = insertIntoStorage(online, vi);
-                    virtualInventory.set(finalSettlementCursor - 1, remainder);
-                    if (!remainder.isEmpty()) {
-                        finalSettlementCursor--;
-                        return false;
-                    }
-                    recordFinalDelivery(vi, true);
-                    continue;
+                boolean fluid = FluidTokenItem.isToken(vi);
+                boolean playerFirst = !fluid && (storageEndpoint == null
+                        || outputDestination == OutputDestination.PLAYER_INVENTORY
+                        && (matchesFinalTarget(vi)
+                        || (targetOutput != null && !targetOutput.isEmpty() && vi.is(targetOutput.getItem()))));
+                ItemStack candidate = playerFirst ? insertIntoPlayerInventory(online, vi) : vi;
+                recordFinalDelivery(vi.copyWithCount(vi.getCount() - candidate.getCount()), true);
+                var receipt = insertIntoStorage(online, candidate);
+                int slot = finalSettlementCursor - 1;
+                if (receipt.isEmpty()) {
+                    // 已交给对账账本；终止时只回收尚未尝试交付的其他产物。
+                    virtualInventory.set(slot, ItemStack.EMPTY);
+                    abort("合成产物入库结果不明", Component.translatable("rsi.async.abort.material_transfer_unknown"));
+                    return true;
                 }
-                if (storageEndpoint != null) {
-                    boolean playerOutput = outputDestination == OutputDestination.PLAYER_INVENTORY
-                            && (matchesFinalTarget(vi)
-                            || (targetOutput != null && !targetOutput.isEmpty()
-                            && vi.is(targetOutput.getItem())));
-                    ItemStack leftover = playerOutput ? insertIntoPlayerInventory(online, vi) : vi.copy();
-                    ItemStack rsCandidate = leftover.copy();
-                    if (!leftover.isEmpty()) {
-                        leftover = insertIntoStorage(online, rsCandidate);
-                    }
-                    if (!leftover.isEmpty()) {
-                        recordFinalDelivery(
-                                vi,
-                                safeGiveToPlayer(online, leftover)
-                        );
-                    } else {
-                        recordFinalDelivery(vi, true);
-                    }
-                } else {
-                    // Keep the standalone path identical to the RS player's
-                    // inventory destination: insert first, then deliver only
-                    // a genuine remainder.  ItemHandlerHelper can trigger
-                    // equipment/curio handlers for wearable outputs; handing
-                    // the full stack to it after insertion leaves a client-side
-                    // duplicate until the equipped slot is clicked.
-                    ItemStack leftover = insertIntoPlayerInventory(online, vi.copy());
-                    boolean delivered = leftover.isEmpty();
-                    if (!delivered) {
-                        delivered = safeGiveToPlayer(online, leftover);
-                    }
-                    recordFinalDelivery(vi, delivered);
+                ItemStack remainder = receipt.orElseThrow();
+                if (fluid && storageEndpoint != null && !remainder.isEmpty()) {
+                    virtualInventory.set(slot, remainder);
+                    finalSettlementCursor--;
+                    return false;
                 }
-                // 终止可能发生在分批结算之间；已交付的堆叠不能再进入退款基线。
-                virtualInventory.set(finalSettlementCursor - 1, ItemStack.EMPTY);
+                virtualInventory.set(slot, ItemStack.EMPTY);
+                deliverRemainder(online, remainder, playerFirst);
             }
         }
 
@@ -3961,10 +3924,10 @@ public final class AsyncCraftChain {
                 template, amount, storageEndpoint, player);
     }
 
-    private ItemStack insertIntoStorage(@Nullable ServerPlayer player, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
-        if (storageEndpoint == null || player == null) return stack.copy();
-        return CraftStorageEndpoint.insertInternal(storageEndpoint, player, stack, false).remainder().orElse(ItemStack.EMPTY);
+    private Optional<ItemStack> insertIntoStorage(@Nullable ServerPlayer player, ItemStack stack) {
+        var receipt = SettledOutputDelivery.store(server, craftId, playerId, storageEndpoint, player, stack);
+        receipt.ifPresent(rest -> recordFinalDelivery(stack.copyWithCount(stack.getCount() - rest.getCount()), true));
+        return receipt;
     }
 
     private void fireOnDone() {
@@ -4206,8 +4169,7 @@ public final class AsyncCraftChain {
             }
             try {
                 for (ItemStack s : runtime.disarmCapture()) {
-                    if (player != null) safeGiveToPlayer(player, s);
-                    else recoverWithoutPlayer(s, resolvePlayer());
+                    recoverSettledOutput(s, player != null ? player : resolvePlayer(), player);
                 }
             } catch (Exception e) {
                 RsiCore.LOGGER.error(ctx.format("Error recovering captured output from graph node {}"),
@@ -4418,11 +4380,6 @@ public final class AsyncCraftChain {
     }
 
     //  safe item give
-
-    private boolean safeGiveToPlayer(ServerPlayer player, ItemStack stack) {
-        return PlayerUtils.safeGiveToStorage(
-                player, stack, storageEndpoint);
-    }
 
     private void recordFinalDelivery(ItemStack stack, boolean delivered) {
         if (stack == null || stack.isEmpty()) return;

@@ -133,6 +133,15 @@ public record StorageFluidOperationResult(
         );
     }
 
+    public static StorageFluidOperationResult indeterminateInsert(
+            FluidStack input, StorageDiagnosticCode diagnosticCode
+    ) {
+        return new StorageFluidOperationResult(StorageOperationResult.Kind.INSERT,
+                StorageOperationMode.PERFORM, StorageOperationStatus.INDETERMINATE,
+                input.getAmount(), 0L, false, List.of(), List.of(),
+                FluidStack.EMPTY, diagnosticCode);
+    }
+
     public OptionalLong transferredAmountExact() {
         return transferKnown
                 ? OptionalLong.of(transferredAmount)

@@ -409,43 +409,43 @@ public final class RefinedStorageSession implements StorageSession {
                     toOperationStatus(permission),
                     permission.diagnosticCode());
         }
+        StorageFluidOperationResult receipt;
         try {
-            FluidStack remainder = driver.insertFluid(
-                    stack.copy(), simulate);
-            if (remainder == null) {
-                return StorageFluidOperationResult.failedInsert(
-                        mode(simulate), stack,
-                        StorageOperationStatus.INVALID_RESPONSE,
-                        StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
-            }
-            if (!remainder.isEmpty()
+            FluidStack remainder = driver.insertFluid(stack.copy(), simulate);
+            if (remainder == null || remainder.getAmount() > stack.getAmount() || (!remainder.isEmpty()
                     && !StorageFluidKey.fromStack(
                     reference.backendId(), stack).equals(
                     StorageFluidKey.fromStack(
-                            reference.backendId(), remainder))) {
-                return StorageFluidOperationResult.failedInsert(
-                        mode(simulate), stack,
-                        StorageOperationStatus.INVALID_RESPONSE,
-                        StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
+                            reference.backendId(), remainder)))) {
+                return simulate ? StorageFluidOperationResult.failedInsert(mode(true), stack,
+                        StorageOperationStatus.INVALID_RESPONSE, StorageDiagnosticCode.INVALID_NATIVE_RESPONSE)
+                        : StorageFluidOperationResult.indeterminateInsert(stack, StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
             }
-            if (!simulate && remainder.getAmount() < stack.getAmount()) {
-                FluidStack accepted = stack.copy();
-                accepted.setAmount(stack.getAmount() - remainder.getAmount());
-                driver.recordFluidInsertion(player, accepted);
-            }
-            return StorageFluidOperationResult.inserted(
-                    mode(simulate), stack, remainder);
+            receipt = StorageFluidOperationResult.inserted(mode(simulate), stack, remainder);
         } catch (RefinedStorageUnavailableException exception) {
             return StorageFluidOperationResult.failedInsert(
                     mode(simulate), stack,
                     StorageOperationStatus.UNAVAILABLE,
                     StorageDiagnosticCode.NONE);
         } catch (RuntimeException | LinkageError exception) {
-            return StorageFluidOperationResult.failedInsert(
-                    mode(simulate), stack,
-                    StorageOperationStatus.FAILED,
+            return simulate ? StorageFluidOperationResult.failedInsert(mode(true), stack,
+                    StorageOperationStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION)
+                    : StorageFluidOperationResult.indeterminateInsert(stack,
                     StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
         }
+        if (!simulate) {
+            int amount = (int) receipt.transferredAmountExact().orElseThrow();
+            if (amount > 0) {
+                FluidStack accepted = stack.copy();
+                accepted.setAmount(amount);
+                try {
+                    driver.recordFluidInsertion(player, accepted);
+                } catch (RuntimeException | LinkageError exception) {
+                    LOGGER.warn("[RSI] RS 流体已入库，但写入统计失败", exception);
+                }
+            }
+        }
+        return receipt;
     }
 
     private static StorageOperationResult failedPermissionExtraction(long amount,

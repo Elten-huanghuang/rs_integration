@@ -133,38 +133,45 @@ public final class PlayerUtils {
             }
         }
 
-        if (!leftover.isEmpty()) {
-            if (playerChunkLoaded && !player.hasDisconnected()) {
-                int maxStackSize = Math.max(1, leftover.getMaxStackSize());
-                while (!leftover.isEmpty()) {
-                    int count = Math.min(maxStackSize, leftover.getCount());
-                    ItemEntity drop = new ItemEntity(player.level(), player.getX(),
-                            player.getY() + 0.5, player.getZ(), leftover.copyWithCount(count));
-                    // 标记为玩家掉落，避免被附近机器的产物捕获区再次收走。
-                    drop.setThrower(player.getUUID());
-                    drop.setDefaultPickUpDelay();
-                    if (!player.level().addFreshEntity(drop)) break;
-                    leftover.shrink(count);
-                }
+        if (leftover.isEmpty()) return true;
+        dropOrRetainItem(player, leftover, playerChunkLoaded);
+        return false;
+    }
+
+    /** 处理背包和存储已拒收的普通物品，不重复尝试写入。 */
+    public static void dropOrRetainItem(ServerPlayer player, ItemStack stack) {
+        if (stack.isEmpty()) return;
+        dropOrRetainItem(player, stack.copy(), player.level().hasChunkAt(player.blockPosition()));
+    }
+
+    private static void dropOrRetainItem(ServerPlayer player, ItemStack leftover, boolean playerChunkLoaded) {
+        if (playerChunkLoaded && !player.hasDisconnected()) {
+            int maxStackSize = Math.max(1, leftover.getMaxStackSize());
+            while (!leftover.isEmpty()) {
+                int count = Math.min(maxStackSize, leftover.getCount());
+                ItemEntity drop = new ItemEntity(player.level(), player.getX(),
+                        player.getY() + 0.5, player.getZ(), leftover.copyWithCount(count));
+                // 标记为玩家掉落，避免被附近机器的产物捕获区再次收走。
+                drop.setThrower(player.getUUID());
+                drop.setDefaultPickUpDelay();
+                if (!player.level().addFreshEntity(drop)) break;
+                leftover.shrink(count);
             }
-            // 世界掉落尚未进入背包，仍按未直接交付记录。
-            if (leftover.isEmpty()) return false;
-            MinecraftServer server = player.getServer();
-            if (server == null) return false;
-            CraftItemRecovery recovery = CraftItemRecovery.get(server);
-            boolean alreadyPending = recovery.hasPending(player.getUUID());
-            recovery.retain(player.getUUID(), leftover);
-            if (!alreadyPending) {
-                RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.CRAFTING, "rsi.item_recovery.pending");
-            }
-            RsiCore.LOGGER.warn(
-                    "[RSI] Item retained in recovery because player inventory and storage rejected it: {} x{} owner={}",
-                    ItemStackUtils.registryId(leftover),
-                    leftover.getCount(),
-                    player.getUUID());
-            return false;
         }
-        return true;
+        if (leftover.isEmpty()) return;
+        MinecraftServer server = player.getServer();
+        if (server == null) return;
+        CraftItemRecovery recovery = CraftItemRecovery.get(server);
+        boolean alreadyPending = recovery.hasPending(player.getUUID());
+        recovery.retain(player.getUUID(), leftover);
+        if (!alreadyPending) {
+            RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.CRAFTING, "rsi.item_recovery.pending");
+        }
+        RsiCore.LOGGER.warn(
+                "[RSI] Item retained in recovery because player inventory and storage rejected it: {} x{} owner={}",
+                ItemStackUtils.registryId(leftover),
+                leftover.getCount(),
+                player.getUUID());
     }
 
     /** 无修改前快照时同步全部背包槽，扣料和退款也不能只依赖当前菜单的槽位。 */

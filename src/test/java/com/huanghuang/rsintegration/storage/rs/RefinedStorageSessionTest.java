@@ -162,6 +162,20 @@ class RefinedStorageSessionTest extends BootstrapTest {
     }
 
     @Test
+    void fluidInsertionKeepsPartialReceiptWhenTrackerBecomesUnavailable() {
+        driver.fluidInsertLimit = 750;
+        driver.failFluidTracking = true;
+        FluidStack input = new FluidStack(Fluids.WATER, 1000);
+
+        StorageFluidOperationResult result = session.insertFluid(player, input, false);
+
+        assertEquals(StorageOperationStatus.PARTIAL, result.status());
+        assertEquals(750L, result.transferredAmountExact().orElseThrow());
+        assertEquals(250, result.remainder().getAmount());
+        assertEquals(750, driver.fluids.get(0).getAmount());
+    }
+
+    @Test
     void fluidSnapshotPreservesLongAmountsAndExactNbtIdentity() {
         FluidStack water = new FluidStack(Fluids.WATER, Integer.MAX_VALUE);
         FluidStack taggedWater = new FluidStack(Fluids.WATER, 1);
@@ -266,6 +280,8 @@ class RefinedStorageSessionTest extends BootstrapTest {
         boolean allowed = true;
         int reads;
         int fluidReads;
+        int fluidInsertLimit = Integer.MAX_VALUE;
+        boolean failFluidTracking;
         Set<Item> lastTypes;
         String failVariant;
 
@@ -306,7 +322,18 @@ class RefinedStorageSessionTest extends BootstrapTest {
                 FluidStack stack,
                 boolean simulate
         ) {
-            return simulate ? stack.copy() : FluidStack.EMPTY;
+            int amount = Math.min(fluidInsertLimit, stack.getAmount());
+            if (!simulate && amount > 0) {
+                FluidStack accepted = stack.copy();
+                accepted.setAmount(amount);
+                fluids.add(accepted);
+            }
+            FluidStack remainder = stack.copy();
+            remainder.shrink(amount);
+            return remainder;
+        }
+        @Override public void recordFluidInsertion(ServerPlayer player, FluidStack accepted) {
+            if (failFluidTracking) throw new RefinedStorageUnavailableException();
         }
         @Override public ItemStack extract(ItemStack template, int amount, boolean simulate) {
             if (!simulate && template.hasTag() && template.getTag().getString("variant").equals(failVariant)) {

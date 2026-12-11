@@ -1,6 +1,7 @@
 package com.huanghuang.rsintegration.crafting.recovery;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -132,6 +133,14 @@ public final class MaterialTransferAuditLedger extends SavedData {
                 ? null : ForgeRegistries.FLUIDS.getKey(stack.getFluid());
         return recordUnknown(taskId, ownerId, ResourceType.FLUID, fluidId,
                 stack == null ? null : stack.getTag(), amount, reason, recordedAt);
+    }
+
+    /** 流体凭据按实际流体对账，普通物品按物品对账。 */
+    public UUID recordUnknownStack(UUID taskId, UUID ownerId, ItemStack stack, String reason) {
+        long now = System.currentTimeMillis();
+        return FluidTokenItem.isToken(stack)
+                ? recordUnknownFluid(taskId, ownerId, FluidTokenItem.fluid(stack), stack.getCount(), reason, now)
+                : recordUnknownItem(taskId, ownerId, stack, stack.getCount(), reason, now);
     }
 
     public UUID recordUnknown(UUID taskId, UUID ownerId, ResourceType type,

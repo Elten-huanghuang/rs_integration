@@ -2,8 +2,12 @@ package com.huanghuang.rsintegration.storage.disk;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
+import com.huanghuang.rsintegration.crafting.endpoint.InternalStorageWrite;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.FluidRecoveryStore;
 import com.huanghuang.rsintegration.storage.disk.core.FrozenKey;
 import com.huanghuang.rsintegration.storage.disk.persistence.DiskFileStore;
+import com.huanghuang.rsintegration.storage.disk.rs.DiskManipulatorMove;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedBoundDisk;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskItem;
 import com.huanghuang.rsintegration.storage.disk.rs.UnifiedDiskManager;
@@ -22,6 +26,7 @@ import com.refinedmods.refinedstorage.apiimpl.network.node.diskdrive.DiskDriveNe
 import com.refinedmods.refinedstorage.apiimpl.network.node.diskdrive.ItemDriveWrapperStorageDisk;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -52,6 +57,69 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class UnifiedDiskAdapterTest extends BootstrapTest {
+    @SuppressWarnings("unchecked")
+    @Test void fastItemMoveOnlyDebitsSimulatedCapacityAndKeepsTheFailedRefund() {
+        var minecraft = mock(MinecraftServer.class);
+        var network = mock(INetwork.class);
+        IStorageDisk<ItemStack> disk = mock(IStorageDisk.class);
+        var owner = UUID.randomUUID();
+        var iron = new ItemStack(Items.IRON_INGOT, 10);
+        var sourceAmount = new AtomicInteger(10);
+        var targetAmount = new AtomicInteger();
+        when(network.extractItem(any(), anyInt(), eq(0), any())).thenAnswer(call -> {
+            int count = call.getArgument(1);
+            if (call.getArgument(3) == Action.PERFORM) sourceAmount.addAndGet(-count);
+            return iron.copyWithCount(count);
+        });
+        when(disk.insert(any(), anyInt(), any())).thenAnswer(call -> {
+            int count = call.getArgument(1);
+            boolean simulate = call.getArgument(2) == Action.SIMULATE;
+            int accepted = simulate ? 6 : 2;
+            if (!simulate) targetAmount.addAndGet(accepted);
+            return iron.copyWithCount(count - accepted);
+        });
+        when(network.insertItem(any(), eq(4), eq(Action.PERFORM))).thenAnswer(call -> {
+            assertTrue(InternalStorageWrite.active());
+            sourceAmount.incrementAndGet();
+            return iron.copyWithCount(3);
+        });
+        var recovery = new CraftItemRecovery();
+        try (var store = mockStatic(CraftItemRecovery.class)) {
+            store.when(() -> CraftItemRecovery.get(minecraft)).thenReturn(recovery);
+            assertEquals(2, DiskManipulatorMove.item(minecraft, owner, disk, network, iron, 10, 0, true));
+        }
+        verify(network).extractItem(any(), eq(6), eq(0), eq(Action.PERFORM));
+        var saved = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND).getCompound(0);
+        assertEquals(owner, saved.getUUID("owner"));
+        assertEquals(10, sourceAmount.get() + targetAmount.get() + saved.getInt("amount"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test void fastFluidMoveSkipsRejectedDestinationAndPersistsUnreturnedFluid() {
+        var minecraft = mock(MinecraftServer.class);
+        var network = mock(INetwork.class);
+        IStorageDisk<FluidStack> disk = mock(IStorageDisk.class);
+        var owner = UUID.randomUUID();
+        var water = new FluidStack(Fluids.WATER, 800);
+        when(disk.extract(any(), eq(800), eq(0), any())).thenReturn(water);
+        when(network.insertFluid(any(), eq(800), eq(Action.SIMULATE))).thenReturn(water);
+        assertEquals(0, DiskManipulatorMove.fluid(minecraft, owner, disk, network, water, 800, 0, false));
+        verify(disk, never()).extract(any(), anyInt(), anyInt(), eq(Action.PERFORM));
+
+        when(network.insertFluid(any(), eq(800), eq(Action.SIMULATE))).thenReturn(FluidStack.EMPTY);
+        when(network.insertFluid(any(), eq(800), eq(Action.PERFORM)))
+                .thenReturn(new FluidStack(Fluids.WATER, 500));
+        when(disk.insert(any(), eq(500), eq(Action.PERFORM))).thenReturn(new FluidStack(Fluids.WATER, 200));
+        var recovery = new FluidRecoveryStore();
+        try (var store = mockStatic(FluidRecoveryStore.class)) {
+            store.when(() -> FluidRecoveryStore.get(minecraft)).thenReturn(recovery);
+            assertEquals(300, DiskManipulatorMove.fluid(minecraft, owner, disk, network, water, 800, 0, false));
+        }
+        var saved = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND).getCompound(0);
+        assertEquals(owner, saved.getUUID("owner"));
+        assertEquals(200, saved.getCompound("fluid").getInt("Amount"));
+    }
+
     @TempDir Path world;
     private MinecraftServer server;
     private ServerLevel level;

@@ -4,6 +4,8 @@ import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.ModItems;
 import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidTestFixtures;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
+import com.huanghuang.rsintegration.storage.StorageOperationStatus;
 import com.huanghuang.rsintegration.storage.StoragePermission;
 import com.huanghuang.rsintegration.storage.StoragePermissionResult;
 import com.huanghuang.rsintegration.storage.StorageReference;
@@ -11,6 +13,8 @@ import com.huanghuang.rsintegration.storage.StorageThreadGuard;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.wintercogs.beyonddimensions.api.storage.handler.impl.AbstractUnorderedStackHandler;
 import com.wintercogs.beyonddimensions.api.storage.handler.impl.UnorderedStackHandlerRemoveZero;
+import com.wintercogs.beyonddimensions.api.storage.key.IStackKey;
+import com.wintercogs.beyonddimensions.api.storage.key.KeyAmount;
 import com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -124,6 +128,33 @@ class BeyondDimensionsFluidSessionTest extends BootstrapTest {
         assertFalse(session.extractExact(player, session.itemKey(FluidTokenItem.token(water)),
                 (long) Integer.MAX_VALUE + 1, false).complete());
         assertEquals(2000, count(water));
+    }
+
+    @Test void insertionThatThrowsAfterMutationDoesNotReturnAConfirmableRefund() {
+        FluidStack water = water("post-write", 750);
+        storage = new ThrowAfterInsert();
+        session = spy(new BeyondDimensionsSession(new Network(storage), new StorageReference(BD, "1")));
+        doReturn(StoragePermissionResult.allowed()).when(session).checkPermission(eq(player), any());
+
+        assertEquals(750, session.insertFluid(player, water, true).transferredAmountExact().orElseThrow());
+        var receipt = session.insertFluid(player, water, false);
+        assertEquals(750, count(water));
+        assertEquals(StorageOperationStatus.INDETERMINATE, receipt.status());
+        assertEquals(StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION, receipt.diagnosticCode());
+        assertTrue(receipt.transferredAmountExact().isEmpty());
+        assertTrue(receipt.remainder().isEmpty());
+    }
+
+    public static class ThrowAfterInsert extends UnorderedStackHandlerRemoveZero {
+        public ThrowAfterInsert() {
+            super(AbstractUnorderedStackHandler.UiTimestampPolicy.NONE);
+        }
+
+        @Override public KeyAmount insert(IStackKey<?> key, long amount, boolean simulate) {
+            KeyAmount receipt = super.insert(key, amount, simulate);
+            if (!simulate) throw new IllegalStateException("test failure after insertion");
+            return receipt;
+        }
     }
 
     private long count(FluidStack fluid) { return storage.getStackByKey(new FluidStackKey(fluid)).amount(); }

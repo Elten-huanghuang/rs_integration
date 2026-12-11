@@ -5,6 +5,8 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.Optional;
 
 /** 批量转移中单个源槽的取出与返还。 */
 public final class ContainerTransferProcessing {
@@ -46,5 +48,26 @@ public final class ContainerTransferProcessing {
         }
         recover.accept(detached);
         return false;
+    }
+
+    /** 先扣源槽。未知结果只登记，不把可能已经写入的物品放回源槽。 */
+    public int transfer(Slot slot, ItemStack offered, Function<ItemStack, Optional<ItemStack>> insert,
+                        Consumer<ItemStack> recover, Consumer<ItemStack> uncertain) {
+        ItemStack detached = detach(slot, offered, offered.getCount(), recover);
+        if (detached.isEmpty()) return 0;
+        Optional<ItemStack> receipt;
+        try {
+            receipt = insert.apply(detached.copy());
+        } catch (RuntimeException | LinkageError failure) {
+            receipt = Optional.empty();
+        }
+        ItemStack remainder = receipt == null ? null : receipt.orElse(null);
+        if (remainder == null || !remainder.isEmpty()
+                && (!sameIdentity.test(detached, remainder) || remainder.getCount() > detached.getCount())) {
+            uncertain.accept(detached);
+            return -1;
+        }
+        if (!remainder.isEmpty()) restore(slot, remainder, remainder, recover);
+        return detached.getCount() - remainder.getCount();
     }
 }

@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
 import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
 import com.huanghuang.rsintegration.crafting.runtime.GlobalMaterialCoordinator;
@@ -38,6 +39,7 @@ import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -50,6 +52,7 @@ import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -162,6 +165,45 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
         }
         assertAmounts(expected, saved);
         verify(level, never()).addFreshEntity(any(ItemEntity.class));
+    }
+
+    @Test
+    void unknownFinalDeliveryIsAuditedButOtherSettledOutputStillArrives() throws Exception {
+        var fixture = new Fixture();
+        when(fixture.player.getName()).thenReturn(Component.literal("tester"));
+        fixture.broker.drainAvailableProducerAssets();
+        fixture.stock.clear();
+        var server = fixture.player.server;
+        var players = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(players);
+        when(players.getPlayer(fixture.player.getUUID())).thenReturn(fixture.player);
+        doAnswer(call -> {
+            ItemStack stack = call.getArgument(1);
+            if (stack.getTag().getString("variant").equals("unknown")) {
+                fixture.stock.add(stack.copyWithCount(2));
+                return StorageOperationResult.indeterminateInsert(stack,
+                        StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
+            }
+            fixture.stock.add(stack.copy());
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
+        }).when(fixture.session).insert(eq(fixture.player), any(), eq(false));
+        fixture.chain.virtualInventory().addAll(List.of(tagged("unknown", 3), tagged("known", 4)));
+        var audit = new MaterialTransferAuditLedger();
+        try (var savedData = mockStatic(MaterialTransferAuditLedger.class)) {
+            savedData.when(() -> MaterialTransferAuditLedger.get(server)).thenReturn(audit);
+            Method finish = AsyncCraftChain.class.getDeclaredMethod("finish", ServerPlayer.class);
+            finish.setAccessible(true);
+            assertEquals(true, finish.invoke(fixture.chain, fixture.player));
+            fixture.chain.abortForServerStop();
+        }
+
+        assertEquals(AsyncCraftChain.State.ABORTED, fixture.chain.state());
+        assertAmounts(List.of(tagged("unknown", 2), tagged("known", 4)), fixture.stock);
+        assertAmounts(List.of(tagged("known", 4)), fixture.chain.deliveredFinalOutputs());
+        assertTrue(fixture.chain.recoveryFinalOutputs().isEmpty());
+        assertEquals(1, audit.pendingAttempts().size());
+        assertEquals(3, audit.pendingAttempts().get(0).amount());
+        verify(fixture.session, times(2)).insert(eq(fixture.player), any(), eq(false));
     }
 
     @Test
