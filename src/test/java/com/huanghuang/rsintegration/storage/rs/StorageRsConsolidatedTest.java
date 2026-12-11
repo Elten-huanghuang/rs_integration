@@ -506,6 +506,41 @@ class StorageRsConsolidatedTest {
             assertEquals("上一版文件", Files.readString(file));
         }
 
+        @Test
+        void unreadableNbtKeepsLastReadableSaveAndCanRetry() throws IOException {
+            Path file = directory.resolve("refinedstorage_disks.dat");
+            Fixture original = new Fixture();
+            original.setDirty();
+            VerifiedDataWriter.save(original, file.toFile());
+            byte[] lastGoodSave = Files.readAllBytes(file);
+
+            AtomicBoolean tooDeep = new AtomicBoolean(true);
+            SavedData data = new SavedData() {
+                @Override public CompoundTag save(CompoundTag tag) {
+                    tag.putInt("amount", 23);
+                    if (tooDeep.get()) {
+                        CompoundTag entry = tag;
+                        // 写入器能编码这棵树，但 Minecraft 读盘时会拒绝超过 512 层的 NBT。
+                        for (int i = 0; i < 520; i++) {
+                            CompoundTag child = new CompoundTag();
+                            entry.put("child", child);
+                            entry = child;
+                        }
+                    }
+                    return tag;
+                }
+            };
+            data.setDirty();
+            VerifiedDataWriter.save(data, file.toFile());
+            assertTrue(data.isDirty());
+            assertArrayEquals(lastGoodSave, Files.readAllBytes(file));
+
+            tooDeep.set(false);
+            VerifiedDataWriter.save(data, file.toFile());
+            assertFalse(data.isDirty());
+            assertEquals(23, NbtIo.readCompressed(file.toFile()).getCompound("data").getInt("amount"));
+        }
+
         private static final class Fixture extends SavedData {
             private int calls;
 
