@@ -104,15 +104,13 @@ public final class BeyondDimensionsReflection {
             Object net = invokeStatic(NET, "getPrimaryNetFromPlayer", new Class<?>[]{Player.class}, player);
             primary = session(net, player, id);
         } catch (Exception | LinkageError e) {
-            // Older BD builds may not expose the implicit-primary helper.
-            // Discovery below is the compatible path in that case.
+            // 旧版 BD 可能没有默认网络接口，此时改用下面的发现流程。
             primary = StorageResolutionResult.failure(StorageResolutionStatus.FAILED);
         }
         if (primary.resolved()) return primary;
 
-        // The BD primary-net API only describes the player's implicit network.
-        // A bound net_terminal_item is an independent access path and may
-        // point at another network (or at one absent from that index).
+        // 默认网络接口只返回玩家的隐式网络，终端可以绑定其他网络，
+        // 包括玩家索引中没有登记的网络。
         try {
             StorageDiscoveryResult discovered = discover(player, id);
             if (discovered.successful()) {
@@ -126,13 +124,12 @@ public final class BeyondDimensionsReflection {
                             return resolved;
                         }
                     } catch (NumberFormatException ignored) {
-                        // A malformed descriptor must not prevent other
-                        // discovered networks from being considered.
+                        // 跳过格式错误的描述，继续检查其他候选网络。
                     }
                 }
             }
         } catch (Exception | LinkageError ignored) {
-            // Preserve the primary failure status when discovery itself fails.
+            // 发现流程也失败时，保留默认网络的失败原因。
         }
         return primary;
     }
@@ -145,9 +142,7 @@ public final class BeyondDimensionsReflection {
                     addNetwork(networks, net, player, id);
                 }
             }
-            // A bound BD terminal is an independent access path.  Its holder
-            // may not be present in the network's player index, but the
-            // terminal itself carries the authorized network id.
+            // 绑定物品本身是访问凭据，持有人不一定在网络的玩家索引中。
             for (int networkId : boundNetworkIds(player)) {
                 Object net = invokeStatic(NET, "getNetFromId", new Class<?>[]{int.class}, networkId);
                 addNetwork(networks, net, player, id);
@@ -187,6 +182,7 @@ public final class BeyondDimensionsReflection {
         if (net == null) return StorageResolutionResult.failure(StorageResolutionStatus.NOT_FOUND);
         try {
             int networkId = ((Number) net.getClass().getMethod("getId").invoke(net)).intValue();
+            // BD 单独登记拥有者和管理员，他们不一定出现在 getPlayers() 中。
             boolean allowed = hasPlayerAccess(net, player)
                     || hasBoundNetworkItem(player, networkId);
             if (!allowed) return StorageResolutionResult.failure(StorageResolutionStatus.DENIED);

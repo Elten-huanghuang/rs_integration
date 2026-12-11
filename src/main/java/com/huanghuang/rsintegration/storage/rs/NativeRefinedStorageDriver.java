@@ -26,6 +26,7 @@ import java.util.Set;
 import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -178,7 +179,8 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 : list.getStacks();
         for (var entry : candidates) {
             ItemStack stack = entry.getStack();
-            if (!stack.isEmpty() && stack.getCount() > 0
+            // 旧版留在物品库里的流体凭据不能通过流体提取接口兑现。
+            if (!stack.isEmpty() && stack.getCount() > 0 && !FluidTokenItem.isToken(stack)
                     && (itemTypes == null || itemTypes.contains(stack.getItem()))) items.add(stack);
         }
         Map<FrozenKey, Long> diskAmounts = UnifiedDiskAmountResolver.snapshot(network, FrozenKey.Kind.ITEM);
@@ -193,9 +195,7 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
             ItemStack copy = stack.copy();
             owned.add(copy);
             long nativeAmount = stack.getCount();
-            if (FluidTokenItem.isToken(stack)) {
-                exactAmounts[i] = availableFluidAmount(FluidTokenItem.fluid(stack), nativeAmount);
-            } else if (nativeAmount == Integer.MAX_VALUE && InfiniteDisk.supplies(network, stack)) {
+            if (nativeAmount == Integer.MAX_VALUE && InfiniteDisk.supplies(network, stack)) {
                 exactAmounts[i] = Long.MAX_VALUE;
             } else if (!hasDisks) {
                 exactAmounts[i] = nativeAmount;
@@ -218,7 +218,8 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 FrozenKey key = entry.getKey();
                 Long amount = entry.getValue();
                 if (amount == null || amount <= 0L || nativeKeys.contains(key)
-                        || !(key.type() instanceof Item item) || item == Items.AIR) {
+                        || !(key.type() instanceof Item item) || item == Items.AIR
+                        || item instanceof FluidTokenItem) {
                     continue;
                 }
                 if (itemTypes != null && !itemTypes.contains(item)) continue;
@@ -242,14 +243,13 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
             for (ItemStack token : inkTokens) {
                 if (token.isEmpty() || token.getCount() <= 0) continue;
                 extraItems.add(token.copy());
-                extraAmounts.add(FluidTokenItem.isToken(token)
-                        ? availableFluidAmount(FluidTokenItem.fluid(token), token.getCount())
-                        : (long) token.getCount());
+                // 快照里的凭据只由实际流体生成，数量统一按 mB。
+                extraAmounts.add(availableFluidAmount(FluidTokenItem.fluid(token), token.getCount()));
             }
         }
         if (extraItems != null && !extraItems.isEmpty()) {
             int total = owned.size() + extraItems.size();
-            long[] combined = java.util.Arrays.copyOf(exactAmounts, total);
+            long[] combined = Arrays.copyOf(exactAmounts, total);
             for (int i = 0; i < extraItems.size(); i++) {
                 combined[owned.size()] = extraAmounts.get(i);
                 owned.add(extraItems.get(i));
@@ -286,7 +286,8 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
     public long exactStoredAmount(ItemStack stack, long nativeAmount) {
         // 共振下单通过流体凭据查询可提取量，实际取料仍走网络和任务账本。
         if (FluidTokenItem.isToken(stack)) {
-            return availableFluidAmount(FluidTokenItem.fluid(stack), nativeAmount);
+            FluidStack fluid = FluidTokenItem.fluid(stack);
+            return fluid.isEmpty() ? 0L : availableFluidAmount(fluid, cachedFluidAmount(fluid));
         }
         if (nativeAmount == Integer.MAX_VALUE && InfiniteDisk.supplies(network, stack)) return Long.MAX_VALUE;
         return UnifiedDiskAmountResolver.itemAmount(network, stack, nativeAmount);
@@ -299,6 +300,14 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
 
     private long availableFluidAmount(FluidStack stack, long nativeAmount) {
         return InfiniteDisk.supplies(network, stack) ? Long.MAX_VALUE : exactStoredFluidAmount(stack, nativeAmount);
+    }
+
+    private long cachedFluidAmount(FluidStack stack) {
+        var cache = network.getFluidStorageCache();
+        var list = cache == null ? null : cache.getList();
+        var entry = list == null ? null : list.getEntry(stack, IComparer.COMPARE_NBT);
+        FluidStack cached = entry == null ? null : entry.getStack();
+        return cached == null ? 0L : cached.getAmount();
     }
 
     @Override
@@ -327,6 +336,7 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
             private void publish(StackListResult<ItemStack> result) {
                 if (result == null || result.getStack() == null || result.getStack().isEmpty()) return;
                 ItemStack changed = result.getStack();
+                if (FluidTokenItem.isToken(changed)) return; // 流体增量由流体缓存单独发布。
                 long absolute = 0L;
                 try {
                     var list = cache.getList();
@@ -363,10 +373,7 @@ public final class NativeRefinedStorageDriver implements RefinedStorageDriver {
                 FluidStack changed = result.getStack().copy();
                 changed.setAmount(1);
                 try {
-                    var list = fluidCache.getList();
-                    var entry = list == null ? null : list.getEntry(changed, IComparer.COMPARE_NBT);
-                    FluidStack cached = entry == null ? null : entry.getStack();
-                    long amount = availableFluidAmount(changed, cached == null ? 0L : cached.getAmount());
+                    long amount = availableFluidAmount(changed, cachedFluidAmount(changed));
                     listener.onFluidChanged(changed, Math.max(0L, amount));
                 } catch (RuntimeException | LinkageError failure) {
                     listener.onInvalidated();

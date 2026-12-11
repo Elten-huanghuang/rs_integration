@@ -3,6 +3,7 @@ import com.huanghuang.rsintegration.network.binding.model.BindingInfo;
 
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService.PlayerEndpoint;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -18,7 +19,8 @@ public final class MachineBindingSnapshotService {
     public static final MachineBindingSnapshotService INSTANCE = new MachineBindingSnapshotService();
 
     private static final ResourceLocation BD_TERMINAL =
-            ResourceLocation.fromNamespaceAndPath("beyonddimensions", "net_terminal_item");
+            ResourceLocation.fromNamespaceAndPath(
+                    ModIds.BEYOND_DIMENSIONS, ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH);
 
     public enum Scope {
         ALL,

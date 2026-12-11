@@ -14,17 +14,12 @@ import net.minecraft.nbt.Tag;
 final class NbtIdentity {
     static final int MAX_BYTES = 1048576;
     private int bytes;
-    private boolean malformed;
-
-    record Result(int hash, boolean malformed) {}
-    static Result inspect(CompoundTag tag) {
-        NbtIdentity visitor = new NbtIdentity();
-        int hash = visitor.visit(tag, 0);
-        return new Result(hash, visitor.malformed);
+    static int inspect(CompoundTag tag) {
+        return new NbtIdentity().visit(tag, 0);
     }
 
     /** 与完整 Stack NBT 的哈希、字节预算及深度一致，但不分配外层 Compound/标量 Tag。 */
-    static Result inspectResource(boolean fluid, String id, CompoundTag tag, CompoundTag caps) {
+    static int inspectResource(boolean fluid, String id, CompoundTag tag, CompoundTag caps) {
         NbtIdentity visitor = new NbtIdentity();
         visitor.add(5); // 根 Compound 的类型和元素数量。
         int name = visitor.string(fluid ? "FluidName" : "id");
@@ -41,7 +36,7 @@ final class NbtIdentity {
             name = visitor.string("ForgeCaps");
             value += name ^ Integer.rotateLeft(visitor.visit(caps, 1), 13);
         }
-        return new Result(31 * Tag.TAG_COMPOUND + value, visitor.malformed);
+        return 31 * Tag.TAG_COMPOUND + value;
     }
 
     private void add(long count) {
@@ -52,19 +47,15 @@ final class NbtIdentity {
     private int string(String value) {
         add(4);
         int hash = 0;
-        // UTF-8 的非法代理字符与 String.getBytes 一样编码成一个问号。
+        // 哈希保留原始 UTF-16 码元；字节预算与 StorageIdentityBytes 的无损编码一致。
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            hash = 31 * hash + (Character.isSurrogate(c) && !(Character.isHighSurrogate(c)
-                    && i + 1 < value.length() && Character.isLowSurrogate(value.charAt(i + 1))) ? '?' : c);
+            hash = 31 * hash + c;
             if (c < 128) add(1);
             else if (c < 2048) add(2);
             else if (Character.isHighSurrogate(c) && i + 1 < value.length()
                     && Character.isLowSurrogate(value.charAt(i + 1))) { add(4); hash = 31 * hash + value.charAt(++i); }
-            else {
-                add(Character.isSurrogate(c) ? 1 : 3);
-                malformed |= Character.isSurrogate(c);
-            }
+            else add(3);
         }
         return hash;
     }

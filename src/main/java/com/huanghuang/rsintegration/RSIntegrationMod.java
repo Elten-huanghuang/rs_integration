@@ -215,7 +215,7 @@ public final class RSIntegrationMod {
             "botania_apothecary", "botania_brewery", "botania_elven_trade",
             "botania_mana_pool", "botania_pure_daisy", "botania_runic_altar",
             "botania_terra_plate", "mythicbotany_mana_infuser",
-            "confluence", "crabbersdelight", "crockpot",
+            "confluence", ModIds.CRABBERS_DELIGHT, "crockpot",
             "distant_worlds_lithum_altar", "eidolon", "eidolon_worktable",
             "farmersdelight", "farmersdelight_cooking_pot", "miners_delight_copper_pot",
             "twilightdelight_fiery_cooking_pot", "farmersdelight_skillet",
@@ -424,6 +424,7 @@ public final class RSIntegrationMod {
     }
 
     private void onCommonSetup(final FMLCommonSetupEvent event) {
+        VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         event.enqueueWork(() -> CraftingHelper.register(new UnifiedDiskEnabledCondition.Serializer()));
         InkBottleFluidHandler.register();
         AlchemistBottleSupport.register();
@@ -474,7 +475,8 @@ public final class RSIntegrationMod {
             module.registerRecipeHandler();
             module.registerNetworkPackets();
             module.initCommon();
-            onClient(() -> module.clientInitSupplier().get()::run);
+            Supplier<DistExecutor.SafeRunnable> clientInit = module.clientInitSupplier();
+            if (clientInit != null) onClient(() -> clientInit.get()::run);
         }
         if (enabled(RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS, ModIds.FARMINGFORBLOCKHEADS)) FarmingForBlockheadsRSModule.initCommon();
         if (loaded(ModIds.CONFLUENCE) || loaded(ModIds.TERRA_CURIO)) {

@@ -1,4 +1,6 @@
 package com.huanghuang.rsintegration.storage.service;
+
+import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
 import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 import com.huanghuang.rsintegration.storage.StorageDiscoveryResult;
@@ -17,12 +19,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
+import com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection;
 import com.huanghuang.rsintegration.util.CuriosAccess;
 import com.huanghuang.rsintegration.util.ItemStackUtils;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.ForgeRegistries;
 
-import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -30,7 +33,10 @@ import java.util.function.BiPredicate;
 
 /** 界面补货共用的提取工具，不依赖具体存储后端。 */
 public final class StorageRestockSupport {
-    private static final StorageBackendId BEYOND_DIMENSIONS = com.huanghuang.rsintegration.storage.StorageBackendDescriptors.BEYOND_DIMENSIONS.backendId();
+    private static final StorageBackendId BEYOND_DIMENSIONS = StorageBackendDescriptors.BEYOND_DIMENSIONS.backendId();
+    private static final ResourceLocation BEYOND_DIMENSIONS_TERMINAL =
+            ResourceLocation.fromNamespaceAndPath(
+                    ModIds.BEYOND_DIMENSIONS, ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH);
 
     private StorageRestockSupport() {}
 
@@ -109,15 +115,19 @@ public final class StorageRestockSupport {
     }
 
     private static OptionalInt beyondDimensionsNetworkId(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return OptionalInt.empty();
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (id == null || !"net_terminal_item".equals(id.getPath())) return OptionalInt.empty();
+        if (!isBeyondDimensionsTerminal(stack)) return OptionalInt.empty();
         return beyondDimensionsBoundNetworkId(stack);
     }
 
-    /** ?????????????????? */
+    /** 判断物品是否为超越维度网络终端。 */
+    public static boolean isBeyondDimensionsTerminal(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && BEYOND_DIMENSIONS_TERMINAL.equals(ForgeRegistries.ITEMS.getKey(stack.getItem()));
+    }
+
+    /** 通过超越维度的接口读取绑定网络编号，避免依赖内部 NBT 格式。 */
     public static OptionalInt beyondDimensionsBoundNetworkId(ItemStack stack) {
-        return com.huanghuang.rsintegration.reflection.probes.BeyondDimensionsReflection.boundNetworkId(stack);
+        return BeyondDimensionsReflection.boundNetworkId(stack);
     }
 
     public static boolean canExtract(CraftStorageEndpoint endpoint, ServerPlayer player) {

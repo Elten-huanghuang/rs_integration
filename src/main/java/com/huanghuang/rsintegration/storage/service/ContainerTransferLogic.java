@@ -5,6 +5,7 @@ import com.huanghuang.rsintegration.storage.StorageBackendDescriptors;
 import com.huanghuang.rsintegration.storage.StorageBackendRuntime;
 
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.CommitResult;
 import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.Consumption;
@@ -43,10 +44,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 public final class ContainerTransferLogic {
@@ -112,7 +115,7 @@ public final class ContainerTransferLogic {
         transferSlots(player, menu, Target.BEYOND_DIMENSIONS, modifiers,
                 stack -> !isBoundToBeyondDimensionsNetwork(stack, session),
                 () -> session.hasPermission(player, StoragePermission.INSERT),
-                input -> session.insert(player, input, false).remainder().orElse(input));
+                input -> session.insert(player, input, false).remainder());
     }
 
     private static void transferToRS(ServerPlayer player, AbstractContainerMenu menu, Set<Modifier> modifiers) {
@@ -148,7 +151,7 @@ public final class ContainerTransferLogic {
         transferSlots(player, menu, Target.REFINED_STORAGE, modifiers,
                 stack -> canTransferToRS(stack, depositUpgrades),
                 () -> canInsertIntoRS(network, player),
-                input -> TrackedNetworkInsertion.insert(network, player, input));
+                input -> Optional.of(TrackedNetworkInsertion.insert(network, player, input)));
     }
 
     private static boolean canInsertIntoRS(INetwork network, ServerPlayer player) {
@@ -188,13 +191,13 @@ public final class ContainerTransferLogic {
                     for (int i = 0; i < backpackHandler.getSlots() && !remaining.isEmpty(); i++) {
                         remaining = backpackHandler.insertItem(i, remaining, false);
                     }
-                    return remaining;
+                    return Optional.of(remaining);
                 });
     }
 
     private static void transferSlots(ServerPlayer player, AbstractContainerMenu menu, Target target,
                                       Set<Modifier> modifiers, Predicate<ItemStack> acceptsSource, BooleanSupplier canInsert,
-                                      UnaryOperator<ItemStack> insert) {
+                                      Function<ItemStack, Optional<ItemStack>> insert) {
         var processors = RSIContainerTransferProcessors.snapshot();
         var inventory = player.getInventory();
         boolean backpack = target == Target.SOPHISTICATED_BACKPACK;
@@ -249,8 +252,21 @@ public final class ContainerTransferLogic {
                 }
             }
 
-            int inserted = insertFromSlot(player, slot, input, insert, backpack);
+            int inserted = target == Target.BEYOND_DIMENSIONS
+                    ? PROCESSING.transfer(slot, input, insert, inventory::placeItemBackInInventory, detached -> {
+                        UUID attempt = MaterialTransferAuditLedger.get(player.server).recordUnknownStack(
+                                UUID.randomUUID(), player.getUUID(), detached, "container_bd_insert_unknown");
+                        RsiCore.LOGGER.error("[RSI-Transfer] 容器转存结果不明，已登记对账 {}", attempt);
+                    })
+                    : insertFromSlot(player, slot, input, insert, backpack);
+            if (inserted < 0) {
+                failure = "rsi.transfer.indeterminate";
+                break;
+            }
             if (inserted > 0) {
+                if (target == Target.BEYOND_DIMENSIONS) {
+                    InsertedStackDelta.report(player, input, input.copyWithCount(input.getCount() - inserted));
+                }
                 totalInserted += inserted;
                 insertedStacks++;
             }
@@ -277,10 +293,10 @@ public final class ContainerTransferLogic {
     }
 
     private static int insertFromSlot(ServerPlayer player, Slot slot, ItemStack input,
-                                      UnaryOperator<ItemStack> insert, boolean backpack) {
+                                      Function<ItemStack, Optional<ItemStack>> insert, boolean backpack) {
         // 背包可能和源槽共用同一库存，先腾出源槽再尝试存入。
         if (backpack) slot.set(ItemStack.EMPTY);
-        ItemStack remaining = insert.apply(input);
+        ItemStack remaining = insert.apply(input).orElseThrow();
         InsertedStackDelta.report(player, input, remaining);
         int inserted = input.getCount() - remaining.getCount();
         if (backpack) {

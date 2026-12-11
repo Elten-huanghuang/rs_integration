@@ -1,7 +1,6 @@
 package com.huanghuang.rsintegration.feature.foodorder.model;
 
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;

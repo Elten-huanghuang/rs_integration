@@ -29,12 +29,15 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.registries.RegistryObject;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -142,7 +145,51 @@ class StorageRsConsolidatedTest {
             } finally { RsiTestKit.setField(ModItems.ALCHEMIST_INK_FLUID, "value", orig); }
         }
 
-        @Test @SuppressWarnings("unchecked")
+        @Test
+        void legacyFluidTokenItemsDoNotAddToExtractableFluidAmounts() throws Exception {
+            Item tokenItem = InkFluidTestFixtures.tokenItem();
+            Field value = RegistryObject.class.getDeclaredField("value");
+            value.setAccessible(true);
+            Object original = value.get(ModItems.ALCHEMIST_INK_FLUID);
+            value.set(ModItems.ALCHEMIST_INK_FLUID, tokenItem);
+            try (MockedStatic<UnifiedDiskAmountResolver> amounts =
+                         mockStatic(UnifiedDiskAmountResolver.class, CALLS_REAL_METHODS)) {
+                INetwork network = rsNet(new ItemStackList());
+                ItemStack token = FluidTokenItem.token(new FluidStack(Fluids.WATER, 17));
+                var itemList = new ItemStackList();
+                itemList.add(token, 17);
+                when(network.getItemStorageCache().getList()).thenReturn(itemList);
+                var water = new StackListEntry<>(new FluidStack(Fluids.WATER, 2500));
+                var fluids = network.getFluidStorageCache().getList();
+                when(fluids.getStacks()).thenReturn(List.of(water));
+                when(fluids.getEntry(any(FluidStack.class), anyInt())).thenReturn(water);
+                amounts.when(() -> UnifiedDiskAmountResolver.snapshot(network, FrozenKey.Kind.ITEM))
+                        .thenReturn(Map.of(FrozenKey.item(token), 17L));
+                var driver = new NativeRefinedStorageDriver(network);
+
+                var full = RefinedStorageSnapshotMapper.map(driver.snapshotItems()).snapshot().orElseThrow();
+                assertEquals(1, full.items().size());
+                assertEquals(2500, full.items().get(0).amount());
+                assertEquals(2500, driver.exactStoredAmount(token, token.getCount()));
+
+                when(network.getItemStorageCache().getList()).thenReturn(new ItemStackList());
+                var narrow = RefinedStorageSnapshotMapper.map(driver.snapshotItems(Set.of(tokenItem)))
+                        .snapshot().orElseThrow();
+                assertEquals(2500, narrow.items().get(0).amount());
+
+                when(fluids.getStacks()).thenReturn(List.of());
+                when(fluids.getEntry(any(FluidStack.class), anyInt())).thenReturn(null);
+                when(network.getItemStorageCache().getList()).thenReturn(itemList);
+                var missingFluid = RefinedStorageSnapshotMapper.map(driver.snapshotItems()).snapshot().orElseThrow();
+                assertTrue(missingFluid.items().isEmpty());
+                assertEquals(0, driver.exactStoredAmount(token, token.getCount()));
+            } finally {
+                value.set(ModItems.ALCHEMIST_INK_FLUID, original);
+            }
+        }
+
+        @Test
+        @SuppressWarnings("unchecked")
         void fluidChangesPublishAbsoluteCountsAndSubscriptionClosesBothListeners() {
             INetwork net = rsNet(new ItemStackList()); var l = mock(StorageItemChangeListener.class);
             var sub = new NativeRefinedStorageDriver(net).subscribeItemChanges(l).orElseThrow();
@@ -314,11 +361,54 @@ class StorageRsConsolidatedTest {
             assertEquals(Integer.MAX_VALUE, NbtIo.readCompressed(f.toFile()).getCompound("data").getInt("amount"));
         }
 
-        @Test void serializationFailureDoesNotReplaceOldFile() throws IOException {
-            Path f = directory.resolve("storage.dat"); Files.writeString(f, "上一版文件");
-            SavedData d = new SavedData() { @Override public CompoundTag save(CompoundTag t) { throw new IllegalStateException("fail"); } };
-            d.setDirty(); VerifiedDataWriter.save(d, f.toFile());
-            assertTrue(d.isDirty()); assertEquals("上一版文件", Files.readString(f));
+        @Test
+        void serializationFailureDoesNotReplaceOldFile() throws IOException {
+            Path file = directory.resolve("storage.dat");
+            Files.writeString(file, "上一版文件");
+            SavedData data = new SavedData() {
+                @Override public CompoundTag save(CompoundTag tag) {
+                    throw new IllegalStateException("模拟序列化失败");
+                }
+            };
+            data.setDirty();
+            VerifiedDataWriter.save(data, file.toFile());
+            assertTrue(data.isDirty());
+            assertEquals("上一版文件", Files.readString(file));
+        }
+
+        @Test
+        void unreadableNbtKeepsLastReadableSaveAndCanRetry() throws IOException {
+            Path file = directory.resolve("refinedstorage_disks.dat");
+            Fixture original = new Fixture();
+            original.setDirty();
+            VerifiedDataWriter.save(original, file.toFile());
+            byte[] lastGoodSave = Files.readAllBytes(file);
+
+            AtomicBoolean tooDeep = new AtomicBoolean(true);
+            SavedData data = new SavedData() {
+                @Override public CompoundTag save(CompoundTag tag) {
+                    tag.putInt("amount", 23);
+                    if (tooDeep.get()) {
+                        CompoundTag entry = tag;
+                        // 写入器能编码这棵树，但 Minecraft 读盘时会拒绝超过 512 层的 NBT。
+                        for (int i = 0; i < 520; i++) {
+                            CompoundTag child = new CompoundTag();
+                            entry.put("child", child);
+                            entry = child;
+                        }
+                    }
+                    return tag;
+                }
+            };
+            data.setDirty();
+            VerifiedDataWriter.save(data, file.toFile());
+            assertTrue(data.isDirty());
+            assertArrayEquals(lastGoodSave, Files.readAllBytes(file));
+
+            tooDeep.set(false);
+            VerifiedDataWriter.save(data, file.toFile());
+            assertFalse(data.isDirty());
+            assertEquals(23, NbtIo.readCompressed(file.toFile()).getCompound("data").getInt("amount"));
         }
     }
 }

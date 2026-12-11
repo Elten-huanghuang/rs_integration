@@ -39,6 +39,23 @@ class VillagerTradeLockServiceTest extends BootstrapTest {
     }
 
     @Test
+    void blockedRefreshAttemptsExtendNoticeCooldownUntilLogout() {
+        ServerPlayer player = mock(ServerPlayer.class);
+        UUID playerId = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(playerId);
+        try {
+            assertTrue(VillagerTradeLockService.shouldNotify(player, 1_000));
+            assertFalse(VillagerTradeLockService.shouldNotify(player, 1_999));
+            assertFalse(VillagerTradeLockService.shouldNotify(player, 2_000));
+            assertTrue(VillagerTradeLockService.shouldNotify(player, 3_000));
+            VillagerTradeLockService.remove(playerId);
+            assertTrue(VillagerTradeLockService.shouldNotify(player, 3_001));
+        } finally {
+            VillagerTradeLockService.clear();
+        }
+    }
+
+    @Test
     void sameItemAndNbtMatchRegardlessOfCount() {
         ItemStack bookmark = taggedDiamond("locked", 1);
         ItemStack result = taggedDiamond("locked", 64);

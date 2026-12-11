@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.feature.voidupgrade.network;
 
 import com.huanghuang.rsintegration.core.RsiItems;
 import com.huanghuang.rsintegration.feature.voidupgrade.VoidUpgradeConfig;
+import com.huanghuang.rsintegration.util.PlayerRateLimiter;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -9,15 +10,12 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public record SaveVoidUpgradeConfigPacket(Target target, int slot, VoidUpgradeConfig config) {
     public enum Target { MAIN_HAND, OFF_HAND, MENU_SLOT }
 
-    private static final Map<UUID, Long> LAST_UPDATE = new ConcurrentHashMap<>();
+    private static final PlayerRateLimiter LAST_UPDATE = new PlayerRateLimiter();
 
     public static SaveVoidUpgradeConfigPacket hand(InteractionHand hand, VoidUpgradeConfig config) {
         return new SaveVoidUpgradeConfigPacket(hand == InteractionHand.MAIN_HAND
@@ -51,8 +49,7 @@ public record SaveVoidUpgradeConfigPacket(Target target, int slot, VoidUpgradeCo
     private static void apply(ServerPlayer player, SaveVoidUpgradeConfigPacket packet) {
         if (player == null || packet.config.rules().size() > VoidUpgradeConfig.MAX_RULES) return;
         long now = player.level().getGameTime();
-        Long previous = LAST_UPDATE.put(player.getUUID(), now);
-        if (previous != null && previous == now) return;
+        if (LAST_UPDATE.isDuplicateTimestamp(player.getUUID(), now)) return;
 
         if (packet.target == Target.MENU_SLOT) {
             if (packet.slot < 0 || packet.slot >= player.containerMenu.slots.size()) return;

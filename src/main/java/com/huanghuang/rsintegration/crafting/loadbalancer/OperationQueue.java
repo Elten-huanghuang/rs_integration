@@ -37,13 +37,19 @@ public final class OperationQueue {
 
     /** Claim up to {@code maxOperations} consecutive operations for one worker start. */
     public List<Integer> claimBatch(int workerId, int maxOperations) {
-        if (dispatchStopped || inFlight.containsKey(workerId) || nextOperation >= totalOperations
-                || maxOperations <= 0) return List.of();
-        int count = Math.min(maxOperations, totalOperations - nextOperation);
-        List<Integer> claimed = Collections.unmodifiableList(new OperationRange(nextOperation, count));
-        nextOperation += count;
+        if (inFlight.containsKey(workerId)) return List.of();
+        List<Integer> claimed = peekBatch(maxOperations);
+        if (claimed.isEmpty()) return claimed;
+        nextOperation += claimed.size();
         inFlight.put(workerId, claimed);
         return claimed;
+    }
+
+    /** 查看一段连续的待派发操作，不领取队列中的编号。 */
+    List<Integer> peekBatch(int maxOperations) {
+        int count = Math.min(maxOperations, totalOperations - nextOperation);
+        if (dispatchStopped || count <= 0) return List.of();
+        return Collections.unmodifiableList(new OperationRange(nextOperation, count));
     }
 
     /** Complete the worker's current operation and return its operation id. */

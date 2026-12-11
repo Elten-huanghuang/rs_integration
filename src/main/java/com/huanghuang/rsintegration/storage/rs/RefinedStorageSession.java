@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.storage.StorageOutputReception;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageCapability;
+import com.huanghuang.rsintegration.storage.StorageFluidChunks;
 import com.huanghuang.rsintegration.storage.StorageFluidKey;
 import com.huanghuang.rsintegration.storage.StorageFluidOperationResult;
 import com.huanghuang.rsintegration.storage.StorageFluidSnapshot;
@@ -47,8 +48,6 @@ import org.apache.logging.log4j.Logger;
 public final class RefinedStorageSession implements StorageSession {
     private static final Logger LOGGER = LogManager.getLogger(RefinedStorageSession.class);
     private static final LogSampler SKIPPED_ITEM_WARNINGS = new LogSampler(60_000L);
-    // 一次调用最多物化这么多栈；大任务仍可分批提取。
-    private static final long MAX_FLUID_PER_CALL = 1024L * Integer.MAX_VALUE;
     private final RefinedStorageDriver driver;
     private final StorageReference reference;
     private final StorageInsertObserver insertObserver;
@@ -349,12 +348,13 @@ public final class RefinedStorageSession implements StorageSession {
             return StorageFluidOperationResult.extracted(
                     mode(true),
                     amount,
-                    fluidChunks(key.toStack(1), Math.min(amount, available))
+                    StorageFluidChunks.split(key.toStack(1),
+                            Math.min(StorageFluidChunks.MAX_AMOUNT_PER_CALL, Math.min(amount, available)))
             );
         }
         FluidStack template = key.toStack(1);
         List<FluidStack> extracted = new ArrayList<>();
-        long remaining = Math.min(amount, MAX_FLUID_PER_CALL);
+        long remaining = Math.min(amount, StorageFluidChunks.MAX_AMOUNT_PER_CALL);
         try {
             while (remaining > 0L) {
                 int chunk = (int) Math.min(Integer.MAX_VALUE, remaining);
@@ -409,43 +409,43 @@ public final class RefinedStorageSession implements StorageSession {
                     toOperationStatus(permission),
                     permission.diagnosticCode());
         }
+        StorageFluidOperationResult receipt;
         try {
-            FluidStack remainder = driver.insertFluid(
-                    stack.copy(), simulate);
-            if (remainder == null) {
-                return StorageFluidOperationResult.failedInsert(
-                        mode(simulate), stack,
-                        StorageOperationStatus.INVALID_RESPONSE,
-                        StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
-            }
-            if (!remainder.isEmpty()
+            FluidStack remainder = driver.insertFluid(stack.copy(), simulate);
+            if (remainder == null || remainder.getAmount() > stack.getAmount() || (!remainder.isEmpty()
                     && !StorageFluidKey.fromStack(
                     reference.backendId(), stack).equals(
                     StorageFluidKey.fromStack(
-                            reference.backendId(), remainder))) {
-                return StorageFluidOperationResult.failedInsert(
-                        mode(simulate), stack,
-                        StorageOperationStatus.INVALID_RESPONSE,
-                        StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
+                            reference.backendId(), remainder)))) {
+                return simulate ? StorageFluidOperationResult.failedInsert(mode(true), stack,
+                        StorageOperationStatus.INVALID_RESPONSE, StorageDiagnosticCode.INVALID_NATIVE_RESPONSE)
+                        : StorageFluidOperationResult.indeterminateInsert(stack, StorageDiagnosticCode.INVALID_NATIVE_RESPONSE);
             }
-            if (!simulate && remainder.getAmount() < stack.getAmount()) {
-                FluidStack accepted = stack.copy();
-                accepted.setAmount(stack.getAmount() - remainder.getAmount());
-                driver.recordFluidInsertion(player, accepted);
-            }
-            return StorageFluidOperationResult.inserted(
-                    mode(simulate), stack, remainder);
+            receipt = StorageFluidOperationResult.inserted(mode(simulate), stack, remainder);
         } catch (RefinedStorageUnavailableException exception) {
             return StorageFluidOperationResult.failedInsert(
                     mode(simulate), stack,
                     StorageOperationStatus.UNAVAILABLE,
                     StorageDiagnosticCode.NONE);
         } catch (RuntimeException | LinkageError exception) {
-            return StorageFluidOperationResult.failedInsert(
-                    mode(simulate), stack,
-                    StorageOperationStatus.FAILED,
+            return simulate ? StorageFluidOperationResult.failedInsert(mode(true), stack,
+                    StorageOperationStatus.FAILED, StorageDiagnosticCode.BACKEND_EXCEPTION)
+                    : StorageFluidOperationResult.indeterminateInsert(stack,
                     StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
         }
+        if (!simulate) {
+            int amount = (int) receipt.transferredAmountExact().orElseThrow();
+            if (amount > 0) {
+                FluidStack accepted = stack.copy();
+                accepted.setAmount(amount);
+                try {
+                    driver.recordFluidInsertion(player, accepted);
+                } catch (RuntimeException | LinkageError exception) {
+                    LOGGER.warn("[RSI] RS 流体已入库，但写入统计失败", exception);
+                }
+            }
+        }
+        return receipt;
     }
 
     private static StorageOperationResult failedPermissionExtraction(long amount,
@@ -485,23 +485,6 @@ public final class RefinedStorageSession implements StorageSession {
 
     private static void validateAmount(long amount) {
         if (amount < 0) throw new IllegalArgumentException("amount must not be negative");
-    }
-
-    private static List<FluidStack> fluidChunks(
-            FluidStack template,
-            long amount
-    ) {
-        if (template.isEmpty() || amount <= 0L) return List.of();
-        List<FluidStack> stacks = new ArrayList<>();
-        long remaining = Math.min(amount, MAX_FLUID_PER_CALL);
-        while (remaining > 0L) {
-            int chunk = (int) Math.min(Integer.MAX_VALUE, remaining);
-            FluidStack copy = template.copy();
-            copy.setAmount(chunk);
-            stacks.add(copy);
-            remaining -= chunk;
-        }
-        return List.copyOf(stacks);
     }
 
     private static StorageOperationMode mode(boolean simulate) {

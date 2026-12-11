@@ -6,16 +6,17 @@ import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
+import com.huanghuang.rsintegration.config.ServerConfigSnapshot;
 import java.util.Optional;
 import net.minecraftforge.network.NetworkDirection;
 
 import java.util.function.Supplier;
 
 /**
- * Server→Client: synchronizes server-authoritative config values to the client.
- * Sent on PlayerLoggedInEvent. Values override client-local config in memory only.
+ * 服务端→客户端：把服务端权威配置同步给客户端。
+ * 在玩家登录时发送；这些值仅在内存中覆盖客户端本地配置。
  */
-public class ConfigSyncPacket implements com.huanghuang.rsintegration.config.ClientSyncedConfig.Snapshot {
+public class ConfigSyncPacket implements ServerConfigSnapshot {
     @Override public boolean enableMachineGuiTabs() { return enableMachineGuiTabs; }
     @Override public int machineTabThreshold() { return machineTabThreshold; }
     @Override public boolean requireBoundMachineForVirtualStation() { return requireBoundMachineForVirtualStation; }
@@ -44,8 +45,8 @@ public class ConfigSyncPacket implements com.huanghuang.rsintegration.config.Cli
     public final boolean enableJeiMarquee;
     public final boolean enableJeiBookmarkMarquee;
     public final boolean enableGridSwipeExtract;
-    // Read by client-side screens/overlays but declared COMMON/SERVER, so the
-    // client's own file would otherwise win over the server's setting.
+    // 这些配置项会被客户端界面/覆盖层读取，但声明在 COMMON/SERVER，
+    // 否则客户端本地文件可能覆盖服务端设置。
     public final boolean enableApotheosis;
     public final boolean enableDistantWorlds;
     public final boolean enableEmbersAlchemySeedMode;

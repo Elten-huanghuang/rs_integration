@@ -1,5 +1,7 @@
 package com.huanghuang.rsintegration.mods.apprenticecodex;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -14,6 +16,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class EssenceSmokerExecutionTest extends BootstrapTest {
+    @Test
+    void batchSizingRespectsEnabledInputBufferLimit() {
+        var spec = RSIntegrationConfig.SERVER_SPEC;
+        var config = CommentedConfig.inMemory();
+        spec.setConfig(config);
+        try {
+            RSIntegrationConfig.ENABLE_APPRENTICE_CODEX_INPUT_BUFFER.set(true);
+            RSIntegrationConfig.APPRENTICE_CODEX_INPUT_BUFFER_LIMIT.set(4);
+            var delegate = new ApprenticeCodexEssenceSmokerBatchDelegate();
+
+            assertEquals(4, delegate.prepareFlatBatch(16));
+            assertEquals(4, delegate.preferredParallelBatchSize(16, 2));
+            assertEquals(2, delegate.preferredParallelBatchSize(4, 2));
+
+            RSIntegrationConfig.ENABLE_APPRENTICE_CODEX_INPUT_BUFFER.set(false);
+            assertEquals(8, delegate.prepareFlatBatch(16));
+            assertEquals(8, delegate.preferredParallelBatchSize(16, 2));
+        } finally {
+            spec.setConfig(null);
+        }
+    }
+
     @Test
     void roundsCatalystsByPhysicalFurnaceLoads() {
         assertEquals(1, ApprenticeCodexRecipeHandler.requiredCatalystCount(8));

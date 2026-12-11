@@ -4,6 +4,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.List;
+
 public final class ItemStackUtils {
     /** Maximum safe count for network serialization (FriendlyByteBuf limit ≈ 127 bytes). */
     private static final int MAX_NETWORK_COUNT = 64;
@@ -15,6 +17,21 @@ public final class ItemStackUtils {
         if (stack == null || stack.isEmpty()) return "empty";
         var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id == null ? "unknown" : id.toString();
+    }
+
+    /** 合并虚拟库存中的同类栈，单栈放不下的数量另存一栈。 */
+    public static void mergeIntoVirtualInventory(List<ItemStack> inventory, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return;
+        int remaining = stack.getCount();
+        for (ItemStack existing : inventory) {
+            if (existing.isEmpty() || !ItemStack.isSameItemSameTags(existing, stack)) continue;
+            int moved = Math.min(remaining, Integer.MAX_VALUE - existing.getCount());
+            if (moved == 0) continue;
+            existing.grow(moved);
+            remaining -= moved;
+            if (remaining == 0) return;
+        }
+        inventory.add(stack.copyWithCount(remaining));
     }
 
     /** Returns true if the stack is safe for network transmission. */

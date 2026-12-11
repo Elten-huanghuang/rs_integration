@@ -9,10 +9,10 @@ import java.io.IOException;
  *
  * <p>按 {@link MagicResourceKind} 的枚举顺序写入非负数量，缺失的记录视为零。
  * 新增资源只能追加在枚举末尾，不能调整已有常量的顺序，否则旧存档会被读成
- * 另一种资源。旧档没有这个文件时全部按零处理。</p>
+     * 另一种资源。</p>
  */
 public final class MagicResourceDiskStore {
-    /** 归墟盘目录中的固定文件名。 */
+    /** 旧版 manifest 对应的独立魔法资源文件名。 */
     public static final String NAME = "magic-resources.bin";
     /** 1.5.x 及更早版本保存 Goety 灵魂的独立文件名。 */
     public static final String LEGACY_SOULS_NAME = "goety-souls.bin";

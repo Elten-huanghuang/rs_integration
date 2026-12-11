@@ -47,12 +47,13 @@ import com.huanghuang.rsintegration.feature.sidepanel.client.RSSidePanelClient;
 import com.huanghuang.rsintegration.feature.villager.tradelock.client.VillagerTradeLockClient;
 import com.huanghuang.rsintegration.feature.transmutation.client.TransmutationTableClient;
 
-/** Owns client-only listener references so the common mod class remains dedicated-server safe. */
+/** 持有客户端专属监听引用，避免公共模组类在专用服务端加载客户端类。 */
 @OnlyIn(Dist.CLIENT)
 public final class ClientEventBootstrap {
     private ClientEventBootstrap() {}
 
     public static void registerClientSetup() {
+        registerCommonPacketHandlers();
         CraftPacketClientHandlers.bind();
         CraftClientPacketBridge.bind(FluidContainerCatalogSyncPacket.class, FluidContainerClientCatalog::acceptSnapshot);
         if (ModList.get().isLoaded(ModIds.TETRA)) {
@@ -66,7 +67,51 @@ public final class ClientEventBootstrap {
         if (ModList.get().isLoaded(ModIds.FTB_QUESTS)) {
             CraftClientPacketBridge.bind(QuestMissingBookmarkPacket.class, FtbQuestMissingBookmarkClient::accept);
         }
+        MinecraftForge.EVENT_BUS.addListener(ClientEventBootstrap::onClientLogout);
         RsiCore.modBus().addListener(ClientEventBootstrap::onClientSetup);
+    }
+
+    /**
+     * 注册不依赖 RS/BD 的客户端数据包处理器。
+     *
+     * <p>这些功能只依赖本模组自身或 JEI，必须与存储后端是否存在解耦。</p>
+     */
+    private static void registerCommonPacketHandlers() {
+        com.huanghuang.rsintegration.client.input.RSIKeyBindings.registerKeyMappings();
+        com.huanghuang.rsintegration.client.storage.StorageSearchClient.register();
+        com.huanghuang.rsintegration.network.sync.client.ConfigSyncClientPacketHandler.register();
+        com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientPacketHandler.register();
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemorySyncPacket.class,
+                com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket.class,
+                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::acceptList);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket.class,
+                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::acceptResult);
+        com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem.registerClientOpener(
+                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::openScreen);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.experience.ExperienceWandNetwork.StatePacket.class,
+                com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient::accept);
+        com.huanghuang.rsintegration.feature.experience.ExperienceFluids.registerClientExtensionInitializer(
+                com.huanghuang.rsintegration.feature.experience.client.ExperienceFluidClient::initialize);
+        com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem.registerClientExtensionInitializer(
+                com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient::initialize);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.network.sync.StorageSearchTextPacket.class,
+                pkt -> com.huanghuang.rsintegration.network.sync.client.StorageSearchClientPacketHandler.apply(
+                        pkt.containerId(), pkt.text()));
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -75,7 +120,7 @@ public final class ClientEventBootstrap {
             event.enqueueWork(RsMonitorNavigationClient::registerScreen);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MenuScreens.register(
                     (MenuType) RsiItems.RESONANCE_BACKPACK.get(),
                     ResonanceBackpackScreen::new);
@@ -99,34 +144,7 @@ public final class ClientEventBootstrap {
         com.huanghuang.rsintegration.machine.client.MachineEntryPolicy.registerFilter();
         com.huanghuang.rsintegration.network.machine.client.RSBindingSyncClientPacketHandler.register();
         com.huanghuang.rsintegration.network.machine.client.MachineFavoritesSyncClientPacketHandler.register();
-        com.huanghuang.rsintegration.network.sync.client.ConfigSyncClientPacketHandler.register();
         com.huanghuang.rsintegration.network.sync.client.JeiNetworkInventoryClientPacketHandler.register();
-        com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientPacketHandler.register();
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket.class,
-                com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient::accept);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket.class,
-                com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient::accept);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket.class,
-                com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClient::accept);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemorySyncPacket.class,
-                com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient::accept);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderListPacket.class,
-                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::acceptList);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.foodorder.model.FoodOrderResultPacket.class,
-                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::acceptResult);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.feature.experience.ExperienceWandNetwork.StatePacket.class,
-                com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient::accept);
-        com.huanghuang.rsintegration.feature.experience.ExperienceFluids.registerClientExtensionInitializer(
-                com.huanghuang.rsintegration.feature.experience.client.ExperienceFluidClient::initialize);
-        com.huanghuang.rsintegration.feature.experience.ResonantExperienceWandItem.registerClientExtensionInitializer(
-                com.huanghuang.rsintegration.feature.experience.client.ResonantExperienceWandClient::initialize);
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
                     com.huanghuang.rsintegration.feature.unifiedgrid.UnifiedGridUpdatePacket.class,
@@ -141,7 +159,7 @@ public final class ClientEventBootstrap {
         if (ModList.get().isLoaded(ModIds.APOTHEOSIS)) {
             com.huanghuang.rsintegration.mods.apotheosis.client.ApotheosisClientPacketHandler.register();
         }
-        if (ModList.get().isLoaded("emi")) {
+        if (ModList.get().isLoaded(ModIds.EMI)) {
             com.huanghuang.rsintegration.mods.emi.EmiClientBridge.registerProvider();
         }
         MinecraftForge.EVENT_BUS.register(CraftProgressOverlay.class);
@@ -150,24 +168,23 @@ public final class ClientEventBootstrap {
         MinecraftForge.EVENT_BUS.register(EquipmentTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(
                 VillagerTradeLockClient.class);
-        if (ModList.get().isLoaded("alexsmobs")) {
+        if (ModList.get().isLoaded(ModIds.ALEXS_MOBS)) {
             MinecraftForge.EVENT_BUS.register(TransmutationTableClient.class);
         }
-        if (ModList.get().isLoaded("relics")) {
+        if (ModList.get().isLoaded(ModIds.RELICS)) {
             MinecraftForge.EVENT_BUS.register(RelicsRerollClient.class);
         }
-        // The auto-eat UI supports both RS Grid and the BD terminal. The
-        // listener uses class-name checks, so it remains safe in BD-only
-        // installations where RS client classes are absent.
+        // 自动进食界面同时支持 RS Grid 与 BD 终端；监听器按类名判断，
+        // 仅安装 BD 时也不会链接 RS 客户端类。
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             AutoEatClientEvents.registerPageControls();
             MinecraftForge.EVENT_BUS.register(
                     AutoEatClientEvents.class);
             MinecraftForge.EVENT_BUS.addListener(
                     AutoEatClientEvents::onScreenRender);
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(
                     BeyondDimensionsMachineHubClient.class);
         }
@@ -177,12 +194,6 @@ public final class ClientEventBootstrap {
         }
         com.huanghuang.rsintegration.feature.voidupgrade.RSVoidUpgradeItem.registerClientOpener(
                 com.huanghuang.rsintegration.feature.voidupgrade.client.VoidUpgradeClient::open);
-        com.huanghuang.rsintegration.feature.foodorder.FoodOrderTerminalItem.registerClientOpener(
-                com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient::openScreen);
-        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
-                com.huanghuang.rsintegration.network.sync.StorageSearchTextPacket.class,
-                pkt -> com.huanghuang.rsintegration.network.sync.client.StorageSearchClientPacketHandler.apply(
-                        pkt.containerId(), pkt.text()));
         if (ModList.get().isLoaded(ModIds.DISTANT_WORLDS)) {
             com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
                     com.huanghuang.rsintegration.mods.distantworlds.LithumAltarStatusPacket.class,
@@ -216,7 +227,6 @@ public final class ClientEventBootstrap {
         MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientLogin);
         MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientLogout);
         MinecraftForge.EVENT_BUS.addListener(CraftProgressClientEvents::onClientTick);
-        MinecraftForge.EVENT_BUS.addListener(ClientEventBootstrap::onClientLogout);
     }
 
     private static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {

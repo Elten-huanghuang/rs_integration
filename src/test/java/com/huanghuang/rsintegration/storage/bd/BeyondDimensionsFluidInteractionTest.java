@@ -24,6 +24,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedConstruction;
@@ -44,6 +45,11 @@ class BeyondDimensionsFluidInteractionTest extends BootstrapTest {
     private UnorderedStackHandlerRemoveZero storage;
     private ItemStack cursor;
     private int water, buckets, bottles;
+
+    @BeforeAll static void registerBottleHandler() {
+        // 单测不触发模组的 common setup，显式注册与正式启动相同的瓶子处理器。
+        InkBottleFluidHandler.register();
+    }
 
     @BeforeEach void setup() throws Exception {
         capabilities = FluidContainerBucketTestFixtures.capabilities();

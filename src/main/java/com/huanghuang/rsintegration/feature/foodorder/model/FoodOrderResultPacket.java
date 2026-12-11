@@ -1,6 +1,5 @@
 package com.huanghuang.rsintegration.feature.foodorder.model;
 
-import com.huanghuang.rsintegration.feature.foodorder.client.FoodOrderClient;
 import com.huanghuang.rsintegration.network.packet.NetworkHandler;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,6 +17,8 @@ public final class FoodOrderResultPacket {
     public static final int SUCCESS = 1;
     public static final int PARTIAL = 2;
     public static final int FAILED = 3;
+    private static final int MAX_MESSAGE_KEY = 128;
+    private static final int MAX_EXTRA = 256;
 
     private final int code;
     private final int accepted;
@@ -72,16 +73,16 @@ public final class FoodOrderResultPacket {
         buffer.writeByte(packet.code);
         buffer.writeVarInt(packet.accepted);
         buffer.writeVarInt(packet.skipped);
-        buffer.writeUtf(packet.messageKey, 128);
-        buffer.writeUtf(packet.extra, 256);
+        buffer.writeUtf(packet.messageKey, MAX_MESSAGE_KEY);
+        buffer.writeUtf(packet.extra, MAX_EXTRA);
     }
 
     public static FoodOrderResultPacket decode(FriendlyByteBuf buffer) {
         int code = buffer.readByte();
         int accepted = buffer.readVarInt();
         int skipped = buffer.readVarInt();
-        String messageKey = buffer.readUtf(128);
-        String extra = buffer.readUtf(256);
+        String messageKey = buffer.readUtf(MAX_MESSAGE_KEY);
+        String extra = buffer.readUtf(MAX_EXTRA);
         return new FoodOrderResultPacket(code, accepted, skipped, messageKey, extra);
     }
 

@@ -46,6 +46,9 @@ public final class ModIds {
     // Dependencies
     public static final String REFINED_STORAGE = "refinedstorage";
     public static final String JEI = "jei";
+    public static final String EMI = "emi";
+    public static final String ALEXS_MOBS = "alexsmobs";
+    public static final String RELICS = "relics";
     public static final String CURIOS = "curios";
     public static final String FTB_CHUNKS = "ftbchunks";
     public static final String CADMUS = "cadmus";
@@ -68,6 +71,7 @@ public final class ModIds {
     public static final String HISTORY_STAGES = "historystages";
     public static final String ENCHANTING_INFUSER = "enchantinginfuser";
     public static final String BEYOND_DIMENSIONS = "beyonddimensions";
+    public static final String BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH = "net_terminal_item";
 
     // Composite ModType IDs (one mod ->multiple machine types)
     public static final String ID_EMBERS_ALCHEMY = "embers_alchemy";

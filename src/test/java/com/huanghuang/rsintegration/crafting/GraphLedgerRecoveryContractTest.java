@@ -1,6 +1,8 @@
 package com.huanghuang.rsintegration.crafting;
 import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
+import com.huanghuang.rsintegration.crafting.recovery.CraftItemRecovery;
+import com.huanghuang.rsintegration.crafting.recovery.MaterialTransferAuditLedger;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
 import com.huanghuang.rsintegration.crafting.runtime.GlobalMaterialCoordinator;
@@ -37,6 +39,7 @@ import com.huanghuang.rsintegration.crafting.graph.RootAllocation;
 import com.huanghuang.rsintegration.crafting.graph.RootDemand;
 import com.huanghuang.rsintegration.network.binding.AltarBindingRegistry.BoundMachine;
 import com.huanghuang.rsintegration.storage.StorageBackendId;
+import com.huanghuang.rsintegration.storage.StorageDiagnosticCode;
 import com.huanghuang.rsintegration.storage.StorageItemKey;
 import com.huanghuang.rsintegration.storage.StorageOperationMode;
 import com.huanghuang.rsintegration.storage.StorageOperationResult;
@@ -47,10 +50,15 @@ import com.huanghuang.rsintegration.storage.StorageSnapshotResult;
 import com.huanghuang.rsintegration.storage.StoredItem;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
 import net.minecraft.world.item.ItemStack;
@@ -75,6 +83,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -106,6 +115,127 @@ class GraphLedgerRecoveryContractTest extends BootstrapTest {
         BEFORE_RESERVATION,
         AFTER_RESERVATION,
         AFTER_COMMIT
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void silentTerminationPersistsOnlyTheUndeliveredPortionOfEveryOutput(boolean serverStopping)
+            throws Exception {
+        var fixture = new Fixture();
+        fixture.broker.drainAvailableProducerAssets();
+        fixture.stock.clear();
+        var server = fixture.player.server;
+        var players = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(players);
+        var level = mock(ServerLevel.class);
+        when(server.overworld()).thenReturn(level);
+        when(level.getSharedSpawnPos()).thenReturn(BlockPos.ZERO);
+        when(level.addFreshEntity(any(ItemEntity.class))).thenReturn(true);
+        if (serverStopping) {
+            when(players.getPlayer(fixture.player.getUUID())).thenReturn(fixture.player);
+            doAnswer(call -> {
+                ItemStack stack = call.getArgument(1);
+                int accepted = "0".equals(stack.getTag().getString("variant")) ? 2 : 0;
+                if (accepted > 0) fixture.stock.add(stack.copyWithCount(accepted));
+                return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack,
+                        stack.copyWithCount(stack.getCount() - accepted));
+            }).when(fixture.session).insert(eq(fixture.player), any(), eq(false));
+        }
+        var outputs = IntStream.range(0, 24).mapToObj(i -> tagged(Integer.toString(i), 3)).toList();
+        fixture.chain.virtualInventory().addAll(outputs);
+        var recovery = new CraftItemRecovery();
+        try (var savedData = mockStatic(CraftItemRecovery.class)) {
+            savedData.when(() -> CraftItemRecovery.get(server)).thenReturn(recovery);
+            if (serverStopping) fixture.chain.abortForServerStop();
+            else fixture.chain.abortOffline("test logout");
+            fixture.chain.abortForServerStop();
+        }
+
+        assertAmounts(serverStopping ? List.of(tagged("0", 2)) : List.of(), fixture.stock);
+        assertAmounts(fixture.stock, fixture.chain.deliveredFinalOutputs());
+        var expected = new ArrayList<>(outputs);
+        if (serverStopping) expected.set(0, tagged("0", 1));
+        assertAmounts(expected, fixture.chain.recoveryFinalOutputs());
+        var persisted = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND);
+        List<ItemStack> saved = new ArrayList<>();
+        for (int i = 0; i < persisted.size(); i++) {
+            var entry = persisted.getCompound(i);
+            assertEquals(fixture.player.getUUID(), entry.getUUID("owner"));
+            saved.add(ItemStack.of(entry.getCompound("stack")).copyWithCount(entry.getInt("amount")));
+        }
+        assertAmounts(expected, saved);
+        verify(level, never()).addFreshEntity(any(ItemEntity.class));
+    }
+
+    @Test
+    void largeGraphOutputKeepsItsFullQuantityThroughSettlementAndRecovery() throws Exception {
+        var fixture = new Fixture();
+        fixture.broker.drainAvailableProducerAssets();
+        var stack = tagged("bulk", Integer.MAX_VALUE - 3);
+        var key = MaterialKey.of(stack);
+        var source = new MaterialSource.ProducerOutput(new OutputPortId(PRODUCER, 0));
+        fixture.broker.publishActual(source, key, stack);
+        fixture.broker.publishActual(source, key, stack.copyWithCount(12));
+        var separate = tagged("separate", 5);
+        fixture.broker.publishActual(source, MaterialKey.of(separate), separate);
+
+        var recovery = new CraftItemRecovery();
+        var server = fixture.player.server;
+        when(server.getPlayerList()).thenReturn(mock(PlayerList.class));
+        try (var savedData = mockStatic(CraftItemRecovery.class)) {
+            savedData.when(() -> CraftItemRecovery.get(server)).thenReturn(recovery);
+            fixture.chain.abortOffline("test bulk output recovery");
+        }
+
+        var outputs = fixture.chain.recoveryFinalOutputs();
+        assertEquals(List.of(Integer.MAX_VALUE, 9), outputs.stream()
+                .filter(output -> ItemStack.isSameItemSameTags(stack, output))
+                .map(ItemStack::getCount).toList());
+        assertEquals(5, outputs.stream().filter(output -> ItemStack.isSameItemSameTags(separate, output))
+                .mapToLong(ItemStack::getCount).sum());
+        var saved = recovery.save(new CompoundTag()).getList("pending", Tag.TAG_COMPOUND);
+        assertEquals((long) Integer.MAX_VALUE + 14, IntStream.range(0, saved.size())
+                .mapToLong(index -> saved.getCompound(index).getInt("amount")).sum());
+        assertTrue(fixture.broker.drainAvailableProducerAssets().isEmpty());
+    }
+
+    @Test
+    void unknownFinalDeliveryIsAuditedButOtherSettledOutputStillArrives() throws Exception {
+        var fixture = new Fixture();
+        when(fixture.player.getName()).thenReturn(Component.literal("tester"));
+        fixture.broker.drainAvailableProducerAssets();
+        fixture.stock.clear();
+        var server = fixture.player.server;
+        var players = mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(players);
+        when(players.getPlayer(fixture.player.getUUID())).thenReturn(fixture.player);
+        doAnswer(call -> {
+            ItemStack stack = call.getArgument(1);
+            if (stack.getTag().getString("variant").equals("unknown")) {
+                fixture.stock.add(stack.copyWithCount(2));
+                return StorageOperationResult.indeterminateInsert(stack,
+                        StorageDiagnosticCode.NATIVE_OPERATION_FAILED_AFTER_MUTATION);
+            }
+            fixture.stock.add(stack.copy());
+            return StorageOperationResult.inserted(StorageOperationMode.PERFORM, stack, ItemStack.EMPTY);
+        }).when(fixture.session).insert(eq(fixture.player), any(), eq(false));
+        fixture.chain.virtualInventory().addAll(List.of(tagged("unknown", 3), tagged("known", 4)));
+        var audit = new MaterialTransferAuditLedger();
+        try (var savedData = mockStatic(MaterialTransferAuditLedger.class)) {
+            savedData.when(() -> MaterialTransferAuditLedger.get(server)).thenReturn(audit);
+            Method finish = AsyncCraftChain.class.getDeclaredMethod("finish", ServerPlayer.class);
+            finish.setAccessible(true);
+            assertEquals(true, finish.invoke(fixture.chain, fixture.player));
+            fixture.chain.abortForServerStop();
+        }
+
+        assertEquals(AsyncCraftChain.State.ABORTED, fixture.chain.state());
+        assertAmounts(List.of(tagged("unknown", 2), tagged("known", 4)), fixture.stock);
+        assertAmounts(List.of(tagged("known", 4)), fixture.chain.deliveredFinalOutputs());
+        assertTrue(fixture.chain.recoveryFinalOutputs().isEmpty());
+        assertEquals(1, audit.pendingAttempts().size());
+        assertEquals(3, audit.pendingAttempts().get(0).amount());
+        verify(fixture.session, times(2)).insert(eq(fixture.player), any(), eq(false));
     }
 
     @Test

@@ -38,6 +38,7 @@ import net.minecraftforge.common.crafting.PartialNBTIngredient;
 import net.minecraftforge.common.crafting.CompoundIngredient;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -51,6 +52,12 @@ import java.util.IdentityHashMap;
 /** 纯图与同代配方索引一起发布。 */
 public final class ImmutableRecipeGraphProjector {
     private static volatile CachedProjection cachedProjection;
+    // 未发布图（派生图、测试图）的依赖裁剪按图身份复用；源图弱引用，目录重载时整体清理。
+    private static final int MAX_SHARED_DEPENDENCIES = 8;
+    private static final List<SharedDependency> SHARED_DEPENDENCIES = new ArrayList<>();
+    private record SharedDependency(WeakReference<ImmutableRecipeGraph> source,
+                                    ResourceLocation targetId,
+                                    @Nullable ImmutableRecipeGraph result) {}
 
     private ImmutableRecipeGraphProjector() {}
 
@@ -272,6 +279,9 @@ public final class ImmutableRecipeGraphProjector {
         cachedProjection = null;
         PublishedProjectionStore.clear();
         PlanningLookupCache.clearSharedNbtCache();
+        synchronized (SHARED_DEPENDENCIES) {
+            SHARED_DEPENDENCIES.clear();
+        }
     }
 
     public static Map<MaterialRef, Long> projectAvailability(
@@ -340,7 +350,45 @@ public final class ImmutableRecipeGraphProjector {
             return indexes.dependencies().getOrBuild(targetRecipeId,
                     () -> PlanningLookupCache.run(() -> restrictToDependenciesUncached(graph, targetRecipeId)));
         }
-        return PlanningLookupCache.run(() -> restrictToDependenciesUncached(graph, targetRecipeId));
+        ImmutableRecipeGraph shared = sharedDependency(graph, targetRecipeId);
+        if (shared != null) return shared;
+        return PlanningLookupCache.run(() -> {
+            ImmutableRecipeGraph result = restrictToDependenciesUncached(graph, targetRecipeId);
+            retainSharedDependency(graph, targetRecipeId, result);
+            return result;
+        });
+    }
+
+    @Nullable
+    private static ImmutableRecipeGraph sharedDependency(ImmutableRecipeGraph graph,
+                                                          ResourceLocation targetRecipeId) {
+        if (graph.requestLocal()) return null;
+        synchronized (SHARED_DEPENDENCIES) {
+            for (int i = SHARED_DEPENDENCIES.size() - 1; i >= 0; i--) {
+                SharedDependency entry = SHARED_DEPENDENCIES.get(i);
+                ImmutableRecipeGraph source = entry.source().get();
+                if (source == null) {
+                    SHARED_DEPENDENCIES.remove(i);
+                } else if (source == graph && entry.targetId().equals(targetRecipeId)) {
+                    // null 表示裁剪结果就是源图，避免缓存值强引用键导致弱键永不释放。
+                    return entry.result() == null ? source : entry.result();
+                }
+            }
+            return null;
+        }
+    }
+
+    private static void retainSharedDependency(ImmutableRecipeGraph graph,
+                                               ResourceLocation targetRecipeId,
+                                               ImmutableRecipeGraph result) {
+        if (graph.requestLocal()) return;
+        synchronized (SHARED_DEPENDENCIES) {
+            if (SHARED_DEPENDENCIES.size() >= MAX_SHARED_DEPENDENCIES) {
+                SHARED_DEPENDENCIES.remove(0);
+            }
+            SHARED_DEPENDENCIES.add(new SharedDependency(
+                    new WeakReference<>(graph), targetRecipeId, result == graph ? null : result));
+        }
     }
 
     private static ImmutableRecipeGraph restrictToDependenciesUncached(

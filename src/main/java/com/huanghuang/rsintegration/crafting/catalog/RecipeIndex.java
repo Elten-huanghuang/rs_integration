@@ -64,7 +64,6 @@ public final class RecipeIndex {
             new java.util.concurrent.CopyOnWriteArrayList<>();
 
     static {
-        VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         DynamicTargetRecipeProvider.installCatalogLookup(new DynamicTargetRecipeProvider.CatalogLookup() {
             @Override
             public Map<Item, ? extends List<? extends RecipeCatalogEntry>> recipesByItem(ServerLevel level) {

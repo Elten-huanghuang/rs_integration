@@ -225,8 +225,8 @@ public final class RSIKeyBindings {
         if (stack.isEmpty()) return false;
         var id = ForgeRegistries.ITEMS.getKey(stack.getItem());
         if (id == null) return false;
-        if ("beyonddimensions".equals(id.getNamespace())
-                && "net_terminal_item".equals(id.getPath())) return true;
+        if (ModIds.BEYOND_DIMENSIONS.equals(id.getNamespace())
+                && ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH.equals(id.getPath())) return true;
         return ("refinedstorage".equals(id.getNamespace())
                 && (id.getPath().contains("wireless") || id.getPath().contains("network")))
                 || AltarBindingRegistry.findHook(stack).isPresent();

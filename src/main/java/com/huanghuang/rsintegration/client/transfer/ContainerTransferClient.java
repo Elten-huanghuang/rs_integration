@@ -6,6 +6,7 @@ import com.huanghuang.rsintegration.api.transfer.RSIContainerTransferProcessors.
 import com.huanghuang.rsintegration.network.transfer.ContainerTransferNetworkHandler;
 import com.huanghuang.rsintegration.network.transfer.StoreAllPacket;
 import com.huanghuang.rsintegration.storage.service.ContainerTransferLogic;
+import com.huanghuang.rsintegration.util.ModIds;
 import java.lang.reflect.Method;
 
 import com.huanghuang.rsintegration.core.RsiCore;
@@ -234,7 +235,8 @@ public final class ContainerTransferClient {
         currentMode = normalizeMode(currentMode);
         String id = switch (currentMode) {
             case REFINED_STORAGE -> "refinedstorage:grid";
-            case BEYOND_DIMENSIONS -> "beyonddimensions:net_terminal_item";
+            case BEYOND_DIMENSIONS -> ModIds.BEYOND_DIMENSIONS + ":"
+                    + ModIds.BEYOND_DIMENSIONS_TERMINAL_ITEM_PATH;
             case SOPHISTICATED_BACKPACK -> "sophisticatedbackpacks:backpack";
         };
         var item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));

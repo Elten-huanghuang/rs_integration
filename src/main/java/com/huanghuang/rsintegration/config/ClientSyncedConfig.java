@@ -4,52 +4,36 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 /**
- * Holds server-authoritative config values in client memory.
- * These override the local config file values. Never persisted to disk.
+ * 保存服务端同步到客户端的权威配置值。
+ * 这些值仅在内存中覆盖本地配置，不写入磁盘。
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientSyncedConfig {
-    /** 服务端同步配置的只读快照接口，供网络包实现而不产生 config -> network 反向依赖。 */
-    public interface Snapshot {
-        boolean enableMachineGuiTabs();
-        int machineTabThreshold();
-        boolean requireBoundMachineForVirtualStation();
-        boolean enableAutoEat();
-        boolean enableJei();
-        boolean enableJeiNetworkOverlay();
-        boolean enableJeiCraftingShortageOverlay();
-        boolean enableJeiMarquee();
-        boolean enableJeiBookmarkMarquee();
-        boolean enableGridSwipeExtract();
-        boolean enableApotheosis();
-        boolean enableDistantWorlds();
-        boolean enableEmbersAlchemySeedMode();
-        boolean enableFtbQuestCheckmarkButton();
-        boolean enableFtbQuestStorageScanButton();
-        int repeatCountMax();
-    }
-
     private static boolean synced;
-    public static boolean ENABLE_MACHINE_GUI_TABS = true;
-    public static int MACHINE_TAB_THRESHOLD = 5;
-    public static boolean REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = false;
-    public static boolean ENABLE_AUTO_EAT = true;
-    public static boolean ENABLE_JEI = true;
-    public static boolean ENABLE_JEI_NETWORK_OVERLAY = true;
-    public static boolean ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY = true;
-    public static boolean ENABLE_JEI_MARQUEE = true;
-    public static boolean ENABLE_JEI_BOOKMARK_MARQUEE = true;
-    public static boolean ENABLE_GRID_SWIPE_EXTRACT = true;
-    public static boolean ENABLE_APOTHEOSIS = true;
-    public static boolean ENABLE_DISTANT_WORLDS = true;
-    public static boolean ENABLE_EMBERS_ALCHEMY_SEED_MODE = true;
-    public static boolean ENABLE_FTB_QUEST_CHECKMARK_BUTTON = true;
-    public static boolean ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON = true;
-    public static int REPEAT_COUNT_MAX = RSIntegrationConfig.REPEAT_COUNT_DEFAULT;
+    public static boolean ENABLE_MACHINE_GUI_TABS;
+    public static int MACHINE_TAB_THRESHOLD;
+    public static boolean REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION;
+    public static boolean ENABLE_AUTO_EAT;
+    public static boolean ENABLE_JEI;
+    public static boolean ENABLE_JEI_NETWORK_OVERLAY;
+    public static boolean ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY;
+    public static boolean ENABLE_JEI_MARQUEE;
+    public static boolean ENABLE_JEI_BOOKMARK_MARQUEE;
+    public static boolean ENABLE_GRID_SWIPE_EXTRACT;
+    public static boolean ENABLE_APOTHEOSIS;
+    public static boolean ENABLE_DISTANT_WORLDS;
+    public static boolean ENABLE_EMBERS_ALCHEMY_SEED_MODE;
+    public static boolean ENABLE_FTB_QUEST_CHECKMARK_BUTTON;
+    public static boolean ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON;
+    public static int REPEAT_COUNT_MAX;
+
+    static {
+        applyDefaults();
+    }
 
     private ClientSyncedConfig() {}
 
-    public static void apply(Snapshot packet) {
+    public static void apply(ServerConfigSnapshot packet) {
         synced = true;
         ENABLE_MACHINE_GUI_TABS = packet.enableMachineGuiTabs();
         MACHINE_TAB_THRESHOLD = packet.machineTabThreshold();
@@ -69,16 +53,20 @@ public final class ClientSyncedConfig {
         REPEAT_COUNT_MAX = packet.repeatCountMax();
     }
 
-    /** Whether the server has sent a config sync. If not, fall back to local config. */
+    /** 服务端是否已下发配置同步；未同步时回退到本地配置。 */
     public static boolean isSynced() { return synced; }
 
     public static int repeatCountMax() {
         return isSynced() ? REPEAT_COUNT_MAX : RSIntegrationConfig.serverRepeatCountMax();
     }
 
-    /** Reset on disconnect. */
+    /** 断开连接时重置为默认值。 */
     public static void reset() {
         synced = false;
+        applyDefaults();
+    }
+
+    private static void applyDefaults() {
         ENABLE_MACHINE_GUI_TABS = true;
         MACHINE_TAB_THRESHOLD = 5;
         REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = false;
