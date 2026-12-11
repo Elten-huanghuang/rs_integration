@@ -1073,6 +1073,8 @@ public final class RSGridSearchCache {
             metrics.candidateCopyMaxNanos = Math.max(metrics.candidateCopyMaxNanos, c.copyNanos());
             if (c.failure() != null || c.index() == null) {
                 l.rebuildDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get() * 1_000_000L;
+                RsiCore.LOGGER.warn("[RSI Grid Search] Failed to build candidate index for mode {}",
+                        c.mode(), c.failure());
                 continue;
             }
             l.index = c.index(); l.candidateIndexEntries = c.entries(); l.candidateIndexBuilds++;
@@ -1155,7 +1157,12 @@ public final class RSGridSearchCache {
         try {
             DISK_EXECUTOR.execute(() -> {
                 long s = System.nanoTime();
-                try { GridSearchDiskStore.migrate(legacy, path); } catch (IOException ignored) {}
+                try {
+                    GridSearchDiskStore.migrate(legacy, path);
+                } catch (IOException exception) {
+                    RsiCore.LOGGER.debug("[RSI Grid Search] Failed to migrate the legacy disk cache from {} to {}",
+                            legacy, path, exception);
+                }
                 DISK_LOAD_COMPLETIONS.offer(new DiskLoadCompletion(desired, GridSearchDiskStore.load(path, desired, maxEntries, maxBytes), System.nanoTime() - s));
             });
         } catch (RejectedExecutionException e) { diskState = DiskState.READY; }
@@ -1169,6 +1176,10 @@ public final class RSGridSearchCache {
             metrics.diskLoadedEntries = load.result().entries().size();
             STABLE_TOOLTIP_CACHE.clear(); STABLE_TOOLTIP_CACHE.putAll(load.result().entries()); trimStableCache();
             diskState = DiskState.READY;
+            if (load.result().corrupt()) {
+                RsiCore.LOGGER.warn("[RSI Grid Search] Ignored a damaged tooltip search cache at {}",
+                        diskPath(load.context()));
+            }
             for (var e : CACHE.entrySet()) { e.getValue().diskLookupCounted = false; hydrateTooltipFromDisk(e.getKey(), e.getValue()); }
             scheduleCurrentQuery();
         }
@@ -1180,6 +1191,8 @@ public final class RSGridSearchCache {
             if (save.failure() != null) {
                 diskDirty = true;
                 diskSaveDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get() * 1_000_000L;
+                RsiCore.LOGGER.warn("[RSI Grid Search] Failed to save tooltip search cache at {}",
+                        diskPath(save.context()), save.failure());
             }
         }
     }
