@@ -236,7 +236,9 @@ public final class PureRecipePlanner {
         try {
             if (sources.isEmpty()) {
                 search.terminalReverse = TerminalReverseRecipePolicy.forOrder(graph, normalizedRoots, activeRootOutputs);
-                search.compilationCache.restrictTerminalReverse(search.terminalReverse);
+                if (search.terminalReverse != null) {
+                    search.compilationCache.restrictProducers(search.terminalReverse::rejects);
+                }
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
                         normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
             } else {

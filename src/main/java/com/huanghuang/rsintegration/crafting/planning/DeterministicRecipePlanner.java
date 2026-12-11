@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -119,7 +120,7 @@ public final class DeterministicRecipePlanner {
                     started = true;
                     CompilationCache trial = new CompilationCache(base.graph, base.forced, base.preferences, 0);
                     trial.stockView = base.stockView;
-                    trial.terminalReverse = base.terminalReverse;
+                    trial.rejectProducer = base.rejectProducer;
                     trial.routes = this;
                     Prepared prepared;
                     try {
@@ -250,7 +251,7 @@ public final class DeterministicRecipePlanner {
         private RouteSearch routes;
         private Set<IngredientRef> activeRouteSpecificInputs = Set.of();
         private StockFamilies stockView;
-        private TerminalReverseRecipePolicy terminalReverse;
+        @Nullable private BiPredicate<RecipeNode, Runnable> rejectProducer;
 
         CompilationCache(ImmutableRecipeGraph graph, Map<ResourceLocation, ResourceLocation> forced,
                          PlanningPreferences preferences, int maxUnits) {
@@ -262,8 +263,8 @@ public final class DeterministicRecipePlanner {
 
         int compilationCount() { return compilationCount; }
 
-        void restrictTerminalReverse(@Nullable TerminalReverseRecipePolicy policy) {
-            terminalReverse = policy;
+        void restrictProducers(BiPredicate<RecipeNode, Runnable> rejectProducer) {
+            this.rejectProducer = rejectProducer;
         }
 
         /** Search 的所有写入经 stockChanged 通知；其他调用者仍按其当前 Map 即时收集。 */
@@ -659,7 +660,7 @@ public final class DeterministicRecipePlanner {
                 for (RecipeNode recipe : ImmutableRecipeGraphProjector.candidates(graph, material, NbtMatchMode.ANY)) {
                     budget.tick();
                     if (preferences.excludes(recipe.recipeId())
-                            || terminalReverse != null && terminalReverse.rejects(recipe, budget::tick)
+                            || rejectProducer != null && rejectProducer.test(recipe, budget::tick)
                             || forcedId != null && !forcedId.equals(recipe.recipeId())) continue;
                     sawAnyCandidate = true;
                     boolean exactOutput = recipe.output().equals(material);
