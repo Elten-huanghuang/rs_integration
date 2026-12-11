@@ -57,7 +57,7 @@ public final class VirtualRecipeCatalogs {
             if (output.isEmpty()) return;
             BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> projector = catalogProjector;
             if (projector == null) {
-                throw new IllegalStateException("VirtualRecipeCatalogs catalog projector is not installed");
+                throw new IllegalStateException("虚拟配方目录投影器尚未安装");
             }
             RecipeNode node = projector.apply(entry, output);
             entries.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(entry);

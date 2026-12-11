@@ -46,6 +46,9 @@ public final class ModIds {
     // Dependencies
     public static final String REFINED_STORAGE = "refinedstorage";
     public static final String JEI = "jei";
+    public static final String EMI = "emi";
+    public static final String ALEXS_MOBS = "alexsmobs";
+    public static final String RELICS = "relics";
     public static final String CURIOS = "curios";
     public static final String FTB_CHUNKS = "ftbchunks";
     public static final String CADMUS = "cadmus";

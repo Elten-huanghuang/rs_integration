@@ -10,22 +10,26 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public final class ClientSyncedConfig {
     private static boolean synced;
-    public static boolean ENABLE_MACHINE_GUI_TABS = true;
-    public static int MACHINE_TAB_THRESHOLD = 5;
-    public static boolean REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = false;
-    public static boolean ENABLE_AUTO_EAT = true;
-    public static boolean ENABLE_JEI = true;
-    public static boolean ENABLE_JEI_NETWORK_OVERLAY = true;
-    public static boolean ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY = true;
-    public static boolean ENABLE_JEI_MARQUEE = true;
-    public static boolean ENABLE_JEI_BOOKMARK_MARQUEE = true;
-    public static boolean ENABLE_GRID_SWIPE_EXTRACT = true;
-    public static boolean ENABLE_APOTHEOSIS = true;
-    public static boolean ENABLE_DISTANT_WORLDS = true;
-    public static boolean ENABLE_EMBERS_ALCHEMY_SEED_MODE = true;
-    public static boolean ENABLE_FTB_QUEST_CHECKMARK_BUTTON = true;
-    public static boolean ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON = true;
-    public static int REPEAT_COUNT_MAX = RSIntegrationConfig.REPEAT_COUNT_DEFAULT;
+    public static boolean ENABLE_MACHINE_GUI_TABS;
+    public static int MACHINE_TAB_THRESHOLD;
+    public static boolean REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION;
+    public static boolean ENABLE_AUTO_EAT;
+    public static boolean ENABLE_JEI;
+    public static boolean ENABLE_JEI_NETWORK_OVERLAY;
+    public static boolean ENABLE_JEI_CRAFTING_SHORTAGE_OVERLAY;
+    public static boolean ENABLE_JEI_MARQUEE;
+    public static boolean ENABLE_JEI_BOOKMARK_MARQUEE;
+    public static boolean ENABLE_GRID_SWIPE_EXTRACT;
+    public static boolean ENABLE_APOTHEOSIS;
+    public static boolean ENABLE_DISTANT_WORLDS;
+    public static boolean ENABLE_EMBERS_ALCHEMY_SEED_MODE;
+    public static boolean ENABLE_FTB_QUEST_CHECKMARK_BUTTON;
+    public static boolean ENABLE_FTB_QUEST_STORAGE_SCAN_BUTTON;
+    public static int REPEAT_COUNT_MAX;
+
+    static {
+        applyDefaults();
+    }
 
     private ClientSyncedConfig() {}
 
@@ -59,6 +63,10 @@ public final class ClientSyncedConfig {
     /** 断开连接时重置为默认值。 */
     public static void reset() {
         synced = false;
+        applyDefaults();
+    }
+
+    private static void applyDefaults() {
         ENABLE_MACHINE_GUI_TABS = true;
         MACHINE_TAB_THRESHOLD = 5;
         REQUIRE_BOUND_MACHINE_FOR_VIRTUAL_STATION = false;

@@ -202,7 +202,7 @@ public final class RSIntegrationMod {
             "botania_apothecary", "botania_brewery", "botania_elven_trade",
             "botania_mana_pool", "botania_pure_daisy", "botania_runic_altar",
             "botania_terra_plate", "mythicbotany_mana_infuser",
-            "confluence", "crabbersdelight", "crockpot",
+            "confluence", ModIds.CRABBERS_DELIGHT, "crockpot",
             "distant_worlds_lithum_altar", "eidolon", "eidolon_worktable",
             "farmersdelight", "farmersdelight_cooking_pot", "miners_delight_copper_pot",
             "twilightdelight_fiery_cooking_pot",
@@ -399,7 +399,7 @@ public final class RSIntegrationMod {
             RSOptionalBootstrap.registerBindings();
             RsMonitorMenus.register(bus);
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             ModItems.registerOptionalBeyondDimensions(bus,
                     BDResonanceDiskItem::new);
         }
@@ -409,7 +409,7 @@ public final class RSIntegrationMod {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                 () -> () -> DollClientSetup.register(bus));
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> ContainerTransferClient::registerKeyMappings);
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
@@ -428,7 +428,7 @@ public final class RSIntegrationMod {
                     () -> WorldPickClient::init);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> StorageClientBootstrap::register);
         }
@@ -550,7 +550,7 @@ public final class RSIntegrationMod {
             LOGGER.info("[RSI-Storage] Optional backend {} was not registered: {}",
                     bdBackend.backendId(), bdBackend.status());
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             try {
                 Class<?> type = Class.forName(
                         "com.huanghuang.rsintegration.api.magic.BdMagicApi");
@@ -616,21 +616,21 @@ public final class RSIntegrationMod {
                     ));
         }
 
-        if (ModList.get().isLoaded("crabbersdelight")) {
+        if (ModList.get().isLoaded(ModIds.CRABBERS_DELIGHT)) {
             CrabTrapRecipeResolver.registerLookup(VirtualRecipeCatalogs.server());
-            BatchDelegateRegistry.register("crabbersdelight",
+            BatchDelegateRegistry.register(ModIds.CRABBERS_DELIGHT,
                     new String[]{
                             "com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapLootWrapper"
                     },
-                    new String[]{"crab_trap", "crabbersdelight"},
-                    new String[]{"crabbersdelight"},
+                    new String[]{"crab_trap", ModIds.CRABBERS_DELIGHT},
+                    new String[]{ModIds.CRABBERS_DELIGHT},
                     BatchDelegateRegistry.delegateSupplier("com.huanghuang.rsintegration.mods.crabbersdelight.CrabTrapBatchDelegate"));
             BindingEventHandler.registerTarget(
                     new BindingEventHandler.MachineBindingTarget(
-                            "crabbersdelight", ModType.byId("crabbersdelight"),
+                            ModIds.CRABBERS_DELIGHT, ModType.byId(ModIds.CRABBERS_DELIGHT),
                             RSIntegrationConfig.ENABLE_MACHINE_GUI_TABS,
                             List.of("alabaster.crabbersdelight.common.block.CrabTrapBlock"),
-                            "crabbersdelight", true
+                            ModIds.CRABBERS_DELIGHT, true
                     ));
         }
 
@@ -859,7 +859,7 @@ public final class RSIntegrationMod {
         MachineRenamePacket.register();
         // 统一注册机器交互与绑定同步包，RS 与 Beyond Dimensions 共用同一套协议。
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MachineNetworkHandler.registerPackets(NetworkHandler.CHANNEL);
             MachineNetworkHandler.registerEvents();
             MachineBindingSyncBridge.install(
@@ -995,7 +995,7 @@ public final class RSIntegrationMod {
         MinecraftForge.EVENT_BUS.register(PreviewInventorySyncManager.class);
 
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(AltarBindingRegistry.class);
         }
 
@@ -1112,12 +1112,12 @@ public final class RSIntegrationMod {
         FoodOrderEvents.register();
         ExperienceWandNetwork.register();
         MinecraftForge.EVENT_BUS.register(ExperienceWandService.class);
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             ResonanceStorageResolvers.register(BDResonanceDiskAccess::resolve);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RSOptionalBootstrap.registerCommon();
-        } else if (ModList.get().isLoaded("beyonddimensions")) {
+        } else if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(
                     PassiveEffectEngine.class);
         }

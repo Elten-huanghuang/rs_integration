@@ -114,7 +114,7 @@ public final class ClientEventBootstrap {
             event.enqueueWork(RsMonitorNavigationClient::registerScreen);
         }
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MenuScreens.register(
                     (MenuType) RsiItems.RESONANCE_BACKPACK.get(),
                     ResonanceBackpackScreen::new);
@@ -153,7 +153,7 @@ public final class ClientEventBootstrap {
         if (ModList.get().isLoaded(ModIds.APOTHEOSIS)) {
             com.huanghuang.rsintegration.mods.apotheosis.client.ApotheosisClientPacketHandler.register();
         }
-        if (ModList.get().isLoaded("emi")) {
+        if (ModList.get().isLoaded(ModIds.EMI)) {
             com.huanghuang.rsintegration.mods.emi.EmiClientBridge.registerProvider();
         }
         MinecraftForge.EVENT_BUS.register(CraftProgressOverlay.class);
@@ -162,23 +162,23 @@ public final class ClientEventBootstrap {
         MinecraftForge.EVENT_BUS.register(EquipmentTooltipClient.class);
         MinecraftForge.EVENT_BUS.register(
                 VillagerTradeLockClient.class);
-        if (ModList.get().isLoaded("alexsmobs")) {
+        if (ModList.get().isLoaded(ModIds.ALEXS_MOBS)) {
             MinecraftForge.EVENT_BUS.register(TransmutationTableClient.class);
         }
-        if (ModList.get().isLoaded("relics")) {
+        if (ModList.get().isLoaded(ModIds.RELICS)) {
             MinecraftForge.EVENT_BUS.register(RelicsRerollClient.class);
         }
         // 自动进食界面同时支持 RS Grid 与 BD 终端；监听器按类名判断，
         // 仅安装 BD 时也不会链接 RS 客户端类。
         if (ModList.get().isLoaded(ModIds.REFINED_STORAGE)
-                || ModList.get().isLoaded("beyonddimensions")) {
+                || ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             AutoEatClientEvents.registerPageControls();
             MinecraftForge.EVENT_BUS.register(
                     AutoEatClientEvents.class);
             MinecraftForge.EVENT_BUS.addListener(
                     AutoEatClientEvents::onScreenRender);
         }
-        if (ModList.get().isLoaded("beyonddimensions")) {
+        if (ModList.get().isLoaded(ModIds.BEYOND_DIMENSIONS)) {
             MinecraftForge.EVENT_BUS.register(
                     BeyondDimensionsMachineHubClient.class);
         }
