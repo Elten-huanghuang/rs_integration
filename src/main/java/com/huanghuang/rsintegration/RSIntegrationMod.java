@@ -594,8 +594,11 @@ public final class RSIntegrationMod {
             module.registerRecipeHandler();
             module.registerNetworkPackets();
             module.initCommon();
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                    () -> module.clientInitSupplier().get()::run);
+            Supplier<DistExecutor.SafeRunnable> clientInit = module.clientInitSupplier();
+            if (clientInit != null) {
+                DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                        () -> clientInit.get()::run);
+            }
         }
 
         if (enabled(RSIntegrationConfig.ENABLE_FARMINGFORBLOCKHEADS, ModIds.FARMINGFORBLOCKHEADS))
