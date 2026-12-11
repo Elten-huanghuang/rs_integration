@@ -28,6 +28,8 @@ public final class EnchantingRestockRequestPacket {
         context.setPacketHandled(true);
     }
 
+    static void runFor(ServerPlayer player) { run(player); }
+
     private static void run(ServerPlayer player) {
         if (player == null || !(player.containerMenu instanceof EnchantmentMenu menu)) {
             send(player, new EnchantingRestockResultPacket(

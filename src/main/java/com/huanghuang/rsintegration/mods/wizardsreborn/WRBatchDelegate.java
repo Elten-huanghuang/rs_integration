@@ -1,92 +1,82 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.TaskOutputReception;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
+import com.huanghuang.rsintegration.crafting.batch.OutputContract;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.recipe.ReflectiveRecipeIngredients;
+import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
 import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery;
 import com.huanghuang.rsintegration.crafting.service.OperationInputRecovery.Input;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.TaskOutputReception;
-import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import net.minecraft.world.Containers;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.SimpleContainer;
-import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.crafting.service.DrivenMachineDelegate;
-import com.huanghuang.rsintegration.reflection.probes.WRReflection;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor;
 import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneIteratorBlockEntityAccessor;
+import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.ArcaneWorkbenchBlockEntityAccessor;
 import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.CrystalBlockEntityAccessor;
 import com.huanghuang.rsintegration.mixin.wizardsreborn.accessor.WissenCrystallizerBlockEntityAccessor;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.reflection.probes.WRReflection;
 import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.items.IItemHandler;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-/** Wizard’s Reborn 机器委托：结晶器、工作台、迭代器与水晶仪式。 */
+import static com.huanghuang.rsintegration.mods.wizardsreborn.WRContainerHelper.*;
+
+/** Wizard's Reborn batch delegate: Wissen Crystallizer, Arcane Workbench, Arcane Iterator, Crystal Ritual. */
 public final class WRBatchDelegate extends DrivenMachineDelegate {
 
-    enum MachineType {
-        WISSEN_CRYSTALLIZER,
-        ARCANE_ITERATOR,
-        ARCANE_WORKBENCH,
-        CRYSTAL_RITUAL,
-        UNKNOWN
-    }
+    enum MachineType { WISSEN_CRYSTALLIZER, ARCANE_ITERATOR, ARCANE_WORKBENCH, CRYSTAL_RITUAL, UNKNOWN }
+
+    private static final int MAX_WAIT_TICKS = 7200;
+    private static final int STALL_THRESHOLD = 100;
 
     @Nullable private TaskOutputReception.Writer production;
     private boolean nativeCrystalOutput;
 
-
     private ServerPlayer player;
     private ResourceKey<Level> myDim;
     private BlockPos myPos;
-    private Object be;                   // The block entity
+    private Object be;
     private MachineType machineType = MachineType.UNKNOWN;
     private Recipe<?> recipe;
     private List<Integer> filledSlotIndices;
     private List<Object> filledPedestals;
     private List<?> pedestalRefs;
-    // Track exactly what was placed in each slot, so we can detect
-    // crystallizer outputs that appear in the same slots as inputs.
     private Map<Integer, ItemStack> placedInputs;
-    // Same for pedestal-based machines (iterator / crystal ritual):
-    // key = pedestal BlockEntity, value = the ItemStack we placed on it.
     private Map<Object, ItemStack> placedPedestalItems;
     private int waitTicks;
     private boolean craftStarted;
-    // 记录迭代器是否已进入加工，用于区分启动等待和加工完成。
     private boolean iteratorCraftProcessing;
-    // 进度停滞时提前结束等待。
     private int lastCraftProgress = -1;
     private int stallTicks;
     private int insufficientWissenCurrent = -1;
@@ -95,228 +85,125 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     private int insufficientXpRequired = -1;
     private int insufficientPedestalsAvailable = -1;
     private int insufficientPedestalsRequired = -1;
-    // 整体等待最多六分钟，连续五秒无进展可提前回收。
-    private static final int MAX_WAIT_TICKS = 7200;
-    private static final int STALL_THRESHOLD = 100;
 
     @Override
     public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, BlockPos pos) {
-        if (validateAndInit(player, recipeId, dim, pos)) {
-            return PreparationResult.ready();
+        if (validateAndInit(player, recipeId, dim, pos)) return PreparationResult.ready();
+        if (insufficientPedestalsRequired > 0 && insufficientPedestalsAvailable < insufficientPedestalsRequired) {
+            int have = Math.max(0, insufficientPedestalsAvailable);
+            return PreparationResult.fatal("Insufficient Arcane Iterator pedestals (have " + have + ", need " + insufficientPedestalsRequired + ")",
+                    Component.translatable("rsi.wr.error.pedestals_insufficient", insufficientPedestalsRequired, have));
         }
-        if (insufficientPedestalsRequired > 0
-                && insufficientPedestalsAvailable < insufficientPedestalsRequired) {
-            return PreparationResult.fatal(
-                    "Insufficient Arcane Iterator pedestals (have "
-                            + Math.max(0, insufficientPedestalsAvailable) + ", need "
-                            + insufficientPedestalsRequired + ")",
-                    Component.translatable("rsi.wr.error.pedestals_insufficient",
-                            insufficientPedestalsRequired,
-                            Math.max(0, insufficientPedestalsAvailable)));
+        if (insufficientWissenRequired > 0 && insufficientWissenCurrent < insufficientWissenRequired) {
+            return waitingForWissen(insufficientWissenCurrent, insufficientWissenRequired);
         }
-        if (insufficientWissenRequired > 0
-                && insufficientWissenCurrent < insufficientWissenRequired) {
-            return waitingForWissen(
-                    insufficientWissenCurrent, insufficientWissenRequired);
-        }
-        if (insufficientXpRequired > 0
-                && insufficientXpCurrent < insufficientXpRequired) {
-            return waitingForExperience(
-                    insufficientXpCurrent, insufficientXpRequired);
+        if (insufficientXpRequired > 0 && insufficientXpCurrent < insufficientXpRequired) {
+            return waitingForExperience(insufficientXpCurrent, insufficientXpRequired);
         }
         return PreparationResult.retry("WR machine is temporarily unavailable");
     }
 
     static PreparationResult waitingForWissen(int current, int required) {
-        String currentText = String.format("%,d", Math.max(0, current));
-        String requiredText = String.format("%,d", Math.max(0, required));
-        return PreparationResult.waiting(
-                "Insufficient Wissen energy (have " + currentText
-                        + ", need " + requiredText + ")",
-                Component.translatable("rsi.wr.info.waiting_wissen",
-                        currentText, requiredText));
+        String cur = String.format("%,d", Math.max(0, current));
+        String req = String.format("%,d", Math.max(0, required));
+        return PreparationResult.waiting("Insufficient Wissen energy (have " + cur + ", need " + req + ")",
+                Component.translatable("rsi.wr.info.waiting_wissen", cur, req));
     }
 
     static PreparationResult waitingForExperience(int current, int required) {
-        return PreparationResult.waiting(
-                "Insufficient XP levels (have " + Math.max(0, current)
-                        + ", need " + Math.max(0, required) + ")",
-                Component.translatable("rsi.wr.info.waiting_xp",
-                        Math.max(0, current), Math.max(0, required)));
+        return PreparationResult.waiting("Insufficient XP levels (have " + Math.max(0, current) + ", need " + Math.max(0, required) + ")",
+                Component.translatable("rsi.wr.info.waiting_xp", Math.max(0, current), Math.max(0, required)));
     }
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-
-        // Reset all instance state to prevent pollution from a previous
-        // validateAndInit() call that failed partway through.
-        this.machineType = MachineType.UNKNOWN;
-        this.be = null;
-        this.recipe = null;
-        this.pedestalRefs = null;
-        this.waitTicks = 0;
-        this.craftStarted = false;
-        this.iteratorCraftProcessing = false;
-        this.lastCraftProgress = -1;
-        this.stallTicks = 0;
-        this.filledSlotIndices = null;
-        this.filledPedestals = null;
-        this.placedInputs = null;
-        this.placedPedestalItems = null;
-        this.insufficientWissenCurrent = -1;
-        this.insufficientWissenRequired = -1;
-        this.insufficientXpCurrent = -1;
-        this.insufficientXpRequired = -1;
-        this.insufficientPedestalsAvailable = -1;
-        this.insufficientPedestalsRequired = -1;
+        this.machineType = MachineType.UNKNOWN; this.be = null; this.recipe = null; this.pedestalRefs = null;
+        this.waitTicks = 0; this.craftStarted = false; this.iteratorCraftProcessing = false;
+        this.lastCraftProgress = -1; this.stallTicks = 0; this.nativeCrystalOutput = false;
+        this.filledSlotIndices = null; this.filledPedestals = null;
+        this.placedInputs = null; this.placedPedestalItems = null;
+        this.insufficientWissenCurrent = -1; this.insufficientWissenRequired = -1;
+        this.insufficientXpCurrent = -1; this.insufficientXpRequired = -1;
+        this.insufficientPedestalsAvailable = -1; this.insufficientPedestalsRequired = -1;
 
         ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
+        if (level == null) { CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found")); return false; }
         this.myDim = level.dimension();
         this.myPos = pos;
         this.player = player;
+        if (!level.isLoaded(pos)) { CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded")); return false; }
 
-        if (!level.isLoaded(pos)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
-            return false;
-        }
         BlockEntity blockEntity = level.getBlockEntity(pos);
-        if (blockEntity == null) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] BE null at bound pos ({},{},{}) dim={}",
-                    pos.getX(), pos.getY(), pos.getZ(), dim);
-            return false;
-        }
+        if (blockEntity == null) return false;
         this.be = blockEntity;
-        nativeCrystalOutput = false;
 
-        // Determine machine type
-        if (WRReflection.wissenCrystallizerBEClass != null && WRReflection.wissenCrystallizerBEClass.isInstance(be)) {
-            machineType = MachineType.WISSEN_CRYSTALLIZER;
-        } else if (WRReflection.arcaneIteratorBEClass != null && WRReflection.arcaneIteratorBEClass.isInstance(be)) {
-            machineType = MachineType.ARCANE_ITERATOR;
-        } else if (WRReflection.arcaneWorkbenchBEClass != null && WRReflection.arcaneWorkbenchBEClass.isInstance(be)) {
-            machineType = MachineType.ARCANE_WORKBENCH;
-        } else if (WRReflection.crystalRitualBEClass != null && WRReflection.crystalRitualBEClass.isInstance(be)) {
-            machineType = MachineType.CRYSTAL_RITUAL;
-        } else {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Unsupported BE type: {}", be.getClass().getName());
-            return false;
-        }
+        if (isInst(WRReflection.wissenCrystallizerBEClass, be)) machineType = MachineType.WISSEN_CRYSTALLIZER;
+        else if (isInst(WRReflection.arcaneIteratorBEClass, be)) machineType = MachineType.ARCANE_ITERATOR;
+        else if (isInst(WRReflection.arcaneWorkbenchBEClass, be)) machineType = MachineType.ARCANE_WORKBENCH;
+        else if (isInst(WRReflection.crystalRitualBEClass, be)) machineType = MachineType.CRYSTAL_RITUAL;
+        else return false;
 
-        Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (foundRecipe == null) {
+        Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
+        if (found == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
-        this.recipe = foundRecipe;
+        this.recipe = found;
+        MachineType expected = expectedMachineType(recipeId, found.getClass());
+        if (expected != MachineType.UNKNOWN && expected != machineType) return false;
 
-        // The recipe class is authoritative. Script-generated IDs such as
-        // wizards_reborn:kjs/<hash> carry no machine subtype, while arbitrary
-        // datapack folders can be misleading. Keep the ID as a compatibility
-        // fallback for older/addon recipe implementations we do not recognize.
-        MachineType expected = expectedMachineType(recipeId, foundRecipe.getClass());
-        if (expected != MachineType.UNKNOWN && expected != machineType) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-Batch-WR] Type mismatch: recipe={} class={} expects {}, machine is {}",
-                    recipeId, foundRecipe.getClass().getName(), expected, machineType);
-            return false;
-        }
-
-        // Resolve network early so validateIdle can access it for crystal rituals
-        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
-                .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
-
-        // Validate idle state per machine type
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         if (!validateIdle(player, level)) return false;
 
-        // Capacity is a property of this concrete Iterator structure, so reject
-        // it during candidate probing. The graph scheduler can then try another
-        // bound Iterator instead of committing inputs and failing at start time.
         if (machineType == MachineType.ARCANE_ITERATOR) {
-            List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
-            if (ingredients != null && !ingredients.isEmpty()) {
-                int availablePedestals = pedestalRefs != null ? pedestalRefs.size() : 0;
-                if (!hasIteratorPedestalCapacity(ingredients.size(), availablePedestals)) {
-                    this.insufficientPedestalsRequired = ingredients.size();
-                    this.insufficientPedestalsAvailable = availablePedestals;
-                    RsiCore.LOGGER.debug(
-                            "[RSI-Batch-WR] validateAndInit rejected {}: insufficient Arcane Iterator pedestals (have {}, need {})",
-                            recipeId, availablePedestals, ingredients.size());
+            List<Ingredient> ings = ReflectiveRecipeIngredients.extractIngredients(recipe);
+            if (ings != null && !ings.isEmpty()) {
+                int avail = pedestalRefs != null ? pedestalRefs.size() : 0;
+                if (!hasIteratorPedestalCapacity(ings.size(), avail)) {
+                    this.insufficientPedestalsRequired = ings.size();
+                    this.insufficientPedestalsAvailable = avail;
                     return false;
                 }
             }
         }
-
-        // 投料前检查当前能量，避免为机器无法启动的配方预留材料。
-        if (!checkWissen()) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-Batch-WR] validateAndInit rejected {}: {}",
-                    recipeId, requirementFailureDetail());
-            return false;
-        }
-
-        this.waitTicks = 0;
-
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] validateAndInit OK: recipe={} type={}", recipeId, machineType);
-        return true;
+        return checkWissen();
     }
 
-    /**
-     * Re-check dynamic machine requirements immediately before ledger commit.
-     * Wissen can change after preparation (another craft or a player action may
-     * drain it), so the initialization-time check alone is not sufficient.
-     * Once the wand function has been invoked, Wissen is expected to decrease;
-     * completion validation must therefore not apply this pre-start check again.
-     */
     @Override
     public boolean validateExecutionContext(@Nullable ServerPlayer online) {
         if (online != null) this.player = online;
         return craftStarted || (this.player != null && checkWissen());
     }
 
-    /**
-     * Extract the expected MachineType from a recipe ID.
-     * Recipe IDs use the format "namespace:machine_sub_type/recipe_name".
-     */
     static MachineType expectedMachineType(ResourceLocation recipeId) {
         String path = recipeId.getPath();
         int slash = path.indexOf('/');
         if (slash <= 0) return MachineType.UNKNOWN;
-        String subType = path.substring(0, slash).toLowerCase(Locale.ROOT);
-        if (subType.contains("crystallizer")) return MachineType.WISSEN_CRYSTALLIZER;
-        if (subType.contains("workbench")) return MachineType.ARCANE_WORKBENCH;
-        if (subType.contains("iterator")) return MachineType.ARCANE_ITERATOR;
-        if (subType.contains("focus")) return MachineType.WISSEN_CRYSTALLIZER;
-        if (subType.contains("crystal")) return MachineType.CRYSTAL_RITUAL;
+        String sub = path.substring(0, slash).toLowerCase(Locale.ROOT);
+        if (sub.contains("crystallizer") || sub.contains("focus")) return MachineType.WISSEN_CRYSTALLIZER;
+        if (sub.contains("workbench")) return MachineType.ARCANE_WORKBENCH;
+        if (sub.contains("iterator")) return MachineType.ARCANE_ITERATOR;
+        if (sub.contains("crystal")) return MachineType.CRYSTAL_RITUAL;
         return MachineType.UNKNOWN;
     }
 
-    static MachineType expectedMachineType(ResourceLocation recipeId,
-                                           @Nullable Class<?> recipeClass) {
-        for (Class<?> current = recipeClass;
-             current != null && current != Object.class;
-             current = current.getSuperclass()) {
-            MachineType fromClass = expectedMachineTypeFromClassName(current.getSimpleName());
-            if (fromClass != MachineType.UNKNOWN) return fromClass;
+    static MachineType expectedMachineType(ResourceLocation recipeId, @Nullable Class<?> recipeClass) {
+        for (Class<?> c = recipeClass; c != null && c != Object.class; c = c.getSuperclass()) {
+            MachineType m = expectedMachineTypeFromClassName(c.getSimpleName());
+            if (m != MachineType.UNKNOWN) return m;
         }
         return expectedMachineType(recipeId);
     }
 
     static MachineType expectedMachineTypeFromClassName(@Nullable String className) {
         if (className == null) return MachineType.UNKNOWN;
-        String name = className.toLowerCase(Locale.ROOT);
-        if (name.endsWith("wissencrystallizerrecipe")) return MachineType.WISSEN_CRYSTALLIZER;
-        if (name.endsWith("arcaneworkbenchrecipe")) return MachineType.ARCANE_WORKBENCH;
-        if (name.endsWith("arcaneiteratorrecipe")) return MachineType.ARCANE_ITERATOR;
-        if (name.endsWith("crystalinfusionrecipe")) return MachineType.CRYSTAL_RITUAL;
-        // CrystalRitualRecipe describes the ritual installed by the Arcane
-        // Iterator; CrystalInfusionRecipe is the recipe run by the crystal block.
-        if (name.endsWith("crystalritualrecipe")) return MachineType.ARCANE_ITERATOR;
+        String n = className.toLowerCase(Locale.ROOT);
+        if (n.endsWith("wissencrystallizerrecipe")) return MachineType.WISSEN_CRYSTALLIZER;
+        if (n.endsWith("arcaneworkbenchrecipe")) return MachineType.ARCANE_WORKBENCH;
+        if (n.endsWith("arcaneiteratorrecipe") || n.endsWith("crystalritualrecipe")) return MachineType.ARCANE_ITERATOR;
+        if (n.endsWith("crystalinfusionrecipe")) return MachineType.CRYSTAL_RITUAL;
         return MachineType.UNKNOWN;
     }
 
@@ -325,779 +212,180 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     }
 
     private boolean validateIdle(ServerPlayer player, ServerLevel level) {
-        // Every machine type must pass an "is crafting?" check first.
-        // Even if all slots / pedestals appear empty (some machines
-        // consume items immediately when the craft starts), the ticking
-        // craft state should still be detectable.
-        // ARCANE_ITERATOR has its own crafting check below (wissenInCraft).
-        // isMachineCrafting() scans for "startCraft"/"active" which can be
-        // stuck true on iterators even when idle (parent BlockEntityBase).
         if (machineType != MachineType.ARCANE_ITERATOR && isMachineCrafting()) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
             return false;
         }
-
-        switch (machineType) {
-            case WISSEN_CRYSTALLIZER: {
+        return switch (machineType) {
+            case WISSEN_CRYSTALLIZER -> {
                 int size = getContainerSize(be);
-                if (size < 0) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
-                            be.getClass().getName());
-                    return false;
-                }
-                // Reject if ANY slot has items — the owning task is responsible
-                // for collecting results. Auto-collecting here would steal items
-                // from another running task, causing item duping.
+                if (size < 0) yield false;
                 for (int i = 0; i < size; i++) {
                     if (!getContainerItem(be, i).isEmpty()) {
                         CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
-                        return false;
+                        yield false;
                     }
                 }
-                break;
+                yield true;
             }
-            case ARCANE_ITERATOR: {
-                // Use the same check as isCraftComplete: both startCraft AND
-                // wissenInCraft must be set for the machine to be truly busy.
-                // wissenInCraft can still be draining (>0) after startCraft
-                // flips to false, which would block the next craft if we only
-                // checked wissenInCraft alone.
+            case ARCANE_ITERATOR -> {
                 if (isIteratorCraftRunning()) {
                     CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.machine_busy"));
-                    return false;
+                    yield false;
                 }
-                try {
-                    pedestalRefs = getIteratorPedestals();
-                } catch (Exception e) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get iterator pedestals", e);
-                    return false;
-                }
-                if (pedestalRefs == null) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] getPedestals() returned null for ArcaneIterator at {}", myPos);
-                    return false;
-                }
-                // If pedestals hold items but the iterator isn't actively
-                // crafting (startCraft=false), recover them to RS instead of
-                // leaving them to be consumed by a stray tick detection.
-                boolean hadStray = false;
-                for (int i = 0; i < pedestalRefs.size(); i++) {
-                    ItemStack stack = getContainerItem(pedestalRefs.get(i), 0);
+                pedestalRefs = getIteratorPedestals();
+                if (pedestalRefs == null) yield false;
+                for (Object ped : pedestalRefs) {
+                    ItemStack stack = getContainerItem(ped, 0);
                     if (!stack.isEmpty()) {
-                        setContainerItem(pedestalRefs.get(i), 0, ItemStack.EMPTY);
-                        syncBlockEntity(pedestalRefs.get(i));
-                        // Clear first, then recover to RS network or player inventory.
-                        // This ordering prevents a failed clear from duplicating the item.
+                        setContainerItem(ped, 0, ItemStack.EMPTY);
+                        syncBlockEntity(ped);
                         returnItem(stack.copy());
-                        hadStray = true;
                     }
                 }
-                if (hadStray) {
-                    RsiCore.LOGGER.debug("[RSI-Batch-WR] Recovered stray pedestal items for iterator at {}", myPos);
-                }
-                break;
+                yield true;
             }
-            case ARCANE_WORKBENCH: {
+            case ARCANE_WORKBENCH -> {
                 ItemStackHandler handler = getWorkbenchItemHandler(be);
-                if (handler == null) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot get itemHandler for ArcaneWorkbench at {}", myPos);
-                    return false;
-                }
-                int slots = handler.getSlots();
-                // Only check input slots (0..slots-2), skip probable output slot
-                for (int i = 0; i < slots - 1; i++) {
+                if (handler == null) yield false;
+                for (int i = 0; i < handler.getSlots() - 1; i++) {
                     if (!handler.getStackInSlot(i).isEmpty()) {
-                        CraftChatNotifier.sendError(player, Component.translatable(
-                                "rsi.wr.error.workbench_not_empty", i));
-                        return false;
+                        CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.workbench_not_empty", i));
+                        yield false;
                     }
                 }
-                break;
+                yield true;
             }
-            case CRYSTAL_RITUAL: {
-                if (!validateCrystalSetup(player, level)) return false;
-                break;
-            }
-            default:
-                return false;
-        }
-        return true;
+            case CRYSTAL_RITUAL -> validateCrystalSetup(player, level);
+            default -> false;
+        };
     }
 
-    private boolean isCrystallizerCrafting() {
-        return isMachineCrafting();
-    }
-
-    private boolean isWorkbenchCrafting() {
-        return isMachineCrafting();
-    }
-
-    /**
-     * Returns true if any WR machine's internal crafting-state flag is set,
-     * regardless of machine sub-type.  Covers startCraft / wissenInCraft
-     * and several common variant field names so a rename in a WR update
-     * won't silently defeat the check.
-     */
     private boolean isMachineCrafting() {
         if (be == null) return false;
-        if (be instanceof ArcaneWorkbenchBlockEntityAccessor accessor) {
-            return accessor.rsi$isCraftStarted() || accessor.rsi$getWissenInCraft() > 0;
-        }
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$isCraftStarted() || accessor.rsi$getWissenInCraft() > 0;
-        }
-        if (be instanceof WissenCrystallizerBlockEntityAccessor accessor) {
-            return accessor.rsi$isCraftStarted() || accessor.rsi$getWissenInCraft() > 0;
-        }
-        Class<?> bc = be.getClass();
-        // Boolean flags — set during processing
+        if (be instanceof ArcaneWorkbenchBlockEntityAccessor a) return a.rsi$isCraftStarted() || a.rsi$getWissenInCraft() > 0;
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) return a.rsi$isCraftStarted() || a.rsi$getWissenInCraft() > 0;
+        if (be instanceof WissenCrystallizerBlockEntityAccessor a) return a.rsi$isCraftStarted() || a.rsi$getWissenInCraft() > 0;
         for (String name : new String[]{"startCraft", "isCrafting", "crafting", "active", "workStarted"}) {
-            try {
-                Field f = Reflect.findField(bc, name).orElse(null);
-                if (f != null) {
-                    f.setAccessible(true);
-                    if ((boolean) f.get(be)) return true;
-                }
-            } catch (Exception e) { /* field not present or wrong type */ }
+            if (Boolean.TRUE.equals(Reflect.read(Reflect.getterHandle(be.getClass(), name), be))) return true;
         }
-        // Int timers — >0 means craft in progress
         for (String name : new String[]{"wissenInCraft", "craftTick", "progress", "craftTime", "craftTimer"}) {
-            try {
-                Field f = Reflect.findField(bc, name).orElse(null);
-                if (f != null) {
-                    f.setAccessible(true);
-                    if (f.getInt(be) > 0) return true;
-                }
-            } catch (Exception e) { /* field not present or wrong type */ }
+            if (Reflect.readInt(Reflect.getterHandle(be.getClass(), name), be, 0) > 0) return true;
         }
         return false;
     }
 
-    /**
-     * Validate the crystal ritual multi-block structure and state.
-     * Mirrors betterjei's findCrystalSetup: checks startRitual, cooldown,
-     * crystal presence, runic pedestal below with runic plate, and ritual ID.
-     */
     private boolean validateCrystalSetup(ServerPlayer player, ServerLevel level) {
-        // [Step 1] Not already running a ritual
-        try {
-            if (be instanceof CrystalBlockEntityAccessor accessor) {
-                if (accessor.rsi$isRitualStarted()) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 1/6] startRitual is true — ritual already running");
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
-                    return false;
-                }
-            } else {
-                Field f = Reflect.findField(be.getClass(), "startRitual").orElse(null);
-                if (f != null && f.getBoolean(be)) {
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
-                    return false;
-                }
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual check exception", e); }
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 1/6] startRitual OK");
-
-        // [Step 2] Cooldown expired
-        try {
-            Integer cooldown = be instanceof CrystalBlockEntityAccessor accessor
-                    ? accessor.rsi$getCooldown()
-                    : Reflect.getIntField(be, "cooldown").stream().boxed().findFirst().orElse(null);
-            if (cooldown != null) {
-                int cd = cooldown;
-                if (cd > 0) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 2/6] cooldown={} — still cooling down", cd);
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_cooldown"));
-                    return false;
-                }
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown check exception", e); }
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 2/6] cooldown OK");
-
-        // [Step 3] Crystal must already be in the crystal block (placed by player).
-        //    RS does NOT supply the crystal — the player chooses the correct
-        //    crystal type manually.  For CrystalInfusionRecipe the crystal is
-        //    not even listed in recipe ingredients.
-        try {
-            Object crystalItem = Reflect.getMethodOrThrow(be.getClass(), "getCrystalItem", "getCrystalItem").invoke(be);
-            if (crystalItem == null || ((ItemStack) crystalItem).isEmpty()) {
-                RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 3/6] getCrystalItem() returned null/empty — no crystal in block at {}", myPos);
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
-                return false;
-            }
-            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 3/6] crystal item present: {}",
-                    ((ItemStack) crystalItem).getHoverName().getString());
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 3/6] Failed to read crystal item from CrystalBlockEntity", e);
+        if (isCrystalRitualRunning()) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_already_running"));
+            return false;
+        }
+        int cd = be instanceof CrystalBlockEntityAccessor a ? a.rsi$getCooldown()
+                : Reflect.readInt(Reflect.getterHandle(be.getClass(), "cooldown"), be, 0);
+        if (cd > 0) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_cooldown"));
+            return false;
+        }
+        Object crystalItem = Reflect.call(Reflect.methodHandle(be.getClass(), "getCrystalItem"), be);
+        if (!(crystalItem instanceof ItemStack cs) || cs.isEmpty()) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.crystal_ritual_no_crystal"));
             return false;
         }
-
-        // [Step 4] Block below must be RunicPedestalBlockEntity
-        BlockPos below = myPos.below();
-        BlockEntity belowBE = level.getBlockEntity(below);
-        if (belowBE == null) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is null (no BE)", below);
+        BlockEntity below = level.getBlockEntity(myPos.below());
+        if (!isInst(WRReflection.runicPedestalBEClass, below)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
             return false;
         }
-        if (WRReflection.runicPedestalBEClass == null) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] WRReflection.runicPedestalBEClass is null (not loaded)");
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
+        Object hasPlate = Reflect.call(Reflect.methodHandle(below.getClass(), "hasRunicPlate"), below);
+        if (Boolean.FALSE.equals(hasPlate)) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.no_runic_plate"));
             return false;
         }
-        if (!WRReflection.runicPedestalBEClass.isInstance(belowBE)) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 4/6] Block below at {} is {} (expected RunicPedestalBlockEntity)",
-                    below, belowBE.getClass().getName());
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.runic_pedestal_missing"));
+        Object ritual = Reflect.call(Reflect.methodHandle(below.getClass(), "getCrystalRitual"), below);
+        if (ritual == null) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
             return false;
         }
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 4/6] runic pedestal present at {}", below);
-
-        // [Step 5] Runic pedestal must have a runic plate
-        try {
-            Method hasPlate = Reflect.findMethod(
-                    WRReflection.runicPedestalBEClass, "hasRunicPlate", new Class<?>[0]);
-            if (hasPlate != null) {
-                if (!(boolean) hasPlate.invoke(belowBE)) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 5/6] hasRunicPlate() returned false");
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.no_runic_plate"));
-                    return false;
-                }
+        nativeCrystalOutput = be instanceof WRCrystalOutputHook && ritual instanceof WRCrystalOutputHook.NativeInfusion;
+        Object id = Reflect.call(Reflect.methodHandle(ritual.getClass(), "getId"), ritual);
+        if (id != null && !"wizards_reborn:crystal_infusion".equals(id)) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
+            return false;
+        }
+        // Best-effort recover stale crystal pedestals
+        List<?> pedestals = findCrystalPedestals(level, ritual);
+        if (pedestals != null) {
+            for (Object p : pedestals) {
+                ItemStack s = getContainerItem(p, 0);
+                if (!s.isEmpty()) { setContainerItem(p, 0, ItemStack.EMPTY); syncBlockEntity(p); returnItem(s.copy()); }
             }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate check exception", e);
         }
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 5/6] hasRunicPlate OK");
-
-        // [Step 6] Ritual must be crystal_infusion type
-        try {
-            Method getRitual = Reflect.findMethod(
-                    WRReflection.runicPedestalBEClass, "getCrystalRitual", new Class<?>[0]);
-            if (getRitual != null) {
-                Object ritual = getRitual.invoke(belowBE);
-                if (ritual == null) {
-                    RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 6/6] getCrystalRitual() returned null");
-                    CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
-                    return false;
-                }
-                RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual class={}", ritual.getClass().getName());
-                nativeCrystalOutput = be instanceof WRCrystalOutputHook
-                        && ritual instanceof WRCrystalOutputHook.NativeInfusion;
-                Method getId = Reflect.findMethod(
-                        ritual.getClass(), "getId", new Class<?>[0]);
-                if (getId != null) {
-                    String id = (String) getId.invoke(ritual);
-                    RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual id='{}'", id);
-                    if (!"wizards_reborn:crystal_infusion".equals(id)) {
-                        RsiCore.LOGGER.warn("[RSI-Batch-WR] [step 6/6] Ritual type mismatch: expected crystal_infusion, got '{}'",
-                                id);
-                        CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.ritual_id_mismatch"));
-                        return false;
-                    }
-                } else {
-                    RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getId method not found on {}", ritual.getClass().getName());
-                }
-            } else {
-                RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] getCrystalRitual method not found on {}", WRReflection.runicPedestalBEClass.getName());
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Batch-WR] [step 6/6] ritual ID check exception", e);
-        }
-
-        // Crystal Infusion does not expose a normal inventory busy flag. Once
-        // the ritual/cooldown checks above prove the room is idle, recover stale
-        // pedestal contents before the next recipe is placed. This is deliberately
-        // limited to the ritual area and never touches the crystal or runic plate.
-        recoverIdleCrystalPedestals(player, level);
-
-        RsiCore.LOGGER.debug("[RSI-Batch-WR] Crystal setup validation PASSED at {}", myPos);
         return true;
     }
 
-    private void recoverIdleCrystalPedestals(ServerPlayer player, ServerLevel level) {
-        try {
-            Object ritual = Reflect.getMethodOrThrow(
-                    WRReflection.runicPedestalBEClass, "getCrystalRitual", "getCrystalRitual")
-                    .invoke(level.getBlockEntity(myPos.below()));
-            if (ritual == null) return;
-            Object area = Reflect.getMethodOrThrow(
-                    ritual.getClass(), "getArea", "getArea", be.getClass()).invoke(ritual, be);
-            @SuppressWarnings("unchecked")
-            List<?> pedestals = (List<?>) Reflect.getMethodOrThrow(
-                    WRReflection.crystalRitualClass, "getPedestalsWithArea",
-                    "getPedestalsWithArea", Level.class, BlockPos.class,
-                    WRReflection.ritualAreaClass).invoke(null, level, myPos, area);
-            int recovered = 0;
-            for (Object pedestal : pedestals) {
-                ItemStack stack = getContainerItem(pedestal, 0);
-                if (stack.isEmpty()) continue;
-                setContainerItem(pedestal, 0, ItemStack.EMPTY);
-                syncBlockEntity(pedestal);
-                returnItem(stack.copy());
-                recovered++;
+    @Nullable private List<?> findCrystalPedestals(ServerLevel level, Object ritual) {
+        Object area = Reflect.callWithArgs(Reflect.methodHandle(ritual.getClass(), "getArea", be.getClass()), ritual, be);
+        if (area == null || WRReflection.crystalRitualClass == null || WRReflection.ritualAreaClass == null) return null;
+        Object res = Reflect.callWithArgs(Reflect.methodHandle(WRReflection.crystalRitualClass, "getPedestalsWithArea",
+                Level.class, BlockPos.class, WRReflection.ritualAreaClass), null, level, myPos, area);
+        return res instanceof List<?> list ? list : null;
+    }
+
+    // ── Execution: private-ledger and shared-ledger unified ─────
+
+    @Override public MaterialPlan materialPlan() { return MaterialPlan.graphSlots(recipeSlots()); }
+    @Override public boolean requiresPrivateLedgerGraphDispatch() { return machineType == MachineType.ARCANE_ITERATOR; }
+
+    List<IngredientSpec> recipeSlots() {
+        if (recipe == null || machineType == MachineType.ARCANE_ITERATOR) return null;
+        List<Ingredient> ings = ReflectiveRecipeIngredients.extractIngredients(recipe);
+        if (ings == null || ings.isEmpty()) return null;
+        List<IngredientSpec> specs = new ArrayList<>(ings.size());
+        for (Ingredient ing : ings) if (!ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
+        return specs.isEmpty() ? null : specs;
+    }
+
+    private boolean verifyLiveMachine(ServerPlayer player) {
+        if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
+            BlockEntity cur = resolveMachineLevel(player).getBlockEntity(myPos);
+            if (cur == null || cur.isRemoved()) {
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
+                if (ledger != null && ledger.isCommitted()) ledger.refundCommittedToEndpoint(storageEndpoint(), player);
+                return false;
             }
-            if (recovered > 0) {
-                RsiCore.LOGGER.info(
-                        "[RSI-Batch-WR] Recovered {} stale Crystal Infusion pedestal stack(s) at {}",
-                        recovered, myPos);
-            }
-        } catch (Exception e) {
-            // Recovery is best-effort. The normal placement checks still reject
-            // an occupied pedestal rather than risking an overwrite or loss.
-            RsiCore.LOGGER.debug(
-                    "[RSI-Batch-WR] Could not inspect Crystal Infusion pedestals for recovery", e);
         }
+        return true;
     }
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
         this.player = player;
         this.ledger = materialAccess().newLedger();
-        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection
-                .resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         this.ledger.setStorageEndpoint(storageEndpoint());
+        this.usingSharedLedger = false;
         this.filledSlotIndices = new ArrayList<>();
         this.filledPedestals = new ArrayList<>();
         this.waitTicks = 0;
 
-        // Verify the cached BlockEntity is still valid
-        if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
-            BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
-            if (current == null || current.isRemoved()) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-                if (ledger != null && ledger.isCommitted()) {
-                    ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-                }
-                return false;
-            }
-        }
-
-        // All machine types go through extractIngredients → filterWRCrystal.
-        // The crystal catalyst belongs in the crystal block (validated in
-        // validateCrystalSetup), not on a pedestal from RS extraction.
+        if (!verifyLiveMachine(player)) return false;
         List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
-        if (ingredients == null || ingredients.isEmpty()) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get ingredients from recipe: {}", recipe.getId());
-            return false;
-        }
+        if (ingredients == null || ingredients.isEmpty()) return false;
 
-        boolean ok;
-        switch (machineType) {
-            case WISSEN_CRYSTALLIZER:
-                ok = tryStartWissenCrystallizer(player, ingredients);
-                break;
-            case ARCANE_ITERATOR:
-                ok = tryStartArcaneIterator(player, ingredients);
-                break;
-            case ARCANE_WORKBENCH:
-                ok = tryStartArcaneWorkbench(player, ingredients);
-                break;
-            case CRYSTAL_RITUAL:
-                ok = tryStartCrystalRitual(player, ingredients);
-                break;
-            default:
-                ok = false;
-        }
-        if (!ok) {
-            ledger = null;
-            // Keep network alive so recover can return items to RS
-        }
+        boolean ok = switch (machineType) {
+            case WISSEN_CRYSTALLIZER -> startSingleCrystallizer(player, ingredients);
+            case ARCANE_ITERATOR -> startSingleIterator(player, ingredients);
+            case ARCANE_WORKBENCH -> startSingleWorkbench(player, ingredients);
+            case CRYSTAL_RITUAL -> startSingleCrystal(player, ingredients);
+            default -> false;
+        };
+        if (!ok) ledger = null;
         return ok;
-    }
-
-    private boolean tryStartWissenCrystallizer(ServerPlayer player, List<Ingredient> ingredients) {
-        int totalSlots = getContainerSize(be);
-        if (totalSlots <= 0 || ingredients.size() > totalSlots) return false;
-
-        // Phase 1: reserve all ingredients + validate slots
-        List<ItemStack> templates = new ArrayList<>();
-        this.placedInputs = new HashMap<>();
-        for (int i = 0; i < ingredients.size(); i++) {
-            Ingredient ing = ingredients.get(i);
-            if (ing.getItems().length == 0) {
-                templates.add(ItemStack.EMPTY);
-                continue;
-            }
-
-            ItemStack existing = getContainerItem(be, i);
-            if (!existing.isEmpty()) {
-                if (ing.test(existing)) {
-                    templates.add(ItemStack.EMPTY);
-                    continue;
-                }
-                return false;
-            }
-
-            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
-            if (taken.isEmpty()) return false;
-            templates.add(taken);
-            filledSlotIndices.add(i);
-        }
-
-        // Phase 2: check wissen before extracting items from RS
-        if (!checkWissen()) return false;
-
-        // Phase 3: commit all extractions atomically
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-        // Phase 4: place items, tracking what we placed for completion detection
-        for (int i = 0; i < templates.size(); i++) {
-            ItemStack taken = templates.get(i);
-            if (!taken.isEmpty()) {
-                setContainerItem(be, i, taken);
-                placedInputs.put(i, taken.copy());
-            }
-        }
-
-        craftStarted = true;
-        try {
-            if (!WRContainerHelper.invokeWissenWandFunction(be)) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
-            clearFilledSlots(!usingSharedLedger);
-
-            return false;
-        }
-
-        return true;
-    }
-
-    private boolean tryStartArcaneIterator(ServerPlayer player, List<Ingredient> ingredients) {
-        List<?> pedestals;
-        try {
-            pedestals = getIteratorPedestals();
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get pedestals from ArcaneIterator", e);
-            return false;
-        }
-        this.pedestalRefs = pedestals;
-
-        if (ingredients.isEmpty()) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-Batch-WR] Arcane Iterator start rejected for {}: recipe has no ingredients",
-                    recipe.getId());
-            return false;
-        }
-        if (!hasIteratorPedestalCapacity(ingredients.size(), pedestals.size())) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-Batch-WR] Arcane Iterator start rejected for {}: insufficient pedestals (have {}, need {})",
-                    recipe.getId(), pedestals.size(), ingredients.size());
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.wr.error.pedestals_insufficient", ingredients.size(), pedestals.size()));
-            return false;
-        }
-
-        Ingredient center = iteratorCenterIngredient(ingredients.get(0));
-        if (center.isEmpty() && WRRecipeHandler.firstIteratorLevel(recipe) > 0) return false;
-
-        List<ItemStack> templates = new ArrayList<>();
-        for (int i = 0; i < ingredients.size(); i++) {
-            Ingredient ing = i == 0 ? center : ingredients.get(i);
-            if (ing.getItems().length == 0) {
-                templates.add(ItemStack.EMPTY);
-                continue;
-            }
-            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
-            if (taken.isEmpty()) return false;
-            templates.add(taken);
-        }
-
-        if (!checkWissen()) return false;
-
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-        // 投放中心物品和侧边材料。
-        OperationInputRecovery recovery = new OperationInputRecovery();
-        this.placedPedestalItems = new HashMap<>();
-        this.filledPedestals = new ArrayList<>();
-        if (!placeIteratorInputs(pedestals, 0, templates, recovery, filledPedestals)
-                || !startIteratorRun()) {
-            refundIteratorInputs(recovery);
-            filledPedestals.clear();
-            return false;
-        }
-
-        // 投入由底座接管，中心物品在本次运行中原地转化。
-        ledger.reset();
-        craftStarted = true;
-        return true;
-    }
-
-    private Ingredient iteratorCenterIngredient(Ingredient original) {
-        if (WRRecipeHandler.firstIteratorLevel(recipe) <= 0) return original;
-        // 图节点只执行一次，中心书必须是冻结目标的精确前一级。
-        return WRIteratorTarget.center(recipe, WRRecipeHandler.exactTargetLevel(recipe, getTargetOutput()));
-    }
-
-    private boolean placeIteratorInputs(List<?> pedestals, int offset, List<ItemStack> stacks,
-                                        OperationInputRecovery recovery, List<Object> filled) {
-        List<Input> inputs = stacks.stream().map(recovery::hold).toList();
-        for (int i = 0; i < stacks.size(); i++) {
-            ItemStack stack = stacks.get(i);
-            if (stack.isEmpty()) continue;
-            try {
-                if (!(pedestals.get(i + offset) instanceof BlockEntity pedestal)
-                        || !placeIteratorInput(pedestal, player, stack, inputs.get(i))) return false;
-                filled.add(pedestal);
-                placedPedestalItems.put(pedestal, stack.copy());
-                syncBlockEntity(pedestal);
-            } catch (RuntimeException failure) {
-                RsiCore.LOGGER.warn("[RSI-Batch-WR] 迭代器底座 {} 投料失败", i + offset, failure);
-                return false;
-            }
-        }
-        return true;
-    }
-
-    static boolean placeIteratorInput(BlockEntity pedestal, ServerPlayer player, ItemStack stack, Input input) {
-        SimpleContainer inventory = WRContainerHelper.getLiveSimpleContainer(pedestal);
-        if (inventory == null || inventory.getContainerSize() == 0) return false;
-        ItemStack existing = inventory.removeItem(0, inventory.getItem(0).getCount());
-        if (!existing.isEmpty()) ItemHandlerHelper.giveItemToPlayer(player, existing);
-        input.place(pedestal, inventory, 0);
-        inventory.setItem(0, stack.copy());
-        pedestal.setChanged();
-        ItemStack current = inventory.getItem(0);
-        return current.getCount() == stack.getCount() && MaterialMatcher.equivalentRuntimeFragment(current, stack);
-    }
-
-    private boolean startIteratorRun() {
-        iteratorCraftProcessing = false;
-        if (!WRContainerHelper.invokeWissenWandFunction(be)) return false;
-        try {
-            syncBlockEntity(be);
-        } catch (RuntimeException failure) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] 迭代器已启动，但同步失败", failure);
-        }
-        return true;
-    }
-
-    private void refundIteratorInputs(OperationInputRecovery recovery) {
-        ledger.retainCommittedRefunds(recovery.recover(resolveMachineLevel(player)));
-        ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-    }
-
-    private List<?> getIteratorPedestals() throws Exception {
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$getPedestals();
-        }
-        return (List<?>) Reflect.getMethodOrThrow(
-                be.getClass(), "getPedestals", "getPedestals").invoke(be);
-    }
-
-    @Nullable
-    private Object getIteratorMainPedestal() throws Exception {
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$getMainPedestal();
-        }
-        Method method = Reflect.findMethod(
-                be.getClass(), "getMainPedestal", new Class<?>[0]);
-        return method != null ? method.invoke(be) : null;
-    }
-
-    private boolean tryStartArcaneWorkbench(ServerPlayer player, List<Ingredient> ingredients) {
-        ItemStackHandler itemHandler = getWorkbenchItemHandler(be);
-        if (itemHandler == null) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from ArcaneWorkbench");
-            return false;
-        }
-
-        int totalSlots = itemHandler.getSlots();
-        if (ingredients.size() > totalSlots) return false;
-
-        // Phase 1: reserve all ingredients + validate slots
-        List<ItemStack> templates = new ArrayList<>();
-        for (int i = 0; i < ingredients.size(); i++) {
-            Ingredient ing = ingredients.get(i);
-            if (ing.getItems().length == 0) {
-                templates.add(ItemStack.EMPTY);
-                continue;
-            }
-
-            ItemStack existing = itemHandler.getStackInSlot(i);
-            if (!existing.isEmpty()) {
-                if (ing.test(existing)) {
-                    templates.add(ItemStack.EMPTY);
-                    continue;
-                }
-                return false;
-            }
-
-            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
-            if (taken.isEmpty()) return false;
-            templates.add(taken);
-            filledSlotIndices.add(i);
-        }
-
-        // Phase 2: check wissen before extracting items from RS
-        if (!checkWissen()) return false;
-
-        // Phase 3: commit
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-        // Phase 4: place items
-        for (int i = 0; i < templates.size(); i++) {
-            ItemStack taken = templates.get(i);
-            if (!taken.isEmpty()) {
-                itemHandler.setStackInSlot(i, taken);
-            }
-        }
-
-        craftStarted = true;
-        try {
-            if (!WRContainerHelper.invokeWissenWandFunction(be)) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
-            clearFilledSlotsForHandler(itemHandler, !usingSharedLedger);
-
-            return false;
-        }
-
-        return true;
-    }
-
-    private boolean tryStartCrystalRitual(ServerPlayer player, List<Ingredient> ingredients) {
-        Object ritual = extractRitual(recipe);
-        if (ritual == null) {
-            try {
-                ritual = Reflect.getMethodOrThrow(be.getClass(), "getCrystalRitual", "getCrystalRitual").invoke(be);
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-        }
-        if (ritual == null) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to extract ritual data");
-            return false;
-        }
-
-        Object area;
-        try {
-            area = Reflect.getMethodOrThrow(ritual.getClass(), "getArea", "getArea", be.getClass()).invoke(ritual, be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get ritual area", e);
-            return false;
-        }
-
-        List<?> pedestals;
-        try {
-            ServerLevel level = resolveMachineLevel(player);
-            pedestals = (List<?>) Reflect.getMethodOrThrow(WRReflection.crystalRitualClass, "getPedestalsWithArea", "getPedestalsWithArea", Level.class, BlockPos.class, WRReflection.ritualAreaClass)
-                    .invoke(null, level, myPos, area);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to find arcane pedestals for crystal ritual", e);
-            return false;
-        }
-
-        if (pedestals.size() < ingredients.size()) return false;
-
-        // The crystal ingredient is now filtered out by extractIngredients.
-        // If the ritual area has more pedestals than material ingredients,
-        // the extra pedestal (index 0) corresponds to the crystal slot in
-        // the original recipe and should be skipped.
-        int pedOffset = pedestals.size() - ingredients.size();
-
-        // Phase 1: reserve all ingredients
-        List<ItemStack> templates = new ArrayList<>();
-        for (int i = 0; i < ingredients.size(); i++) {
-            Ingredient ing = ingredients.get(i);
-            if (ing.getItems().length == 0) {
-                templates.add(ItemStack.EMPTY);
-                continue;
-            }
-
-            Object ped = pedestals.get(i + pedOffset);
-            ItemStack existing = getContainerItem(ped, 0);
-            if (!existing.isEmpty() && ing.test(existing)) {
-                templates.add(ItemStack.EMPTY);
-                continue;
-            }
-
-            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
-            if (taken.isEmpty()) return false;
-            templates.add(taken);
-        }
-
-        // Phase 2: commit
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-        // Phase 3: place items
-        this.pedestalRefs = pedestals;
-        this.placedPedestalItems = new HashMap<>();
-
-        for (int i = 0; i < templates.size(); i++) {
-            ItemStack taken = templates.get(i);
-            if (taken.isEmpty()) continue;
-
-            Object ped = pedestals.get(i + pedOffset);
-            ItemStack existing = getContainerItem(ped, 0);
-            if (!existing.isEmpty()) {
-                ItemHandlerHelper.giveItemToPlayer(player, existing.copy());
-            }
-
-            try {
-                setContainerItem(ped, 0, taken);
-                filledPedestals.add(ped);
-                placedPedestalItems.put(ped, taken.copy());
-                syncBlockEntity(ped);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to place item on crystal pedestal {}: {}", i, e.getMessage());
-                clearFilledPedestals(!usingSharedLedger);
-
-                return false;
-            }
-        }
-
-        craftStarted = true;
-        try {
-            if (!startCrystalOnMachine()) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to invoke wissenWandFunction on crystal block", e);
-            clearCrystalOutput();
-            clearFilledPedestals(!usingSharedLedger);
-
-            return false;
-        }
-
-        return true;
-    }
-
-    @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
-    }
-
-    List<IngredientSpec> recipeSlots() {
-        if (recipe == null) return null;
-        // ARCANE_ITERATOR must self-manage extraction: leveled enchant books
-        // require N sequential machine runs (one side-material set + Wissen per
-        // run), and the chain's shared-ledger refundCommitted() would re-refund
-        // already-consumed sets on a level-≥2 abort (duplication). Returning null
-        // routes it to the private-ledger startSingleOperation path where the
-        // per-level scheduler owns extraction and physical-recovery abort.
-        if (machineType == MachineType.ARCANE_ITERATOR) return null;
-        List<Ingredient> ingredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
-        if (ingredients == null || ingredients.isEmpty()) return null;
-        List<IngredientSpec> specs = new ArrayList<>();
-        for (Ingredient ing : ingredients) {
-            if (!ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
-        }
-        return specs.isEmpty() ? null : specs;
-    }
-
-    @Override
-    public boolean requiresPrivateLedgerGraphDispatch() {
-        return machineType == MachineType.ARCANE_ITERATOR;
     }
 
     @Override
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+                                          ExtractionLedger sharedLedger) {
         this.player = player;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
@@ -1107,67 +395,52 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (storageEndpoint() == null) {
             setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
         }
+        if (!verifyLiveMachine(player)) return false;
 
-        // Verify the cached BlockEntity is still valid
-        if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
-            BlockEntity current = resolveMachineLevel(player).getBlockEntity(myPos);
-            if (current == null || current.isRemoved()) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-                if (ledger != null && ledger.isCommitted()) {
-                    ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-                }
-                return false;
-            }
-        }
-
-        boolean ok;
-        switch (machineType) {
-            case WISSEN_CRYSTALLIZER:
-                ok = startWissenWithMaterials(player, materials);
-                break;
-            case ARCANE_ITERATOR:
-                ok = startIteratorWithMaterials(player, materials);
-                break;
-            case ARCANE_WORKBENCH:
-                ok = startWorkbenchWithMaterials(player, materials);
-                break;
-            case CRYSTAL_RITUAL:
-                ok = startCrystalRitualWithMaterials(player, materials);
-                break;
-            default:
-                ok = false;
-        }
-        // A dynamic Wissen check can still fail after the chain committed the
-        // shared ledger (for example, another operation drained the machine in
-        // between preparation and dispatch). If no craft was started, nothing
-        // has entered the machine and this delegate can safely settle the
-        // committed reservation now. The chain's later refund is then a no-op.
+        boolean ok = switch (machineType) {
+            case WISSEN_CRYSTALLIZER -> startWissenWithMaterials(player, materials);
+            case ARCANE_ITERATOR -> startIteratorWithMaterials(player, materials);
+            case ARCANE_WORKBENCH -> startWorkbenchWithMaterials(player, materials);
+            case CRYSTAL_RITUAL -> startCrystalRitualWithMaterials(player, materials);
+            default -> false;
+        };
         if (!ok && !craftStarted && sharedLedger != null && sharedLedger.isCommitted()) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-Batch-WR] Start rejected before machine activation; refunding shared ledger");
             sharedLedger.refundCommittedToEndpoint(storageEndpoint(), player);
         }
         return ok;
     }
 
+    private boolean startSingleCrystallizer(ServerPlayer player, List<Ingredient> ings) {
+        int totalSlots = getContainerSize(be);
+        if (totalSlots <= 0 || ings.size() > totalSlots) return false;
+        List<ItemStack> templates = new ArrayList<>(ings.size());
+        for (int i = 0; i < ings.size(); i++) {
+            Ingredient ing = ings.get(i);
+            if (ing.getItems().length == 0) { templates.add(ItemStack.EMPTY); continue; }
+            ItemStack existing = getContainerItem(be, i);
+            if (!existing.isEmpty()) { if (ing.test(existing)) { templates.add(ItemStack.EMPTY); continue; } return false; }
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            if (taken.isEmpty()) return false;
+            templates.add(taken);
+            filledSlotIndices.add(i);
+        }
+        if (!checkWissen() || !ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+        this.placedInputs = new HashMap<>();
+        for (int i = 0; i < templates.size(); i++) {
+            ItemStack s = templates.get(i);
+            if (!s.isEmpty()) { setContainerItem(be, i, s); placedInputs.put(i, s.copy()); }
+        }
+        return activateWandOrRollback(() -> clearFilledSlots(!usingSharedLedger));
+    }
+
     private boolean startWissenWithMaterials(ServerPlayer player, List<ItemStack> materials) {
         if (!checkWissen()) return false;
         int totalSlots = getContainerSize(be);
-        if (totalSlots <= 0) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Cannot determine crystallizer container size for {}",
-                    be.getClass().getName());
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            return false;
-        }
+        if (totalSlots <= 0) { CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found")); return false; }
         if (materials.size() > totalSlots) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Not enough slots: need {}, have {}",
-                    materials.size(), totalSlots);
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.wr.error.slots_insufficient", materials.size(), totalSlots));
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.slots_insufficient", materials.size(), totalSlots));
             return false;
         }
-
-        // Place items in slots
         this.placedInputs = new HashMap<>();
         for (int i = 0; i < materials.size(); i++) {
             ItemStack stack = materials.get(i);
@@ -1175,26 +448,47 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             ItemStack existing = getContainerItem(be, i);
             if (!existing.isEmpty()) {
                 if (ItemStack.isSameItemSameTags(stack, existing)) continue;
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.wr.error.slot_occupied", i, existing.getDisplayName().getString()));
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.slot_occupied", i, existing.getDisplayName().getString()));
                 return false;
             }
             setContainerItem(be, i, stack);
             filledSlotIndices.add(i);
             placedInputs.put(i, stack.copy());
         }
+        return activateWandOrRollback(() -> clearFilledSlots(!usingSharedLedger));
+    }
 
-        craftStarted = true;
-        try {
-            if (!WRContainerHelper.invokeWissenWandFunction(be)) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
-            clearFilledSlots(!usingSharedLedger);
+    private boolean startSingleIterator(ServerPlayer player, List<Ingredient> ings) {
+        List<?> pedestals = getIteratorPedestals();
+        if (pedestals == null || ings.isEmpty()) return false;
+        this.pedestalRefs = pedestals;
+        if (!hasIteratorPedestalCapacity(ings.size(), pedestals.size())) {
+            CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.pedestals_insufficient", ings.size(), pedestals.size()));
             return false;
         }
+        Ingredient center = iteratorCenterIngredient(ings.get(0));
+        if (center.isEmpty() && WRRecipeHandler.firstIteratorLevel(recipe) > 0) return false;
+        List<ItemStack> templates = new ArrayList<>(ings.size());
+        for (int i = 0; i < ings.size(); i++) {
+            Ingredient ing = i == 0 ? center : ings.get(i);
+            if (ing.getItems().length == 0) { templates.add(ItemStack.EMPTY); continue; }
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            if (taken.isEmpty()) return false;
+            templates.add(taken);
+        }
+        if (!checkWissen() || !ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+
+        OperationInputRecovery recovery = new OperationInputRecovery();
+        this.placedPedestalItems = new HashMap<>();
+        this.filledPedestals = new ArrayList<>();
+        if (!placeIteratorInputs(pedestals, templates, recovery) || !startIteratorRun()) {
+            ledger.retainCommittedRefunds(recovery.recover(resolveMachineLevel(player)));
+            ledger.refundCommittedToEndpoint(storageEndpoint(), player);
+            filledPedestals.clear();
+            return false;
+        }
+        ledger.reset();
+        craftStarted = true;
         return true;
     }
 
@@ -1204,557 +498,324 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
             if (center.isEmpty() || materials.isEmpty() || !center.test(materials.get(0))) return false;
         }
         if (!checkWissen()) return false;
-        List<?> pedestals;
-        try {
-            pedestals = getIteratorPedestals();
-        } catch (Exception e) {
-            return false;
-        }
+        List<?> pedestals = getIteratorPedestals();
+        if (pedestals == null || pedestals.size() < materials.size()) return false;
         this.pedestalRefs = pedestals;
-        if (pedestals.size() < materials.size()) return false;
-
         this.placedPedestalItems = new HashMap<>();
         for (int i = 0; i < materials.size(); i++) {
             ItemStack stack = materials.get(i);
             if (stack.isEmpty()) continue;
-            try {
-                Object ped = pedestals.get(i);
-                ItemStack existing = getContainerItem(ped, 0);
-                if (!existing.isEmpty()) {
-                    ItemHandlerHelper.giveItemToPlayer(player, existing.copy());
-                }
-                setContainerItem(ped, 0, stack);
-                filledPedestals.add(ped);
-                placedPedestalItems.put(ped, stack.copy());
-                syncBlockEntity(ped);
-            } catch (Exception e) {
-                clearFilledPedestals(!usingSharedLedger);
-                return false;
-            }
+            Object ped = pedestals.get(i);
+            ItemStack existing = getContainerItem(ped, 0);
+            if (!existing.isEmpty()) ItemHandlerHelper.giveItemToPlayer(player, existing.copy());
+            setContainerItem(ped, 0, stack);
+            filledPedestals.add(ped);
+            placedPedestalItems.put(ped, stack.copy());
+            syncBlockEntity(ped);
         }
-
-        if (!startIteratorRun()) {
-            clearFilledPedestals(!usingSharedLedger);
-            return false;
-        }
+        if (!startIteratorRun()) { clearFilledPedestals(!usingSharedLedger); return false; }
         craftStarted = true;
         return true;
+    }
+
+    private boolean startSingleWorkbench(ServerPlayer player, List<Ingredient> ings) {
+        ItemStackHandler handler = getWorkbenchItemHandler(be);
+        if (handler == null || ings.size() > handler.getSlots()) return false;
+        List<ItemStack> templates = new ArrayList<>(ings.size());
+        for (int i = 0; i < ings.size(); i++) {
+            Ingredient ing = ings.get(i);
+            if (ing.getItems().length == 0) { templates.add(ItemStack.EMPTY); continue; }
+            ItemStack existing = handler.getStackInSlot(i);
+            if (!existing.isEmpty()) { if (ing.test(existing)) { templates.add(ItemStack.EMPTY); continue; } return false; }
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            if (taken.isEmpty()) return false;
+            templates.add(taken);
+            filledSlotIndices.add(i);
+        }
+        if (!checkWissen() || !ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+        for (int i = 0; i < templates.size(); i++) {
+            if (!templates.get(i).isEmpty()) handler.setStackInSlot(i, templates.get(i));
+        }
+        return activateWandOrRollback(() -> clearFilledSlotsForHandler(handler, !usingSharedLedger));
     }
 
     private boolean startWorkbenchWithMaterials(ServerPlayer player, List<ItemStack> materials) {
         if (!checkWissen()) return false;
-        ItemStackHandler itemHandler = getWorkbenchItemHandler(be);
-        if (itemHandler == null) return false;
-
-        // Map materials back to their original recipe slot indices.
-        // recipeSlots() filters empty ingredients, so materials are
-        // compacted; we must re-expand them to match the recipe's slot layout.
-        List<Ingredient> recipeIngredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
-        if (recipeIngredients == null) return false;
-
+        ItemStackHandler handler = getWorkbenchItemHandler(be);
+        List<Ingredient> ings = ReflectiveRecipeIngredients.extractIngredients(recipe);
+        if (handler == null || ings == null) return false;
         int matIdx = 0;
-        for (int slot = 0; slot < recipeIngredients.size() && matIdx < materials.size(); slot++) {
-            Ingredient ing = recipeIngredients.get(slot);
-            if (ing.isEmpty()) continue;
-
-            ItemStack stack = materials.get(matIdx);
-            if (stack.isEmpty()) { matIdx++; continue; }
-
-            ItemStack existing = itemHandler.getStackInSlot(slot);
-            if (!existing.isEmpty()) {
-                if (ItemStack.isSameItemSameTags(stack, existing)) { matIdx++; continue; }
-                return false;
-            }
-            itemHandler.setStackInSlot(slot, stack);
+        for (int slot = 0; slot < ings.size() && matIdx < materials.size(); slot++) {
+            if (ings.get(slot).isEmpty()) continue;
+            ItemStack stack = materials.get(matIdx++);
+            if (stack.isEmpty()) continue;
+            ItemStack existing = handler.getStackInSlot(slot);
+            if (!existing.isEmpty()) { if (ItemStack.isSameItemSameTags(stack, existing)) continue; return false; }
+            handler.setStackInSlot(slot, stack);
             filledSlotIndices.add(slot);
-            matIdx++;
         }
+        return activateWandOrRollback(() -> clearFilledSlotsForHandler(handler, !usingSharedLedger));
+    }
 
-        craftStarted = true;
-        try {
-            if (!WRContainerHelper.invokeWissenWandFunction(be)) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction invoke failed, rolling back", e);
-            clearFilledSlotsForHandler(itemHandler, !usingSharedLedger);
-            return false;
+    private boolean startSingleCrystal(ServerPlayer player, List<Ingredient> ings) {
+        List<?> pedestals = resolveCrystalPedestals(player);
+        if (pedestals == null || pedestals.size() < ings.size()) return false;
+        int pedOffset = pedestals.size() - ings.size();
+        List<ItemStack> templates = new ArrayList<>(ings.size());
+        for (int i = 0; i < ings.size(); i++) {
+            Ingredient ing = ings.get(i);
+            if (ing.getItems().length == 0) { templates.add(ItemStack.EMPTY); continue; }
+            ItemStack existing = getContainerItem(pedestals.get(i + pedOffset), 0);
+            if (!existing.isEmpty() && ing.test(existing)) { templates.add(ItemStack.EMPTY); continue; }
+            ItemStack taken = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, 1, ledger);
+            if (taken.isEmpty()) return false;
+            templates.add(taken);
         }
-        return true;
+        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+        return placeCrystalPedestalsAndStart(player, pedestals, pedOffset, templates);
     }
 
     private boolean startCrystalRitualWithMaterials(ServerPlayer player, List<ItemStack> materials) {
-        Object ritual = extractRitual(recipe);
-        if (ritual == null) {
-            try {
-                ritual = Reflect.getMethodOrThrow(be.getClass(), "getCrystalRitual", "getCrystalRitual").invoke(be);
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
+        List<?> pedestals = resolveCrystalPedestals(player);
+        List<Ingredient> ings = ReflectiveRecipeIngredients.extractIngredients(recipe);
+        if (pedestals == null || ings == null || pedestals.size() < ings.size()) return false;
+        int pedOffset = pedestals.size() - ings.size();
+        List<ItemStack> expanded = new ArrayList<>(ings.size());
+        int matIdx = 0;
+        for (Ingredient ing : ings) {
+            expanded.add(ing.isEmpty() || matIdx >= materials.size() ? ItemStack.EMPTY : materials.get(matIdx++));
         }
-        if (ritual == null) return false;
+        return placeCrystalPedestalsAndStart(player, pedestals, pedOffset, expanded);
+    }
 
-        Object area;
-        try {
-            area = Reflect.getMethodOrThrow(ritual.getClass(), "getArea", "getArea", be.getClass()).invoke(ritual, be);
-        } catch (Exception e) {
-            return false;
-        }
+    @Nullable private List<?> resolveCrystalPedestals(ServerPlayer player) {
+        Object ritual = Reflect.read(Reflect.getterHandle(recipe.getClass(), "ritual"), recipe);
+        if (ritual == null) ritual = Reflect.call(Reflect.methodHandle(be.getClass(), "getCrystalRitual"), be);
+        return ritual == null ? null : findCrystalPedestals(resolveMachineLevel(player), ritual);
+    }
 
-        List<?> pedestals;
-        try {
-            ServerLevel level = resolveMachineLevel(player);
-            pedestals = (List<?>) Reflect.getMethodOrThrow(WRReflection.crystalRitualClass, "getPedestalsWithArea", "getPedestalsWithArea", Level.class, BlockPos.class, WRReflection.ritualAreaClass)
-                    .invoke(null, level, myPos, area);
-        } catch (Exception e) {
-            return false;
-        }
-
-        // Re-expand compacted materials to match recipe ingredient positions.
-        // Both recipeSlots() and extractIngredients() filter out the
-        // crystal catalyst, so materials and recipeIngredients are aligned.
-        List<Ingredient> recipeIngredients = ReflectiveRecipeIngredients.extractIngredients(recipe);
-        if (recipeIngredients == null || pedestals.size() < recipeIngredients.size()) return false;
-
-        int pedOffset = pedestals.size() - recipeIngredients.size();
-
+    private boolean placeCrystalPedestalsAndStart(ServerPlayer player, List<?> pedestals, int pedOffset, List<ItemStack> stacks) {
         this.pedestalRefs = pedestals;
         this.placedPedestalItems = new HashMap<>();
-        int matIdx = 0;
-        for (int slot = 0; slot < recipeIngredients.size() && matIdx < materials.size(); slot++) {
-            Ingredient ing = recipeIngredients.get(slot);
-            if (ing.isEmpty()) continue;
-
-            ItemStack stack = materials.get(matIdx);
-            matIdx++;
-            if (stack.isEmpty()) continue;
-
-            Object ped = pedestals.get(slot + pedOffset);
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack s = stacks.get(i);
+            if (s.isEmpty()) continue;
+            Object ped = pedestals.get(i + pedOffset);
             ItemStack existing = getContainerItem(ped, 0);
-            if (!existing.isEmpty()) {
-                ItemHandlerHelper.giveItemToPlayer(player, existing.copy());
-            }
-            try {
-                setContainerItem(ped, 0, stack);
-                filledPedestals.add(ped);
-                placedPedestalItems.put(ped, stack.copy());
-                syncBlockEntity(ped);
-            } catch (Exception e) {
-                clearFilledPedestals(!usingSharedLedger);
-                return false;
-            }
+            if (!existing.isEmpty()) ItemHandlerHelper.giveItemToPlayer(player, existing.copy());
+            setContainerItem(ped, 0, s);
+            filledPedestals.add(ped);
+            placedPedestalItems.put(ped, s.copy());
+            syncBlockEntity(ped);
         }
-
         craftStarted = true;
-        try {
-            if (!startCrystalOnMachine()) {
-                throw new IllegalStateException("wissenWandFunction is unavailable");
-            }
-            syncBlockEntity(be);
-        } catch (Exception e) {
+        armCrystalOutput();
+        if (!invokeWissenWandFunction(be)) {
             clearCrystalOutput();
             clearFilledPedestals(!usingSharedLedger);
             return false;
         }
+        syncBlockEntity(be);
         return true;
     }
+
+    private boolean activateWandOrRollback(Runnable onFailure) {
+        craftStarted = true;
+        try {
+            if (!invokeWissenWandFunction(be)) throw new IllegalStateException("wissenWandFunction unavailable");
+            syncBlockEntity(be);
+            return true;
+        } catch (Exception e) {
+            RsiCore.LOGGER.warn("[RSI-Batch-WR] wissenWandFunction failed, rolling back", e);
+            onFailure.run();
+            return false;
+        }
+    }
+
+    private Ingredient iteratorCenterIngredient(Ingredient original) {
+        return WRRecipeHandler.firstIteratorLevel(recipe) <= 0 ? original
+                : WRIteratorTarget.center(recipe, WRRecipeHandler.exactTargetLevel(recipe, getTargetOutput()));
+    }
+
+    private boolean placeIteratorInputs(List<?> pedestals, List<ItemStack> stacks, OperationInputRecovery recovery) {
+        List<Input> inputs = new ArrayList<>(stacks.size());
+        for (ItemStack s : stacks) inputs.add(recovery.hold(s));
+        for (int i = 0; i < stacks.size(); i++) {
+            ItemStack stack = stacks.get(i);
+            if (stack.isEmpty()) continue;
+            if (!(pedestals.get(i) instanceof BlockEntity ped) || !placeIteratorInput(ped, player, stack, inputs.get(i))) {
+                return false;
+            }
+            filledPedestals.add(ped);
+            placedPedestalItems.put(ped, stack.copy());
+            syncBlockEntity(ped);
+        }
+        return true;
+    }
+
+    static boolean placeIteratorInput(BlockEntity pedestal, ServerPlayer player, ItemStack stack, Input input) {
+        SimpleContainer inv = getLiveSimpleContainer(pedestal);
+        if (inv == null || inv.getContainerSize() == 0) return false;
+        ItemStack existing = inv.removeItem(0, inv.getItem(0).getCount());
+        if (!existing.isEmpty()) ItemHandlerHelper.giveItemToPlayer(player, existing);
+        input.place(pedestal, inv, 0);
+        inv.setItem(0, stack.copy());
+        pedestal.setChanged();
+        ItemStack current = inv.getItem(0);
+        return current.getCount() == stack.getCount() && MaterialMatcher.equivalentRuntimeFragment(current, stack);
+    }
+
+    private boolean startIteratorRun() {
+        iteratorCraftProcessing = false;
+        if (!invokeWissenWandFunction(be)) return false;
+        try { syncBlockEntity(be); } catch (RuntimeException ignored) { }
+        return true;
+    }
+
+    // ── Progress observation & collection ───────────────────────
 
     @Override
     protected boolean advanceNativeCycle(ServerLevel level, BlockEntity be) {
         if (!craftStarted) return false;
-        waitTicks++;
-        if (waitTicks > MAX_WAIT_TICKS) return true; // timeout
-
-        switch (machineType) {
-            case WISSEN_CRYSTALLIZER:
-                // Crystallizer outputs into the SAME slots as inputs —
-                // check that slot contents changed from what we placed.
+        if (++waitTicks > MAX_WAIT_TICKS) return true;
+        return switch (machineType) {
+            case WISSEN_CRYSTALLIZER -> {
                 if (placedInputs != null) {
-                    for (Map.Entry<Integer, ItemStack> e : placedInputs.entrySet()) {
-                        int idx = e.getKey();
-                        ItemStack current = getContainerItem(be, idx);
-                        if (!current.isEmpty() && ItemStack.isSameItemSameTags(current, e.getValue())) {
-                            return false; // still contains our input, craft not done
-                        }
+                    for (var e : placedInputs.entrySet()) {
+                        ItemStack cur = getContainerItem(be, e.getKey());
+                        if (!cur.isEmpty() && ItemStack.isSameItemSameTags(cur, e.getValue())) yield false;
                     }
-                    return true;
+                    yield true;
                 }
-                // fallback: check slots became empty
-                for (int idx : filledSlotIndices) {
-                    if (!getContainerItem(be, idx).isEmpty()) return false;
-                }
-                return true;
-
-            case ARCANE_WORKBENCH:
-                // Check output slot first — the workbench places the result
-                // into itemOutputHandler when the craft finishes.
-                ItemStackHandler outHandler = getWorkbenchOutputHandler(be);
-                if (outHandler != null && !outHandler.getStackInSlot(0).isEmpty())
-                    return true;
-                // If the workbench stopped crafting without producing output,
-                // recover after a short grace period.
-                if (!isWorkbenchCrafting() && waitTicks > 40) return true;
-                return false;
-
-            case ARCANE_ITERATOR:
-                // 迭代器在中心底座原地生成本级产物，由图节点校验和交付。
-                for (Object ped : filledPedestals) {
-                    syncBlockEntity(ped);
-                }
+                for (int idx : filledSlotIndices) if (!getContainerItem(be, idx).isEmpty()) yield false;
+                yield true;
+            }
+            case ARCANE_WORKBENCH -> {
+                ItemStackHandler out = getWorkbenchOutputHandler(be);
+                yield (out != null && !out.getStackInSlot(0).isEmpty()) || (!isMachineCrafting() && waitTicks > 40);
+            }
+            case ARCANE_ITERATOR -> {
+                for (Object ped : filledPedestals) syncBlockEntity(ped);
                 if (isIteratorCraftRunning()) {
                     iteratorCraftProcessing = true;
-                    // 能量耗尽等原因令进度停滞时，按现有回收流程结束。
                     int progress = readIteratorProgress();
                     if (progress == lastCraftProgress) {
-                        stallTicks++;
-                        if (stallTicks > STALL_THRESHOLD) {
-                            warnOnce("iterator_stalled", "[RSI-Batch-WR] Arcane Iterator craft stalled (progress={}), stopping", progress);
-                            return true;
-                        }
-                    } else {
-                        lastCraftProgress = progress;
-                        stallTicks = 0;
-                    }
-                    return false;
+                        if (++stallTicks > STALL_THRESHOLD) yield true;
+                    } else { lastCraftProgress = progress; stallTicks = 0; }
+                    yield false;
                 }
-                // 启动尚未传播时继续等待，外层超时负责收口。
-                return iteratorCraftProcessing;
-
-            case CRYSTAL_RITUAL:
-                for (Object ped : filledPedestals) {
-                    syncBlockEntity(ped);
-                }
-                // Check that every pedestal we placed an item on no longer
-                // holds that exact input.  If the craft produces output on
-                // the same pedestal, the old check "is it empty?" would wait
-                // until timeout; now we detect the item *changed*.
+                yield iteratorCraftProcessing;
+            }
+            case CRYSTAL_RITUAL -> {
+                for (Object ped : filledPedestals) syncBlockEntity(ped);
                 if (placedPedestalItems != null) {
-                    for (Map.Entry<Object, ItemStack> e : placedPedestalItems.entrySet()) {
-                        ItemStack current = getContainerItem(e.getKey(), 0);
-                        if (!current.isEmpty() && ItemStack.isSameItemSameTags(current, e.getValue()))
-                            return false;
+                    for (var e : placedPedestalItems.entrySet()) {
+                        ItemStack cur = getContainerItem(e.getKey(), 0);
+                        if (!cur.isEmpty() && ItemStack.isSameItemSameTags(cur, e.getValue())) yield false;
                     }
-                    // Pedestal items consumed. For crystal rituals the result
-                    // may not be ready yet: ritual.start() consumes items but
-                    // ritual.end() runs ticks later. Wait for startRitual=false.
-                    if (isCrystalRitualRunning())
-                        return false;
-                    return true;
+                } else {
+                    for (Object ped : filledPedestals) if (!getContainerItem(ped, 0).isEmpty()) yield false;
                 }
-                // fallback: original empty-slot check
-                for (Object ped : filledPedestals) {
-                    if (!getContainerItem(ped, 0).isEmpty()) return false;
-                }
-                if (isCrystalRitualRunning())
-                    return false;
-                return true;
-
-            default:
-                return false;
-        }
-    }
-
-    private boolean isIteratorCraftRunning() {
-        if (be == null) return false;
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$isCraftStarted() && accessor.rsi$getWissenInCraft() > 0;
-        }
-        try {
-            Field sc = be.getClass().getDeclaredField("startCraft");
-            sc.setAccessible(true);
-            if (!sc.getBoolean(be)) return false;
-            Field wic = be.getClass().getDeclaredField("wissenInCraft");
-            wic.setAccessible(true);
-            return wic.getInt(be) > 0;
-        } catch (Exception e) { /* ignore */ }
-        return false;
-    }
-
-    /** Read the combined craft progress from the arcane iterator.
-     *  Sums wissenIsCraft + experienceIsCraft + healthIsCraft so stall
-     *  detection catches a freeze in any one of them. */
-    private int readIteratorProgress() {
-        if (be == null) return -1;
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$getWissenIsCraft()
-                    + accessor.rsi$getExperienceIsCraft()
-                    + accessor.rsi$getHealthIsCraft();
-        }
-        try {
-            int total = 0;
-            for (String name : new String[]{"wissenIsCraft", "experienceIsCraft", "healthIsCraft"}) {
-                Field f = be.getClass().getDeclaredField(name);
-                f.setAccessible(true);
-                total += f.getInt(be);
+                yield !isCrystalRitualRunning();
             }
-            return total;
-        } catch (Exception e) { /* ignore */ }
-        return -1;
+            default -> false;
+        };
     }
 
-    private boolean isCrystalRitualRunning() {
-        if (be == null) return false;
-        if (be instanceof CrystalBlockEntityAccessor accessor) {
-            return accessor.rsi$isRitualStarted();
-        }
-        try {
-            Field f = Reflect.findField(be.getClass(), "startRitual").orElse(null);
-            if (f != null) {
-                f.setAccessible(true);
-                return f.getBoolean(be);
-            }
-        } catch (Exception e) { /* ignore */ }
-        return false;
-    }
+    @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(this::takeResult, outputContract()); }
+    @Override public void bindProduction(TaskOutputReception.Writer writer) { production = writer; }
 
-    @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.single(this::takeResult, outputContract());
-    }
-
-    @Override
-    public void bindProduction(TaskOutputReception.Writer writer) {
-        production = writer;
-    }
-
-    @Override
-    public OutputContract outputContract() {
+    @Override public OutputContract outputContract() {
         if (!nativeCrystalOutput) return OutputContract.none();
         ItemStack expected = getExpectedOutput();
-        if (expected == null) return OutputContract.none();
-        return new OutputContract(List.of(new OutputContract.Port(
-                "wizards_reborn:crystal_infusion:output", null, expected, expected.getCount(),
-                OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
-    }
-
-    private boolean startCrystalOnMachine() {
-        armCrystalOutput();
-        return WRContainerHelper.invokeWissenWandFunction(be);
+        return expected == null ? OutputContract.none()
+                : new OutputContract(List.of(new OutputContract.Port("wizards_reborn:crystal_infusion:output", null,
+                        expected, expected.getCount(), OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }
 
     void armCrystalOutput() {
         if (!nativeCrystalOutput || production == null || !(be instanceof WRCrystalOutputHook hook)) return;
         ItemStack expected = getExpectedOutput();
         if (expected == null) return;
-        var declaration = MaterialKey.of(expected);
+        var decl = MaterialKey.of(expected);
         TaskOutputReception.Writer receiver = production;
-        hook.rsi$setCrystalOutputReceiver(actual ->
-                MaterialMatcher.matchesOutputDeclaration(declaration, actual) && receiver.tryHold(actual));
+        hook.rsi$setCrystalOutputReceiver(actual -> MaterialMatcher.matchesOutputDeclaration(decl, actual) && receiver.tryHold(actual));
     }
 
     private void clearCrystalOutput() {
-        if (nativeCrystalOutput && be instanceof WRCrystalOutputHook hook) {
-            hook.rsi$setCrystalOutputReceiver(null);
-        }
+        if (nativeCrystalOutput && be instanceof WRCrystalOutputHook hook) hook.rsi$setCrystalOutputReceiver(null);
     }
 
-    @Override
-    protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        clearCrystalOutput();
-    }
+    @Override protected void clearMissingMachineState(@Nullable ServerPlayer player) { clearCrystalOutput(); }
+    @Override protected void clearUnavailableMachineState(@Nullable ServerPlayer player) { clearCrystalOutput(); }
 
-    @Override
-    protected void clearUnavailableMachineState(@Nullable ServerPlayer player) {
-        clearCrystalOutput();
-    }
-
+    @SuppressWarnings("unchecked")
     private ItemStack takeResult(ServerPlayer player) {
-        // First try to read output from machine slots
         ItemStack fromMachine = ItemStack.EMPTY;
         switch (machineType) {
-            case WISSEN_CRYSTALLIZER: {
-                // The crystallizer outputs into the same slots as inputs.
-                // Scan ALL slots; skip those still holding unchanged original input.
+            case WISSEN_CRYSTALLIZER -> {
                 int size = getContainerSize(be);
-                if (size > 0) {
-                    for (int i = 0; i < size; i++) {
-                        ItemStack stack = getContainerItem(be, i);
-                        if (stack.isEmpty()) continue;
-                        // Skip if this is still the unchanged input we placed
-                        if (placedInputs != null) {
-                            ItemStack original = placedInputs.get(i);
-                            if (original != null && ItemStack.isSameItemSameTags(stack, original))
-                                continue;
-                        }
-                        setContainerItem(be, i, ItemStack.EMPTY);
-                        if (fromMachine.isEmpty()) {
-                            fromMachine = stack;
-                        } else if (ItemStack.isSameItemSameTags(stack, fromMachine)) {
-                            // A crystallizer may distribute one declared output
-                            // across several slots. Keep every matching unit in
-                            // the value returned to the chain so output
-                            // accounting observes the full recipe count.
-                            fromMachine.grow(stack.getCount());
-                        } else {
-                            // Distinct by-products are not representable in the
-                            // delegate's single-stack return value.
-                            if (storageEndpoint() != null || storageEndpoint() != null) {
-                                ItemStack leftover = insertIntoStorage(player, stack, false);
-                                if (!leftover.isEmpty()) {
-                                    ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                                }
-                            } else {
-                                ItemHandlerHelper.giveItemToPlayer(player, stack);
-                            }
-                        }
+                for (int i = 0; i < size; i++) {
+                    ItemStack stack = getContainerItem(be, i);
+                    if (stack.isEmpty()) continue;
+                    ItemStack orig = placedInputs == null ? null : placedInputs.get(i);
+                    if (orig != null && ItemStack.isSameItemSameTags(stack, orig)) continue;
+                    setContainerItem(be, i, ItemStack.EMPTY);
+                    if (fromMachine.isEmpty()) fromMachine = stack;
+                    else if (ItemStack.isSameItemSameTags(stack, fromMachine)) fromMachine.grow(stack.getCount());
+                    else returnItem(stack);
+                }
+            }
+            case ARCANE_ITERATOR -> {
+                ItemStack expectedOut = ModRecipeHandlers.tryGetUncachedResultItem(recipe, player.serverLevel().registryAccess());
+                Object mainPed = getIteratorMainPedestal();
+                if (mainPed != null) {
+                    ItemStack mainStack = getContainerItem(mainPed, 0);
+                    if (!mainStack.isEmpty()) {
+                        setContainerItem(mainPed, 0, ItemStack.EMPTY);
+                        syncBlockEntity(mainPed);
+                        fromMachine = mainStack;
                     }
                 }
-                break;
-            }
-            case ARCANE_ITERATOR: {
-                // 迭代器主要在中心底座出料；输入底座上的磨损工具不是产物。
-                ItemStack expectedOut = ModRecipeHandlers.tryGetUncachedResultItem(
-                        recipe, player.serverLevel().registryAccess());
-
-                // 先检查中心底座。
-                try {
-                    Object mainPed = getIteratorMainPedestal();
-                    if (mainPed != null) {
-                        ItemStack mainStack = getContainerItem(mainPed, 0);
-                        if (!mainStack.isEmpty()) {
-                            setContainerItem(mainPed, 0, ItemStack.EMPTY);
-                            syncBlockEntity(mainPed);
-                            fromMachine = mainStack;
-                        }
-                    }
-                } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] mainPedestal probe failed", e); }
-
-                // 侧边底座仅收取匹配目标的产物。
                 if (fromMachine.isEmpty() && pedestalRefs != null) {
                     for (Object ped : pedestalRefs) {
                         ItemStack stack = getContainerItem(ped, 0);
                         if (stack.isEmpty()) continue;
-                        // Skip unchanged inputs
                         if (placedPedestalItems != null) {
-                            ItemStack original = placedPedestalItems.get(ped);
-                            if (original != null && ItemStack.isSameItemSameTags(stack, original))
-                                continue;
-                        } else if (filledPedestals != null && filledPedestals.contains(ped)) {
-                            continue;
-                        }
-                        // This item differs from what was placed — but it could be
-                        // a durability-reduced tool, not an output. Only collect
-                        // if it matches the recipe's expected result.
-                        if (!expectedOut.isEmpty() && !ItemStack.isSameItem(stack, expectedOut))
-                            continue;
+                            ItemStack orig = placedPedestalItems.get(ped);
+                            if (orig != null && ItemStack.isSameItemSameTags(stack, orig)) continue;
+                        } else if (filledPedestals != null && filledPedestals.contains(ped)) continue;
+                        if (!expectedOut.isEmpty() && !ItemStack.isSameItem(stack, expectedOut)) continue;
                         setContainerItem(ped, 0, ItemStack.EMPTY);
                         syncBlockEntity(ped);
-                        if (fromMachine.isEmpty()) {
-                            fromMachine = stack;
-                        } else {
-                            if (storageEndpoint() != null || storageEndpoint() != null) {
-                                ItemStack leftover = insertIntoStorage(player, stack, false);
-                                if (!leftover.isEmpty())
-                                    ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                            } else {
-                                ItemHandlerHelper.giveItemToPlayer(player, stack);
-                            }
-                        }
+                        if (fromMachine.isEmpty()) fromMachine = stack; else returnItem(stack);
                     }
                 }
-
-                // 耐久和附魔配方也可能由机器直接提供产物。
+                if (fromMachine.isEmpty()) fromMachine = collectItemsResult(false);
                 if (fromMachine.isEmpty()) {
-                    try {
-                        var getResults = Reflect.findMethod(be.getClass(), "getItemsResult", new Class<?>[0]);
-                        if (getResults != null) {
-                            @SuppressWarnings("unchecked")
-                            List<ItemStack> results = (List<ItemStack>) getResults.invoke(be);
-                            if (results != null) {
-                                for (ItemStack r : results) {
-                                    if (r.isEmpty()) continue;
-                                    if (fromMachine.isEmpty()) {
-                                        fromMachine = r;
-                                    } else {
-                                        if (storageEndpoint() != null || storageEndpoint() != null) {
-                                            ItemStack leftover = insertIntoStorage(player, r, false);
-                                            if (!leftover.isEmpty())
-                                                ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                                        } else {
-                                            ItemHandlerHelper.giveItemToPlayer(player, r);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] getItemsResult fallback failed", e); }
+                    ItemStack res = getContainerItem(be, 0);
+                    if (!res.isEmpty()) { setContainerItem(be, 0, ItemStack.EMPTY); fromMachine = res; }
                 }
-
-                // 最后检查迭代器自己的槽位。
-                if (fromMachine.isEmpty()) {
-                    try {
-                        ItemStack result = getContainerItem(be, 0);
-                        if (!result.isEmpty()) {
-                            setContainerItem(be, 0, ItemStack.EMPTY);
-                            fromMachine = result;
-                        }
-                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-                }
-                break;
             }
-            case ARCANE_WORKBENCH: {
-                // The workbench has a separate itemOutputHandler (1 slot) for results.
-                // itemHandler (13 slots) only holds inputs — never search it for output.
-                ItemStackHandler outHandler = getWorkbenchOutputHandler(be);
-                if (outHandler != null) {
-                    ItemStack result = outHandler.getStackInSlot(0);
-                    if (!result.isEmpty()) {
-                        outHandler.setStackInSlot(0, ItemStack.EMPTY);
-                        fromMachine = result;
-                    }
+            case ARCANE_WORKBENCH -> {
+                ItemStackHandler out = getWorkbenchOutputHandler(be);
+                if (out != null && !out.getStackInSlot(0).isEmpty()) {
+                    fromMachine = out.getStackInSlot(0);
+                    out.setStackInSlot(0, ItemStack.EMPTY);
                 }
-                break;
             }
-            case CRYSTAL_RITUAL: {
+            case CRYSTAL_RITUAL -> {
                 if (nativeCrystalOutput) break;
-                // 1) Try getItemsResult() — the ritual places output into the
-                //    crystal block's result slots (IItemResultBlockEntity).
-                try {
-                    Method getResults = Reflect.findMethod(
-                            be.getClass(), "getItemsResult", new Class<?>[0]);
-                    if (getResults != null) {
-                        @SuppressWarnings("unchecked")
-                        List<ItemStack> results = (List<ItemStack>) getResults.invoke(be);
-                        if (results != null && !results.isEmpty()) {
-                            for (ItemStack s : results) {
-                                if (s != null && !s.isEmpty()) {
-                                    ItemStack taken = s.copy();
-                                    s.setCount(0); // clear the result slot
-                                    if (fromMachine.isEmpty()) {
-                                        fromMachine = taken;
-                                    } else {
-                                        if (storageEndpoint() != null || storageEndpoint() != null) {
-                                            ItemStack leftover = insertIntoStorage(player, taken, false);
-                                            if (!leftover.isEmpty()) {
-                                                ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                                            }
-                                        } else {
-                                            ItemHandlerHelper.giveItemToPlayer(player, taken);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    RsiCore.LOGGER.debug("[RSI-Batch-WR] getItemsResult failed", e);
-                }
+                fromMachine = collectItemsResult(true);
                 if (!fromMachine.isEmpty()) break;
-
-                // 2) Scan for ItemEntity dropped near the crystal block.
-                //    Some WR rituals spawn the output as a world item entity
-                //    rather than delivering to the player.
                 ServerLevel slevel = resolveMachineLevel(player);
-                var aabb = new AABB(
-                        myPos.offset(-2, -1, -2), myPos.offset(2, 3, 2));
-                for (var entity : slevel.getEntitiesOfClass(
-                        ItemEntity.class, aabb)) {
+                AABB box = new AABB(myPos.offset(-2, -1, -2), myPos.offset(2, 3, 2));
+                for (ItemEntity entity : slevel.getEntitiesOfClass(ItemEntity.class, box)) {
                     ItemStack stack = entity.getItem();
                     if (stack.isEmpty()) continue;
-                    if (fromMachine.isEmpty()) {
-                        fromMachine = stack.copy();
-                        entity.discard();
-                    } else if (ItemStack.isSameItemSameTags(stack, fromMachine)) {
-                        int canTake = Math.min(stack.getCount(),
-                                fromMachine.getMaxStackSize() - fromMachine.getCount());
+                    if (fromMachine.isEmpty()) { fromMachine = stack.copy(); entity.discard(); }
+                    else if (ItemStack.isSameItemSameTags(stack, fromMachine)) {
+                        int canTake = Math.min(stack.getCount(), fromMachine.getMaxStackSize() - fromMachine.getCount());
                         if (canTake > 0) {
                             fromMachine.grow(canTake);
                             stack.shrink(canTake);
@@ -1762,22 +823,30 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
                         }
                     }
                 }
-                break;
             }
+            default -> {}
         }
-        if (!fromMachine.isEmpty()) return fromMachine;
-
-        return ItemStack.EMPTY;
+        return fromMachine;
     }
 
-    private boolean isInputSlot(int idx) {
-        return filledSlotIndices != null && filledSlotIndices.contains(idx);
+    @SuppressWarnings("unchecked")
+    private ItemStack collectItemsResult(boolean zeroOriginal) {
+        if (be == null) return ItemStack.EMPTY;
+        Object raw = Reflect.call(Reflect.methodHandle(be.getClass(), "getItemsResult"), be);
+        if (!(raw instanceof List<?> list)) return ItemStack.EMPTY;
+        ItemStack first = ItemStack.EMPTY;
+        for (ItemStack s : (List<ItemStack>) list) {
+            if (s == null || s.isEmpty()) continue;
+            ItemStack taken = zeroOriginal ? s.copy() : s;
+            if (zeroOriginal) s.setCount(0);
+            if (first.isEmpty()) first = taken; else returnItem(taken);
+        }
+        return first;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         clearCrystalOutput();
-        // 中止时由共享账本统一退款；委托只清槽。私有账本没有外层退款，由委托归还。
         this.player = player;
         boolean refund = !usingSharedLedger;
         clearFilledSlots(refund);
@@ -1789,7 +858,6 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
         clearCrystalOutput();
-        // 完成后账本不会退款，因此归还仍留在机器上的物品。
         this.player = player;
         clearFilledSlots(true);
         clearFilledPedestals(true);
@@ -1797,109 +865,65 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         craftStarted = false;
     }
 
-    @Override
-    public BlockPos getMachinePos() {
-        return myPos;
-    }
+    @Override public BlockPos getMachinePos() { return myPos; }
+    @Override public boolean canCollectResultWithoutWorldCapture() { return machineType == MachineType.CRYSTAL_RITUAL; }
 
-    @Override
-    public ItemStack getExpectedOutput() {
+    @Override public ItemStack getExpectedOutput() {
         if (machineType != MachineType.CRYSTAL_RITUAL || recipe == null || player == null) return null;
         ServerLevel level = resolveMachineLevel(player);
         if (level == null) return null;
-        ItemStack expected = ModRecipeHandlers.tryGetUncachedResultItem(recipe, level.registryAccess());
-        return expected.isEmpty() ? null : expected;
+        ItemStack exp = ModRecipeHandlers.tryGetUncachedResultItem(recipe, level.registryAccess());
+        return exp.isEmpty() ? null : exp;
     }
 
-    @Override
-    public AABB getOutputCaptureRegion() {
-        if (machineType != MachineType.CRYSTAL_RITUAL || nativeCrystalOutput || myPos == null) return null;
-        return new AABB(
-                myPos.offset(-2, -1, -2), myPos.offset(2, 3, 2));
+    @Override public AABB getOutputCaptureRegion() {
+        return (machineType != MachineType.CRYSTAL_RITUAL || nativeCrystalOutput || myPos == null) ? null
+                : new AABB(myPos.offset(-2, -1, -2), myPos.offset(2, 3, 2));
     }
 
-    @Override
-    public boolean canCollectResultWithoutWorldCapture() {
-        return machineType == MachineType.CRYSTAL_RITUAL;
-    }
-
-    /** 清理知识结晶器或奥术工作台的槽位，按退款归属决定是否归还实物。 */
     private void clearFilledSlots(boolean refund) {
-        if (filledSlotIndices == null) return;
-        for (int idx : filledSlotIndices) {
-            try {
-                ItemStack stack = ItemStack.EMPTY;
-                switch (machineType) {
-                    case WISSEN_CRYSTALLIZER:
-                        stack = getContainerItem(be, idx);
-                        break;
-                    case ARCANE_WORKBENCH: {
-                        ItemStackHandler handler = getWorkbenchItemHandler(be);
-                        if (handler != null) stack = handler.getStackInSlot(idx);
-                        break;
-                    }
-                }
+        if (filledSlotIndices != null) {
+            ItemStackHandler wb = machineType == MachineType.ARCANE_WORKBENCH ? getWorkbenchItemHandler(be) : null;
+            for (int idx : filledSlotIndices) {
+                ItemStack stack = machineType == MachineType.WISSEN_CRYSTALLIZER ? getContainerItem(be, idx)
+                        : wb != null ? wb.getStackInSlot(idx) : ItemStack.EMPTY;
                 if (refund && !stack.isEmpty()) returnItem(stack);
-                switch (machineType) {
-                    case WISSEN_CRYSTALLIZER:
-                        setContainerItem(be, idx, ItemStack.EMPTY);
-                        break;
-                    case ARCANE_WORKBENCH:
-                        ItemStackHandler handler = getWorkbenchItemHandler(be);
-                        if (handler != null) handler.setStackInSlot(idx, ItemStack.EMPTY);
-                        break;
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
+                if (machineType == MachineType.WISSEN_CRYSTALLIZER) setContainerItem(be, idx, ItemStack.EMPTY);
+                else if (wb != null) wb.setStackInSlot(idx, ItemStack.EMPTY);
+            }
         }
-        // Also recover any item left in the workbench's output handler
         if (machineType == MachineType.ARCANE_WORKBENCH) {
-            try {
-                ItemStackHandler outHandler = getWorkbenchOutputHandler(be);
-                if (outHandler != null) {
-                    ItemStack result = outHandler.getStackInSlot(0);
-                    if (!result.isEmpty()) {
-                        if (refund) returnItem(result);
-                        outHandler.setStackInSlot(0, ItemStack.EMPTY);
-                    }
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-        }
-        // Also recover any items left in crystallizer non-input slots
-        if (machineType == MachineType.WISSEN_CRYSTALLIZER) {
-            try {
-                int size = getContainerSize(be);
-                for (int i = 0; i < size; i++) {
-                    if (isInputSlot(i)) continue;
-                    ItemStack stack = getContainerItem(be, i);
-                    if (!stack.isEmpty()) {
-                        if (refund) returnItem(stack);
-                        setContainerItem(be, i, ItemStack.EMPTY);
-                    }
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            ItemStackHandler out = getWorkbenchOutputHandler(be);
+            if (out != null && !out.getStackInSlot(0).isEmpty()) {
+                if (refund) returnItem(out.getStackInSlot(0));
+                out.setStackInSlot(0, ItemStack.EMPTY);
+            }
+        } else if (machineType == MachineType.WISSEN_CRYSTALLIZER) {
+            int size = getContainerSize(be);
+            for (int i = 0; i < size; i++) {
+                if (filledSlotIndices != null && filledSlotIndices.contains(i)) continue;
+                ItemStack s = getContainerItem(be, i);
+                if (!s.isEmpty()) { if (refund) returnItem(s); setContainerItem(be, i, ItemStack.EMPTY); }
+            }
         }
     }
 
     private void clearFilledSlotsForHandler(ItemStackHandler handler, boolean refund) {
         if (filledSlotIndices == null) return;
         for (int idx : filledSlotIndices) {
-            try {
-                ItemStack stack = handler.getStackInSlot(idx);
-                if (refund && !stack.isEmpty()) returnItem(stack);
-                handler.setStackInSlot(idx, ItemStack.EMPTY);
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            ItemStack s = handler.getStackInSlot(idx);
+            if (refund && !s.isEmpty()) returnItem(s);
+            handler.setStackInSlot(idx, ItemStack.EMPTY);
         }
     }
 
     private void clearFilledPedestals(boolean refund) {
         if (filledPedestals == null) return;
         for (Object ped : filledPedestals) {
-            try {
-                ItemStack stack = getContainerItem(ped, 0);
-                if (refund && !stack.isEmpty()) returnItem(stack);
-                setContainerItem(ped, 0, ItemStack.EMPTY);
-                syncBlockEntity(ped);
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
+            ItemStack s = getContainerItem(ped, 0);
+            if (refund && !s.isEmpty()) returnItem(s);
+            setContainerItem(ped, 0, ItemStack.EMPTY);
+            syncBlockEntity(ped);
         }
     }
 
@@ -1907,281 +931,135 @@ public final class WRBatchDelegate extends DrivenMachineDelegate {
         if (stack.isEmpty()) return;
         if (storageEndpoint() != null) {
             ItemStack leftover = insertIntoStorage(player, stack, false);
-            // The player may be offline (server stop / disconnect abort), so this
-            // must not assume one is present the way the branch below does.
             if (!leftover.isEmpty()) {
-                if (player != null) {
-                    ItemHandlerHelper.giveItemToPlayer(player, leftover);
-                } else {
-                    // Network full and nobody to hand it to: drop at the machine
-                    // rather than NPE or void the stack.
-                    dropAtMachine(leftover);
+                if (player != null) ItemHandlerHelper.giveItemToPlayer(player, leftover);
+                else {
+                    ServerLevel level = resolveMachineLevel((ServerLevel) null);
+                    if (level != null && myPos != null) {
+                        Containers.dropItemStack(level, myPos.getX() + 0.5, myPos.getY() + 1, myPos.getZ() + 0.5, leftover);
+                    }
                 }
             }
-        } else if (player != null) {
-            if (!player.getInventory().add(stack)) {
-                player.drop(stack, false);
-            }
+        } else if (player != null && !player.getInventory().add(stack)) {
+            player.drop(stack, false);
         }
     }
 
-    /** Last-resort delivery when the RS network is full and no player is online. */
-    private void dropAtMachine(ItemStack stack) {
-        if (stack.isEmpty()) return;
-        ServerLevel level = resolveMachineLevel((ServerLevel) null);
-        if (level == null || myPos == null) {
-            RsiCore.LOGGER.error(
-                    "[RSI-WR] Cannot place refund {} x{} — no level or machine pos; item retained in machine",
-                    stack.getHoverName().getString(), stack.getCount());
-            return;
+    // ── Accessors & Wissen checks ───────────────────────────────
+
+    private boolean isIteratorCraftRunning() {
+        if (be == null) return false;
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) return a.rsi$isCraftStarted() && a.rsi$getWissenInCraft() > 0;
+        return Boolean.TRUE.equals(Reflect.read(Reflect.getterHandle(be.getClass(), "startCraft"), be))
+                && Reflect.readInt(Reflect.getterHandle(be.getClass(), "wissenInCraft"), be, 0) > 0;
+    }
+
+    private int readIteratorProgress() {
+        if (be == null) return -1;
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) {
+            return a.rsi$getWissenIsCraft() + a.rsi$getExperienceIsCraft() + a.rsi$getHealthIsCraft();
         }
-        Containers.dropItemStack(level,
-                myPos.getX() + 0.5, myPos.getY() + 1, myPos.getZ() + 0.5, stack);
+        return Reflect.readInt(Reflect.getterHandle(be.getClass(), "wissenIsCraft"), be, 0)
+                + Reflect.readInt(Reflect.getterHandle(be.getClass(), "experienceIsCraft"), be, 0)
+                + Reflect.readInt(Reflect.getterHandle(be.getClass(), "healthIsCraft"), be, 0);
     }
 
-    private static ItemStackHandler getWorkbenchItemHandler(Object be) {
-        if (be instanceof ArcaneWorkbenchBlockEntityAccessor accessor) {
-            return accessor.rsi$getItemHandler();
-        }
-        try {
-            Field f = be.getClass().getDeclaredField("itemHandler");
-            f.setAccessible(true);
-            return (ItemStackHandler) f.get(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemHandler from {}", be.getClass().getName(), e);
-            return null;
-        }
+    private boolean isCrystalRitualRunning() {
+        if (be == null) return false;
+        if (be instanceof CrystalBlockEntityAccessor a) return a.rsi$isRitualStarted();
+        return Boolean.TRUE.equals(Reflect.read(Reflect.getterHandle(be.getClass(), "startRitual"), be));
     }
 
-    private static ItemStackHandler getWorkbenchOutputHandler(Object be) {
-        if (be instanceof ArcaneWorkbenchBlockEntityAccessor accessor) {
-            return accessor.rsi$getItemOutputHandler();
-        }
-        try {
-            Field f = be.getClass().getDeclaredField("itemOutputHandler");
-            f.setAccessible(true);
-            return (ItemStackHandler) f.get(be);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-WR] Failed to get itemOutputHandler from {}", be.getClass().getName(), e);
-            return null;
-        }
+    @Nullable private List<?> getIteratorPedestals() {
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) return a.rsi$getPedestals();
+        Object r = Reflect.call(Reflect.methodHandle(be.getClass(), "getPedestals"), be);
+        return r instanceof List<?> list ? list : null;
     }
 
-    /**
-     * Get the Forge IItemHandler for a block entity via the standard
-     * Forge capability system. This is the most reliable way to access
-     * any well-behaved Forge mod's inventory.
-     */
-    private static IItemHandler getForgeItemHandler(Object be) {
-        return WRContainerHelper.getForgeItemHandler(be);
+    @Nullable private Object getIteratorMainPedestal() {
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) return a.rsi$getMainPedestal();
+        return Reflect.call(Reflect.methodHandle(be.getClass(), "getMainPedestal"), be);
     }
 
-    /**
-     * Walk the class hierarchy to find and return the BE's actual
-     * SimpleContainer field. Unlike createItemHandler(), this gives us
-     * the live instance that the BE itself uses.
-     */
-    private static SimpleContainer getLiveSimpleContainer(Object be) {
-        return WRContainerHelper.getLiveSimpleContainer(be);
+    @Nullable private static ItemStackHandler getWorkbenchItemHandler(Object be) {
+        if (be instanceof ArcaneWorkbenchBlockEntityAccessor a) return a.rsi$getItemHandler();
+        Object v = Reflect.read(Reflect.getterHandle(be.getClass(), "itemHandler"), be);
+        return v instanceof ItemStackHandler h ? h : null;
     }
 
-    private static SimpleContainer getSimpleContainer(Object be) {
-        return WRContainerHelper.getSimpleContainer(be);
+    @Nullable private static ItemStackHandler getWorkbenchOutputHandler(Object be) {
+        if (be instanceof ArcaneWorkbenchBlockEntityAccessor a) return a.rsi$getItemOutputHandler();
+        Object v = Reflect.read(Reflect.getterHandle(be.getClass(), "itemOutputHandler"), be);
+        return v instanceof ItemStackHandler h ? h : null;
     }
 
-    private static int getContainerSize(Object be) {
-        return WRContainerHelper.getContainerSize(be);
-    }
-
-    private static ItemStack getContainerItem(Object be, int slot) {
-        return WRContainerHelper.getContainerItem(be, slot);
-    }
-
-    private static void setContainerItem(Object be, int slot, ItemStack stack) {
-        WRContainerHelper.setContainerItem(be, slot, stack);
-    }
-
-    private static void syncBlockEntity(Object be) {
-        WRContainerHelper.syncBlockEntity(be);
-    }
-
-    /**
-     * Check whether the machine has enough Wissen energy for the recipe.
-     * Returns true if wissen is sufficient or if the check can't be performed.
-     * Must be called BEFORE ledger commit to avoid extracting items that can't be used.
-     */
     private boolean checkWissen() {
-        insufficientWissenCurrent = -1;
-        insufficientWissenRequired = -1;
-        insufficientXpCurrent = -1;
-        insufficientXpRequired = -1;
-
-        // Crystal rituals don't consume wissen
+        insufficientWissenCurrent = -1; insufficientWissenRequired = -1;
+        insufficientXpCurrent = -1; insufficientXpRequired = -1;
         if (machineType == MachineType.CRYSTAL_RITUAL) return true;
-
-        int cost = readWissenCost();
-        if (cost <= 0) return true; // no wissen cost, pass
-
-        int current = readCurrentWissen();
-        if (current < cost) {
-            int transferred = WRWissenSupport.transferFromPlayerItems(
-                    player, be, current, cost - current);
-            if (transferred > 0) current = readCurrentWissen();
+        int cost = readRecipeInt(recipe, "getWissen");
+        if (cost <= 0) return true;
+        int current = readCurrentWissen(be);
+        if (current < cost && WRWissenSupport.transferFromPlayerItems(player, be, current, cost - current) > 0) {
+            current = readCurrentWissen(be);
         }
         if (current < cost) {
-            insufficientWissenCurrent = current;
-            insufficientWissenRequired = cost;
+            insufficientWissenCurrent = current; insufficientWissenRequired = cost;
             CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.wr.error.insufficient_wissen",
-                    String.format("%,d", current), String.format("%,d", cost)));
+                    "rsi.wr.error.insufficient_wissen", String.format("%,d", current), String.format("%,d", cost)));
             return false;
         }
-
-        // ARCANE_ITERATOR drains XP levels during the craft.  Do not reject
-        // based on current health here: servers may provide rapid regeneration
-        // or other protection, and Wizard's Reborn owns the actual health cost.
         if (machineType == MachineType.ARCANE_ITERATOR) {
-            int xpNeeded = readRecipeInt("getExperience");
-            if (xpNeeded > 0 && player.experienceLevel < xpNeeded) {
-                insufficientXpCurrent = player.experienceLevel;
-                insufficientXpRequired = xpNeeded;
-                CraftChatNotifier.sendError(player, Component.translatable(
-                        "rsi.wr.error.insufficient_xp",
-                        player.experienceLevel, xpNeeded));
+            int xp = readRecipeInt(recipe, "getExperience");
+            if (xp > 0 && player.experienceLevel < xp) {
+                insufficientXpCurrent = player.experienceLevel; insufficientXpRequired = xp;
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.wr.error.insufficient_xp", player.experienceLevel, xp));
                 return false;
             }
         }
         return true;
     }
 
-    private String requirementFailureDetail() {
-        if (insufficientWissenRequired > 0) {
-            return "insufficient Wissen (have " + Math.max(0, insufficientWissenCurrent)
-                    + ", need " + insufficientWissenRequired + ")";
-        }
-        if (insufficientXpRequired > 0) {
-            return "insufficient XP levels (have " + Math.max(0, insufficientXpCurrent)
-                    + ", need " + insufficientXpRequired + ")";
-        }
-        return "machine requirements not satisfied";
+    private static int readRecipeInt(@Nullable Recipe<?> recipe, String method) {
+        if (recipe == null) return 0;
+        Object v = Reflect.call(Reflect.methodHandle(recipe.getClass(), method), recipe);
+        return v instanceof Number n ? n.intValue() : 0;
     }
 
-    private int readRecipeInt(String methodName) {
-        try {
-            Method m = Reflect.findMethod(recipe.getClass(), methodName, new Class<?>[0]);
-            if (m != null) return (int) m.invoke(recipe);
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read recipe {}", methodName, e); }
-        return 0;
+    private static int readCurrentWissen(@Nullable Object be) {
+        if (be == null) return -1;
+        if (be instanceof ArcaneWorkbenchBlockEntityAccessor a) return a.rsi$getWissen();
+        if (be instanceof ArcaneIteratorBlockEntityAccessor a) return a.rsi$getWissen();
+        if (be instanceof WissenCrystallizerBlockEntityAccessor a) return a.rsi$getWissen();
+        Object v = Reflect.call(Reflect.methodHandle(be.getClass(), "getWissen"), be);
+        if (v instanceof Number n) return n.intValue();
+        return Reflect.readInt(Reflect.getterHandle(be.getClass(), "wissen"), be, -1);
     }
 
-    private int readWissenCost() {
-        try {
-            Method m = Reflect.findMethod(recipe.getClass(), "getWissen", new Class<?>[0]);
-            if (m != null) return (int) m.invoke(recipe);
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen cost", e); }
-        return 0;
-    }
-
-    private int readCurrentWissen() {
-        if (be instanceof ArcaneWorkbenchBlockEntityAccessor accessor) {
-            return accessor.rsi$getWissen();
-        }
-        if (be instanceof ArcaneIteratorBlockEntityAccessor accessor) {
-            return accessor.rsi$getWissen();
-        }
-        if (be instanceof WissenCrystallizerBlockEntityAccessor accessor) {
-            return accessor.rsi$getWissen();
-        }
-        try {
-            Method m = Reflect.findMethod(be.getClass(), "getWissen", new Class<?>[0]);
-            if (m != null) return (int) m.invoke(be);
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read current wissen", e); }
-        // Fallback: try reading the public `wissen` field directly
-        try {
-            Field f = Reflect.findField(be.getClass(), "wissen").orElse(null);
-            if (f != null) {
-                f.setAccessible(true);
-                return f.getInt(be);
-            }
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] Failed to read wissen field", e); }
-        return -1; // can't determine — fail safe
-    }
-
-    private static Object extractRitual(Object recipe) {
-        Class<?> clazz = recipe.getClass();
-        while (clazz != null && clazz != Object.class) {
-            for (Field field : clazz.getDeclaredFields()) {
-                if (field.getName().equals("ritual")) {
-                    field.setAccessible(true);
-                    try {
-                        return field.get(recipe);
-                    } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-                }
-            }
-            clazz = clazz.getSuperclass();
-        }
-        return null;
+    private static boolean isInst(@Nullable Class<?> cls, @Nullable Object obj) {
+        return cls != null && obj != null && cls.isInstance(obj);
     }
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                               @Nullable ResourceLocation dim,
-                                               @Nullable BlockPos pos) {
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
         List<Component> warnings = new ArrayList<>();
-        if (recipe == null) return warnings;
-
-        // Prefer the real recipe implementation; script IDs may be kjs/<hash>.
-        MachineType mt = expectedMachineType(recipe.getId(), recipe.getClass());
-        if (mt == MachineType.CRYSTAL_RITUAL) return warnings; // no wissen for crystal rituals
-
-        // Read wissen cost from recipe
-        int wissenCost = 0;
-        try {
-            Method m = Reflect.findMethod(recipe.getClass(), "getWissen", new Class<?>[0]);
-            if (m != null) wissenCost = (int) m.invoke(recipe);
-        } catch (Exception e) { /* can't read, skip */ }
+        if (recipe == null || expectedMachineType(recipe.getId(), recipe.getClass()) == MachineType.CRYSTAL_RITUAL) return warnings;
+        int wissenCost = readRecipeInt(recipe, "getWissen");
         if (wissenCost <= 0) return warnings;
-
-        boolean didCheckMachine = false;
-        // If machine is bound, check current wissen
+        boolean checked = false;
         if (dim != null && pos != null) {
-            try {
-                ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-                if (level != null && level.isLoaded(pos)) {
-                    BlockEntity be = level.getBlockEntity(pos);
-                    if (be != null) {
-                        int current = readCurrentWissenStatic(be);
-                        if (current >= 0) {
-                            didCheckMachine = true;
-                            if (current < wissenCost) {
-                                warnings.add(Component.translatable(
-                                        "rsi.wr.warn.insufficient_wissen_plan",
-                                        String.format("%,d", current),
-                                        String.format("%,d", wissenCost)));
-                            }
-                        }
-                    }
+            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
+            BlockEntity be = (level != null && level.isLoaded(pos)) ? level.getBlockEntity(pos) : null;
+            int current = readCurrentWissen(be);
+            if (current >= 0) {
+                checked = true;
+                if (current < wissenCost) {
+                    warnings.add(Component.translatable("rsi.wr.warn.insufficient_wissen_plan",
+                            String.format("%,d", current), String.format("%,d", wissenCost)));
                 }
-            } catch (Exception e) { /* can't read, skip */ }
+            }
         }
-        if (!didCheckMachine) {
-            // No machine bound or couldn't read — just show the cost
-            warnings.add(Component.translatable(
-                    "rsi.wr.warn.wissen_cost",
-                    String.format("%,d", wissenCost)));
-        }
-
+        if (!checked) warnings.add(Component.translatable("rsi.wr.warn.wissen_cost", String.format("%,d", wissenCost)));
         return warnings;
-    }
-
-    private static int readCurrentWissenStatic(BlockEntity be) {
-        try {
-            Method m = Reflect.findMethod(be.getClass(), "getWissen", new Class<?>[0]);
-            if (m != null) return (int) m.invoke(be);
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen method failed", e); }
-        try {
-            Field f = Reflect.findField(be.getClass(), "wissen").orElse(null);
-            if (f != null) { f.setAccessible(true); return f.getInt(be); }
-        } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-WR] readCurrentWissen field failed", e); }
-        return -1;
     }
 }

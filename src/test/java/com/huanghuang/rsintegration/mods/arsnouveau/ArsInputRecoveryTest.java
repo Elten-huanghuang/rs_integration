@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -16,79 +17,72 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
-import java.lang.reflect.Field;
+
 import java.util.List;
+
+import static com.huanghuang.rsintegration.testutil.RsiTestKit.setField;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class ArsInputRecoveryTest extends BootstrapTest {
     @BeforeAll
-    static void initializeModRuntime() throws Exception {
-        FMLJavaModLoadingContext context = mock(FMLJavaModLoadingContext.class);
-        when(context.getModEventBus()).thenReturn(mock(IEventBus.class));
-        try (MockedStatic<FMLJavaModLoadingContext> loading = mockStatic(FMLJavaModLoadingContext.class)) {
-            loading.when(FMLJavaModLoadingContext::get).thenReturn(context);
-            Class.forName("com.huanghuang.rsintegration.RSIntegrationMod");
-        }
+    static void initializeModRuntime() {
+        RsiTestKit.initModConfigs();
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void offlineAbortRecoversActualInputAndPedestalSurvivorsOnly(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        fixture.machine.stack.shrink(1);
-        fixture.pedestal.stack.shrink(2);
+    void offlineAbortRecoversActualInputAndPedestalSurvivorsOnly(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        f.machine.stack.shrink(1);
+        f.pedestal.stack.shrink(2);
 
-        fixture.delegate.machineOperation().recover(null, "offline");
-        fixture.delegate.machineOperation().recover(null, "repeat");
+        f.recover("offline");
+        f.recover("repeat");
 
-        assertEquals(List.of(2, 2), fixture.delegate.failureRecoveredInputs()
-                .stream().map(ItemStack::getCount).toList());
-        assertTrue(fixture.machine.stack.isEmpty());
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        assertTrue(fixture.delegate.physicalFailureCleanupCompleted());
-        verifyNoInteractions(fixture.endpoint);
+        assertEquals(List.of(2, 2), counts(f.delegate.failureRecoveredInputs()));
+        assertTrue(f.machine.stack.isEmpty());
+        assertTrue(f.pedestal.stack.isEmpty());
+        assertTrue(f.delegate.physicalFailureCleanupCompleted());
+        verifyNoInteractions(f.endpoint);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void abortKeepsCompletedOutputAndForeignPedestalItems(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        fixture.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
-        fixture.pedestal.stack = tagged("foreign", 4);
+    void abortKeepsCompletedOutputAndForeignPedestalItems(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        f.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
+        f.pedestal.stack = tagged("foreign", 4);
 
-        fixture.delegate.machineOperation().recover(null, "offline");
+        f.recover("offline");
 
-        assertTrue(fixture.delegate.failureRecoveredInputs().isEmpty());
-        assertEquals(Items.NETHERITE_INGOT, fixture.machine.stack.getItem());
-        assertEquals("foreign", fixture.pedestal.stack.getTag().getString("owner"));
+        assertTrue(f.delegate.failureRecoveredInputs().isEmpty());
+        assertEquals(Items.NETHERITE_INGOT, f.machine.stack.getItem());
+        assertEquals("foreign", f.pedestal.stack.getTag().getString("owner"));
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void replacementMachineIsNotStoppedOrClaimed(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        Machine replacement = fixture.holder(BlockPos.ZERO, true);
+    void replacementMachineIsNotStoppedOrClaimed(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        Machine replacement = f.holder(BlockPos.ZERO, true);
         replacement.isCrafting = true;
         replacement.counter = 50;
         replacement.stack = tagged("central", 3);
 
-        fixture.delegate.machineOperation().recover(null, "replaced");
+        f.recover("replaced");
 
-        assertEquals(1, fixture.delegate.failureRecoveredInputs().size());
-        assertEquals(4, fixture.delegate.failureRecoveredInputs().get(0).getCount());
-        assertEquals(3, fixture.machine.stack.getCount());
+        assertEquals(1, f.delegate.failureRecoveredInputs().size());
+        assertEquals(4, f.delegate.failureRecoveredInputs().get(0).getCount());
+        assertEquals(3, f.machine.stack.getCount());
         assertEquals(3, replacement.stack.getCount());
         assertTrue(replacement.isCrafting);
         assertEquals(50, replacement.counter);
@@ -96,195 +90,183 @@ class ArsInputRecoveryTest extends BootstrapTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void missingMachineStillRecoversItsOriginalSupportPedestal(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        when(fixture.level.getBlockEntity(BlockPos.ZERO)).thenReturn(null);
+    void missingMachineStillRecoversItsOriginalSupportPedestal(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        when(f.level.getBlockEntity(BlockPos.ZERO)).thenReturn(null);
 
-        fixture.delegate.machineOperation().recover(null, "missing");
+        f.recover("missing");
 
-        assertEquals(1, fixture.delegate.failureRecoveredInputs().size());
-        assertEquals(4, fixture.delegate.failureRecoveredInputs().get(0).getCount());
-        assertEquals(3, fixture.machine.stack.getCount());
+        assertEquals(1, f.delegate.failureRecoveredInputs().size());
+        assertEquals(4, f.delegate.failureRecoveredInputs().get(0).getCount());
+        assertEquals(3, f.machine.stack.getCount());
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void partialPlacementFailureReturnsHeldAndPlacedInputsThroughOneReceipt(boolean apparatus)
-            throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        fixture.machine.positions = List.of(BlockPos.ZERO.east(), BlockPos.ZERO.west());
-        set(fixture.delegate, "pedestalLayout",
-                ArsPedestalLayout.captureAllowEmpty(fixture.level, BlockPos.ZERO));
-        List<ItemStack> materials = List.of(
-                tagged("central", 3), tagged("pedestal", 4), tagged("unplaced", 2));
+    void partialPlacementFailureReturnsHeldAndPlacedInputsThroughOneReceipt(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        f.machine.positions = List.of(BlockPos.ZERO.east(), BlockPos.ZERO.west());
+        setField(f.delegate, "pedestalLayout", ArsPedestalLayout.captureAllowEmpty(f.level, BlockPos.ZERO));
+        List<ItemStack> materials = List.of(tagged("central", 3), tagged("pedestal", 4), tagged("unplaced", 2));
 
-        assertFalse(fixture.delegate.startPreparedOperation(
-                fixture.player, materials, fixture.ledger));
-        fixture.delegate.machineOperation().recover(null, "start rejected");
+        assertFalse(f.delegate.startPreparedOperation(f.player, materials, f.ledger));
+        f.recover("start rejected");
 
-        assertEquals(List.of(3, 4, 2), fixture.delegate.failureRecoveredInputs()
-                .stream().map(ItemStack::getCount).toList());
-        assertTrue(fixture.machine.stack.isEmpty());
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        verifyNoInteractions(fixture.endpoint);
+        assertEquals(List.of(3, 4, 2), counts(f.delegate.failureRecoveredInputs()));
+        assertTrue(f.machine.stack.isEmpty());
+        assertTrue(f.pedestal.stack.isEmpty());
+        verifyNoInteractions(f.endpoint);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void rejectedBusyStartDoesNotClearManualInputsOrRefundTheSharedLedger(boolean apparatus)
-            throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        fixture.machine.stack = new ItemStack(Items.GOLD_INGOT);
-        fixture.machine.isCrafting = true;
+    void rejectedBusyStartDoesNotClearManualInputsOrRefundTheSharedLedger(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        f.machine.stack = new ItemStack(Items.GOLD_INGOT);
+        f.machine.isCrafting = true;
 
-        assertFalse(fixture.start());
-        fixture.delegate.machineOperation().recover(null, "busy");
+        assertFalse(f.start());
+        f.recover("busy");
 
-        assertEquals(List.of(3, 4), fixture.delegate.failureRecoveredInputs()
-                .stream().map(ItemStack::getCount).toList());
-        assertEquals(Items.GOLD_INGOT, fixture.machine.stack.getItem());
-        assertTrue(fixture.machine.isCrafting);
-        verifyNoInteractions(fixture.endpoint);
+        assertEquals(List.of(3, 4), counts(f.delegate.failureRecoveredInputs()));
+        assertEquals(Items.GOLD_INGOT, f.machine.stack.getItem());
+        assertTrue(f.machine.isCrafting);
+        verifyNoInteractions(f.endpoint);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void unavailableWorldDoesNotInventRefundsForPlacedInputs(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        fixture.delegate.setMachineServer(mock(MinecraftServer.class));
+    void unavailableWorldDoesNotInventRefundsForPlacedInputs(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        f.delegate.setMachineServer(mock(MinecraftServer.class));
 
-        fixture.delegate.machineOperation().recover(null, "dimension unavailable");
+        f.recover("dimension unavailable");
 
-        assertTrue(fixture.delegate.failureRecoveredInputs().isEmpty());
-        assertEquals(3, fixture.machine.stack.getCount());
-        assertEquals(4, fixture.pedestal.stack.getCount());
+        assertTrue(f.delegate.failureRecoveredInputs().isEmpty());
+        assertEquals(3, f.machine.stack.getCount());
+        assertEquals(4, f.pedestal.stack.getCount());
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void abortDoesNotStopAnotherCraftInTheSameBlockEntity(boolean apparatus) throws Exception {
-        Fixture fixture = new Fixture(apparatus);
-        assertTrue(fixture.start());
-        fixture.machine.stack = tagged("another craft", 3);
-        fixture.machine.isCrafting = true;
-        fixture.machine.counter = 80;
+    void abortDoesNotStopAnotherCraftInTheSameBlockEntity(boolean apparatus) {
+        Fixture f = new Fixture(apparatus);
+        assertTrue(f.start());
+        f.machine.stack = tagged("another craft", 3);
+        f.machine.isCrafting = true;
+        f.machine.counter = 80;
 
-        fixture.delegate.machineOperation().recover(null, "external replacement");
+        f.recover("external replacement");
 
-        assertTrue(fixture.machine.isCrafting);
-        assertEquals(80, fixture.machine.counter);
-        assertEquals("another craft", fixture.machine.stack.getTag().getString("owner"));
-        assertEquals(1, fixture.delegate.failureRecoveredInputs().size());
+        assertTrue(f.machine.isCrafting);
+        assertEquals(80, f.machine.counter);
+        assertEquals("another craft", f.machine.stack.getTag().getString("owner"));
+        assertEquals(1, f.delegate.failureRecoveredInputs().size());
     }
 
     @Test
-    void busyRepeatDoesNotRefundASecondCopyOfReusableCatalysts() throws Exception {
-        Fixture fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        fixture.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
-        assertEquals(Items.NETHERITE_INGOT,
-                fixture.delegate.outputSource().collectFinal(fixture.player).stacks().get(0).getItem());
-        fixture.pedestal.stack.shrink(2);
-        fixture.machine.stack = new ItemStack(Items.GOLD_INGOT);
+    void busyRepeatDoesNotRefundASecondCopyOfReusableCatalysts() {
+        Fixture f = new Fixture(false);
+        assertTrue(f.start());
+        f.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
+        assertEquals(Items.NETHERITE_INGOT, f.delegate.outputSource().collectFinal(f.player).stacks().get(0).getItem());
+        f.pedestal.stack.shrink(2);
+        f.machine.stack = new ItemStack(Items.GOLD_INGOT);
 
-        assertFalse(fixture.start());
-        fixture.delegate.machineOperation().recover(null, "repeat busy");
+        assertFalse(f.start());
+        f.recover("repeat busy");
 
-        assertEquals(List.of(2, 3), fixture.delegate.failureRecoveredInputs()
-                .stream().map(ItemStack::getCount).toList());
-        assertEquals(Items.GOLD_INGOT, fixture.machine.stack.getItem());
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        verifyNoInteractions(fixture.endpoint);
+        assertEquals(List.of(2, 3), counts(f.delegate.failureRecoveredInputs()));
+        assertEquals(Items.GOLD_INGOT, f.machine.stack.getItem());
+        assertTrue(f.pedestal.stack.isEmpty());
+        verifyNoInteractions(f.endpoint);
     }
 
     @Test
-    void imbuementPublishesOnlyActualOwnedPedestalSurvivors() throws Exception {
-        Fixture fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        fixture.pedestal.stack.shrink(2);
+    void imbuementPublishesOnlyActualOwnedPedestalSurvivors() {
+        Fixture f = new Fixture(false);
+        assertTrue(f.start());
+        f.pedestal.stack.shrink(2);
 
-        List<ItemStack> returned = fixture.delegate.collectReusableMaterials(fixture.player);
+        List<ItemStack> returned = f.delegate.collectReusableMaterials(f.player);
 
         assertEquals(1, returned.size());
         assertEquals(2, returned.get(0).getCount());
         assertEquals("pedestal", returned.get(0).getTag().getString("owner"));
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        assertEquals(3, fixture.machine.stack.getCount());
-        assertTrue(fixture.delegate.collectReusableMaterials(fixture.player).isEmpty());
-        verifyNoInteractions(fixture.endpoint);
+        assertTrue(f.pedestal.stack.isEmpty());
+        assertEquals(3, f.machine.stack.getCount());
+        assertTrue(f.delegate.collectReusableMaterials(f.player).isEmpty());
+        verifyNoInteractions(f.endpoint);
     }
 
     @Test
-    void imbuementDoesNotPublishForeignOrReplacedPedestalContents() throws Exception {
-        Fixture fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        fixture.pedestal.stack = tagged("foreign", 4);
-        assertTrue(fixture.delegate.collectReusableMaterials(fixture.player).isEmpty());
-        assertEquals("foreign", fixture.pedestal.stack.getTag().getString("owner"));
+    void imbuementDoesNotPublishForeignOrReplacedPedestalContents() {
+        Fixture f = new Fixture(false);
+        assertTrue(f.start());
+        f.pedestal.stack = tagged("foreign", 4);
+        assertTrue(f.delegate.collectReusableMaterials(f.player).isEmpty());
+        assertEquals("foreign", f.pedestal.stack.getTag().getString("owner"));
 
-        fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        Machine replacement = fixture.holder(BlockPos.ZERO.east(), false);
+        f = new Fixture(false);
+        assertTrue(f.start());
+        Machine replacement = f.holder(BlockPos.ZERO.east(), false);
         replacement.stack = tagged("pedestal", 4);
-        assertTrue(fixture.delegate.collectReusableMaterials(fixture.player).isEmpty());
+        assertTrue(f.delegate.collectReusableMaterials(f.player).isEmpty());
         assertEquals(4, replacement.stack.getCount());
-        assertEquals(4, fixture.pedestal.stack.getCount());
+        assertEquals(4, f.pedestal.stack.getCount());
     }
 
     @Test
-    void imbuementHandsOffPedestalOwnershipAndRecoversItOnceAfterRejectedStart() throws Exception {
-        Fixture fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        fixture.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
-        fixture.delegate.outputSource().collectFinal(fixture.player).stacks();
-        fixture.delegate.machineOperation().cleanup(fixture.player);
-        ArsImbuementBatchDelegate next = fixture.nextImbuement();
-        assertTrue(fixture.delegate.transferReusableMaterialsTo(next));
+    void imbuementHandsOffPedestalOwnershipAndRecoversItOnceAfterRejectedStart() {
+        Fixture f = new Fixture(false);
+        ArsImbuementBatchDelegate next = f.completeAndHandOff();
 
         // 交接后的前驱不再拥有基座物品，即使误收到了失败通知也不能取回。
-        fixture.delegate.machineOperation().recover(null, "old operation already handed off");
-        assertTrue(fixture.delegate.failureRecoveredInputs().isEmpty());
-        assertEquals(4, fixture.pedestal.stack.getCount());
-        fixture.machine.stack = new ItemStack(Items.GOLD_INGOT);
-        assertFalse(next.startPreparedOperation(fixture.player,
-                List.of(tagged("central", 3), tagged("pedestal", 4)), fixture.ledger));
+        f.recover("old operation already handed off");
+        assertTrue(f.delegate.failureRecoveredInputs().isEmpty());
+        assertEquals(4, f.pedestal.stack.getCount());
+        f.machine.stack = new ItemStack(Items.GOLD_INGOT);
+        assertFalse(f.start(next));
         next.machineOperation().recover(null, "busy");
         next.machineOperation().recover(null, "repeat");
 
-        assertEquals(List.of(3, 4), next.failureRecoveredInputs()
-                .stream().map(ItemStack::getCount).toList());
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        assertEquals(Items.GOLD_INGOT, fixture.machine.stack.getItem());
-        assertTrue(next.collectReusableMaterials(fixture.player).isEmpty());
-        verifyNoInteractions(fixture.endpoint);
+        assertEquals(List.of(3, 4), counts(next.failureRecoveredInputs()));
+        assertTrue(f.pedestal.stack.isEmpty());
+        assertEquals(Items.GOLD_INGOT, f.machine.stack.getItem());
+        assertTrue(next.collectReusableMaterials(f.player).isEmpty());
+        verifyNoInteractions(f.endpoint);
     }
 
     @Test
-    void freshImbuementOperationReusesTheSamePedestalAndPublishesItAtTheEnd() throws Exception {
-        Fixture fixture = new Fixture(false);
-        assertTrue(fixture.start());
-        fixture.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
-        fixture.delegate.outputSource().collectFinal(fixture.player).stacks();
-        fixture.delegate.machineOperation().cleanup(fixture.player);
-        ArsImbuementBatchDelegate next = fixture.nextImbuement();
-        assertTrue(fixture.delegate.transferReusableMaterialsTo(next));
-        assertTrue(next.startPreparedOperation(fixture.player,
-                List.of(tagged("central", 3), tagged("pedestal", 4)), fixture.ledger));
-        fixture.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
-        next.outputSource().collectFinal(fixture.player).stacks();
-        next.machineOperation().cleanup(fixture.player);
+    void freshImbuementOperationReusesTheSamePedestalAndPublishesItAtTheEnd() {
+        Fixture f = new Fixture(false);
+        ArsImbuementBatchDelegate next = f.completeAndHandOff();
+        assertTrue(f.start(next));
+        f.machine.stack = new ItemStack(Items.NETHERITE_INGOT);
+        next.outputSource().collectFinal(f.player).stacks();
+        next.machineOperation().cleanup(f.player);
 
-        assertTrue(fixture.delegate.collectReusableMaterials(fixture.player).isEmpty());
-        List<ItemStack> returned = next.collectReusableMaterials(fixture.player);
+        assertTrue(f.delegate.collectReusableMaterials(f.player).isEmpty());
+        List<ItemStack> returned = next.collectReusableMaterials(f.player);
 
         assertEquals(1, returned.size());
         assertEquals(4, returned.get(0).getCount());
         assertEquals("pedestal", returned.get(0).getTag().getString("owner"));
-        assertTrue(fixture.pedestal.stack.isEmpty());
-        assertTrue(next.collectReusableMaterials(fixture.player).isEmpty());
-        verifyNoInteractions(fixture.endpoint);
+        assertTrue(f.pedestal.stack.isEmpty());
+        assertTrue(next.collectReusableMaterials(f.player).isEmpty());
+        verifyNoInteractions(f.endpoint);
+    }
+
+    private static List<Integer> counts(List<ItemStack> stacks) {
+        return stacks.stream().map(ItemStack::getCount).toList();
+    }
+
+    private static ItemStack tagged(String owner, int count) {
+        ItemStack stack = new ItemStack(Items.IRON_INGOT, count);
+        stack.getOrCreateTag().putString("owner", owner);
+        return stack;
     }
 
     public static final class Machine extends BlockEntity implements Container {
@@ -303,9 +285,7 @@ class ArsInputRecoveryTest extends BootstrapTest {
         public Object getRecipeNow() { return stack.isEmpty() ? null : this; }
         @Override public int getContainerSize() { return 1; }
         @Override public boolean isEmpty() { return stack.isEmpty(); }
-        @Override public ItemStack getItem(int slot) {
-            return hidesWhileCrafting && isCrafting ? ItemStack.EMPTY : stack;
-        }
+        @Override public ItemStack getItem(int slot) { return hidesWhileCrafting && isCrafting ? ItemStack.EMPTY : stack; }
         @Override public ItemStack removeItem(int slot, int amount) {
             return hidesWhileCrafting && isCrafting ? ItemStack.EMPTY : stack.split(amount);
         }
@@ -320,71 +300,55 @@ class ArsInputRecoveryTest extends BootstrapTest {
     }
 
     private static final class Fixture {
-        final ServerLevel level = mock(ServerLevel.class);
-        final ServerPlayer player = mock(ServerPlayer.class);
+        final RsiTestKit.MockEnv env = RsiTestKit.mockEnv().withOverworld();
+        final ServerLevel level = env.level();
+        final ServerPlayer player = env.player();
         final CraftStorageEndpoint endpoint = mock(CraftStorageEndpoint.class);
         final ExtractionLedger ledger = ExtractionLedger.external();
         final AbstractBatchDelegate delegate;
         final Machine machine;
         final Machine pedestal;
 
-        Fixture(boolean apparatus) throws Exception {
-            MinecraftServer server = mock(MinecraftServer.class);
-            Field serverField = ServerPlayer.class.getField("server");
-            serverField.setAccessible(true);
-            serverField.set(player, server);
-            when(server.getLevel(Level.OVERWORLD)).thenReturn(level);
-            when(player.serverLevel()).thenReturn(level);
-            when(level.dimension()).thenReturn(Level.OVERWORLD);
+        Fixture(boolean apparatus) {
             when(level.hasChunkAt(any())).thenReturn(true);
             machine = holder(BlockPos.ZERO, apparatus);
             pedestal = holder(BlockPos.ZERO.east(), false);
-            delegate = apparatus ? new ArsApparatusBatchDelegate() : new ArsImbuementBatchDelegate();
-            delegate.setMachineDim(Level.OVERWORLD.location());
-            delegate.setMachineServer(server);
             ledger.setStorageEndpoint(endpoint);
-            set(delegate, "player", player);
-            set(delegate, "dimension", Level.OVERWORLD);
-            set(delegate, "machinePos", BlockPos.ZERO);
-            set(delegate, "expectedOutput", new ItemStack(Items.NETHERITE_INGOT));
-            set(delegate, "pedestalLayout",
-                    ArsPedestalLayout.captureAllowEmpty(level, BlockPos.ZERO));
+            delegate = wire(apparatus ? new ArsApparatusBatchDelegate() : new ArsImbuementBatchDelegate());
+        }
+
+        private <T extends AbstractBatchDelegate> T wire(T d) {
+            d.setMachineDim(Level.OVERWORLD.location());
+            d.setMachineServer(env.server());
+            setField(d, "player", player);
+            setField(d, "dimension", Level.OVERWORLD);
+            setField(d, "machinePos", BlockPos.ZERO);
+            setField(d, "expectedOutput", new ItemStack(Items.NETHERITE_INGOT));
+            setField(d, "pedestalLayout", ArsPedestalLayout.captureAllowEmpty(level, BlockPos.ZERO));
+            return d;
         }
 
         Machine holder(BlockPos pos, boolean apparatus) {
-            Machine holder = new Machine(pos, apparatus);
-            holder.setLevel(level);
-            when(level.getBlockEntity(pos)).thenReturn(holder);
-            return holder;
+            Machine h = new Machine(pos, apparatus);
+            h.setLevel(level);
+            when(level.getBlockEntity(pos)).thenReturn(h);
+            return h;
         }
 
-        boolean start() {
-            return delegate.startPreparedOperation(player,
-                    List.of(tagged("central", 3), tagged("pedestal", 4)), ledger);
+        boolean start() { return start(delegate); }
+        boolean start(AbstractBatchDelegate d) {
+            return d.startPreparedOperation(player, List.of(tagged("central", 3), tagged("pedestal", 4)), ledger);
         }
+        void recover(String reason) { delegate.machineOperation().recover(null, reason); }
 
-        ArsImbuementBatchDelegate nextImbuement() throws Exception {
-            ArsImbuementBatchDelegate next = new ArsImbuementBatchDelegate();
-            next.setMachineDim(Level.OVERWORLD.location());
-            next.setMachineServer(player.server);
-            set(next, "player", player);
-            set(next, "dimension", Level.OVERWORLD);
-            set(next, "machinePos", BlockPos.ZERO);
-            set(next, "expectedOutput", new ItemStack(Items.NETHERITE_INGOT));
-            set(next, "pedestalLayout", ArsPedestalLayout.captureAllowEmpty(level, BlockPos.ZERO));
+        ArsImbuementBatchDelegate completeAndHandOff() {
+            assertTrue(start());
+            machine.stack = new ItemStack(Items.NETHERITE_INGOT);
+            delegate.outputSource().collectFinal(player).stacks();
+            delegate.machineOperation().cleanup(player);
+            ArsImbuementBatchDelegate next = wire(new ArsImbuementBatchDelegate());
+            assertTrue(delegate.transferReusableMaterialsTo(next));
             return next;
         }
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
-    }
-
-    private static ItemStack tagged(String owner, int count) {
-        ItemStack stack = new ItemStack(Items.IRON_INGOT, count);
-        stack.getOrCreateTag().putString("owner", owner);
-        return stack;
     }
 }

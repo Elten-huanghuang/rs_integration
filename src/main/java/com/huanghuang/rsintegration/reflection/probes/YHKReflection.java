@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
-import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.fml.ModList;
 
@@ -90,14 +88,7 @@ public final class YHKReflection {
     }
 
     private static void register(String className, String fieldName, boolean required) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = YHKReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, required));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("YHKReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, YHKReflection.class, className, fieldName, required);
     }
 
     public static boolean isAvailable() { return cookingBEClass != null; }

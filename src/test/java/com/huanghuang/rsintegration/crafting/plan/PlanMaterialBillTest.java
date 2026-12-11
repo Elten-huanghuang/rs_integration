@@ -1,14 +1,13 @@
 package com.huanghuang.rsintegration.crafting.plan;
 
-import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
-import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
-import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
-import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.model.StackKey;
+import com.huanghuang.rsintegration.crafting.plan.client.MissingMaterialBookmarkList;
+import com.huanghuang.rsintegration.crafting.service.PlanGraphProjection;
+import com.huanghuang.rsintegration.crafting.service.PlanMaterialSummary;
 import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -17,508 +16,215 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.huanghuang.rsintegration.testutil.RsiTestKit.id;
+import static org.junit.jupiter.api.Assertions.*;
 
 class PlanMaterialBillTest extends BootstrapTest {
-    private static final ResourceLocation TARGET_RECIPE =
-            new ResourceLocation("test", "target");
+    private static final ResourceLocation TARGET = id("target");
 
-    @Test
-    void timeoutBillCombinesConfirmedRootAndNodeAllocationsWithoutGuessingShortages() {
-        var book = new ItemStack(Items.BOOK);
-        var variant = book.copy();
-        variant.getOrCreateTag().putString("variant", "chosen");
-        var iron = new ItemStack(Items.IRON_INGOT);
-        var gold = new ItemStack(Items.GOLD_INGOT);
-        var initial = PlanGraphView.SourceView.fromInitial();
-        var producer = PlanGraphView.SourceView.fromProducer(0, 0);
-        var root = new PlanGraphView.RootView(variant, 9, 6,
-                List.of(new PlanGraphView.RootEdgeView(initial, variant, 3)));
-        var graph = new PlanGraphView(1, List.of(),
-                List.of(new PlanGraphView.EdgeView(0, 0, initial, variant, 2),
-                        new PlanGraphView.EdgeView(0, 1, initial, book, 1),
-                        new PlanGraphView.EdgeView(1, 0, producer, iron, 8)),
-                List.of(root), List.of(new PlanGraphView.UnresolvedView(1, 1, gold, 4)), List.of());
-        var bill = PlanMaterialBill.completedAllocations(graph,
-                Map.of(StackKey.of(variant, true), 12L, StackKey.of(book, true), 30L));
-        assertEquals(Map.of(IngredientKey.of(variant), new PlanResponse.Availability(5, 12, 0),
-                IngredientKey.of(book), new PlanResponse.Availability(1, 30, 0)), bill);
+    private static ItemStack st(Item i) { return new ItemStack(i); }
+    private static IngredientKey ik(Item i) { return IngredientKey.of(st(i)); }
+    private static IngredientKey ik(ItemStack s) { return IngredientKey.of(s); }
+    private static StackKey sk(ItemStack s) { return StackKey.of(s, true); }
+    private static ItemStack taggedBook(String name) { ItemStack b = st(Items.ENCHANTED_BOOK); b.getOrCreateTag().putString("TestEnchantment", name); return b; }
+    private static Map<Item, Long> mapOf(Item a, int ca, Item b, int cb) { var m = new LinkedHashMap<Item, Long>(); m.put(a, (long) ca); m.put(b, (long) cb); return m; }
+    private static PlanStep catStep(String name, Item out, ItemStack... ins) {
+        var roles = Collections.nCopies(ins.length, DemandRole.CATALYST);
+        return new PlanStep(id(name), st(out), 1, List.of(ins), List.of(), null, 0, false, 0, 0, List.of(), roles);
+    }
+    private static PlanMaterialSummary.Result summarizeDiamond(ItemStack tgt, List<PlanStep> steps, int need, int avail) {
+        return PlanMaterialSummary.summarize(Map.of(Items.DIAMOND, (long) need), Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND)),
+                Map.of(Items.DIAMOND, (long) avail), Map.of(new StackKey(Items.DIAMOND, null), (long) avail), tgt, steps, 1, null, false);
+    }
+    private static PlanMaterialSummary.Result intermediatePlan(int oreAvail, int ingotNet, boolean resMiss) {
+        ItemStack tgt = st(Items.DIAMOND);
+        var prod = new PlanStep(id("iron"), st(Items.IRON_INGOT), 2, List.of(st(Items.IRON_ORE)));
+        var term = new PlanStep(TARGET, tgt, 1, List.of(new ItemStack(Items.IRON_INGOT, 2)));
+        return PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, (long) ingotNet, Items.IRON_ORE, 2L),
+                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT), Items.IRON_ORE, Ingredient.of(Items.IRON_ORE)),
+                Map.of(Items.IRON_ORE, (long) oreAvail), Map.of(new StackKey(Items.IRON_ORE, null), (long) oreAvail),
+                tgt, List.of(prod, term), 1, null, resMiss);
     }
 
-    @Test
-    void draftShowsUnallocatedMaterialsSeparatelyFromConfirmedShortages() {
-        var book = new ItemStack(Items.BOOK);
-        var variant = book.copy();
-        variant.getOrCreateTag().putString("variant", "chosen");
-        var graph = new PlanGraphView(1, List.of(), List.of(),
-                List.of(new PlanGraphView.RootView(variant, 5, 3, List.of(new PlanGraphView.RootEdgeView(
-                        PlanGraphView.SourceView.fromInitial(), variant, 2))),
+    @Test void timeoutBillCombinesConfirmedRootAndNodeAllocationsWithoutGuessingShortages() {
+        var book = st(Items.BOOK); var v = book.copy(); v.getOrCreateTag().putString("variant", "chosen");
+        var init = PlanGraphView.SourceView.fromInitial(); var prod = PlanGraphView.SourceView.fromProducer(0, 0);
+        var g = new PlanGraphView(1, List.of(),
+                List.of(new PlanGraphView.EdgeView(0, 0, init, v, 2), new PlanGraphView.EdgeView(0, 1, init, book, 1), new PlanGraphView.EdgeView(1, 0, prod, st(Items.IRON_INGOT), 8)),
+                List.of(new PlanGraphView.RootView(v, 9, 6, List.of(new PlanGraphView.RootEdgeView(init, v, 3)))),
+                List.of(new PlanGraphView.UnresolvedView(1, 1, st(Items.GOLD_INGOT), 4)), List.of());
+        assertEquals(Map.of(ik(v), new PlanResponse.Availability(5, 12, 0), ik(book), new PlanResponse.Availability(1, 30, 0)),
+                PlanMaterialBill.completedAllocations(g, Map.of(sk(v), 12L, sk(book), 30L)));
+    }
+
+    @Test void draftShowsUnallocatedMaterialsSeparatelyFromConfirmedShortages() {
+        var book = st(Items.BOOK); var v = book.copy(); v.getOrCreateTag().putString("variant", "chosen");
+        var g = new PlanGraphView(1, List.of(), List.of(),
+                List.of(new PlanGraphView.RootView(v, 5, 3, List.of(new PlanGraphView.RootEdgeView(PlanGraphView.SourceView.fromInitial(), v, 2))),
                         PlanGraphProjection.pendingRoot(Ingredient.of(Items.BOOK), 11, DemandRole.CONSUMED)),
-                List.of(new PlanGraphView.UnresolvedView(0, 0, book, 4),
-                        new PlanGraphView.UnresolvedView(0, 1, variant, 2)), List.of());
-        var plan = PlanResponse.incomplete(TARGET_RECIPE, new ItemStack(Items.DIAMOND), 1, null, null,
-                null, null, null, graph, Map.of(StackKey.of(variant, true), 7L),
-                IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNING_TIMEOUT));
-        var decoded = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(plan, 1L)).plan();
-        assertEquals(Map.of(IngredientKey.of(variant), 5L, IngredientKey.of(book), 4L),
-                PlanMaterialBill.draftGaps(decoded));
-        assertEquals(Map.of(IngredientKey.of(book), 11L), PlanMaterialBill.pendingRoots(decoded));
-        assertEquals(Map.of(IngredientKey.of(variant), new PlanResponse.Availability(2, 7, 0)), decoded.materials());
-        assertTrue(MissingMaterialBookmarkList.from(decoded).isEmpty());
-        assertFalse(decoded.canConfirmExecution());
+                List.of(new PlanGraphView.UnresolvedView(0, 0, book, 4), new PlanGraphView.UnresolvedView(0, 1, v, 2)), List.of());
+        var plan = PlanResponse.incomplete(TARGET, st(Items.DIAMOND), 1, null, null, null, null, null, g, Map.of(sk(v), 7L), IntegrationDiagnostic.error(IntegrationDiagnosticCode.PLANNING_TIMEOUT));
+        var dec = PlanResponsePacket.decodePayload(PlanResponsePacket.encodePayload(plan, 1L)).plan();
+        assertEquals(Map.of(ik(v), 5L, ik(book), 4L), PlanMaterialBill.draftGaps(dec));
+        assertEquals(Map.of(ik(book), 11L), PlanMaterialBill.pendingRoots(dec));
+        assertEquals(Map.of(ik(v), new PlanResponse.Availability(2, 7, 0)), dec.materials());
+        assertTrue(MissingMaterialBookmarkList.from(dec).isEmpty()); assertFalse(dec.canConfirmExecution());
     }
 
-    @Test
-    void missingRootIsBilledOnceAndFillingItsStockRequiresReplanning() {
-        ItemStack iron = new ItemStack(Items.IRON_INGOT);
-        var root = new PlanGraphView.RootView(iron, 5, 3, List.of(new PlanGraphView.RootEdgeView(
-                PlanGraphView.SourceView.fromInitial(), iron, 2)));
-        var graph = new PlanGraphView(1, List.of(), List.of(), List.of(root), List.of(), List.of());
-        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 2L),
-                Map.of(StackKey.of(iron, true), 2L), iron, List.of(), 1, graph, true);
-        assertEquals(new PlanResponse.Availability(5, 2, 3), bill.materials().get(IngredientKey.of(iron)));
-        var plan = new PlanResponse(false, "", iron, List.of(), bill.materials(), List.of(), "test:target",
-                null, null, 0, 0, 0, List.of(), 1, null, null, null, 0L, false, false, false,
-                null, Set.of(), Map.of(), null, graph);
-        var inventory = new PreviewInventoryModel(plan);
-        inventory.update(IngredientKey.of(iron), 5);
-        assertEquals(PreviewInventoryModel.Status.REPLAN, inventory.status());
+    @Test void missingRootIsBilledOnceAndFillingItsStockRequiresReplanning() {
+        var iron = st(Items.IRON_INGOT);
+        var g = new PlanGraphView(1, List.of(), List.of(), List.of(new PlanGraphView.RootView(iron, 5, 3, List.of(new PlanGraphView.RootEdgeView(PlanGraphView.SourceView.fromInitial(), iron, 2)))), List.of(), List.of());
+        var bill = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.IRON_INGOT, 2L), Map.of(sk(iron), 2L), iron, List.of(), 1, g, true);
+        assertEquals(new PlanResponse.Availability(5, 2, 3), bill.materials().get(ik(iron)));
+        var inv = new PreviewInventoryModel(new PlanResponse(false, "", iron, List.of(), bill.materials(), List.of(), "test:target", null, null, 0, 0, 0, List.of(), 1, null, null, null, 0L, false, false, false, null, Set.of(), Map.of(), null, g));
+        inv.update(ik(iron), 5); assertEquals(PreviewInventoryModel.Status.REPLAN, inv.status());
     }
 
-    @Test
-    void allRawMaterialsAvailableMakesZeroStockIntermediateReadyWithoutWarnings() {
-        var result = intermediatePlan(2, 0, false);
-        assertTrue(result.feasible());
-        var intermediate = result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_INGOT)));
-        assertEquals(new PlanResponse.Availability(2, 0, 0), intermediate);
-        var plan = new PlanResponse(true, "", new ItemStack(Items.DIAMOND), List.of(),
-                result.materials(), List.of(), TARGET_RECIPE.toString());
-        assertTrue(MissingMaterialBookmarkList.textEntries(plan).isEmpty());
-        assertTrue(MissingMaterialBookmarkList.from(plan).isEmpty());
+    @Test void allRawMaterialsAvailableMakesZeroStockIntermediateReadyWithoutWarnings() {
+        var r = intermediatePlan(2, 0, false); assertTrue(r.feasible());
+        assertEquals(new PlanResponse.Availability(2, 0, 0), r.materials().get(ik(Items.IRON_INGOT)));
+        var plan = new PlanResponse(true, "", st(Items.DIAMOND), List.of(), r.materials(), List.of(), TARGET.toString());
+        assertTrue(MissingMaterialBookmarkList.textEntries(plan).isEmpty()); assertTrue(MissingMaterialBookmarkList.from(plan).isEmpty());
     }
 
-    @Test
-    void partiallyProducedIntermediateStillReportsItsExternalShortfall() {
-        var result = intermediatePlan(2, 1, false);
-        assertFalse(result.feasible());
-        assertEquals(1, result.materials().get(
-                IngredientKey.of(new ItemStack(Items.IRON_INGOT))).missingCount());
+    @Test void partiallyProducedIntermediateStillReportsItsExternalShortfall() {
+        var r = intermediatePlan(2, 1, false); assertFalse(r.feasible()); assertEquals(1, r.materials().get(ik(Items.IRON_INGOT)).missingCount());
     }
 
-    @Test
-    void producerWithSameItemDoesNotSuppressExplicitResolverFailure() {
-        assertFalse(intermediatePlan(2, 0, true).feasible());
+    @Test void producerWithSameItemDoesNotSuppressExplicitResolverFailure() { assertFalse(intermediatePlan(2, 0, true).feasible()); }
+
+    @Test void producedIntermediateHasNoExternalShortageAndRawShortageIsRetained() {
+        var tgt = st(Items.DIAMOND);
+        var prod = new PlanStep(id("iron"), st(Items.IRON_INGOT), 2, List.of(st(Items.IRON_ORE)));
+        var term = new PlanStep(TARGET, tgt, 1, List.of(new ItemStack(Items.IRON_INGOT, 2)));
+        var r = intermediatePlan(1, 0, false);
+        assertFalse(r.feasible()); assertEquals(0, r.materials().get(ik(Items.IRON_INGOT)).missingCount()); assertEquals(1, r.materials().get(ik(Items.IRON_ORE)).missingCount());
+        var plan = new PlanResponse(false, "", tgt, List.of(prod, term), r.materials(), List.of(), TARGET.toString());
+        assertEquals(List.of(Items.IRON_ORE), MissingMaterialBookmarkList.from(plan).stream().map(ItemStack::getItem).toList());
     }
 
-    private static PlanMaterialSummary.Result intermediatePlan(int oreAvailable, int ingotNet,
-                                                            boolean resolverMissing) {
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        var producer = new PlanStep(new ResourceLocation("test", "iron"),
-                new ItemStack(Items.IRON_INGOT), 2, List.of(new ItemStack(Items.IRON_ORE)));
-        var terminal = new PlanStep(TARGET_RECIPE, target, 1, List.of(new ItemStack(Items.IRON_INGOT, 2)));
-        return PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, ingotNet, Items.IRON_ORE, 2L),
-                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT),
-                        Items.IRON_ORE, Ingredient.of(Items.IRON_ORE)),
-                Map.of(Items.IRON_ORE, oreAvailable),
-                Map.of(new StackKey(Items.IRON_ORE, null), oreAvailable),
-                target, List.of(producer, terminal), 1, null, resolverMissing);
+    @Test void keepsNetFeasibilitySeparateFromGrossTreeDemand() {
+        var tgt = st(Items.DIAMOND);
+        var r = PlanMaterialSummary.summarize(mapOf(Items.IRON_INGOT, 1, Items.DIAMOND, -2), Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
+                Map.of(Items.IRON_INGOT, 1L), Map.of(new StackKey(Items.IRON_INGOT, null), 1L), tgt, List.of(new PlanStep(TARGET, tgt, 2, List.of(st(Items.IRON_INGOT)))), 2, null, false);
+        assertTrue(r.feasible()); assertEquals(new PlanResponse.Availability(2, 1, 0), r.materials().get(ik(Items.IRON_INGOT)));
     }
 
-    @Test
-    void producedIntermediateHasNoExternalShortageAndRawShortageIsRetained() {
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        PlanStep producer = new PlanStep(new ResourceLocation("test", "iron"),
-                new ItemStack(Items.IRON_INGOT), 2, List.of(new ItemStack(Items.IRON_ORE)));
-        PlanStep terminal = new PlanStep(TARGET_RECIPE, target, 1,
-                List.of(new ItemStack(Items.IRON_INGOT, 2)));
-        var result = PlanMaterialSummary.summarize(Map.of(Items.IRON_INGOT, 0L, Items.IRON_ORE, 2L),
-                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT),
-                        Items.IRON_ORE, Ingredient.of(Items.IRON_ORE)),
-                Map.of(Items.IRON_ORE, 1L), Map.of(new StackKey(Items.IRON_ORE, null), 1L),
-                target, List.of(producer, terminal), 1, null, false);
-        assertFalse(result.feasible());
-        assertEquals(0, result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_INGOT))).missingCount());
-        assertEquals(1, result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_ORE))).missingCount());
-        PlanResponse plan = new PlanResponse(false, "", target, List.of(producer, terminal),
-                result.materials(), List.of(), TARGET_RECIPE.toString());
-        assertEquals(List.of(Items.IRON_ORE), MissingMaterialBookmarkList.from(plan).stream()
-                .map(ItemStack::getItem).toList());
+    @Test void reusableCatalystIsNotMultipliedByBatchCount() {
+        var tgt = st(Items.EMERALD);
+        var step = new PlanStep(TARGET, tgt, 65, List.of(st(Items.DIAMOND), st(Items.IRON_INGOT)), List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CATALYST, DemandRole.CONSUMED));
+        var r = PlanMaterialSummary.summarize(mapOf(Items.DIAMOND, 1, Items.IRON_INGOT, 65),
+                Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND), Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
+                Map.of(Items.DIAMOND, 1L, Items.IRON_INGOT, 65L), Map.of(new StackKey(Items.DIAMOND, null), 1L, new StackKey(Items.IRON_INGOT, null), 65L),
+                tgt, List.of(step), 65, null, false);
+        assertEquals(1, step.totalInputCount(0, 65)); assertEquals(65, step.totalInputCount(1, 65));
+        assertEquals(new PlanResponse.Availability(1, 1), r.materials().get(ik(Items.DIAMOND)));
+        assertEquals(new PlanResponse.Availability(65, 65), r.materials().get(ik(Items.IRON_INGOT)));
     }
 
-    @Test
-    void keepsNetFeasibilitySeparateFromGrossTreeDemand() {
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 2,
-                List.of(new ItemStack(Items.IRON_INGOT)));
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                mapOf(Items.IRON_INGOT, 1, Items.DIAMOND, -2),
-                Map.of(Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
-                Map.of(Items.IRON_INGOT, 1L),
-                Map.of(new StackKey(Items.IRON_INGOT, null), 1L),
-                target, List.of(targetStep), 2, null, false);
-
-        assertTrue(result.feasible(), "one net ingot is available for execution");
-        assertEquals(new PlanResponse.Availability(2, 1, 0),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_INGOT))));
+    @Test void sharedCatalystAcrossDifferentLegacyStepsCountsOnce() {
+        var tgt = st(Items.EMERALD);
+        var r = summarizeDiamond(tgt, List.of(catStep("make_iron", Items.IRON_NUGGET, st(Items.DIAMOND)), catStep("make_gold", Items.GOLD_NUGGET, st(Items.DIAMOND)),
+                new PlanStep(TARGET, tgt, 1, List.of(st(Items.IRON_NUGGET), st(Items.GOLD_NUGGET)))), 1, 1);
+        assertEquals(new PlanResponse.Availability(1, 1), r.materials().get(ik(Items.DIAMOND)));
     }
 
-    @Test
-    void reusableCatalystIsNotMultipliedByBatchCount() {
-        ItemStack target = new ItemStack(Items.EMERALD);
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 65,
-                List.of(new ItemStack(Items.DIAMOND), new ItemStack(Items.IRON_INGOT)),
-                List.of(), null, 0, false, 0, 0, List.of(),
-                List.of(DemandRole.CATALYST, DemandRole.CONSUMED));
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                mapOf(Items.DIAMOND, 1, Items.IRON_INGOT, 65),
-                Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND),
-                        Items.IRON_INGOT, Ingredient.of(Items.IRON_INGOT)),
-                Map.of(Items.DIAMOND, 1L, Items.IRON_INGOT, 65L),
-                Map.of(new StackKey(Items.DIAMOND, null), 1L,
-                        new StackKey(Items.IRON_INGOT, null), 65L),
-                target, List.of(targetStep), 65, null, false);
-
-        assertEquals(1, targetStep.totalInputCount(0, 65));
-        assertEquals(65, targetStep.totalInputCount(1, 65));
-        assertEquals(new PlanResponse.Availability(1, 1),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.DIAMOND))));
-        assertEquals(new PlanResponse.Availability(65, 65),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_INGOT))));
+    @Test void catalystPeakKeepsMultipleSlotsRequiredByOneStep() {
+        var tgt = st(Items.EMERALD);
+        var r = summarizeDiamond(tgt, List.of(catStep("needs_two", Items.IRON_NUGGET, st(Items.DIAMOND), st(Items.DIAMOND)), catStep("needs_one", Items.GOLD_NUGGET, st(Items.DIAMOND)),
+                new PlanStep(TARGET, tgt, 1, List.of(st(Items.IRON_NUGGET), st(Items.GOLD_NUGGET)))), 2, 2);
+        assertEquals(new PlanResponse.Availability(2, 2), r.materials().get(ik(Items.DIAMOND)));
     }
 
-    @Test
-    void sharedCatalystAcrossDifferentLegacyStepsCountsOnce() {
-        ItemStack target = new ItemStack(Items.EMERALD);
-        PlanStep makeIron = new PlanStep(new ResourceLocation("test", "make_iron"),
-                new ItemStack(Items.IRON_NUGGET), 1, List.of(new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CATALYST));
-        PlanStep makeGold = new PlanStep(new ResourceLocation("test", "make_gold"),
-                new ItemStack(Items.GOLD_NUGGET), 1, List.of(new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CATALYST));
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 1,
-                List.of(new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.GOLD_NUGGET)));
-
-        PlanMaterialSummary.Result result = summarizeDiamond(
-                target, List.of(makeIron, makeGold, targetStep), 1, 1);
-
-        assertEquals(new PlanResponse.Availability(1, 1),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.DIAMOND))));
+    @Test void consumedDemandIsAddedToReusableCatalystPeak() {
+        var tgt = st(Items.EMERALD);
+        var term = new PlanStep(TARGET, tgt, 1, List.of(st(Items.IRON_NUGGET), st(Items.DIAMOND)), List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CONSUMED, DemandRole.CONSUMED));
+        var r = summarizeDiamond(tgt, List.of(catStep("catalyst_step", Items.IRON_NUGGET, st(Items.DIAMOND)), term), 2, 2);
+        assertEquals(new PlanResponse.Availability(2, 2), r.materials().get(ik(Items.DIAMOND)));
     }
 
-    @Test
-    void catalystPeakKeepsMultipleSlotsRequiredByOneStep() {
-        ItemStack target = new ItemStack(Items.EMERALD);
-        PlanStep needsTwo = new PlanStep(new ResourceLocation("test", "needs_two"),
-                new ItemStack(Items.IRON_NUGGET), 1,
-                List.of(new ItemStack(Items.DIAMOND), new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(),
-                List.of(DemandRole.CATALYST, DemandRole.CATALYST));
-        PlanStep needsOne = new PlanStep(new ResourceLocation("test", "needs_one"),
-                new ItemStack(Items.GOLD_NUGGET), 1, List.of(new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CATALYST));
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 1,
-                List.of(new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.GOLD_NUGGET)));
-
-        PlanMaterialSummary.Result result = summarizeDiamond(
-                target, List.of(needsTwo, needsOne, targetStep), 2, 2);
-
-        assertEquals(new PlanResponse.Availability(2, 2),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.DIAMOND))));
+    @Test void selfAmplifyingTargetDisplaysOneSeedForRepeatedExecutions() {
+        var s = new PlanStep(TARGET, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2), 6,
+                List.of(st(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE), new ItemStack(Items.DIAMOND, 7), st(Items.NETHERRACK)));
+        assertEquals(1, s.totalInputCount(0, 6)); assertEquals(42, s.totalInputCount(1, 6)); assertEquals(6, s.totalInputCount(2, 6));
     }
 
-    @Test
-    void consumedDemandIsAddedToReusableCatalystPeak() {
-        ItemStack target = new ItemStack(Items.EMERALD);
-        PlanStep catalystStep = new PlanStep(new ResourceLocation("test", "catalyst_step"),
-                new ItemStack(Items.IRON_NUGGET), 1, List.of(new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(), List.of(DemandRole.CATALYST));
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, target, 1,
-                List.of(new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.DIAMOND)),
-                List.of(), null, 0, false, 0, 0, List.of(),
-                List.of(DemandRole.CONSUMED, DemandRole.CONSUMED));
-
-        PlanMaterialSummary.Result result = summarizeDiamond(
-                target, List.of(catalystStep, targetStep), 2, 2);
-
-        assertEquals(new PlanResponse.Availability(2, 2),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.DIAMOND))));
+    @Test void mergesMultiOptionDemandAndOffsetsProducedTagMembers() {
+        var r = PlanMaterialSummary.summarize(mapOf(Items.OAK_LOG, 2, Items.BIRCH_LOG, -1), Map.of(Items.OAK_LOG, Ingredient.of(Items.OAK_LOG, Items.BIRCH_LOG)),
+                Map.of(Items.OAK_LOG, 0L, Items.BIRCH_LOG, 1L), Map.of(), st(Items.DIAMOND), List.of(), 1, null, false);
+        assertTrue(r.feasible()); assertEquals(new PlanResponse.Availability(1, 1), r.materials().get(ik(Items.OAK_LOG)));
     }
 
-    @Test
-    void selfAmplifyingTargetDisplaysOneSeedForRepeatedExecutions() {
-        ItemStack templateOutput = new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2);
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, templateOutput, 6,
-                List.of(new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
-                        new ItemStack(Items.DIAMOND, 7), new ItemStack(Items.NETHERRACK)));
-
-        assertEquals(1, targetStep.totalInputCount(0, 6));
-        assertEquals(42, targetStep.totalInputCount(1, 6));
-        assertEquals(6, targetStep.totalInputCount(2, 6));
+    @Test void strictNbtDemandCountsOnlyMatchingStoredStacks() {
+        var ch = st(Items.DIAMOND); ch.getOrCreateTag().putInt("charge", 80_000);
+        var ot = st(Items.DIAMOND); ot.getOrCreateTag().putInt("charge", 1);
+        var r = PlanMaterialSummary.summarize(Map.of(Items.DIAMOND, 2L), Map.of(Items.DIAMOND, StrictNBTIngredient.of(ch)),
+                Map.of(Items.DIAMOND, 10L), Map.of(sk(ch), 1L, sk(ot), 9L), st(Items.EMERALD), List.of(), 1, null, false);
+        assertFalse(r.feasible()); assertEquals(new PlanResponse.Availability(2, 1), r.materials().get(ik(ch)));
     }
 
-    @Test
-    void mergesMultiOptionDemandAndOffsetsProducedTagMembers() {
-        Ingredient logs = Ingredient.of(Items.OAK_LOG, Items.BIRCH_LOG);
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                mapOf(Items.OAK_LOG, 2, Items.BIRCH_LOG, -1),
-                Map.of(Items.OAK_LOG, logs),
-                Map.of(Items.OAK_LOG, 0L, Items.BIRCH_LOG, 1L),
-                Map.of(), new ItemStack(Items.DIAMOND), List.of(), 1, null, false);
-
-        assertTrue(result.feasible());
-        assertEquals(new PlanResponse.Availability(1, 1),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.OAK_LOG))));
+    @Test void graphKeepsDifferentEnchantedBooksSeparateInBillAndTree() {
+        ItemStack prot = taggedBook("protection"), mend = taggedBook("mending"), inf = taggedBook("infinity"), unb = taggedBook("unbreaking"), tgt = st(Items.DIAMOND);
+        ResourceLocation rid = id("eternium"); var init = PlanGraphView.SourceView.fromInitial();
+        var books = List.of(prot, mend, inf, unb);
+        List<PlanGraphView.InputView> ins = new ArrayList<>(); List<PlanGraphView.EdgeView> edges = new ArrayList<>();
+        for (int i = 0; i < books.size(); i++) { ins.add(new PlanGraphView.InputView(i, books.get(i), 1, DemandRole.CONSUMED.ordinal())); edges.add(new PlanGraphView.EdgeView(1, i, init, books.get(i), 1)); }
+        var g = new PlanGraphView(1, List.of(new PlanGraphView.NodeView(1, rid, "generic", 1, tgt, ins, List.of(new PlanGraphView.OutputView(0, tgt, 1, 0)))), edges,
+                List.of(new PlanGraphView.RootView(tgt, 1, 0, List.of(new PlanGraphView.RootEdgeView(new PlanGraphView.SourceView(false, 1, 0), tgt, 1)))), List.of(), List.of(1));
+        var r = PlanMaterialSummary.summarize(Map.of(Items.ENCHANTED_BOOK, 4L), Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(prot)),
+                Map.of(Items.ENCHANTED_BOOK, 2L), Map.of(sk(mend), 1L, sk(unb), 1L), tgt, List.of(), 1, g, false);
+        assertEquals(4, r.materials().keySet().stream().filter(k -> k.item() == Items.ENCHANTED_BOOK).count());
+        assertEquals(1, r.materials().get(ik(prot)).missingCount()); assertEquals(0, r.materials().get(ik(mend)).missingCount());
+        assertEquals(1, r.materials().get(ik(inf)).missingCount()); assertEquals(0, r.materials().get(ik(unb)).missingCount());
+        var model = PlanTreeModel.from(new PlanResponse(true, "root", tgt, List.of(), r.materials(), List.of(), rid.toString(), null, null, 0, 0, 0, List.of(), 1, null, null, null, 0, false, false, false, null, Set.of(), Map.of(), null, g));
+        assertEquals(4, model.root.children.size()); assertEquals(books.stream().map(IngredientKey::of).toList(), model.root.children.stream().map(c -> c.key).toList());
     }
 
-    @Test
-    void strictNbtDemandCountsOnlyMatchingStoredStacks() {
-        ItemStack charged = new ItemStack(Items.DIAMOND);
-        charged.getOrCreateTag().putInt("charge", 80_000);
-        ItemStack other = new ItemStack(Items.DIAMOND);
-        other.getOrCreateTag().putInt("charge", 1);
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.DIAMOND, 2L),
-                Map.of(Items.DIAMOND, StrictNBTIngredient.of(charged)),
-                Map.of(Items.DIAMOND, 10L),
-                Map.of(
-                        new StackKey(Items.DIAMOND, charged.getTag().toString()), 1L,
-                        new StackKey(Items.DIAMOND, other.getTag().toString()), 9L),
-                new ItemStack(Items.EMERALD), List.of(), 1, null, false);
-
-        IngredientKey chargedKey = IngredientKey.of(charged);
-        assertFalse(result.feasible());
-        assertEquals(new PlanResponse.Availability(2, 1), result.materials().get(chargedKey));
+    @Test void graphMaterialBillContainsOnlyInitialAndUnresolvedLeaves() {
+        var tgt = st(Items.DIAMOND); var init = PlanGraphView.SourceView.fromInitial(); var prod = PlanGraphView.SourceView.fromProducer(1, 0);
+        var n1 = new PlanGraphView.NodeView(1, id("make_ingot"), "generic", 1, st(Items.IRON_INGOT), List.of(new PlanGraphView.InputView(0, st(Items.IRON_ORE), 3, 0)), List.of(new PlanGraphView.OutputView(0, st(Items.IRON_INGOT), 2, 0)));
+        var n2 = new PlanGraphView.NodeView(2, id("make_diamond"), "generic", 1, tgt, List.of(new PlanGraphView.InputView(0, st(Items.IRON_INGOT), 2, 0)), List.of(new PlanGraphView.OutputView(0, tgt, 1, 0)));
+        var g = new PlanGraphView(1, List.of(n1, n2), List.of(new PlanGraphView.EdgeView(1, 0, init, st(Items.IRON_ORE), 3), new PlanGraphView.EdgeView(2, 0, prod, st(Items.IRON_INGOT), 2)),
+                List.of(new PlanGraphView.RootView(tgt, 1, 0, List.of(new PlanGraphView.RootEdgeView(PlanGraphView.SourceView.fromProducer(2, 0), tgt, 1)))),
+                List.of(new PlanGraphView.UnresolvedView(2, 0, st(Items.GOLD_INGOT), 2)), List.of(1, 2));
+        var r = PlanMaterialSummary.summarize(Map.of(), Map.of(), Map.of(Items.IRON_ORE, 1L), Map.of(new StackKey(Items.IRON_ORE, null), 1L), tgt, List.of(), 1, g, false);
+        assertEquals(Map.of(ik(Items.IRON_ORE), new PlanResponse.Availability(3, 1), ik(Items.GOLD_INGOT), new PlanResponse.Availability(2, 0)), r.materials());
+        assertFalse(r.materials().containsKey(ik(Items.IRON_INGOT))); assertFalse(r.feasible());
     }
 
-    @Test
-    void graphKeepsDifferentEnchantedBooksSeparateInBillAndTree() {
-        ItemStack protection = taggedBook("protection");
-        ItemStack mending = taggedBook("mending");
-        ItemStack infinity = taggedBook("infinity");
-        ItemStack unbreaking = taggedBook("unbreaking");
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        ResourceLocation recipe = new ResourceLocation("test", "eternium");
-        PlanGraphView.SourceView initial = new PlanGraphView.SourceView(true, -1, -1);
-
-        List<ItemStack> books = List.of(protection, mending, infinity, unbreaking);
-        List<PlanGraphView.InputView> inputs = new java.util.ArrayList<>();
-        List<PlanGraphView.EdgeView> edges = new java.util.ArrayList<>();
-        for (int i = 0; i < books.size(); i++) {
-            inputs.add(new PlanGraphView.InputView(i, books.get(i), 1,
-                    DemandRole.CONSUMED.ordinal()));
-            edges.add(new PlanGraphView.EdgeView(1, i, initial, books.get(i), 1));
-        }
-        PlanGraphView.NodeView terminal = new PlanGraphView.NodeView(1, recipe, "generic", 1,
-                target, inputs, List.of(new PlanGraphView.OutputView(0, target, 1, 0)));
-        PlanGraphView graph = new PlanGraphView(1, List.of(terminal), edges,
-                List.of(new PlanGraphView.RootView(target, 1, 0, List.of(
-                        new PlanGraphView.RootEdgeView(
-                                new PlanGraphView.SourceView(false, 1, 0), target, 1)))),
-                List.of(), List.of(1));
-
-        Map<StackKey, Long> availableStacks = Map.of(
-                new StackKey(Items.ENCHANTED_BOOK, mending.getTag().toString()), 1L,
-                new StackKey(Items.ENCHANTED_BOOK, unbreaking.getTag().toString()), 1L);
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.ENCHANTED_BOOK, 4L),
-                Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(protection)),
-                Map.of(Items.ENCHANTED_BOOK, 2L), availableStacks,
-                target, List.of(), 1, graph, false);
-
-        long distinctBookEntries = result.materials().keySet().stream()
-                .filter(key -> key.item() == Items.ENCHANTED_BOOK).count();
-        assertEquals(4, distinctBookEntries);
-        assertEquals(1, result.materials().get(IngredientKey.of(protection)).missingCount());
-        assertEquals(0, result.materials().get(IngredientKey.of(mending)).missingCount());
-        assertEquals(1, result.materials().get(IngredientKey.of(infinity)).missingCount());
-        assertEquals(0, result.materials().get(IngredientKey.of(unbreaking)).missingCount());
-
-        PlanResponse plan = new PlanResponse(true, "root", target, List.of(), result.materials(),
-                List.of(), recipe.toString(), null, null, 0, 0, 0, List.of(), 1,
-                null, null, null, 0, false, false, false, null, Set.of(),
-                Map.of(), null, graph);
-        PlanTreeModel model = PlanTreeModel.from(plan);
-        assertEquals(4, model.root.children.size());
-        assertEquals(books.stream().map(IngredientKey::of).toList(),
-                model.root.children.stream().map(child -> child.key).toList());
+    @Test void legacyPlanFallbackAlsoKeepsStrictBookVariantsSeparate() {
+        ItemStack prot = taggedBook("protection"), mend = taggedBook("mending"), inf = taggedBook("infinity"), unb = taggedBook("unbreaking");
+        var r = PlanMaterialSummary.summarize(Map.of(Items.ENCHANTED_BOOK, 4L), Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(prot)),
+                Map.of(Items.ENCHANTED_BOOK, 2L), Map.of(sk(mend), 1L, sk(unb), 1L), st(Items.DIAMOND), List.of(new PlanStep(TARGET, st(Items.DIAMOND), 1, List.of(prot, mend, inf, unb))), 1, null, false);
+        assertEquals(4, r.materials().keySet().stream().filter(k -> k.item() == Items.ENCHANTED_BOOK).count());
+        assertEquals(1, r.materials().get(ik(prot)).missingCount()); assertEquals(1, r.materials().get(ik(inf)).missingCount());
     }
 
-    @Test
-    void graphMaterialBillContainsOnlyInitialAndUnresolvedLeaves() {
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        ResourceLocation producerRecipe = new ResourceLocation("test", "make_ingot");
-        ResourceLocation consumerRecipe = new ResourceLocation("test", "make_diamond");
-        PlanGraphView.SourceView initial = new PlanGraphView.SourceView(true, -1, -1);
-        PlanGraphView.SourceView producer = new PlanGraphView.SourceView(false, 1, 0);
-
-        PlanGraphView.NodeView makeIngot = new PlanGraphView.NodeView(1, producerRecipe,
-                "generic", 1, new ItemStack(Items.IRON_INGOT), List.of(
-                new PlanGraphView.InputView(0, new ItemStack(Items.IRON_ORE), 3,
-                        DemandRole.CONSUMED.ordinal())), List.of(
-                new PlanGraphView.OutputView(0, new ItemStack(Items.IRON_INGOT), 2, 0)));
-        PlanGraphView.NodeView makeDiamond = new PlanGraphView.NodeView(2, consumerRecipe,
-                "generic", 1, target, List.of(
-                new PlanGraphView.InputView(0, new ItemStack(Items.IRON_INGOT), 2,
-                        DemandRole.CONSUMED.ordinal())), List.of(
-                new PlanGraphView.OutputView(0, target, 1, 0)));
-        PlanGraphView graph = new PlanGraphView(1, List.of(makeIngot, makeDiamond), List.of(
-                new PlanGraphView.EdgeView(1, 0, initial, new ItemStack(Items.IRON_ORE), 3),
-                new PlanGraphView.EdgeView(2, 0, producer, new ItemStack(Items.IRON_INGOT), 2)),
-                List.of(new PlanGraphView.RootView(target, 1, 0, List.of(
-                        new PlanGraphView.RootEdgeView(
-                                new PlanGraphView.SourceView(false, 2, 0), target, 1)))),
-                List.of(new PlanGraphView.UnresolvedView(2, 0,
-                        new ItemStack(Items.GOLD_INGOT), 2)), List.of(1, 2));
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(), Map.of(), Map.of(Items.IRON_ORE, 1L),
-                Map.of(new StackKey(Items.IRON_ORE, null), 1L), target, List.of(), 1,
-                graph, false);
-
-        assertEquals(Map.of(
-                        IngredientKey.of(new ItemStack(Items.IRON_ORE)),
-                        new PlanResponse.Availability(3, 1),
-                        IngredientKey.of(new ItemStack(Items.GOLD_INGOT)),
-                        new PlanResponse.Availability(2, 0)),
-                result.materials());
-        assertFalse(result.materials().containsKey(IngredientKey.of(new ItemStack(Items.IRON_INGOT))));
-        assertFalse(result.feasible());
+    @Test void legacyPlanHandlesTaggedInputWithoutIngredientSource() {
+        ItemStack loot = taggedBook("looting"), mend = taggedBook("mending");
+        var r = PlanMaterialSummary.summarize(Map.of(Items.ENCHANTED_BOOK, 1L), Map.of(), Map.of(Items.ENCHANTED_BOOK, 2L),
+                Map.of(sk(loot), 1L, sk(mend), 1L), st(Items.DIAMOND), List.of(new PlanStep(TARGET, st(Items.DIAMOND), 1, List.of(loot))), 1, null, false);
+        assertEquals(new PlanResponse.Availability(1, 1), r.materials().get(ik(loot)));
     }
 
-    @Test
-    void legacyPlanFallbackAlsoKeepsStrictBookVariantsSeparate() {
-        ItemStack protection = taggedBook("protection");
-        ItemStack mending = taggedBook("mending");
-        ItemStack infinity = taggedBook("infinity");
-        ItemStack unbreaking = taggedBook("unbreaking");
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        PlanStep terminal = new PlanStep(TARGET_RECIPE, target, 1,
-                List.of(protection, mending, infinity, unbreaking));
-        Map<StackKey, Long> availableStacks = Map.of(
-                new StackKey(Items.ENCHANTED_BOOK, mending.getTag().toString()), 1L,
-                new StackKey(Items.ENCHANTED_BOOK, unbreaking.getTag().toString()), 1L);
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.ENCHANTED_BOOK, 4L),
-                Map.of(Items.ENCHANTED_BOOK, StrictNBTIngredient.of(protection)),
-                Map.of(Items.ENCHANTED_BOOK, 2L), availableStacks,
-                target, List.of(terminal), 1, null, false);
-
-        assertEquals(4, result.materials().keySet().stream()
-                .filter(key -> key.item() == Items.ENCHANTED_BOOK).count());
-        assertEquals(1, result.materials().get(IngredientKey.of(protection)).missingCount());
-        assertEquals(1, result.materials().get(IngredientKey.of(infinity)).missingCount());
+    @Test void taggedVanillaIngredientCountsAllDamageAndNbtVariants() {
+        var t = st(Items.IRON_HELMET); t.setDamageValue(10); var o = st(Items.IRON_HELMET); o.setDamageValue(80); o.getOrCreateTag().putString("modifier", "other");
+        var r = PlanMaterialSummary.summarize(Map.of(Items.IRON_HELMET, 2L), Map.of(Items.IRON_HELMET, Ingredient.of(t)), Map.of(Items.IRON_HELMET, 2L),
+                Map.of(sk(t), 1L, sk(o), 1L), st(Items.EMERALD), List.of(), 1, null, false);
+        assertTrue(r.feasible()); assertEquals(new PlanResponse.Availability(2, 2), r.materials().get(ik(Items.IRON_HELMET)));
     }
 
-    @Test
-    void legacyPlanHandlesTaggedInputWithoutIngredientSource() {
-        ItemStack looting = taggedBook("looting");
-        ItemStack mending = taggedBook("mending");
-        ItemStack target = new ItemStack(Items.DIAMOND);
-        PlanStep terminal = new PlanStep(TARGET_RECIPE, target, 1, List.of(looting));
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.ENCHANTED_BOOK, 1L), Map.of(),
-                Map.of(Items.ENCHANTED_BOOK, 2L),
-                Map.of(
-                        new StackKey(Items.ENCHANTED_BOOK, looting.getTag().toString()), 1L,
-                        new StackKey(Items.ENCHANTED_BOOK, mending.getTag().toString()), 1L),
-                target, List.of(terminal), 1, null, false);
-
-        assertEquals(new PlanResponse.Availability(1, 1),
-                result.materials().get(IngredientKey.of(looting)));
+    @Test void grossTreeDemandDoesNotTurnTaggedDisplayStackIntoStrictMaterial() {
+        var disp = st(Items.IRON_HELMET); disp.setDamageValue(10); var stored = st(Items.IRON_HELMET); stored.setDamageValue(80); stored.getOrCreateTag().putString("modifier", "other");
+        var r = PlanMaterialSummary.summarize(Map.of(Items.IRON_HELMET, 1L), Map.of(Items.IRON_HELMET, Ingredient.of(disp)), Map.of(Items.IRON_HELMET, 1L),
+                Map.of(sk(stored), 1L), st(Items.EMERALD), List.of(new PlanStep(TARGET, st(Items.EMERALD), 1, List.of(disp))), 1, null, false);
+        assertTrue(r.feasible()); assertEquals(new PlanResponse.Availability(1, 1), r.materials().get(ik(Items.IRON_HELMET))); assertEquals(1, r.materials().size());
     }
 
-    private static ItemStack taggedBook(String name) {
-        ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
-        CompoundTag tag = book.getOrCreateTag();
-        tag.putString("TestEnchantment", name);
-        return book;
-    }
-
-    @Test
-    void taggedVanillaIngredientCountsAllDamageAndNbtVariants() {
-        ItemStack template = new ItemStack(Items.IRON_HELMET);
-        template.setDamageValue(10);
-        ItemStack other = new ItemStack(Items.IRON_HELMET);
-        other.setDamageValue(80);
-        other.getOrCreateTag().putString("modifier", "other");
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.IRON_HELMET, 2L),
-                Map.of(Items.IRON_HELMET, Ingredient.of(template)),
-                Map.of(Items.IRON_HELMET, 2L),
-                Map.of(
-                        new StackKey(Items.IRON_HELMET, template.getTag().toString()), 1L,
-                        new StackKey(Items.IRON_HELMET, other.getTag().toString()), 1L),
-                new ItemStack(Items.EMERALD), List.of(), 1, null, false);
-
-        assertTrue(result.feasible());
-        assertEquals(new PlanResponse.Availability(2, 2),
-                result.materials().get(IngredientKey.of(new ItemStack(Items.IRON_HELMET))));
-    }
-
-    @Test
-    void grossTreeDemandDoesNotTurnTaggedDisplayStackIntoStrictMaterial() {
-        ItemStack displayTemplate = new ItemStack(Items.IRON_HELMET);
-        displayTemplate.setDamageValue(10);
-        ItemStack stored = new ItemStack(Items.IRON_HELMET);
-        stored.setDamageValue(80);
-        stored.getOrCreateTag().putString("modifier", "other");
-        PlanStep targetStep = new PlanStep(TARGET_RECIPE, new ItemStack(Items.EMERALD), 1,
-                List.of(displayTemplate));
-
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                Map.of(Items.IRON_HELMET, 1L),
-                Map.of(Items.IRON_HELMET, Ingredient.of(displayTemplate)),
-                Map.of(Items.IRON_HELMET, 1L),
-                Map.of(new StackKey(Items.IRON_HELMET, stored.getTag().toString()), 1L),
-                new ItemStack(Items.EMERALD), List.of(targetStep), 1, null, false);
-
-        IngredientKey plainKey = IngredientKey.of(new ItemStack(Items.IRON_HELMET));
-        assertTrue(result.feasible());
-        assertEquals(new PlanResponse.Availability(1, 1), result.materials().get(plainKey));
-        assertEquals(1, result.materials().size());
-    }
-
-    @Test
-    void reportsNonTargetOverproductionAsLeftovers() {
-        PlanMaterialSummary.Result result = PlanMaterialSummary.summarize(
-                mapOf(Items.DIAMOND, -1, Items.GOLD_INGOT, -3),
-                Map.of(), Map.of(), Map.of(), new ItemStack(Items.DIAMOND),
-                List.of(), 1, null, false);
-
-        assertEquals(Map.of(IngredientKey.of(new ItemStack(Items.GOLD_INGOT)), 3L),
-                result.leftovers());
-    }
-
-    private static Map<Item, Long> mapOf(Item firstItem, int firstCount,
-                                         Item secondItem, int secondCount) {
-        Map<Item, Long> result = new LinkedHashMap<>();
-        result.put(firstItem, (long) firstCount);
-        result.put(secondItem, (long) secondCount);
-        return result;
-    }
-
-    private static PlanMaterialSummary.Result summarizeDiamond(ItemStack target,
-                                                             List<PlanStep> steps,
-                                                             int netNeeded,
-                                                             int available) {
-        return PlanMaterialSummary.summarize(
-                Map.of(Items.DIAMOND, (long) netNeeded),
-                Map.of(Items.DIAMOND, Ingredient.of(Items.DIAMOND)),
-                Map.of(Items.DIAMOND, (long) available),
-                Map.of(new StackKey(Items.DIAMOND, null), (long) available),
-                target, steps, 1, null, false);
+    @Test void reportsNonTargetOverproductionAsLeftovers() {
+        var r = PlanMaterialSummary.summarize(mapOf(Items.DIAMOND, -1, Items.GOLD_INGOT, -3), Map.of(), Map.of(), Map.of(), st(Items.DIAMOND), List.of(), 1, null, false);
+        assertEquals(Map.of(ik(Items.GOLD_INGOT), 3L), r.leftovers());
     }
 }

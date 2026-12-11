@@ -153,13 +153,20 @@ public final class ConsumerCraftingRuntime {
             storageBindings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<MinecraftServer, Journal> journals =
             new ConcurrentHashMap<>();
-    private final ExecutorService planner = Executors.newFixedThreadPool(
-            PLANNING_THREADS,
-            runnable -> {
-                Thread thread = new Thread(runnable, "RSI-Consumer-Planner");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ExecutorService planner = createPlannerExecutor();
+
+    private static ExecutorService createPlannerExecutor() {
+        var pool = new java.util.concurrent.ThreadPoolExecutor(
+                PLANNING_THREADS, PLANNING_THREADS, 30L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "RSI-Consumer-Planner");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     private ConsumerCraftingRuntime() {}
 
@@ -232,26 +239,20 @@ public final class ConsumerCraftingRuntime {
                     false
             );
         }
-        int activeSessions = (int) sessions.values().stream()
-                .filter(session -> !session.closed
-                        && session.ticket.playerId().equals(player.getUUID()))
-                .count();
-        if (activeSessions >= capabilities.maxActiveSessionsPerPlayer()) {
-            return reject(
-                    ConsumerDiagnosticCode.SESSION_LIMIT,
-                    "player has too many active inspection sessions",
-                    true
-            );
+        UUID playerId = player.getUUID();
+        int activeSessions = 0;
+        int globalSessions = 0;
+        for (Session s : sessions.values()) {
+            if (!s.closed) {
+                globalSessions++;
+                if (s.ticket.playerId().equals(playerId)) activeSessions++;
+            }
         }
-        int globalSessions = (int) sessions.values().stream()
-                .filter(session -> !session.closed)
-                .count();
+        if (activeSessions >= capabilities.maxActiveSessionsPerPlayer()) {
+            return reject(ConsumerDiagnosticCode.SESSION_LIMIT, "player has too many active inspection sessions", true);
+        }
         if (globalSessions >= capabilities.maxActiveSessionsGlobal()) {
-            return reject(
-                    ConsumerDiagnosticCode.SESSION_LIMIT,
-                    "server has too many active inspection sessions",
-                    true
-            );
+            return reject(ConsumerDiagnosticCode.SESSION_LIMIT, "server has too many active inspection sessions", true);
         }
 
         InspectionRequestKey requestKey = new InspectionRequestKey(
@@ -2484,70 +2485,35 @@ public final class ConsumerCraftingRuntime {
             setDirty();
         }
 
-        public synchronized void putSubmission(
-                SubmitKey key,
-                SubmissionRecord record
-        ) {
-            submissions.put(key, record);
-            trimOldest(submissions);
-            setDirty();
-        }
+        public synchronized void putSubmission(SubmitKey key, SubmissionRecord record) { putBounded(submissions, key, record); }
+        public synchronized void putBatch(BatchSubmitKey key, BatchSubmissionRecord record) { putBounded(batches, key, record); }
+        public synchronized void putCancel(CancelKey key, CancelRecord record) { putBounded(cancellations, key, record); }
 
-        public synchronized void putBatch(
-                BatchSubmitKey key,
-                BatchSubmissionRecord record
-        ) {
-            batches.put(key, record);
-            trimOldest(batches);
-            setDirty();
-        }
-
-        public synchronized void putCancel(
-                CancelKey key,
-                CancelRecord record
-        ) {
-            cancellations.put(key, record);
-            trimOldest(cancellations);
-            setDirty();
-        }
-
-        private static void trimOldest(Map<?, ?> values) {
-            while (values.size() > MAX_RESULTS) {
-                Object oldest = values.keySet().iterator().next();
-                values.remove(oldest);
+        private <K, V> void putBounded(Map<K, V> map, K key, V value) {
+            map.put(key, value);
+            while (map.size() > MAX_RESULTS) {
+                map.remove(map.keySet().iterator().next());
             }
+            setDirty();
+        }
+
+        private static <T> ListTag encodeSection(Iterable<T> items, Function<T, CompoundTag> writer) {
+            ListTag list = new ListTag();
+            int count = 0;
+            for (T item : items) {
+                if (count++ >= MAX_RESULTS) break;
+                list.add(writer.apply(item));
+            }
+            return list;
         }
 
         @Override
         public synchronized CompoundTag save(CompoundTag tag) {
             tag.putInt("version", FORMAT_VERSION);
-            ListTag storedOrders = new ListTag();
-            orders.values().stream()
-                    .limit(MAX_RESULTS)
-                    .map(Journal::writeOrder)
-                    .forEach(storedOrders::add);
-            tag.put("orders", storedOrders);
-
-            ListTag storedSubmissions = new ListTag();
-            submissions.entrySet().stream()
-                    .limit(MAX_RESULTS)
-                    .map(Journal::writeSubmission)
-                    .forEach(storedSubmissions::add);
-            tag.put("submissions", storedSubmissions);
-
-            ListTag storedBatches = new ListTag();
-            batches.entrySet().stream()
-                    .limit(MAX_RESULTS)
-                    .map(Journal::writeBatch)
-                    .forEach(storedBatches::add);
-            tag.put("batches", storedBatches);
-
-            ListTag storedCancels = new ListTag();
-            cancellations.entrySet().stream()
-                    .limit(MAX_RESULTS)
-                    .map(Journal::writeCancel)
-                    .forEach(storedCancels::add);
-            tag.put("cancels", storedCancels);
+            tag.put("orders", encodeSection(orders.values(), Journal::writeOrder));
+            tag.put("submissions", encodeSection(submissions.entrySet(), Journal::writeSubmission));
+            tag.put("batches", encodeSection(batches.entrySet(), Journal::writeBatch));
+            tag.put("cancels", encodeSection(cancellations.entrySet(), Journal::writeCancel));
             return tag;
         }
 

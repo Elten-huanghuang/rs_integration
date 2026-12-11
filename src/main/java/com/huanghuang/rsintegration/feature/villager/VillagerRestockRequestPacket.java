@@ -28,6 +28,8 @@ public record VillagerRestockRequestPacket(int offerIndex) {
         NetworkEvent.Context c=cs.get(); c.enqueueWork(() -> run(c.getSender(), p.offerIndex)); c.setPacketHandled(true);
     }
 
+    static void runFor(ServerPlayer player, int index) { run(player, index); }
+
     private static void run(ServerPlayer player, int index) {
         if (player == null || !(player.containerMenu instanceof MerchantMenu menu)
                 || index < 0 || index >= menu.getOffers().size()) {

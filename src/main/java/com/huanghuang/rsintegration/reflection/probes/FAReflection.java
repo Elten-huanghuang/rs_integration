@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
-import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
 @ModReflection(modId = ModIds.FORBIDDEN_ARCANUS, description = "Forbidden & Arcanus ritual system")
@@ -50,14 +48,7 @@ public final class FAReflection {
     }
 
     private static void register(String className, String fieldName) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = FAReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, true));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("FAReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, FAReflection.class, className, fieldName, true);
     }
 
     public static boolean isAvailable() { return hephaestusForgeBEClass != null; }

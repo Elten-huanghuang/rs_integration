@@ -1,50 +1,49 @@
 package com.huanghuang.rsintegration.mods.malum;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.util.SharedText;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import java.lang.reflect.Field;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import java.util.Arrays;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.phys.AABB;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
+import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
 import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
-import com.huanghuang.rsintegration.crafting.ExtractionLedger;
+import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
 import com.huanghuang.rsintegration.crafting.matcher.IngredientMatcher;
 import com.huanghuang.rsintegration.crafting.matcher.MaterialMatcher;
-import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.recipe.ops.RecipeIngredients;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.MalumReflection;
 import com.huanghuang.rsintegration.util.LogSampler;
 import com.huanghuang.rsintegration.util.Reflect;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
+import com.huanghuang.rsintegration.util.SharedText;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.items.ItemHandlerHelper;
 import org.jetbrains.annotations.NotNull;
-import javax.annotation.Nullable;
+
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -59,25 +58,22 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
     static String extraEntryId(int index) { return "malum:altar:pedestal:" + index; }
     static String spiritEntryId(int index) { return "malum:altar:spirit:" + index; }
 
-    // ── Instance state ───────────────────────────────────────────
     private ServerPlayer player;
     private ServerLevel myLevel;
     private ResourceKey<Level> myDim;
     private BlockPos myPos;
-    private Object altar;                 // SpiritAltarBlockEntity
-    private Object invMain;              // main inventory
-    private Object invExtras;            // consumed pedestal items during craft
-    private Object invSpirit;            // spirit inventory
+    private Object altar;
+    private Object invMain;
+    private Object invExtras;
+    private Object invSpirit;
     private Recipe<?> recipe;
     private List<Integer> filledPedestalIndices;
-    private List<?> pedestals;           // captured pedestal list
+    private List<?> pedestals;
     private MalumAltarPedestals.Lease pedestalLease;
     private boolean craftStarted;
     private boolean craftWasSeenActive;
     private int bufferedOperations = 1;
     private String validationFailureDetail = "Malum altar validation did not accept the operation";
-
-    // ── IBatchDelegate impl ───────────────────────────────────────
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
@@ -86,35 +82,19 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.mod_missing", "Malum"));
             return false;
         }
-
-        // Reset all instance state to prevent pollution from a previous
-        // validateAndInit() call that failed partway through.
-        this.altar = null;
-        this.invMain = null;
-        this.invExtras = null;
-        this.invSpirit = null;
-        this.recipe = null;
-        this.filledPedestalIndices = null;
-        this.pedestals = null;
-        this.craftStarted = false;
-        this.craftWasSeenActive = false;
-        this.bufferedOperations = 1;
+        this.altar = null; this.invMain = null; this.invExtras = null; this.invSpirit = null;
+        this.recipe = null; this.filledPedestalIndices = null; this.pedestals = null;
+        this.craftStarted = false; this.craftWasSeenActive = false; this.bufferedOperations = 1;
         this.validationFailureDetail = "Malum altar validation did not accept the operation";
 
         ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
+        if (level == null) { CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found")); return false; }
         this.myDim = level.dimension();
         this.myLevel = level;
         this.myPos = pos;
         this.player = player;
+        if (!level.isLoaded(pos)) { CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded")); return false; }
 
-        if (!level.isLoaded(pos)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.error.chunk_unloaded"));
-            return false;
-        }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null || !MalumReflection.spiritAltarBEClass.isInstance(be)) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.altar_not_found"));
@@ -122,93 +102,58 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         }
         this.altar = be;
 
-        Recipe<?> foundRecipe = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (foundRecipe == null) {
+        Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
+        if (found == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
             return false;
         }
-        this.recipe = foundRecipe;
+        this.recipe = found;
 
-        // 忙碌时只读取运行状态，等祭坛空闲后再查三个物品栏。
-        Boolean crafting = (Boolean) getField(altar, "isCrafting");
-        if (crafting == null || Boolean.TRUE.equals(crafting)) {
-            validationFailureDetail = crafting == null
-                    ? "Malum altar crafting state is unreadable"
-                    : "Malum altar is still crafting";
+        Boolean crafting = (Boolean) readField(altar, "isCrafting");
+        if (crafting == null || crafting) {
+            validationFailureDetail = crafting == null ? "Malum altar crafting state is unreadable" : "Malum altar is still crafting";
             logPreparationRejection(recipeId, "crafting");
             return false;
         }
-
-        this.invMain = getField(altar, "inventory");
-        this.invExtras = getField(altar, "extrasInventory");
-        this.invSpirit = getField(altar, "spiritInventory");
+        this.invMain = readField(altar, "inventory");
+        this.invExtras = readField(altar, "extrasInventory");
+        this.invSpirit = readField(altar, "spiritInventory");
         if (invMain == null || invExtras == null || invSpirit == null) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.malum.error.inventory_error"));
             return false;
         }
-        try {
-            boolean mainEmpty = (boolean) invMain.getClass().getMethod("isEmpty").invoke(invMain);
-            if (!mainEmpty) {
-                validationFailureDetail = "祭坛主槽已有物品，请先清空";
-                logPreparationRejection(recipeId, "occupied");
-                return false;
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed — assuming busy", e);
-            validationFailureDetail = "无法读取祭坛主槽状态";
+        Boolean mainEmpty = (Boolean) call0(invMain, "isEmpty");
+        if (!Boolean.TRUE.equals(mainEmpty)) {
+            validationFailureDetail = mainEmpty == null ? "无法读取祭坛主槽状态" : "祭坛主槽已有物品，请先清空";
+            logPreparationRejection(recipeId, "occupied");
             return false;
         }
 
-        // Auto-recover stray spirit items before starting (matches crucible behavior)
-        boolean hadStray = false;
-        try {
-            int spiritSlots = (int) invSpirit.getClass().getMethod("getSlots").invoke(invSpirit);
-            for (int i = 0; i < spiritSlots; i++) {
-                ItemStack stack = (ItemStack) invSpirit.getClass()
-                        .getMethod("getStackInSlot", int.class).invoke(invSpirit, i);
-                if (stack != null && !stack.isEmpty()) {
-                    returnItem(stack);
-                    setIHandlerSlot(invSpirit, i, ItemStack.EMPTY);
-                    hadStray = true;
-                }
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Spirit stray recovery failed", e);
-        }
-        if (hadStray) {
-            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Recovered stray spirits from altar at {}", pos);
+        // Recover stray spirits
+        int spiritSlots = invSlots(invSpirit);
+        for (int i = 0; i < spiritSlots; i++) {
+            ItemStack s = invGet(invSpirit, i);
+            if (!s.isEmpty()) { returnItem(s); invSet(invSpirit, i, ItemStack.EMPTY); }
         }
 
-        // Require enough empty pedestals for this recipe (not ALL pedestals)
-        try {
-            this.pedestals = capturePedestals();
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Batch-Malum] Cannot capture pedestals — assuming busy", e);
+        this.pedestals = capturePedestals(myLevel, myPos);
+        if (pedestals == null) {
             validationFailureDetail = "无法读取祭坛周围底座状态";
             return false;
         }
-        if (pedestals != null) {
-            int emptyPedCount = countEmptyPedestalSlots(pedestals);
-            List<?> extraItems = (List<?>) getField(recipe, "extraItems");
-            int needed = requiredPedestalSlots(extraItems);
-            if (emptyPedCount < needed) {
-                validationFailureDetail = "祭坛空间过小：需要 " + needed
-                        + " 个空底座，实际只有 " + emptyPedCount
-                        + " 个；请清理周围的符文木物品台，或扩大祭坛位置";
-                logPreparationRejection(recipeId, "pedestals");
-                return false;
-            }
+        int emptyPeds = countEmptyPedestalSlots(myLevel, pedestals);
+        int needed = requiredPedestalSlots((List<?>) readField(recipe, "extraItems"));
+        if (emptyPeds < needed) {
+            validationFailureDetail = "祭坛空间过小：需要 " + needed + " 个空底座，实际只有 " + emptyPeds + " 个；请清理周围的符文木物品台，或扩大祭坛位置";
+            logPreparationRejection(recipeId, "pedestals");
+            return false;
         }
-
-        RsiCore.LOGGER.debug("[RSI-Batch-Malum] validateAndInit OK: recipe={}", recipeId);
         return true;
     }
 
     private void logPreparationRejection(ResourceLocation recipeId, String check) {
-        // 同一座祭坛会被多个配方轮询，按位置去重并保留各类失败原因。
         if (PREPARATION_LOGS.allow(myDim.location() + ":" + myPos.asLong() + ":" + check)) {
-            RsiCore.LOGGER.info(
-                    "[RSI-Batch-Malum] Preparation rejected: recipe={} pos={} reason={}",
+            RsiCore.LOGGER.info("[RSI-Batch-Malum] Preparation rejected: recipe={} pos={} reason={}",
                     recipeId, myPos, validationFailureDetail);
         }
     }
@@ -217,227 +162,37 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
     public PreparationResult prepare(@Nonnull ServerPlayer player, @Nonnull ResourceLocation recipeId,
                                      @Nullable ResourceLocation dim, @Nonnull BlockPos pos) {
         return validateAndInit(player, recipeId, dim, pos)
-                ? PreparationResult.ready()
-                : PreparationResult.retry(validationFailureDetail);
+                ? PreparationResult.ready() : PreparationResult.retry(validationFailureDetail);
     }
 
-    @Override
-    public boolean startSingleOperation(ServerPlayer player) {
-        boolean started = false;
-        try {
-            started = startSingleWithPedestals(player);
-            return started;
-        } finally {
-            if (!started) releasePreparationResources();
-        }
+    // ── Input-buffer & MaterialPlan contracts ───────────────────
+
+    List<IngredientSpec> recipeSlots() { return recipe == null ? null : RecipeIngredients.extractIngredientSpecs(recipe); }
+
+    @Override public int prepareFlatBatch(int remaining) {
+        return supportsInputBuffer() ? inputBufferPlan(remaining).operations() : Math.max(0, Math.min(1, remaining));
     }
-
-    private boolean startSingleWithPedestals(ServerPlayer player) {
-        this.player = player;
-        this.ledger = materialAccess().newLedger();
-        if (storageEndpoint() == null) {
-            setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
-        }
-        this.ledger.setStorageEndpoint(storageEndpoint());
-
-        // Verify the cached BlockEntity is still valid
-        if (myPos != null && myLevel != null && myLevel.isLoaded(myPos)) {
-            BlockEntity current = myLevel.getBlockEntity(myPos);
-            if (current == null || current.isRemoved()) {
-                CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-                if (ledger != null && ledger.isCommitted()) {
-                    ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-                }
-                return false;
-            }
-        }
-
-        Boolean crafting = (Boolean) getField(altar, "isCrafting");
-        if (crafting == null || Boolean.TRUE.equals(crafting)) return false;
-
-        try {
-            boolean mainEmpty = (boolean) invMain.getClass().getMethod("isEmpty").invoke(invMain);
-            if (!mainEmpty) return false;
-        } catch (Exception ex) {
-            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
-            return false;
-        }
-
-        this.filledPedestalIndices = new ArrayList<>();
-
-        try {
-            pedestals = capturePedestals();
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
-            return false;
-        }
-        int emptyPedestalCount = countEmptyPedestalSlots(pedestals);
-
-        Object inputObj = getField(recipe, "input");
-        int centerCount = LodestoneRecipeInputs.readIngredientCount(inputObj, 1);
-
-        List<?> extraItems = (List<?>) getField(recipe, "extraItems");
-        List<?> spirits = (List<?>) getField(recipe, "spirits");
-
-        int extraCount = extraItems != null ? extraItems.size() : 0;
-        int spiritCount = spirits != null ? spirits.size() : 0;
-
-        if (requiredPedestalSlots(extraItems) > emptyPedestalCount
-                || !reservePedestals(requiredPedestalSlots(extraItems))) return false;
-
-        // Phase 1: reserve all items via ledger
-        // Use a labeled break so every failure path (exception or
-        // material-shortage) runs the same cleanup that clears center
-        // slot, pedestals, and spirit slots.
-        boolean extractionOk = false;
-        extraction: try {
-            if (inputObj != null) {
-                Ingredient centerIng = (Ingredient) getField(inputObj, "ingredient");
-                if (centerIng != null) {
-                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, centerIng, centerCount, ledger);
-                    if (stack.isEmpty()) break extraction;
-                    setIHandlerSlot(invMain, 0, stack);
-                }
-            }
-
-            int pedIdx = 0;
-            if (extraItems != null) {
-                for (int i = 0; i < extraCount; i++) {
-                    Object eItem = extraItems.get(i);
-                    Ingredient ing = (Ingredient) getField(eItem, "ingredient");
-                    if (ing == null) continue;
-                    int itemCount = LodestoneRecipeInputs.readIngredientCount(eItem, 1);
-                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing, itemCount, ledger);
-                    if (stack.isEmpty()) break extraction;
-                    pedIdx = placeAcrossPedestals(pedestals, pedIdx, stack);
-                }
-            }
-
-            if (spirits != null) {
-                for (int i = 0; i < spiritCount; i++) {
-                    Object swc = spirits.get(i);
-                    int sCount = LodestoneRecipeInputs.readIngredientCount(swc, 1);
-                    Optional<Object> itemOpt = Reflect.invoke(swc, "getItem");
-                    if (itemOpt.isEmpty() || !(itemOpt.get() instanceof Item)) {
-                        break extraction;
-                    }
-                    Item spiritItem = (Item) itemOpt.get();
-                    Ingredient spiritIng = Ingredient.of(spiritItem);
-                    ItemStack stack = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, spiritIng, sCount, ledger);
-                    if (stack.isEmpty()) break extraction;
-                    setIHandlerSlot(invSpirit, i, stack);
-                }
-            }
-
-            extractionOk = true;
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Extraction/placement failed:", e);
-        }
-
-        if (!extractionOk) {
-            clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-            if (spirits != null) {
-                for (int i = 0; i < spirits.size(); i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-                }
-            }
-            return false;
-        }
-
-        // Phase 2: commit all extractions atomically
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Ledger commit failed");
-            clearPedestals();
-            return false;
-        }
-
-        // Lodestone's inventory keeps a cached non-empty stack list that is
-        // not reliably invalidated by reflective setStackInSlot calls. Refresh
-        // it before Malum scans the altar for a matching recipe.
-        refreshInventoryCaches();
-
-        // Phase 3: let the altar's native tick() drive the crafting animation.
-        // We call init() to force recipe recalculation so the altar recognizes
-        // the items we just placed; its tick() will then set isCrafting=true,
-        // increment progress, call consume(), and eventually call craft() which
-        // spawns the result as an ItemEntity at the altar position.
-        try {
-            altar.getClass().getMethod("init").invoke(altar);
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
-            recoverFromAltar();
-            return false;
-        }
-
-        Object recipeObj = getField(altar, "recipe");
-        if (recipeObj == null) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
-            recoverFromAltar();
-            return false;
-        }
-
-        refreshAccelerators(altar);
-
-        craftStarted = true;
-        craftWasSeenActive = false;
-        RsiCore.LOGGER.debug("[RSI-Batch-Malum] Craft started via native tick: recipe={}", recipe.getId());
-        return true;
+    @Override public void prepareGraphBatch(int executions) { bufferedOperations = Math.max(1, executions); }
+    @Override public int preferredParallelBatchSize(int total, int workers) {
+        int cap = supportsInputBuffer() ? inputBufferPlan(Math.max(1, total)).operations() : 1;
+        return ParallelBatchSizing.boundedEvenShare(total, workers, Math.max(1, cap));
     }
-
-    // ── Chain support: pre-reserved materials ────────────────────
-
-    List<IngredientSpec> recipeSlots() {
-        if (recipe == null) return null;
-        return RecipeIngredients.extractIngredientSpecs(recipe);
+    @Override public int flatBatchOperationLimit(int configured) {
+        return supportsInputBuffer() ? Math.max(Math.max(1, configured), malumBufferLimit()) : Math.max(1, configured);
     }
-
-    @Override
-    public int prepareFlatBatch(int remainingOperations) {
-        if (!supportsInputBuffer()) return Math.max(0, Math.min(1, remainingOperations));
-        return inputBufferPlan(remainingOperations).operations();
-    }
-
-    @Override
-    public void prepareGraphBatch(int executions) {
-        bufferedOperations = Math.max(1, executions);
-    }
-
-    @Override
-    public int preferredParallelBatchSize(int totalOperations, int workerCount) {
-        int capacity = supportsInputBuffer()
-                ? inputBufferPlan(Math.max(1, totalOperations)).operations() : 1;
-        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount,
-                Math.max(1, capacity));
-    }
-
-    @Override
-    public int flatBatchOperationLimit(int configuredLimit) {
-        return supportsInputBuffer()
-                ? Math.max(Math.max(1, configuredLimit), malumAltarInputBufferLimit())
-                : Math.max(1, configuredLimit);
-    }
-
-    @Override
-    public boolean expandsFlatBatchOperationLimit() {
-        return supportsInputBuffer();
-    }
+    @Override public boolean expandsFlatBatchOperationLimit() { return supportsInputBuffer(); }
+    @Override public InputBufferPlan inputBufferPlan(int requested) { return inputBufferContract().plan(requested); }
 
     @Override
     public boolean supportsInputBuffer() {
-        if (!malumAltarInputBufferEnabled() || recipe == null || invMain == null
-                || invSpirit == null || pedestals == null) return false;
+        if (!malumBufferEnabled() || recipe == null || invMain == null || invSpirit == null || pedestals == null) return false;
         List<IngredientSpec> specs = recipeSlots();
-        int extraCount = recipeListSize("extraItems");
-        int spiritCount = recipeListSize("spirits");
+        int extraCount = recipeListSize("extraItems"), spiritCount = recipeListSize("spirits");
         if (specs == null || specs.size() != 1 + extraCount + spiritCount) return false;
         ItemStack expected = getExpectedOutput();
-        if (expected == null || expected.isEmpty()) return false;
-        if (countEmptyPedestalSlots(pedestals) < extraCount) return false;
+        if (expected == null || expected.isEmpty() || countEmptyPedestalSlots(myLevel, pedestals) < extraCount) return false;
         for (IngredientSpec spec : specs) {
-            if (spec == null || spec.isEmpty() || spec.role() != DemandRole.CONSUMED
-                    || ingredientPrototype(spec).isEmpty()) return false;
+            if (spec == null || spec.isEmpty() || spec.role() != DemandRole.CONSUMED || ingredientPrototype(spec).isEmpty()) return false;
         }
         return true;
     }
@@ -446,47 +201,34 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
     public InputBufferContract inputBufferContract() {
         if (!supportsInputBuffer()) return InputBufferContract.none();
         List<IngredientSpec> specs = recipeSlots();
-        int extraCount = recipeListSize("extraItems");
-        int spiritCount = recipeListSize("spirits");
+        int extraCount = recipeListSize("extraItems"), spiritCount = recipeListSize("spirits");
         List<InputBufferContract.InputSlot> inputs = new ArrayList<>(specs.size());
         ItemStack center = ingredientPrototype(specs.get(0));
-        inputs.add(new InputBufferContract.InputSlot(
-                CENTER_ENTRY_ID, 0, center, specs.get(0).count(),
+        inputs.add(new InputBufferContract.InputSlot(CENTER_ENTRY_ID, 0, center, specs.get(0).count(),
                 handlerSlotCapacity(invMain, 0, center), specs.get(0).consumption()));
         for (int i = 0; i < extraCount; i++) {
-            IngredientSpec spec = specs.get(1 + i);
-            ItemStack prototype = ingredientPrototype(spec);
-            inputs.add(new InputBufferContract.InputSlot(
-                    extraEntryId(i), EXTRA_SLOT_BASE + i, prototype, spec.count(),
-                    pedestalCapacity(i, prototype), spec.consumption()));
+            IngredientSpec sp = specs.get(1 + i);
+            ItemStack proto = ingredientPrototype(sp);
+            inputs.add(new InputBufferContract.InputSlot(extraEntryId(i), EXTRA_SLOT_BASE + i, proto, sp.count(),
+                    pedestalCapacity(i, proto), sp.consumption()));
         }
         for (int i = 0; i < spiritCount; i++) {
-            IngredientSpec spec = specs.get(1 + extraCount + i);
-            ItemStack prototype = ingredientPrototype(spec);
-            inputs.add(new InputBufferContract.InputSlot(
-                    spiritEntryId(i), SPIRIT_SLOT_BASE + i, prototype, spec.count(),
-                    handlerSlotCapacity(invSpirit, i, prototype), spec.consumption()));
+            IngredientSpec sp = specs.get(1 + extraCount + i);
+            ItemStack proto = ingredientPrototype(sp);
+            inputs.add(new InputBufferContract.InputSlot(spiritEntryId(i), SPIRIT_SLOT_BASE + i, proto, sp.count(),
+                    handlerSlotCapacity(invSpirit, i, proto), sp.consumption()));
         }
         ItemStack expected = getExpectedOutput();
-        return new InputBufferContract(malumAltarInputBufferLimit(), inputs,
-                List.of(new OutputContract.Port(
-                        "malum:altar:primary", null, expected, expected.getCount(),
-                        OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
+        return new InputBufferContract(malumBufferLimit(), inputs, List.of(new OutputContract.Port(
+                "malum:altar:primary", null, expected, expected.getCount(), OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }
 
     @Override
-    public InputBufferPlan inputBufferPlan(int requestedOperations) {
-        return inputBufferContract().plan(requestedOperations);
-    }
-
-    @Override
-    public boolean startBufferedOperation(@Nonnull ServerPlayer player,
-                                           @Nonnull InputBufferPlan plan,
-                                           @Nonnull ExtractionLedger sharedLedger) {
+    public boolean startBufferedOperation(@Nonnull ServerPlayer player, @Nonnull InputBufferPlan plan,
+                                          @Nonnull ExtractionLedger sharedLedger) {
         if (!supportsInputBuffer() || plan == null || !plan.enabled()) return false;
         List<IngredientSpec> specs = recipeSlots();
-        int extraCount = recipeListSize("extraItems");
-        int spiritCount = recipeListSize("spirits");
+        int extraCount = recipeListSize("extraItems"), spiritCount = recipeListSize("spirits");
         if (plan.inputs().size() != specs.size()) return false;
 
         List<ItemStack> ordered = new ArrayList<>(specs.size());
@@ -494,18 +236,17 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         if (!validBufferedInput(center, specs.get(0), plan.operations())) return false;
         ordered.add(center.stack().copy());
         for (int i = 0; i < extraCount; i++) {
-            InputBufferPlan.InputSlot input = inputById(plan, extraEntryId(i));
-            if (!validBufferedInput(input, specs.get(1 + i), plan.operations())) return false;
-            ordered.add(input.stack().copy());
+            InputBufferPlan.InputSlot in = inputById(plan, extraEntryId(i));
+            if (!validBufferedInput(in, specs.get(1 + i), plan.operations())) return false;
+            ordered.add(in.stack().copy());
         }
         for (int i = 0; i < spiritCount; i++) {
-            IngredientSpec spec = specs.get(1 + extraCount + i);
-            InputBufferPlan.InputSlot input = inputById(plan, spiritEntryId(i));
-            if (!validBufferedInput(input, spec, plan.operations())) return false;
-            ordered.add(input.stack().copy());
+            InputBufferPlan.InputSlot in = inputById(plan, spiritEntryId(i));
+            if (!validBufferedInput(in, specs.get(1 + extraCount + i), plan.operations())) return false;
+            ordered.add(in.stack().copy());
         }
-        InputBufferPlan expectedPlan = inputBufferPlan(plan.operations());
-        if (!expectedPlan.enabled() || expectedPlan.operations() != plan.operations()) return false;
+        InputBufferPlan exp = inputBufferPlan(plan.operations());
+        if (!exp.enabled() || exp.operations() != plan.operations()) return false;
 
         bufferedOperations = plan.operations();
         boolean started = startPreparedOperation(player, ordered, sharedLedger);
@@ -513,73 +254,48 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         return started;
     }
 
-    @Override
-    public MaterialPlan materialPlan() {
-        List<IngredientSpec> specs = recipeSlots();
-        return materialPlanForSpecs(specs, recipeListSize("extraItems"), recipeListSize("spirits"));
+    @Override public MaterialPlan materialPlan() {
+        return materialPlanForSpecs(recipeSlots(), recipeListSize("extraItems"), recipeListSize("spirits"));
     }
 
-    static MaterialPlan materialPlanForSpecs(@Nullable List<IngredientSpec> specs,
-                                             int extraCount, int spiritCount) {
-        if (specs == null || specs.isEmpty()
-                || specs.size() != 1 + Math.max(0, extraCount) + Math.max(0, spiritCount)) {
+    static MaterialPlan materialPlanForSpecs(@Nullable List<IngredientSpec> specs, int extraCount, int spiritCount) {
+        if (specs == null || specs.isEmpty() || specs.size() != 1 + Math.max(0, extraCount) + Math.max(0, spiritCount)) {
             return MaterialPlan.none();
         }
         List<MaterialPlan.Entry> entries = new ArrayList<>(specs.size());
-        entries.add(new MaterialPlan.Entry(CENTER_ENTRY_ID, specs.get(0),
-                MaterialPlan.Allocation.GRAPH, 0));
+        entries.add(new MaterialPlan.Entry(CENTER_ENTRY_ID, specs.get(0), MaterialPlan.Allocation.GRAPH, 0));
         for (int i = 0; i < extraCount; i++) {
-            entries.add(new MaterialPlan.Entry(extraEntryId(i), specs.get(1 + i),
-                    MaterialPlan.Allocation.GRAPH, EXTRA_SLOT_BASE + i));
+            entries.add(new MaterialPlan.Entry(extraEntryId(i), specs.get(1 + i), MaterialPlan.Allocation.GRAPH, EXTRA_SLOT_BASE + i));
         }
         for (int i = 0; i < spiritCount; i++) {
-            entries.add(new MaterialPlan.Entry(spiritEntryId(i),
-                    specs.get(1 + extraCount + i), MaterialPlan.Allocation.GRAPH,
-                    SPIRIT_SLOT_BASE + i));
+            entries.add(new MaterialPlan.Entry(spiritEntryId(i), specs.get(1 + extraCount + i), MaterialPlan.Allocation.GRAPH, SPIRIT_SLOT_BASE + i));
         }
         return new MaterialPlan(entries);
     }
 
-    /**
-     * 图材料可能按生产者或库存碎片拆成多个栈。祭坛接收的是一个逻辑槽一个栈，
-     * 因此放置前按 recipe 槽位重新归并，不能把碎片数误当成槽位数。
-     */
     @Nullable
-    static List<ItemStack> normalizePlacementMaterials(
-            @Nullable List<IngredientSpec> specs, int extraCount, int spiritCount,
-            int operations, List<ItemStack> materials) {
+    static List<ItemStack> normalizePlacementMaterials(@Nullable List<IngredientSpec> specs, int extraCount,
+                                                       int spiritCount, int operations, List<ItemStack> materials) {
         int expected = 1 + Math.max(0, extraCount) + Math.max(0, spiritCount);
         if (specs == null || specs.size() != expected || operations <= 0) return null;
-
         List<ItemStack> remaining = new ArrayList<>();
-        for (ItemStack stack : materials) {
-            if (stack != null && !stack.isEmpty()) remaining.add(stack.copy());
-        }
+        for (ItemStack s : materials) if (s != null && !s.isEmpty()) remaining.add(s.copy());
         List<ItemStack> normalized = new ArrayList<>(expected);
         for (IngredientSpec spec : specs) {
             if (spec == null || spec.isEmpty()) return null;
-            long requiredLong = (long) spec.count() * operations;
-            if (requiredLong <= 0L || requiredLong > Integer.MAX_VALUE) return null;
-            int required = (int) requiredLong;
+            long reqLong = (long) spec.count() * operations;
+            if (reqLong <= 0L || reqLong > Integer.MAX_VALUE) return null;
+            int required = (int) reqLong, collected = 0;
             ItemStack combined = ItemStack.EMPTY;
-            int collected = 0;
-            var iterator = remaining.iterator();
-            while (iterator.hasNext() && collected < required) {
-                ItemStack candidate = iterator.next();
-                if (!IngredientMatcher.test(spec.ingredient(), candidate)) continue;
-                if (!combined.isEmpty()
-                        && !MaterialMatcher.equivalentRuntimeFragment(combined, candidate)) {
-                    continue;
-                }
-                int take = Math.min(required - collected, candidate.getCount());
-                if (combined.isEmpty()) {
-                    combined = candidate.copyWithCount(take);
-                } else {
-                    combined.grow(take);
-                }
-                candidate.shrink(take);
+            for (var it = remaining.iterator(); it.hasNext() && collected < required; ) {
+                ItemStack cand = it.next();
+                if (!IngredientMatcher.test(spec.ingredient(), cand)) continue;
+                if (!combined.isEmpty() && !MaterialMatcher.equivalentRuntimeFragment(combined, cand)) continue;
+                int take = Math.min(required - collected, cand.getCount());
+                if (combined.isEmpty()) combined = cand.copyWithCount(take); else combined.grow(take);
+                cand.shrink(take);
                 collected += take;
-                if (candidate.isEmpty()) iterator.remove();
+                if (cand.isEmpty()) it.remove();
             }
             if (collected != required) return null;
             normalized.add(combined);
@@ -587,417 +303,235 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
         return remaining.isEmpty() ? List.copyOf(normalized) : null;
     }
 
-    @Override
-    public OutputContract outputContract() {
+    @Override public OutputContract outputContract() {
         if (!supportsInputBuffer()) return OutputContract.none();
-        ItemStack expected = getExpectedOutput();
-        if (expected == null || expected.isEmpty()) return OutputContract.none();
-        return new OutputContract(List.of(new OutputContract.Port(
-                "malum:altar:primary", null, expected, expected.getCount(),
-                OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
+        ItemStack exp = getExpectedOutput();
+        return exp == null || exp.isEmpty() ? OutputContract.none()
+                : new OutputContract(List.of(new OutputContract.Port("malum:altar:primary", null, exp, exp.getCount(),
+                        OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }
 
-    @Override
-    public ExpectedProduction getExpectedProduction() {
-        ItemStack expected = getExpectedOutput();
-        if (expected == null || expected.isEmpty() || bufferedOperations <= 0) return null;
-        long count = (long) expected.getCount() * bufferedOperations;
-        return count > Integer.MAX_VALUE ? null : new ExpectedProduction(expected, (int) count);
+    @Override public ExpectedProduction getExpectedProduction() {
+        ItemStack exp = getExpectedOutput();
+        if (exp == null || exp.isEmpty() || bufferedOperations <= 0) return null;
+        long count = (long) exp.getCount() * bufferedOperations;
+        return count > Integer.MAX_VALUE ? null : new ExpectedProduction(exp, (int) count);
     }
 
+    // ── Execution (single + prepared unified) ───────────────────
+
     @Override
-    public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+    public boolean startSingleOperation(ServerPlayer player) {
         boolean started = false;
         try {
-            started = startPreparedWithPedestals(player, materials, sharedLedger);
+            started = startSingleImpl(player);
             return started;
         } finally {
             if (!started) releasePreparationResources();
         }
     }
 
-    private boolean startPreparedWithPedestals(ServerPlayer player, List<ItemStack> materials,
-                                              ExtractionLedger sharedLedger) {
+    private boolean startSingleImpl(ServerPlayer player) {
+        this.player = player;
+        this.ledger = materialAccess().newLedger();
+        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
+        this.ledger.setStorageEndpoint(storageEndpoint());
+        this.usingSharedLedger = false;
+
+        if (!verifyIdleAltarForStart(player)) return false;
+        pedestals = capturePedestals(myLevel, myPos);
+        if (pedestals == null) return false;
+
+        Object inputObj = readField(recipe, "input");
+        List<?> extraItems = (List<?>) readField(recipe, "extraItems");
+        List<?> spirits = (List<?>) readField(recipe, "spirits");
+        int needed = requiredPedestalSlots(extraItems);
+        if (needed > countEmptyPedestalSlots(myLevel, pedestals) || !reservePedestals(needed)) return false;
+
+        List<ItemStack> placedOrder = new ArrayList<>();
+        if (inputObj != null) {
+            Ingredient centerIng = (Ingredient) readField(inputObj, "ingredient");
+            if (centerIng != null) {
+                ItemStack s = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, centerIng,
+                        LodestoneRecipeInputs.readIngredientCount(inputObj, 1), ledger);
+                if (s.isEmpty()) return false;
+                placedOrder.add(s);
+            }
+        }
+        if (extraItems != null) {
+            for (Object e : extraItems) {
+                Ingredient ing = (Ingredient) readField(e, "ingredient");
+                if (ing == null) continue;
+                ItemStack s = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, ing,
+                        LodestoneRecipeInputs.readIngredientCount(e, 1), ledger);
+                if (s.isEmpty()) return false;
+                placedOrder.add(s);
+            }
+        }
+        if (spirits != null) {
+            for (Object swc : spirits) {
+                Optional<Object> itemOpt = Reflect.invoke(swc, "getItem");
+                if (itemOpt.isEmpty() || !(itemOpt.get() instanceof Item spiritItem)) return false;
+                ItemStack s = MaterialAccess.ensureMaterialAvailable(player, myDim, myPos, Ingredient.of(spiritItem),
+                        LodestoneRecipeInputs.readIngredientCount(swc, 1), ledger);
+                if (s.isEmpty()) return false;
+                placedOrder.add(s);
+            }
+        }
+        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
+        return placeOnAltarAndActivate(placedOrder, inputObj != null, extraItems == null ? 0 : extraItems.size(),
+                spirits == null ? 0 : spirits.size(), true);
+    }
+
+    @Override
+    public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
+                                          ExtractionLedger sharedLedger) {
+        boolean started = false;
+        try {
+            started = startPreparedImpl(player, materials, sharedLedger);
+            return started;
+        } finally {
+            if (!started) releasePreparationResources();
+        }
+    }
+
+    private boolean startPreparedImpl(ServerPlayer player, List<ItemStack> materials, ExtractionLedger sharedLedger) {
         this.player = player;
         this.sharedLedger = sharedLedger;
         this.usingSharedLedger = true;
         this.ledger = null;
-        if (storageEndpoint() == null && sharedLedger != null) {
-            setStorageEndpoint(sharedLedger.storageEndpoint());
-        }
+        if (storageEndpoint() == null && sharedLedger != null) setStorageEndpoint(sharedLedger.storageEndpoint());
+        if (!verifyIdleAltarForStart(player)) return false;
 
-        // Verify the cached BlockEntity is still valid
+        int extraCount = recipeListSize("extraItems"), spiritCount = recipeListSize("spirits");
+        List<ItemStack> placement = normalizePlacementMaterials(recipeSlots(), extraCount, spiritCount,
+                Math.max(1, bufferedOperations), materials);
+        Object inputObj = readField(recipe, "input");
+        int expectedCount = (inputObj != null ? 1 : 0) + extraCount + spiritCount;
+        if (placement == null || placement.size() != expectedCount) return false;
+
+        pedestals = capturePedestals(myLevel, myPos);
+        if (pedestals == null) return false;
+        int required = 0;
+        for (int i = 0; i < extraCount; i++) {
+            ItemStack s = placement.get((inputObj != null ? 1 : 0) + i);
+            required += pedestalSlotsForCount(s.getCount(), s.getMaxStackSize());
+        }
+        if (required > countEmptyPedestalSlots(myLevel, pedestals) || !reservePedestals(required)) return false;
+        return placeOnAltarAndActivate(placement, inputObj != null, extraCount, spiritCount, false);
+    }
+
+    private boolean verifyIdleAltarForStart(ServerPlayer player) {
         if (myPos != null && myLevel != null && myLevel.isLoaded(myPos)) {
-            BlockEntity current = myLevel.getBlockEntity(myPos);
-            if (current == null || current.isRemoved()) {
+            BlockEntity cur = myLevel.getBlockEntity(myPos);
+            if (cur == null || cur.isRemoved()) {
                 CraftChatNotifier.sendError(player, Component.translatable("rsi.error.machine_missing"));
-                if (ledger != null && ledger.isCommitted()) {
-                    ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-                }
+                if (ledger != null && ledger.isCommitted()) ledger.refundCommittedToEndpoint(storageEndpoint(), player);
                 return false;
             }
         }
+        Boolean crafting = (Boolean) readField(altar, "isCrafting");
+        return Boolean.FALSE.equals(crafting) && Boolean.TRUE.equals(call0(invMain, "isEmpty"));
+    }
 
-        Boolean crafting = (Boolean) getField(altar, "isCrafting");
-        if (crafting == null || Boolean.TRUE.equals(crafting)) return false;
-
-        try {
-            boolean mainEmpty = (boolean) invMain.getClass().getMethod("isEmpty").invoke(invMain);
-            if (!mainEmpty) return false;
-        } catch (Exception ex) {
-            RsiCore.LOGGER.warn("[RSI-Batch-Malum] isEmpty() check failed in re-validation", ex);
-            return false;
-        }
-
-        List<IngredientSpec> specs = recipeSlots();
-        int normalizedExtraCount = recipeListSize("extraItems");
-        int normalizedSpiritCount = recipeListSize("spirits");
-        List<ItemStack> placementMaterials = normalizePlacementMaterials(
-                specs, normalizedExtraCount, normalizedSpiritCount,
-                Math.max(1, bufferedOperations), materials);
-        if (placementMaterials == null) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-Batch-Malum] Material layout mismatch before altar placement: recipe={} pos={} expectedSlots={} actualStacks={} operations={}",
-                    recipe.getId(), myPos,
-                    1 + normalizedExtraCount + normalizedSpiritCount,
-                    materials.size(), Math.max(1, bufferedOperations));
-            return false;
-        }
-
-        Object inputObj = getField(recipe, "input");
-        List<?> extraItems = (List<?>) getField(recipe, "extraItems");
-        List<?> spirits = (List<?>) getField(recipe, "spirits");
-
-        int extraCount = extraItems != null ? extraItems.size() : 0;
-        int spiritCount = spirits != null ? spirits.size() : 0;
-        int expectedMaterialCount = (inputObj != null ? 1 : 0) + extraCount + spiritCount;
-        if (placementMaterials.size() != expectedMaterialCount) {
-            RsiCore.LOGGER.warn(
-                    "[RSI-Batch-Malum] Material count mismatch before altar placement: recipe={} pos={} expected={} actual={}",
-                    recipe.getId(), myPos, expectedMaterialCount, placementMaterials.size());
-            return false;
-        }
-
-        RsiCore.LOGGER.info(
-                "[RSI-Batch-Malum] Placing materials: recipe={} pos={} center={} extras={} spirits={} materials={}",
-                recipe.getId(), myPos, inputObj != null, extraCount, spiritCount,
-                describeMaterials(placementMaterials));
-
-        try {
-            pedestals = capturePedestals();
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Failed to capture pedestals", e);
-            return false;
-        }
-        int emptyPedestalCount = countEmptyPedestalSlots(pedestals);
-        int required = 0;
-        for (int i = 0; i < extraCount; i++) {
-            ItemStack stack = placementMaterials.get((inputObj != null ? 1 : 0) + i);
-            required += pedestalSlotsForCount(stack.getCount(), stack.getMaxStackSize());
-        }
-        if (required > emptyPedestalCount || !reservePedestals(required)) return false;
-
+    private boolean placeOnAltarAndActivate(List<ItemStack> items, boolean hasCenter,
+                                            int extraCount, int spiritCount, boolean recoverOnInitFail) {
         this.filledPedestalIndices = new ArrayList<>();
-
-        // Materials order: [center, extra1..extraN, spirit1..spiritM]
-        int matIdx = 0;
-
         try {
-            // Center
-            if (inputObj != null && matIdx < placementMaterials.size()) {
-                ItemStack stack = placementMaterials.get(matIdx++);
-                if (!stack.isEmpty()) {
-                    setIHandlerSlot(invMain, 0, stack);
-                }
+            int idx = 0;
+            if (hasCenter && idx < items.size()) {
+                ItemStack center = items.get(idx++);
+                if (!center.isEmpty()) invSet(invMain, 0, center);
             }
-
-            // Extra items → pedestals
             int pedIdx = 0;
-            if (extraItems != null) {
-                for (int i = 0; i < extraCount && matIdx < placementMaterials.size(); i++) {
-                    ItemStack stack = placementMaterials.get(matIdx++);
-                    if (stack.isEmpty()) continue;
-                    pedIdx = placeAcrossPedestals(pedestals, pedIdx, stack);
-                }
+            for (int i = 0; i < extraCount && idx < items.size(); i++) {
+                ItemStack extra = items.get(idx++);
+                if (!extra.isEmpty()) pedIdx = placeAcrossPedestals(pedestals, pedIdx, extra);
             }
-
-            // Spirits → invSpirit
-            if (spirits != null) {
-                for (int i = 0; i < spiritCount && matIdx < placementMaterials.size(); i++) {
-                    ItemStack stack = placementMaterials.get(matIdx++);
-                    if (!stack.isEmpty()) {
-                        setIHandlerSlot(invSpirit, i, stack);
-                    }
-                }
+            for (int i = 0; i < spiritCount && idx < items.size(); i++) {
+                ItemStack spirit = items.get(idx++);
+                if (!spirit.isEmpty()) invSet(invSpirit, i, spirit);
             }
             refreshInventoryCaches();
-            RsiCore.LOGGER.info(
-                    "[RSI-Batch-Malum] Materials placed: recipe={} pos={} center={} spiritSlots={} pedestalsFilled={}",
-                    recipe.getId(), myPos, stackSummary(invMain, 0), spiritCount,
-                    filledPedestalIndices == null ? 0 : filledPedestalIndices.size());
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Material placement failed:", e);
-            clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-            if (spirits != null) {
-                for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-                }
+            MethodHandle init = Reflect.methodHandle(altar.getClass(), "init");
+            if (init == null) throw new IllegalStateException("altar.init missing");
+            init.invoke(altar);
+            if (readField(altar, "recipe") == null) {
+                CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
+                if (recoverOnInitFail) recoverFromAltar(); else clearPlacedSlots(spiritCount);
+                return false;
             }
-            return false;
-        }
-
-        // Let the altar's native tick() drive the crafting animation
-        try {
-            altar.getClass().getMethod("init").invoke(altar);
-        } catch (Exception e) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] init() after placement failed:", e);
-            clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-            if (spirits != null) {
-                for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-                }
-            }
-            return false;
-        }
-
-        Object recipeObj = getField(altar, "recipe");
-        if (recipeObj == null) {
-            RsiCore.LOGGER.error("[RSI-Batch-Malum] Altar did not recognize recipe after placement");
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.batch.error.machine_mismatch"));
-            clearPedestals();
-            try { setIHandlerSlot(invMain, 0, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-            if (spirits != null) {
-                for (int i = 0; i < spiritCount; i++) {
-                    try { setIHandlerSlot(invSpirit, i, ItemStack.EMPTY); } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-                }
-            }
-            return false;
-        }
-
-        refreshAccelerators(altar);
-
-        craftStarted = true;
-        craftWasSeenActive = false;
-        RsiCore.LOGGER.debug("[RSI-Batch-Malum] Craft (with materials) started via native tick: recipe={}", recipe.getId());
-        return true;
-    }
-
-    private static String describeMaterials(List<ItemStack> materials) {
-        StringBuilder result = new StringBuilder("[");
-        for (int i = 0; i < materials.size(); i++) {
-            if (i > 0) result.append(", ");
-            ItemStack stack = materials.get(i);
-            if (stack == null || stack.isEmpty()) {
-                result.append("empty");
-            } else {
-                ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-                result.append(id == null ? "unknown" : id).append(" x").append(stack.getCount());
-            }
-        }
-        return result.append(']').toString();
-    }
-
-    private static String stackSummary(Object handler, int slot) {
-        try {
-            ItemStack stack = (ItemStack) handler.getClass()
-                    .getMethod("getStackInSlot", int.class).invoke(handler, slot);
-            return stack == null || stack.isEmpty() ? "empty" : describeMaterials(List.of(stack));
-        } catch (Exception ignored) {
-            return "unreadable";
-        }
-    }
-
-    private int recipeListSize(String fieldName) {
-        Object value = recipe == null ? null : getField(recipe, fieldName);
-        return value instanceof List<?> list ? list.size() : 0;
-    }
-
-    @Nullable
-    private static InputBufferPlan.InputSlot inputById(InputBufferPlan plan, String entryId) {
-        return plan.inputs().stream()
-                .filter(input -> entryId.equals(input.entryId()))
-                .findFirst().orElse(null);
-    }
-
-    private static boolean validBufferedInput(@Nullable InputBufferPlan.InputSlot input,
-                                              IngredientSpec spec, int operations) {
-        if (input == null || input.consumption().reusableWithinWorkerBatch()
-                || input.stack().isEmpty()
-                || input.perOperation() != spec.count()) return false;
-        long expected = (long) spec.count() * operations;
-        return expected <= Integer.MAX_VALUE && input.stack().getCount() == (int) expected;
-    }
-
-    private static ItemStack ingredientPrototype(IngredientSpec spec) {
-        if (spec == null || spec.ingredient() == null) return ItemStack.EMPTY;
-        return Arrays.stream(spec.ingredient().getItems())
-                .filter(stack -> stack != null && !stack.isEmpty())
-                .findFirst().map(ItemStack::copy).orElse(ItemStack.EMPTY);
-    }
-
-    private static int handlerSlotCapacity(Object handler, int slot, ItemStack prototype) {
-        int capacity = Math.max(1, prototype.getMaxStackSize());
-        if (handler == null) return capacity;
-        try {
-            Object value = handler.getClass().getMethod("getSlotLimit", int.class)
-                    .invoke(handler, slot);
-            if (value instanceof Number number) {
-                capacity = Math.min(capacity, Math.max(1, number.intValue()));
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-        }
-        return capacity;
-    }
-
-    private int pedestalCapacity(int logicalIndex, ItemStack prototype) {
-        if (pedestals == null) return Math.max(1, prototype.getMaxStackSize());
-        int seen = 0;
-        for (Object pedestal : pedestals) {
-            if (isSpiritCrucible(pedestal)) continue;
-            try {
-                Object inventory = pedestal.getClass().getMethod("getSuppliedInventory")
-                        .invoke(pedestal);
-                boolean empty = (boolean) inventory.getClass().getMethod("isEmpty")
-                        .invoke(inventory);
-                if (!empty) continue;
-                if (seen++ == logicalIndex) {
-                    return handlerSlotCapacity(inventory, 0, prototype);
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-            }
-        }
-        return Math.max(1, prototype.getMaxStackSize());
-    }
-
-    private static boolean malumAltarInputBufferEnabled() {
-        try {
-            return RSIntegrationConfig.ENABLE_MALUM_ALTAR_INPUT_BUFFER.get();
-        } catch (IllegalStateException | NullPointerException ignored) {
+            refreshAccelerators(altar);
+            craftStarted = true;
+            craftWasSeenActive = false;
             return true;
+        } catch (Throwable t) {
+            RsiCore.LOGGER.error("[RSI-Batch-Malum] Altar placement/init failed", t);
+            if (recoverOnInitFail) recoverFromAltar(); else clearPlacedSlots(spiritCount);
+            return false;
         }
     }
 
-    private static int malumAltarInputBufferLimit() {
-        try {
-            return RSIntegrationConfig.MALUM_ALTAR_INPUT_BUFFER_LIMIT.get();
-        } catch (IllegalStateException | NullPointerException ignored) {
-            return 64;
-        }
-    }
-
-    private static void updateInventoryData(Object inventory) {
-        if (inventory == null) return;
-        try { inventory.getClass().getMethod("updateData").invoke(inventory); }
-        catch (ReflectiveOperationException ignored) { }
+    private void clearPlacedSlots(int spiritCount) {
+        clearPedestals();
+        invSet(invMain, 0, ItemStack.EMPTY);
+        for (int i = 0; i < spiritCount; i++) invSet(invSpirit, i, ItemStack.EMPTY);
     }
 
     private void refreshInventoryCaches() {
-        updateInventoryData(invMain);
-        updateInventoryData(invSpirit);
+        call0(invMain, "updateData");
+        call0(invSpirit, "updateData");
         if (pedestals == null || filledPedestalIndices == null) return;
         for (int index : filledPedestalIndices) {
-            Object pedestal = pedestals.get(index);
-            if (isSpiritCrucible(pedestal)) continue;
-            try {
-                updateInventoryData(pedestal.getClass().getMethod("getSuppliedInventory").invoke(pedestal));
-            } catch (ReflectiveOperationException ignored) { }
+            Object ped = pedestals.get(index);
+            if (!isSpiritCrucible(ped)) call0(call0(ped, "getSuppliedInventory"), "updateData");
         }
     }
 
-    /** Refresh Malum's cached altar accelerators after RSI places inputs directly. */
     static boolean refreshAccelerators(Object altar) {
         if (altar == null) return false;
-        try {
-            altar.getClass().getMethod("recalibrateAccelerators").invoke(altar);
-            return true;
-        } catch (NoSuchMethodException e) {
-            return false;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-Batch-Malum] Altar accelerator recalibration unavailable", e);
-            return false;
-        }
+        MethodHandle mh = Reflect.methodHandle(altar.getClass(), "recalibrateAccelerators");
+        if (mh == null) return false;
+        Reflect.call(mh, altar);
+        return true;
     }
+
+    // ── Observation, Collection, Cleanup ────────────────────────
 
     @Override
     protected boolean isMachineCraftFinished(ServerLevel level, BlockEntity be) {
         if (!craftStarted) return false;
-
-        // isCrafting becoming false is not a completion signal. Malum also
-        // clears it when the central input is removed while the animation is
-        // running. Completion is confirmed only by the produced item entity
-        // (or by output capture handled by AsyncCraftChain).
-        Boolean crafting = (Boolean) getField(be, "isCrafting");
-        if (Boolean.TRUE.equals(crafting)) {
-            craftWasSeenActive = true;
-            return false;
-        }
-
-        // A buffered altar emits one entity per native cycle. The capture
-        // owner, not the first visible entity, decides when all cycles arrived.
+        if (Boolean.TRUE.equals(readField(be, "isCrafting"))) { craftWasSeenActive = true; return false; }
         if (bufferedOperations > 1) return false;
-
-        // Scan for the actual result entity. This covers a craft that finished
-        // between poll ticks and whose isCrafting transition was not observed.
         ItemStack expected = getExpectedOutput();
-        if (expected == null || expected.isEmpty()) {
-            expected = ModRecipeHandlers.tryGetUncachedResultItem(recipe, level.registryAccess());
-        }
-        if (!expected.isEmpty()) {
-            final ItemStack expectedOutput = expected;
-            BlockPos pos = be.getBlockPos();
-            var entities = level.getEntitiesOfClass(
-                    ItemEntity.class,
-                    new AABB(pos).inflate(3),
-                    e -> ItemStack.isSameItemSameTags(e.getItem(), expectedOutput)
-                            || ItemStack.isSameItem(e.getItem(), expectedOutput));
-            if (!entities.isEmpty()) return true;
-        }
-
-        return false;
+        if (expected == null || expected.isEmpty()) expected = ModRecipeHandlers.tryGetUncachedResultItem(recipe, level.registryAccess());
+        if (expected.isEmpty()) return false;
+        final ItemStack exp = expected;
+        return !level.getEntitiesOfClass(ItemEntity.class, new AABB(be.getBlockPos()).inflate(3),
+                e -> ItemStack.isSameItemSameTags(e.getItem(), exp) || ItemStack.isSameItem(e.getItem(), exp)).isEmpty();
     }
 
-    @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.single(this::takeResult, outputContract());
-    }
+    @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(this::takeResult, outputContract()); }
 
     private ItemStack takeResult(ServerPlayer player) {
         ItemStack expected = ModRecipeHandlers.tryGetUncachedResultItem(recipe, player.serverLevel().registryAccess());
-        if (expected.isEmpty()) return ItemStack.EMPTY;
-
-        // 已捕获的产物由调度器交接；这里只收取尚在世界中的掉落物。
-        if (myPos != null && resolveMachineLevel(player).isLoaded(myPos)) {
-            var entities = resolveMachineLevel(player).getEntitiesOfClass(
-                    ItemEntity.class,
-                    new AABB(myPos).inflate(3),
-                    e -> ItemStack.isSameItemSameTags(e.getItem(), expected)
-                            || ItemStack.isSameItem(e.getItem(), expected));
-            for (var entity : entities) {
-                ItemStack collected = entity.getItem().copy();
-                if (collected.getCount() > expected.getCount()) {
-                    collected.setCount(expected.getCount());
-                }
-                entity.getItem().shrink(collected.getCount());
-                entity.setItem(entity.getItem().copy());
-                if (entity.getItem().isEmpty()) entity.discard();
-                RsiCore.LOGGER.debug("[RSI-Batch-Malum] Collected ItemEntity: {} x{}",
-                        collected.getHoverName().getString(), collected.getCount());
-                return collected;
-            }
+        if (expected.isEmpty() || myPos == null) return ItemStack.EMPTY;
+        ServerLevel level = resolveMachineLevel(player);
+        if (!level.isLoaded(myPos)) return ItemStack.EMPTY;
+        for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, new AABB(myPos).inflate(3),
+                ent -> ItemStack.isSameItemSameTags(ent.getItem(), expected) || ItemStack.isSameItem(ent.getItem(), expected))) {
+            ItemStack collected = e.getItem().copyWithCount(Math.min(e.getItem().getCount(), expected.getCount()));
+            e.getItem().shrink(collected.getCount());
+            e.setItem(e.getItem().copy());
+            if (e.getItem().isEmpty()) e.discard();
+            return collected;
         }
-
         return ItemStack.EMPTY;
     }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
-        craftStarted = false;
-        craftWasSeenActive = false;
-        // Always account for the physical stacks before clearing. The chain's
-        // ledger refunds only committed quantities not recovered here.
+        craftStarted = false; craftWasSeenActive = false;
         recordFailureRecoveredInputs(recoverFromAltar());
         resetState();
     }
@@ -1011,485 +545,266 @@ public final class MalumBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     public void releasePreparationResources() {
-        if (pedestalLease == null) return;
-        pedestalLease.close();
-        pedestalLease = null;
-    }
-
-    /** Retrieve items from altar slots for audited ledger reconciliation. */
-    private List<ItemStack> recoverFromAltar() {
-        List<ItemStack> recovered = new ArrayList<>();
-        // Recover main slot
-        try {
-            ItemStack mainStack = (ItemStack) invMain.getClass().getMethod("getStackInSlot", int.class).invoke(invMain, 0);
-            if (mainStack != null && !mainStack.isEmpty()) {
-                recovered.add(mainStack.copy());
-            }
-            setIHandlerSlot(invMain, 0, ItemStack.EMPTY);
-        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-
-        // Recover pedestal slots
-        if (pedestals != null && filledPedestalIndices != null) {
-            for (int idx : filledPedestalIndices) {
-                if (idx < 0 || idx >= pedestals.size()) continue;
-                try {
-                    Object ap = pedestals.get(idx);
-                    if (isSpiritCrucible(ap)) continue;
-                    Object inv = ap.getClass().getMethod("getSuppliedInventory").invoke(ap);
-                    ItemStack stack = (ItemStack) inv.getClass().getMethod("getStackInSlot", int.class).invoke(inv, 0);
-                    if (stack != null && !stack.isEmpty()) {
-                        recovered.add(stack.copy());
-                    }
-                    inv.getClass().getMethod("setStackInSlot", int.class, ItemStack.class).invoke(inv, 0, ItemStack.EMPTY);
-                } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-            }
-        }
-
-        // Malum moves consumed pedestal items into extrasInventory before the
-        // final craft call. If the center input is removed during that window,
-        // the pedestals are empty but these stacks still belong to this job.
-        if (invExtras != null) {
-            try {
-                int slots = (int) invExtras.getClass().getMethod("getSlots").invoke(invExtras);
-                for (int i = 0; i < slots; i++) {
-                    ItemStack stack = (ItemStack) invExtras.getClass()
-                            .getMethod("getStackInSlot", int.class).invoke(invExtras, i);
-                    if (stack != null && !stack.isEmpty()) recovered.add(stack.copy());
-                    setIHandlerSlot(invExtras, i, ItemStack.EMPTY);
-                }
-            } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-        }
-
-        // Recover spirit slots
-        try {
-            List<?> spirits = (List<?>) getField(recipe, "spirits");
-            if (spirits != null) {
-                for (int i = 0; i < spirits.size(); i++) {
-                    try {
-                        ItemStack stack = (ItemStack) invSpirit.getClass().getMethod("getStackInSlot", int.class).invoke(invSpirit, i);
-                        if (stack != null && !stack.isEmpty()) {
-                            recovered.add(stack.copy());
-                        }
-                        setIHandlerSlot(invSpirit, i, ItemStack.EMPTY);
-                    } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-                }
-            }
-        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-
-        // Reset altar state
-        try {
-            altar.getClass().getMethod("init").invoke(altar);
-            setField(altar, "isCrafting", false);
-        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-        return recovered;
-    }
-
-    private void returnItem(ItemStack stack) {
-        if (stack.isEmpty()) return;
-        ItemStack leftover = insertIntoStorage(player, stack, false);
-        if (!leftover.isEmpty() && player != null) {
-            ItemHandlerHelper.giveItemToPlayer(player, leftover);
-        } else if (player != null) {
-            if (!player.getInventory().add(stack)) {
-                player.drop(stack, false);
-            }
-        }
+        if (pedestalLease != null) { pedestalLease.close(); pedestalLease = null; }
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
-        craftStarted = false;
-        craftWasSeenActive = false;
-        clearPedestals();
-        try {
-            setIHandlerSlot(invMain, 0, ItemStack.EMPTY);
-        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
-        try {
-            List<?> spirits = (List<?>) getField(recipe, "spirits");
-            if (spirits != null) {
-                for (int i = 0; i < spirits.size(); i++) {
-                    setIHandlerSlot(invSpirit, i, ItemStack.EMPTY);
-                }
-            }
-        } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        craftStarted = false; craftWasSeenActive = false;
+        clearPlacedSlots(recipeListSize("spirits"));
         resetState();
     }
 
-    @Override
-    public BlockPos getMachinePos() {
-        return myPos;
+    private List<ItemStack> recoverFromAltar() {
+        List<ItemStack> recovered = new ArrayList<>();
+        ItemStack main = invGet(invMain, 0);
+        if (!main.isEmpty()) recovered.add(main.copy());
+        invSet(invMain, 0, ItemStack.EMPTY);
+
+        if (pedestals != null && filledPedestalIndices != null) {
+            for (int idx : filledPedestalIndices) {
+                if (idx < 0 || idx >= pedestals.size() || isSpiritCrucible(pedestals.get(idx))) continue;
+                Object inv = call0(pedestals.get(idx), "getSuppliedInventory");
+                ItemStack s = invGet(inv, 0);
+                if (!s.isEmpty()) recovered.add(s.copy());
+                invSet(inv, 0, ItemStack.EMPTY);
+            }
+        }
+        for (int i = 0, n = invSlots(invExtras); i < n; i++) {
+            ItemStack s = invGet(invExtras, i);
+            if (!s.isEmpty()) recovered.add(s.copy());
+            invSet(invExtras, i, ItemStack.EMPTY);
+        }
+        for (int i = 0, n = recipeListSize("spirits"); i < n; i++) {
+            ItemStack s = invGet(invSpirit, i);
+            if (!s.isEmpty()) recovered.add(s.copy());
+            invSet(invSpirit, i, ItemStack.EMPTY);
+        }
+        call0(altar, "init");
+        if (altar != null) Reflect.write(Reflect.setterHandle(altar.getClass(), "isCrafting"), altar, false);
+        return recovered;
     }
+
+    @Override public BlockPos getMachinePos() { return myPos; }
+    @Override public boolean allowsOverlappingOutputCaptureOrigins() { return true; }
+    @Override public AABB getOutputCaptureRegion() { return myPos == null ? null : new AABB(myPos).inflate(3); }
 
     @Override
     public ItemStack getExpectedOutput() {
         if (recipe == null || myLevel == null) return null;
-        // SpiritInfusionRecipe's authoritative output is its public `output`
-        // field. Avoid the generic result cache here: a stale empty probe would
-        // leave the world capture unarmed, allowing another mod to collect the
-        // spawned result before the graph publishes it.
-        ItemStack expected = findRecipeOutput(recipe);
-        if (expected.isEmpty()) {
-            expected = ModRecipeHandlers.tryGetUncachedResultItem(recipe, myLevel.registryAccess());
-        }
-        if (isRuntimeNbtOutput(recipe)) expected.setTag(null);
+        Object rawOut = readField(recipe, "output");
+        ItemStack expected = rawOut instanceof ItemStack s ? s.copy()
+                : ModRecipeHandlers.tryGetUncachedResultItem(recipe, myLevel.registryAccess());
+        if (Boolean.TRUE.equals(readField(recipe, "useNbtFromInput"))) expected.setTag(null);
         return expected.isEmpty() ? null : expected;
     }
 
-    private static ItemStack findRecipeOutput(Recipe<?> recipe) {
-        Class<?> scan = recipe.getClass();
-        while (scan != null && scan != Object.class) {
-            try {
-                Field field = scan.getDeclaredField("output");
-                field.setAccessible(true);
-                Object value = field.get(recipe);
-                return value instanceof ItemStack stack ? stack.copy() : ItemStack.EMPTY;
-            } catch (NoSuchFieldException ignored) {
-                scan = scan.getSuperclass();
-            } catch (ReflectiveOperationException ignored) {
-                return ItemStack.EMPTY;
-            }
-        }
-        return ItemStack.EMPTY;
-    }
+    // ── Pedestal & Plan Warning Helpers ─────────────────────────
 
-    private static boolean isRuntimeNbtOutput(Recipe<?> recipe) {
-        Class<?> scan = recipe.getClass();
-        while (scan != null && scan != Object.class) {
-            try {
-                Field field = scan.getDeclaredField("useNbtFromInput");
-                field.setAccessible(true);
-                return field.getBoolean(recipe);
-            } catch (NoSuchFieldException ignored) {
-                scan = scan.getSuperclass();
-            } catch (ReflectiveOperationException ignored) {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    @Override
-    public boolean allowsOverlappingOutputCaptureOrigins() {
-        // 多台祭坛并排时捕获区域必然重叠；输出由拦截器按最近区域归属，
-        // 不同祭坛来源的重叠是安全的。
-        return true;
-    }
-
-    @Override
-    public AABB getOutputCaptureRegion() {
-        // Malum may spawn the result on one of the nearby pedestals rather than
-        // at the altar block. Cover the complete altar/pedestal ring so magnets
-        // cannot steal it before RSI captures it. Capture leases still permit
-        // overlapping zones when their expected outputs are different.
-        return myPos == null ? null : new AABB(myPos).inflate(3);
-    }
-
-    // ── Pedestal helpers ─────────────────────────────────────────
-
-    /** Spirit crucible may appear in Malum's capturePedestals() result
-     *  for certain altar configurations — skip it so items aren't
-     *  misplaced onto the crucible instead of proper pedestals. */
     private static boolean isSpiritCrucible(Object ap) {
         return MalumReflection.crucibleBEClass != null && MalumReflection.crucibleBEClass.isInstance(ap);
     }
 
-    private List<?> capturePedestals() throws Exception {
-        return (List<?>) MalumReflection.altarCraftingHelperClass.getMethod("capturePedestals", Level.class, BlockPos.class)
-                .invoke(null, myLevel, myPos);
+    @Nullable private static List<?> capturePedestals(ServerLevel level, BlockPos pos) {
+        if (MalumReflection.altarCraftingHelperClass == null) return null;
+        MethodHandle mh = Reflect.methodHandle(MalumReflection.altarCraftingHelperClass, "capturePedestals", Level.class, BlockPos.class);
+        Object v = Reflect.callWithArgs(mh, null, level, pos);
+        return v instanceof List<?> list ? list : null;
     }
 
-    private int countEmptyPedestalSlots(List<?> pedestals) {
+    private static int countEmptyPedestalSlots(@Nullable ServerLevel level, List<?> pedestals) {
         int count = 0;
         for (Object ap : pedestals) {
-            if (MalumAltarPedestals.available(myLevel, ap) && emptyPedestal(ap)) count++;
+            if ((level == null || MalumAltarPedestals.available(level, ap)) && emptyPedestal(ap)) count++;
         }
         return count;
     }
 
     private boolean reservePedestals(int required) {
-        pedestalLease = MalumAltarPedestals.tryReserve(
-                myLevel, (BlockEntity) altar, pedestals, required, MalumBatchDelegate::emptyPedestal);
+        pedestalLease = MalumAltarPedestals.tryReserve(myLevel, (BlockEntity) altar, pedestals, required, MalumBatchDelegate::emptyPedestal);
         if (pedestalLease == null) return false;
         pedestals = pedestalLease.captured();
         return pedestals.size() == required;
     }
 
-    private static boolean emptyPedestal(Object pedestal) {
-        if (isSpiritCrucible(pedestal)) return false;
-        try {
-            Object inventory = pedestal.getClass().getMethod("getSuppliedInventory").invoke(pedestal);
-            return (boolean) inventory.getClass().getMethod("isEmpty").invoke(inventory);
-        } catch (ReflectiveOperationException exception) {
-            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Cannot read pedestal inventory", exception);
-            return false;
-        }
+    private static boolean emptyPedestal(Object ped) {
+        return !isSpiritCrucible(ped) && Boolean.TRUE.equals(call0(call0(ped, "getSuppliedInventory"), "isEmpty"));
     }
 
-    private int placeOnNextEmptyPedestal(List<?> pedestals, int startIdx, ItemStack stack) throws Exception {
-        for (int i = startIdx; i < pedestals.size(); i++) {
-            Object ap = pedestals.get(i);
-            if (isSpiritCrucible(ap)) continue;
-            Object inv = ap.getClass().getMethod("getSuppliedInventory").invoke(ap);
-            boolean empty = (boolean) inv.getClass().getMethod("isEmpty").invoke(inv);
-            if (empty) {
-                inv.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
-                        .invoke(inv, 0, stack);
-                return i + 1;
-            }
-        }
-        throw new IllegalStateException("No empty pedestal slot found from index " + startIdx);
-    }
-
-    /**
-     * Malum matches extra ingredients across pedestal stacks. In particular,
-     * non-stackable items such as scythes cannot be represented as one stack
-     * with count 2: the item handler clamps that stack to one and matching
-     * then reports a shortage. Split a reserved stack according to its real
-     * max stack size and record every pedestal for cleanup/refund.
-     */
-    private int placeAcrossPedestals(List<?> pedestals, int startIdx, ItemStack stack) throws Exception {
-        int nextIdx = startIdx;
-        int remaining = stack.getCount();
-        int maxPerPedestal = Math.max(1, stack.getMaxStackSize());
+    private int placeAcrossPedestals(List<?> pedestals, int startIdx, ItemStack stack) {
+        int nextIdx = startIdx, remaining = stack.getCount(), maxPer = Math.max(1, stack.getMaxStackSize());
         while (remaining > 0) {
-            int amount = Math.min(remaining, maxPerPedestal);
-            ItemStack part = stack.copy();
-            part.setCount(amount);
-            int placedIdx = placeOnNextEmptyPedestal(pedestals, nextIdx, part);
+            int amt = Math.min(remaining, maxPer);
+            int placedIdx = -1;
+            for (int i = nextIdx; i < pedestals.size(); i++) {
+                Object ap = pedestals.get(i);
+                if (isSpiritCrucible(ap)) continue;
+                Object inv = call0(ap, "getSuppliedInventory");
+                if (Boolean.TRUE.equals(call0(inv, "isEmpty"))) {
+                    invSet(inv, 0, stack.copyWithCount(amt));
+                    placedIdx = i + 1;
+                    break;
+                }
+            }
+            if (placedIdx < 0) throw new IllegalStateException("No empty pedestal slot from " + nextIdx);
             filledPedestalIndices.add(placedIdx - 1);
             nextIdx = placedIdx;
-            remaining -= amount;
+            remaining -= amt;
         }
         return nextIdx;
     }
 
-    /** Calculates how many pedestal slots the recipe can actually require. */
-    private int requiredPedestalSlots(@Nullable List<?> extraItems) {
+    private static int requiredPedestalSlots(@Nullable List<?> extraItems) {
         if (extraItems == null || extraItems.isEmpty()) return 0;
         int required = 0;
         for (Object extra : extraItems) {
-            Object countObj = getField(extra, "count");
-            Object ingredientObj = getField(extra, "ingredient");
-            int count = countObj instanceof Number number ? Math.max(0, number.intValue()) : 1;
+            Object countObj = readField(extra, "count");
+            int count = countObj instanceof Number n ? Math.max(0, n.intValue()) : 1;
             int maxStack = Integer.MAX_VALUE;
-            if (ingredientObj instanceof Ingredient ingredient) {
-                for (ItemStack option : ingredient.getItems()) {
-                    if (!option.isEmpty()) {
-                        maxStack = Math.min(maxStack, Math.max(1, option.getMaxStackSize()));
-                    }
-                }
+            if (readField(extra, "ingredient") instanceof Ingredient ing) {
+                for (ItemStack opt : ing.getItems()) if (!opt.isEmpty()) maxStack = Math.min(maxStack, Math.max(1, opt.getMaxStackSize()));
             }
-            if (maxStack == Integer.MAX_VALUE) maxStack = 1;
-            required += pedestalSlotsForCount(count, maxStack);
+            required += pedestalSlotsForCount(count, maxStack == Integer.MAX_VALUE ? 1 : maxStack);
         }
         return required;
     }
 
     static int pedestalSlotsForCount(int count, int maxStackSize) {
-        if (count <= 0) return 0;
-        int safeMaxStackSize = Math.max(1, maxStackSize);
-        return (count + safeMaxStackSize - 1) / safeMaxStackSize;
+        return count <= 0 ? 0 : (count + Math.max(1, maxStackSize) - 1) / Math.max(1, maxStackSize);
     }
 
     private void clearPedestals() {
-        if (pedestals == null) return;
-        for (int idx : filledPedestalIndices != null ? filledPedestalIndices : List.<Integer>of()) {
-            if (idx < 0 || idx >= pedestals.size()) continue;
-            try {
-                Object ap = pedestals.get(idx);
-                if (isSpiritCrucible(ap)) continue;
-                Object inv = ap.getClass().getMethod("getSuppliedInventory").invoke(ap);
-                // Extract item before clearing -- if items were committed from
-                // our own ledger, refund them to RS/player instead of destroying.
-                ItemStack stack = (ItemStack) inv.getClass().getMethod("getStackInSlot", int.class).invoke(inv, 0);
-                boolean isReal = (ledger != null && ledger.isCommitted());
-                if (stack != null && !stack.isEmpty() && isReal) {
-                    returnItem(stack);
-                }
-                inv.getClass().getMethod("setStackInSlot", int.class, ItemStack.class)
-                        .invoke(inv, 0, ItemStack.EMPTY);
-            } catch (Exception ex) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", ex); }
+        if (pedestals == null || filledPedestalIndices == null) return;
+        boolean isReal = ledger != null && ledger.isCommitted();
+        for (int idx : filledPedestalIndices) {
+            if (idx < 0 || idx >= pedestals.size() || isSpiritCrucible(pedestals.get(idx))) continue;
+            Object inv = call0(pedestals.get(idx), "getSuppliedInventory");
+            ItemStack s = invGet(inv, 0);
+            if (!s.isEmpty() && isReal) returnItem(s);
+            invSet(inv, 0, ItemStack.EMPTY);
         }
     }
 
-    // ── Reflection helpers ───────────────────────────────────────
-
-    private static Object getField(Object obj, String name) {
-        Class<?> clazz = obj.getClass();
-        while (clazz != null && clazz != Object.class) {
-            try {
-                Field f = clazz.getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(obj);
-            } catch (NoSuchFieldException e) {
-                clazz = clazz.getSuperclass();
-            } catch (Exception e) {
-                RsiCore.LOGGER.debug("[RSI-Batch-Malum] getFieldValue probe failed", e);
-                return null;
-            }
-        }
-        return null;
+    private void returnItem(ItemStack stack) {
+        if (stack.isEmpty()) return;
+        ItemStack rem = insertIntoStorage(player, stack, false);
+        if (!rem.isEmpty() && player != null) ItemHandlerHelper.giveItemToPlayer(player, rem);
+        else if (player != null && !player.getInventory().add(stack)) player.drop(stack, false);
     }
-
-    private static void setField(Object obj, String name, Object value) throws Exception {
-        Class<?> clazz = obj.getClass();
-        while (clazz != null && clazz != Object.class) {
-            try {
-                Field f = clazz.getDeclaredField(name);
-                f.setAccessible(true);
-                f.set(obj, value);
-                return;
-            } catch (NoSuchFieldException e) {
-                clazz = clazz.getSuperclass();
-            }
-        }
-        throw new NoSuchFieldException(name);
-    }
-
-    private static void setIHandlerSlot(Object handler, int slot, ItemStack stack) throws Exception {
-        handler.getClass().getMethod("setStackInSlot", int.class, ItemStack.class).invoke(handler, slot, stack);
-    }
-
-    // ── Plan warnings ─────────────────────────────────────────────
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                               @Nullable ResourceLocation dim,
-                                               @Nullable BlockPos pos) {
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
         List<Component> warnings = new ArrayList<>();
         if (!MalumReflection.isAvailable()) return warnings;
-
-        // Check for spirit requirements on the recipe
-        List<?> spirits = null;
-        try {
-            Field f = recipe.getClass().getDeclaredField("spirits");
-            f.setAccessible(true);
-            spirits = (List<?>) f.get(recipe);
-        } catch (Exception e) { /* recipe has no spirit requirements */ }
-        if (spirits == null) {
-            addPedestalWarning(player, recipe, dim, pos, warnings);
-            return warnings;
-        }
-
-        List<String> spiritNames = new ArrayList<>();
-        for (Object swc : spirits) {
-            try {
-                Field typeF = swc.getClass().getDeclaredField("type");
-                typeF.setAccessible(true);
-                Object type = typeF.get(swc);
-                Field countF = swc.getClass().getDeclaredField("count");
-                countF.setAccessible(true);
-                int count = countF.getInt(swc);
-                Field idF = type.getClass().getDeclaredField("identifier");
-                idF.setAccessible(true);
-                String id = (String) idF.get(type);
-                spiritNames.add(count + "x " + id);
-            } catch (Exception e) { /* skip malformed entry */ }
-        }
-
-        // If altar is bound, check actual spirit inventory
-        if (dim != null && pos != null && MalumReflection.spiritAltarBEClass != null) {
-            try {
+        List<?> spirits = (List<?>) readField(recipe, "spirits");
+        if (spirits != null) {
+            List<String> spiritNames = new ArrayList<>(spirits.size());
+            for (Object swc : spirits) {
+                Object type = readField(swc, "type");
+                Object count = readField(swc, "count");
+                Object id = readField(type, "identifier");
+                if (count instanceof Number n && id instanceof String s) spiritNames.add(n.intValue() + "x " + s);
+            }
+            if (dim != null && pos != null && MalumReflection.spiritAltarBEClass != null) {
                 ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
                 if (level != null && level.isLoaded(pos)) {
                     BlockEntity be = level.getBlockEntity(pos);
                     if (be != null && MalumReflection.spiritAltarBEClass.isInstance(be)) {
-                        Object spiritInv = getFieldStatic(be, "spiritInventory");
-                        if (spiritInv != null) {
-                            int slots = (int) spiritInv.getClass().getMethod("getSlots").invoke(spiritInv);
-                            if (slots < spirits.size()) {
-                                warnings.add(Component.translatable(
-                                        "rsi.malum.warn.spirit_slots_insufficient",
-                                        spirits.size(), slots));
-                            }
+                        int slots = invSlots(readField(be, "spiritInventory"));
+                        if (slots > 0 && slots < spirits.size()) {
+                            warnings.add(Component.translatable("rsi.malum.warn.spirit_slots_insufficient", spirits.size(), slots));
                         }
                     }
                 }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI-Batch-Malum] Plan spirit check failed", e); }
+            }
+            if (!spiritNames.isEmpty()) warnings.add(SharedText.SPIRIT_REQUIRED.text(String.join(", ", spiritNames)));
         }
-
-        if (!spiritNames.isEmpty()) {
-            warnings.add(SharedText.SPIRIT_REQUIRED.text(String.join(", ", spiritNames)));
+        if (dim != null && pos != null) {
+            int needed = requiredPedestalSlots((List<?>) readField(recipe, "extraItems"));
+            if (needed > 0) {
+                ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
+                List<?> peds = (level != null && level.isLoaded(pos)) ? capturePedestals(level, pos) : null;
+                if (peds != null) {
+                    int empty = countEmptyPedestalSlots(null, peds);
+                    if (empty < needed) warnings.add(Component.translatable("rsi.malum.warn.pedestals_insufficient", needed, empty));
+                }
+            }
         }
-
-        // 计划阶段就提示底座空间不足，避免执行时才在聊天栏刷“位置过小”。
-        addPedestalWarning(player, recipe, dim, pos, warnings);
-
         return warnings;
     }
 
-    private static void addPedestalWarning(ServerPlayer player, Recipe<?> recipe,
-                                           @Nullable ResourceLocation dim,
-                                           @Nullable BlockPos pos,
-                                           List<Component> warnings) {
-        if (dim == null || pos == null) return;
-        try {
-            List<?> extraItems = (List<?>) getField(recipe, "extraItems");
-            int needed = requiredPedestalSlotsStatic(extraItems);
-            if (needed <= 0) return;
-            ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-            if (level == null || !level.isLoaded(pos)) return;
-            List<?> pedestals = (List<?>) MalumReflection.altarCraftingHelperClass
-                    .getMethod("capturePedestals", Level.class, BlockPos.class)
-                    .invoke(null, level, pos);
-            int empty = countEmptyPedestalSlotsStatic(pedestals);
-            if (empty < needed) {
-                warnings.add(Component.translatable(
-                        "rsi.malum.warn.pedestals_insufficient", needed, empty));
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Batch-Malum] Plan pedestal check failed", e);
-        }
+    // ── Compact MethodHandle utilities ──────────────────────────
+
+    private int recipeListSize(String field) {
+        return readField(recipe, field) instanceof List<?> list ? list.size() : 0;
     }
 
-    private static int requiredPedestalSlotsStatic(@Nullable List<?> extraItems) {
-        if (extraItems == null || extraItems.isEmpty()) return 0;
-        int required = 0;
-        for (Object extra : extraItems) {
-            Object countObj = getField(extra, "count");
-            Object ingredientObj = getField(extra, "ingredient");
-            int count = countObj instanceof Number number ? Math.max(0, number.intValue()) : 1;
-            int maxStack = Integer.MAX_VALUE;
-            if (ingredientObj instanceof Ingredient ingredient) {
-                for (ItemStack option : ingredient.getItems()) {
-                    if (!option.isEmpty()) {
-                        maxStack = Math.min(maxStack, Math.max(1, option.getMaxStackSize()));
-                    }
-                }
-            }
-            if (maxStack == Integer.MAX_VALUE) maxStack = 1;
-            required += pedestalSlotsForCount(count, maxStack);
-        }
-        return required;
-    }
-
-    private static int countEmptyPedestalSlotsStatic(List<?> pedestals) {
-        int count = 0;
-        for (Object ap : pedestals) {
-            if (isSpiritCrucible(ap)) continue;
-            try {
-                Object inv = ap.getClass().getMethod("getSuppliedInventory").invoke(ap);
-                boolean empty = (boolean) inv.getClass().getMethod("isEmpty").invoke(inv);
-                if (empty) count++;
-            } catch (Exception ex) {
-                RsiCore.LOGGER.debug("[RSI-Batch-Malum] Pedestal probe failed", ex);
-            }
-        }
-        return count;
-    }
-
-    private static Object getFieldStatic(Object obj, String name) {
-        Class<?> clazz = obj.getClass();
-        while (clazz != null && clazz != Object.class) {
-            try {
-                Field f = clazz.getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(obj);
-            } catch (NoSuchFieldException e) {
-                clazz = clazz.getSuperclass();
-            } catch (Exception e) {
-                return null;
-            }
-        }
+    @Nullable private static InputBufferPlan.InputSlot inputById(InputBufferPlan plan, String id) {
+        for (InputBufferPlan.InputSlot in : plan.inputs()) if (id.equals(in.entryId())) return in;
         return null;
+    }
+
+    private static boolean validBufferedInput(@Nullable InputBufferPlan.InputSlot in, IngredientSpec spec, int ops) {
+        long exp = (long) spec.count() * ops;
+        return in != null && !in.consumption().reusableWithinWorkerBatch() && !in.stack().isEmpty()
+                && in.perOperation() == spec.count() && exp <= Integer.MAX_VALUE && in.stack().getCount() == (int) exp;
+    }
+
+    private static ItemStack ingredientPrototype(@Nullable IngredientSpec spec) {
+        if (spec == null || spec.ingredient() == null) return ItemStack.EMPTY;
+        for (ItemStack s : spec.ingredient().getItems()) if (s != null && !s.isEmpty()) return s.copy();
+        return ItemStack.EMPTY;
+    }
+
+    private static int handlerSlotCapacity(@Nullable Object handler, int slot, ItemStack proto) {
+        int cap = Math.max(1, proto.getMaxStackSize());
+        if (handler == null) return cap;
+        Object v = Reflect.callWithArgs(Reflect.methodHandle(handler.getClass(), "getSlotLimit", int.class), handler, slot);
+        return v instanceof Number n ? Math.min(cap, Math.max(1, n.intValue())) : cap;
+    }
+
+    private int pedestalCapacity(int logicalIndex, ItemStack proto) {
+        if (pedestals == null) return Math.max(1, proto.getMaxStackSize());
+        int seen = 0;
+        for (Object ped : pedestals) {
+            if (isSpiritCrucible(ped)) continue;
+            Object inv = call0(ped, "getSuppliedInventory");
+            if (Boolean.TRUE.equals(call0(inv, "isEmpty")) && seen++ == logicalIndex) return handlerSlotCapacity(inv, 0, proto);
+        }
+        return Math.max(1, proto.getMaxStackSize());
+    }
+
+    private static boolean malumBufferEnabled() {
+        try { return RSIntegrationConfig.ENABLE_MALUM_ALTAR_INPUT_BUFFER.get(); }
+        catch (IllegalStateException | NullPointerException ignored) { return true; }
+    }
+
+    private static int malumBufferLimit() {
+        try { return RSIntegrationConfig.MALUM_ALTAR_INPUT_BUFFER_LIMIT.get(); }
+        catch (IllegalStateException | NullPointerException ignored) { return 64; }
+    }
+
+    @Nullable private static Object readField(@Nullable Object obj, String name) {
+        return obj == null ? null : Reflect.read(Reflect.getterHandle(obj.getClass(), name), obj);
+    }
+
+    @Nullable private static Object call0(@Nullable Object obj, String name) {
+        return obj == null ? null : Reflect.call(Reflect.methodHandle(obj.getClass(), name), obj);
+    }
+
+    private static int invSlots(@Nullable Object handler) {
+        Object v = call0(handler, "getSlots");
+        return v instanceof Number n ? n.intValue() : 0;
+    }
+
+    private static ItemStack invGet(@Nullable Object handler, int slot) {
+        if (handler == null) return ItemStack.EMPTY;
+        Object v = Reflect.callWithArgs(Reflect.methodHandle(handler.getClass(), "getStackInSlot", int.class), handler, slot);
+        return v instanceof ItemStack s ? s : ItemStack.EMPTY;
+    }
+
+    private static void invSet(@Nullable Object handler, int slot, ItemStack stack) {
+        if (handler == null) return;
+        Reflect.callWithArgs(Reflect.methodHandle(handler.getClass(), "setStackInSlot", int.class, ItemStack.class), handler, slot, stack);
     }
 }

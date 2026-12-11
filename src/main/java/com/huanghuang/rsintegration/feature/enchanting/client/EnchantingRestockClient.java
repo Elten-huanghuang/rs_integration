@@ -2,14 +2,11 @@ package com.huanghuang.rsintegration.feature.enchanting.client;
 
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockRequestPacket;
 import com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer;
+import com.huanghuang.rsintegration.feature.restock.client.RestockToastRenderer.BannerStyle;
+import com.huanghuang.rsintegration.network.packet.PacketRegistrar;
 import net.minecraft.client.gui.screens.inventory.EnchantmentScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -17,6 +14,8 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
 
 public final class EnchantingRestockClient {
     private static EnchantingRestockResultPacket last;
@@ -26,74 +25,45 @@ public final class EnchantingRestockClient {
     private EnchantingRestockClient() {}
 
     public static void init() {
-        if (initialized) return;
-        initialized = true;
-        MinecraftForge.EVENT_BUS.register(EnchantingRestockClient.class);
+        if (!initialized) {
+            initialized = true;
+            MinecraftForge.EVENT_BUS.register(EnchantingRestockClient.class);
+        }
     }
 
     public static void accept(EnchantingRestockResultPacket result) {
         last = result;
         visibleUntil = System.currentTimeMillis() + 4500L;
-        if (result.missing() > 0) bookmarkLapis();
-        var player = Minecraft.getInstance().player;
-        if (player != null) {
-            player.playSound(result.status() == EnchantingRestockResultPacket.Status.COMPLETE
-                    ? SoundEvents.EXPERIENCE_ORB_PICKUP
-                    : SoundEvents.NOTE_BLOCK_BASS.value(), 0.8F, 1.0F);
-        }
+        if (result.missing() > 0) RestockToastRenderer.bookmarkIfMissing(new ItemStack(Items.LAPIS_LAZULI));
+        RestockToastRenderer.playFeedbackSound(result.status() == EnchantingRestockResultPacket.Status.COMPLETE);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void keyPressed(ScreenEvent.KeyPressed.Pre event) {
         if (!(event.getScreen() instanceof EnchantmentScreen)
-                || event.getKeyCode() != GLFW.GLFW_KEY_SPACE
-                || event.getModifiers() != 0) return;
-        NetworkHandler.CHANNEL.sendToServer(new EnchantingRestockRequestPacket());
+                || event.getKeyCode() != GLFW.GLFW_KEY_SPACE || event.getModifiers() != 0) return;
+        PacketRegistrar.sendToServer(new EnchantingRestockRequestPacket());
         event.setCanceled(true);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void render(ScreenEvent.Render.Post event) {
-        if (last == null || System.currentTimeMillis() >= visibleUntil
-                || !(event.getScreen() instanceof EnchantmentScreen)) return;
-        GuiGraphics graphics = event.getGuiGraphics();
-        Minecraft minecraft = Minecraft.getInstance();
-        Component message = message(last);
-        int width = Math.max(180, minecraft.font.width(message) + 44);
-        int x = (event.getScreen().width - width) / 2;
-        int y = 8;
-        boolean success = last.status() == EnchantingRestockResultPacket.Status.COMPLETE;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 1000);
-        RenderSystem.disableDepthTest();
-        graphics.fill(x - 1, y - 1, x + width + 1, y + 29, 0xFF000000);
-        graphics.fill(x, y, x + width, y + 28, success ? 0xE0185A35 : 0xE08A321F);
-        graphics.fill(x, y, x + 4, y + 28, success ? 0xFF55FF88 : 0xFFFFB04A);
-        ItemStack lapis = new ItemStack(Items.LAPIS_LAZULI);
-        graphics.renderItem(lapis, x + 11, y + 6);
-        if (last.missing() > 0) {
-            graphics.renderItemDecorations(minecraft.font, lapis, x + 11, y + 6,
-                    "-" + last.missing());
-        }
-        graphics.drawString(minecraft.font, message, x + 34, y + 10, 0xFFFFFFFF, true);
-        RenderSystem.enableDepthTest();
-        graphics.pose().popPose();
+        if (last == null || System.currentTimeMillis() >= visibleUntil || !(event.getScreen() instanceof EnchantmentScreen)) return;
+        var icon = new RestockToastRenderer.Icon(new ItemStack(Items.LAPIS_LAZULI),
+                last.missing() > 0 ? "-" + last.missing() : null);
+        RestockToastRenderer.renderBanner(event.getGuiGraphics(), event.getScreen(), message(last),
+                last.status() == EnchantingRestockResultPacket.Status.COMPLETE, List.of(icon), BannerStyle.ENCHANTING);
     }
 
-    private static Component message(EnchantingRestockResultPacket result) {
-        return switch (result.status()) {
-            case COMPLETE -> result.inserted() == 0
+    private static Component message(EnchantingRestockResultPacket r) {
+        return switch (r.status()) {
+            case COMPLETE -> r.inserted() == 0
                     ? Component.translatable("rsi.enchanting.restock.full")
-                    : Component.translatable("rsi.enchanting.restock.complete", result.inserted());
-            case PARTIAL -> Component.translatable(
-                    "rsi.enchanting.restock.partial", result.inserted(), result.missing());
+                    : Component.translatable("rsi.enchanting.restock.complete", r.inserted());
+            case PARTIAL -> Component.translatable("rsi.enchanting.restock.partial", r.inserted(), r.missing());
             case NO_NETWORK -> Component.translatable("rsi.enchanting.restock.no_network");
             case NO_PERMISSION -> Component.translatable("rsi.enchanting.restock.no_permission");
             case INVALID -> Component.translatable("rsi.enchanting.restock.invalid");
         };
-    }
-
-    private static void bookmarkLapis() {
-        RecipeBrowserBridge.addFavorite(new ItemStack(Items.LAPIS_LAZULI));
     }
 }

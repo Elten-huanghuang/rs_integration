@@ -28,6 +28,8 @@ public final class ImmutableRecipeGraph {
     private final List<RecipeNode> frozenVariants;
     private final boolean hasStatefulRecipes;
     private final boolean hasTaggedOutputs;
+    @Nullable
+    private final ImmutableRecipeGraph outputKeyParent;
 
     public ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
                                 Map<ResourceLocation, RecipeNode> recipesById,
@@ -93,6 +95,74 @@ public final class ImmutableRecipeGraph {
         this.requestLocal = requestLocal;
         this.hasStatefulRecipes = stateful;
         this.hasTaggedOutputs = taggedOut;
+        this.outputKeyParent = null;
+    }
+
+    private ImmutableRecipeGraph(Map<MaterialRef, List<RecipeNode>> recipesByOutput,
+                                 ImmutableRecipeGraph parent) {
+        this.recipesByOutput = recipesByOutput;
+        this.recipesById = parent.recipesById;
+        this.coProductsByItem = parent.coProductsByItem;
+        this.requestLocal = parent.requestLocal;
+        this.frozenVariants = parent.frozenVariants;
+        this.hasStatefulRecipes = parent.hasStatefulRecipes;
+        this.hasTaggedOutputs = parent.hasTaggedOutputs;
+        this.outputKeyParent = parent.outputKeySource();
+    }
+
+    /** Returns the ancestor graph that owns the identical set of output MaterialRef keys. */
+    public ImmutableRecipeGraph outputKeySource() {
+        return outputKeyParent != null ? outputKeyParent : this;
+    }
+
+    /** O(k) zero-copy overlay that only reorders candidate lists for existing output keys. */
+    public ImmutableRecipeGraph withReorderedOutputs(Map<MaterialRef, List<RecipeNode>> overrides) {
+        if (overrides.isEmpty()) return this;
+        Map<MaterialRef, List<RecipeNode>> immutableOverrides = new HashMap<>(Math.max(4, overrides.size() * 4 / 3 + 1));
+        for (Map.Entry<MaterialRef, List<RecipeNode>> entry : overrides.entrySet()) {
+            if (!recipesByOutput.containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("不能重排图中不存在的产物：" + entry.getKey());
+            }
+            immutableOverrides.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        return new ImmutableRecipeGraph(new ReorderedOutputMap(this.recipesByOutput, immutableOverrides), this);
+    }
+
+    private static final class ReorderedOutputMap extends java.util.AbstractMap<MaterialRef, List<RecipeNode>> {
+        private final Map<MaterialRef, List<RecipeNode>> base;
+        private final Map<MaterialRef, List<RecipeNode>> overrides;
+
+        private ReorderedOutputMap(Map<MaterialRef, List<RecipeNode>> base,
+                                   Map<MaterialRef, List<RecipeNode>> overrides) {
+            this.base = base;
+            this.overrides = overrides;
+        }
+
+        @Override public List<RecipeNode> get(Object key) {
+            List<RecipeNode> over = overrides.get(key);
+            return over != null ? over : base.get(key);
+        }
+
+        @Override public boolean containsKey(Object key) { return overrides.containsKey(key) || base.containsKey(key); }
+        @Override public int size() { return base.size(); }
+        @Override public Set<MaterialRef> keySet() { return base.keySet(); }
+
+        @Override public Set<Entry<MaterialRef, List<RecipeNode>>> entrySet() {
+            return new java.util.AbstractSet<>() {
+                @Override public int size() { return base.size(); }
+                @Override public java.util.Iterator<Entry<MaterialRef, List<RecipeNode>>> iterator() {
+                    var it = base.entrySet().iterator();
+                    return new java.util.Iterator<>() {
+                        @Override public boolean hasNext() { return it.hasNext(); }
+                        @Override public Entry<MaterialRef, List<RecipeNode>> next() {
+                            Entry<MaterialRef, List<RecipeNode>> e = it.next();
+                            List<RecipeNode> over = overrides.get(e.getKey());
+                            return over != null ? Map.entry(e.getKey(), over) : e;
+                        }
+                    };
+                }
+            };
+        }
     }
 
     public Map<MaterialRef, List<RecipeNode>> recipesByOutput() {

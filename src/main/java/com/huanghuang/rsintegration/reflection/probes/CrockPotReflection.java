@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
-import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
 @ModReflection(modId = ModIds.CROCKPOT, description = "Crock Pot cooking system")
@@ -30,14 +28,7 @@ public final class CrockPotReflection {
     }
 
     private static void register(String className, String fieldName, boolean required) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = CrockPotReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, required));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("CrockPotReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, CrockPotReflection.class, className, fieldName, required);
     }
 
     public static boolean isAvailable() { return crockPotBEClass != null; }

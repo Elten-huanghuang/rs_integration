@@ -1,12 +1,10 @@
 package com.huanghuang.rsintegration.mods.wizardsreborn;
 
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
-
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
 import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
-import com.huanghuang.rsintegration.mods.ironsspellbooks.InkFluidSupport;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -21,7 +19,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /** 炼金机的物品和流体共用材料账本；蒸汽和秘蕴不计入材料。 */
-public final class WRAlchemyRecipeHandler implements ModRecipeHandler {
+public final class WRAlchemyRecipeHandler extends SimpleModRecipeHandler {
     public static final String TYPE = "wizards_reborn_alchemy";
     public static final String RECIPE_CLASS =
             "mod.maxbogomol.wizards_reborn.common.recipe.AlchemyMachineRecipe";
@@ -30,10 +28,10 @@ public final class WRAlchemyRecipeHandler implements ModRecipeHandler {
     public WRAlchemyRecipeHandler() { this(FluidTokenItem::token); }
 
     public WRAlchemyRecipeHandler(Function<FluidStack, ItemStack> fluidToken) {
+        super(ModType.byId(TYPE));
         this.fluidToken = fluidToken;
     }
 
-    @Override public ModType modType() { return ModType.byId(TYPE); }
     @Override public boolean preferHandlerIngredients() { return true; }
     // 通用 WR 处理器按配方动态分发，炼金处理器也进入同一优先级队列。
     @Override public boolean cacheByRecipeClass() { return false; }
@@ -51,8 +49,7 @@ public final class WRAlchemyRecipeHandler implements ModRecipeHandler {
 
     @Override public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
         ItemStack item = WRAlchemyAccess.itemOutput(recipe, access);
-        if (!item.isEmpty()) return item;
-        return fluidToken.apply(WRAlchemyAccess.fluidOutput(recipe));
+        return !item.isEmpty() ? item : fluidToken.apply(WRAlchemyAccess.fluidOutput(recipe));
     }
 
     @Override public List<ItemStack> getSecondaryOutputs(Recipe<?> recipe, RegistryAccess access) {

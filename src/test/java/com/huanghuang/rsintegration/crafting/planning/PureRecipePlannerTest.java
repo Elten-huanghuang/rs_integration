@@ -1,20 +1,22 @@
 package com.huanghuang.rsintegration.crafting.planning;
-import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 
+import com.huanghuang.rsintegration.config.PurePlannerLimits;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.model.MachineSlotBinding;
 import com.huanghuang.rsintegration.crafting.model.StackKey;
 import com.huanghuang.rsintegration.crafting.plan.RecipeChoice;
+import com.huanghuang.rsintegration.crafting.planning.PureRecipePlanner.*;
+import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.IngredientRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.MaterialRef;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.NbtMatchMode;
 import com.huanghuang.rsintegration.crafting.planning.model.ImmutableRecipeGraph.RecipeNode;
-import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
-import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import com.huanghuang.rsintegration.magic.model.MagicResourceCost;
 import com.huanghuang.rsintegration.magic.model.MagicResourceKind;
-import com.huanghuang.rsintegration.config.PurePlannerLimits;
+import com.huanghuang.rsintegration.mods.vanilla.SmithingRecipeHandler;
+import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -23,3025 +25,1206 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Arrays;
-import java.util.Map;
-import java.util.Locale;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 class PureRecipePlannerTest extends BootstrapTest {
-    private static final MaterialRef LOG = material("log");
-    private static final MaterialRef PLANK = material("plank");
-    private static final MaterialRef STICK = material("stick");
+    private static final MaterialRef LOG = m("log"), PLANK = m("plank"), STICK = m("stick");
 
-    @Test
-    void singleVariantSlotCombinesStockAndProductionAndBacktracksAcrossVariants() {
-        var oak = minecraftMaterial("oak_planks");
-        var birch = minecraftMaterial("birch_planks");
-        var slot = new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY)
-                .withSlotBinding(MachineSlotBinding.WHOLE_BATCH);
-        var oakRecipe = recipe("cut_oak", oak, 2, ingredient(minecraftMaterial("oak_log"), 1));
-        var birchRecipe = recipe("cut_birch", birch, 2, ingredient(minecraftMaterial("birch_log"), 1));
-        var graph = new ImmutableRecipeGraph(Map.of(oak, List.of(oakRecipe), birch, List.of(birchRecipe)));
-        var mixed = Map.of(oak, 2, birch, 2);
-        var ordinary = PureRecipePlanner.resolve(graph, mixed,
-                List.of(new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY)), 10);
-        assertTrue(ordinary.feasible());
-        assertTrue(ordinary.steps().isEmpty());
-        var missing = PureRecipePlanner.resolve(graph, mixed, List.of(slot), 10);
-        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, missing.feasibility());
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, missing.failureReason());
-        assertEquals(Map.of(oak, 2L, birch, 2L), missing.remaining());
-        for (var selected : List.of(oakRecipe, birchRecipe)) {
-            var stock = new HashMap<>(mixed);
-            stock.put(selected.inputs().get(0).alternatives().get(0), 1);
-            var result = PureRecipePlanner.resolve(graph, stock, List.of(slot), 10);
-            assertTrue(result.feasible(), result.toString());
-            assertEquals(List.of(new PureRecipePlanner.PlannedStep(selected.recipeId(), 1)), result.steps());
-            var rootUse = result.materialFlow().events().stream()
-                    .filter(event -> event instanceof PureRecipePlanner.MaterialUse use && use.consumer() < 0)
-                    .map(PureRecipePlanner.MaterialUse.class::cast).findFirst().orElseThrow();
-            assertEquals(Map.of(selected.output(), 4L), rootUse.materials());
+    private static ResourceLocation id(String p) { return ResourceLocation.fromNamespaceAndPath("test", p); }
+    private static MaterialRef m(String p) { return new MaterialRef(id(p), ""); }
+    private static MaterialRef mc(String p) { return new MaterialRef(ResourceLocation.fromNamespaceAndPath("minecraft", p), ""); }
+    private static IngredientRef req(MaterialRef m, long c) { return new IngredientRef(List.of(m), c); }
+    private static IngredientRef any(MaterialRef m) { return new IngredientRef(List.of(m), 1, NbtMatchMode.ANY); }
+    private static IngredientRef cat(MaterialRef m, int c) { return new IngredientRef(List.of(m), c, NbtMatchMode.EXACT, DemandRole.CATALYST); }
+    private static IngredientRef dur(MaterialRef m, int c) { return new IngredientRef(List.of(m), c, NbtMatchMode.EXACT, DemandRole.DURABILITY); }
+    private static RecipeNode rec(String name, MaterialRef out, int c, IngredientRef... in) { return new RecipeNode(id(name), out, c, List.of(in)); }
+    private static RecipeNode smith(String name, MaterialRef out, IngredientRef... in) { return new RecipeNode(id(name), out, 1, List.of(in), "smithing", ResourceLocation.fromNamespaceAndPath("minecraft", "smithing")); }
+    private static RecipeNode joint(String name, MaterialRef sel, Map<MaterialRef, Long> outs, IngredientRef... in) {
+        return new RecipeNode(id(name), sel, outs.get(sel), List.of(in), "generic", ResourceLocation.fromNamespaceAndPath("minecraft", "crafting"), List.of(new MagicResourceCost(MagicResourceKind.MANA, 7)), false, false, outs);
+    }
+    private static PlannedStep step(String name, long batches) { return new PlannedStep(id(name), batches); }
+    private static PlannedStep step(RecipeNode r, long batches) { return new PlannedStep(r.recipeId(), batches); }
+    private static ImmutableRecipeGraph graph(RecipeNode... nodes) {
+        Map<MaterialRef, List<RecipeNode>> byOut = new LinkedHashMap<>();
+        for (RecipeNode n : nodes) byOut.computeIfAbsent(n.output(), k -> new ArrayList<>()).add(n);
+        return new ImmutableRecipeGraph(byOut);
+    }
+    private static ImmutableRecipeGraph emptyGraph() { return new ImmutableRecipeGraph(Map.of()); }
+    private static long execs(Result r, RecipeNode rec) { return r.steps().stream().filter(s -> s.recipeId().equals(rec.recipeId())).mapToLong(PlannedStep::batches).sum(); }
+
+    @Test void singleVariantSlotCombinesStockAndProductionAndBacktracksAcrossVariants() {
+        MaterialRef oak = mc("oak_planks"), birch = mc("birch_planks");
+        var slot = new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY).withSlotBinding(MachineSlotBinding.WHOLE_BATCH);
+        RecipeNode oakR = rec("cut_oak", oak, 2, req(mc("oak_log"), 1)), birchR = rec("cut_birch", birch, 2, req(mc("birch_log"), 1));
+        var g = graph(oakR, birchR); var mixed = Map.of(oak, 2, birch, 2);
+        var ord = PureRecipePlanner.resolve(g, mixed, List.of(new IngredientRef(List.of(oak, birch), 4, NbtMatchMode.ANY)), 10);
+        assertTrue(ord.feasible()); assertTrue(ord.steps().isEmpty());
+        var miss = PureRecipePlanner.resolve(g, mixed, List.of(slot), 10);
+        assertEquals(Feasibility.INFEASIBLE, miss.feasibility()); assertEquals(FailureReason.MISSING_INPUTS, miss.failureReason());
+        assertEquals(Map.of(oak, 2L, birch, 2L), miss.remaining());
+        for (var sel : List.of(oakR, birchR)) {
+            var stock = new HashMap<>(mixed); stock.put(sel.inputs().get(0).alternatives().get(0), 1);
+            var r = PureRecipePlanner.resolve(g, stock, List.of(slot), 10);
+            assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(sel, 1)), r.steps());
+            var rootUse = r.materialFlow().events().stream().filter(e -> e instanceof MaterialUse u && u.consumer() < 0).map(MaterialUse.class::cast).findFirst().orElseThrow();
+            assertEquals(Map.of(sel.output(), 4L), rootUse.materials());
         }
-        var limited = PureRecipePlanner.resolve(graph, mixed, List.of(slot), 10, 1);
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, limited.status());
-        assertTrue(limited.missing().isEmpty());
+        var lim = PureRecipePlanner.resolve(g, mixed, List.of(slot), 10, 1);
+        assertEquals(Status.SEARCH_LIMIT, lim.status()); assertTrue(lim.missing().isEmpty());
     }
 
-    @Test
-    void independentMachinePortsAndExactLocksSurviveGraphReplay() {
-        var oak = minecraftMaterial("oak_planks");
-        var birch = minecraftMaterial("birch_planks");
-        var slot = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY)
-                .withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
-        var locked = new MaterialRef(oak.itemId(), "{variant:1}");
-        var competing = new MaterialRef(oak.itemId(), "{variant:2}");
-        var lockedStack = new ItemStack(Items.OAK_PLANKS);
-        lockedStack.getOrCreateTag().putInt("variant", 1);
-        var competingStack = new ItemStack(Items.OAK_PLANKS);
-        competingStack.getOrCreateTag().putInt("variant", 2);
-        var minecraftStock = Map.of(
-                StackKey.of(new ItemStack(Items.BIRCH_PLANKS), true), 2L,
-                StackKey.of(lockedStack, true), 2L,
-                StackKey.of(competingStack, true), 1L);
-        var empty = new ImmutableRecipeGraph(Map.of());
-        var lock = new IngredientRef(List.of(locked), 2, NbtMatchMode.EXACT)
-                .withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
-        var result = PureRecipePlanner.resolve(empty, Map.of(locked, 2, birch, 2, competing, 1),
-                List.of(slot, lock), 10);
-        assertTrue(result.feasible(), result.toString());
-        var graph = PurePlanGraphAdapter.toInputGraph(result, minecraftStock, List.of());
-        assertEquals(2, graph.rootDemands().size());
-        assertEquals(Items.BIRCH_PLANKS, graph.rootDemands().get(0).displayHint().getItem());
-        assertEquals(lockedStack.getTag(), graph.rootDemands().get(1).displayHint().getTag());
-        assertEquals(MachineSlotBinding.SHARED_BUFFER, graph.rootDemands().get(1).slotBinding());
-        assertFalse(PureRecipePlanner.resolve(empty, Map.of(competing, 2), List.of(lock), 10).feasible());
+    @Test void independentMachinePortsAndExactLocksSurviveGraphReplay() {
+        MaterialRef oak = mc("oak_planks"), birch = mc("birch_planks");
+        var slot = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY).withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
+        MaterialRef locked = new MaterialRef(oak.itemId(), "{variant:1}"), comp = new MaterialRef(oak.itemId(), "{variant:2}");
+        ItemStack lSt = new ItemStack(Items.OAK_PLANKS), cSt = new ItemStack(Items.OAK_PLANKS);
+        lSt.getOrCreateTag().putInt("variant", 1); cSt.getOrCreateTag().putInt("variant", 2);
+        var mcStock = Map.of(StackKey.of(new ItemStack(Items.BIRCH_PLANKS), true), 2L, StackKey.of(lSt, true), 2L, StackKey.of(cSt, true), 1L);
+        var lock = new IngredientRef(List.of(locked), 2, NbtMatchMode.EXACT).withSlotBinding(MachineSlotBinding.SHARED_BUFFER);
+        var res = PureRecipePlanner.resolve(emptyGraph(), Map.of(locked, 2, birch, 2, comp, 1), List.of(slot, lock), 10);
+        assertTrue(res.feasible(), res.toString());
+        var g = PurePlanGraphAdapter.toInputGraph(res, mcStock, List.of());
+        assertEquals(2, g.rootDemands().size()); assertEquals(Items.BIRCH_PLANKS, g.rootDemands().get(0).displayHint().getItem());
+        assertEquals(lSt.getTag(), g.rootDemands().get(1).displayHint().getTag());
+        assertEquals(MachineSlotBinding.SHARED_BUFFER, g.rootDemands().get(1).slotBinding());
+        assertFalse(PureRecipePlanner.resolve(emptyGraph(), Map.of(comp, 2), List.of(lock), 10).feasible());
     }
 
-    @Test
-    void separateMachineOperationsAndBufferLoadsCanRebindButWholeBatchCannot() {
-        var oak = minecraftMaterial("oak_planks");
-        var birch = minecraftMaterial("birch_planks");
-        var product = minecraftMaterial("stick");
+    @Test void separateMachineOperationsAndBufferLoadsCanRebindButWholeBatchCannot() {
+        MaterialRef oak = mc("oak_planks"), birch = mc("birch_planks"), prod = mc("stick");
         for (var scope : MachineSlotBinding.values()) {
-            var input = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY).withSlotBinding(scope);
-            var machine = recipe("machine_" + scope.name().toLowerCase(Locale.ROOT), product, 1, input);
-            var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(product, List.of(machine))),
-                    Map.of(oak, 2, birch, 2), List.of(ingredient(product, 2)), 20);
-            if (scope == MachineSlotBinding.WHOLE_BATCH) {
-                assertFalse(result.feasible(), result.toString());
-            } else {
-                assertTrue(result.feasible(), result.toString());
-                assertEquals(List.of(1L, 1L), result.steps().stream()
-                        .map(PureRecipePlanner.PlannedStep::batches).toList());
-                assertEquals(Map.of(), result.remaining());
-            }
+            var in = new IngredientRef(List.of(oak, birch), 2, NbtMatchMode.ANY).withSlotBinding(scope);
+            var mach = rec("machine_" + scope.name().toLowerCase(Locale.ROOT), prod, 1, in);
+            var r = PureRecipePlanner.resolve(graph(mach), Map.of(oak, 2, birch, 2), List.of(req(prod, 2)), 20);
+            if (scope == MachineSlotBinding.WHOLE_BATCH) assertFalse(r.feasible(), r.toString());
+            else { assertTrue(r.feasible(), r.toString()); assertEquals(List.of(1L, 1L), r.steps().stream().map(PlannedStep::batches).toList()); assertEquals(Map.of(), r.remaining()); }
         }
     }
 
-    @Test
-    @SuppressWarnings("unchecked")
+    @Test @SuppressWarnings("unchecked")
     void failureTraceKeepsDepthThenLengthPriorityIncludingEqualLengthTies() throws Exception {
-        Class<?> searchType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses())
-                .filter(type -> type.getSimpleName().equals("Search")).findFirst().orElseThrow();
-        var constructor = searchType.getDeclaredConstructors()[0];
-        constructor.setAccessible(true);
-        Object search = constructor.newInstance(new ImmutableRecipeGraph(Map.of()), Map.of(), 100, 10000, 256,
-                Long.MAX_VALUE, (LongSupplier) System::nanoTime, Set.of(), Map.of(),
-                PlanningPreferences.empty(), PurePlannerLimits.load(), false, true, false);
-        Class<?> completionType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses())
-                .filter(type -> type.getSimpleName().equals("CompleteRecipeTask")).findFirst().orElseThrow();
-        var completion = completionType.getDeclaredConstructors()[0];
-        completion.setAccessible(true);
-        Class<?> demandType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses())
-                .filter(type -> type.getSimpleName().equals("DemandTask")).findFirst().orElseThrow();
-        var demand = demandType.getDeclaredConstructor(IngredientRef.class, int.class, int.class);
-        demand.setAccessible(true);
-        var recorder = searchType.getDeclaredMethod("recordFailure", demandType, PersistentTaskQueue.class,
-                PureRecipePlanner.FailureReason.class, MaterialRef.class, RecipeNode.class, RecipeNode.class);
+        Class<?> searchType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses()).filter(t -> t.getSimpleName().equals("Search")).findFirst().orElseThrow();
+        var ctor = searchType.getDeclaredConstructors()[0]; ctor.setAccessible(true);
+        Object search = ctor.newInstance(emptyGraph(), Map.of(), 100, 10000, 256, Long.MAX_VALUE, (LongSupplier) System::nanoTime,
+                Set.of(), Map.of(), PlanningPreferences.empty(), PurePlannerLimits.load(), false, true, false);
+        Class<?> compType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses()).filter(t -> t.getSimpleName().equals("CompleteRecipeTask")).findFirst().orElseThrow();
+        var comp = compType.getDeclaredConstructors()[0]; comp.setAccessible(true);
+        Class<?> demType = Arrays.stream(PureRecipePlanner.class.getDeclaredClasses()).filter(t -> t.getSimpleName().equals("DemandTask")).findFirst().orElseThrow();
+        var dem = demType.getDeclaredConstructor(IngredientRef.class, int.class, int.class); dem.setAccessible(true);
+        var recorder = searchType.getDeclaredMethod("recordFailure", demType, PersistentTaskQueue.class, FailureReason.class, MaterialRef.class, RecipeNode.class, RecipeNode.class);
         recorder.setAccessible(true);
-        var indexer = searchType.getDeclaredMethod("indexPending", PersistentTaskQueue.class);
-        indexer.setAccessible(true);
-        Map<String, Object> fields = new LinkedHashMap<>();
-        for (String name : List.of("resolving", "steps")) {
-            var field = searchType.getDeclaredField(name); field.setAccessible(true); fields.put(name, field.get(search));
-        }
-        int bestDepth = -1, bestSize = -1, caseIndex = 0;
-        IngredientRef expectedMissing = null;
-        List<PureRecipePlanner.PlannedStep> expectedSteps = List.of();
-        PureRecipePlanner.FailureReason expectedReason = null;
-        // 更浅但更长、更深但更短、同深度长短和长度相同，都与先物化的参考算法比较。
-        for (int[] sample : new int[][] {{2, 0, 2}, {1, 8, 5}, {2, 0, 1}, {2, 2, 1}, {2, 1, 2}, {3, 0, 1}}) {
-            Set<MaterialRef> resolving = (Set<MaterialRef>) fields.get("resolving");
-            resolving.clear();
-            for (int i = 0; i < sample[0]; i++) resolving.add(material("diagnostic_ancestor_" + i));
-            List<PureRecipePlanner.PlannedStep> steps = (List<PureRecipePlanner.PlannedStep>) fields.get("steps");
-            steps.clear();
-            for (int i = 0; i < sample[1]; i++) steps.add(new PureRecipePlanner.PlannedStep(id("done_" + caseIndex + "_" + i), 1));
-            List<Object> tasks = new ArrayList<>();
-            List<PureRecipePlanner.PlannedStep> partial = new ArrayList<>(steps);
-            for (int i = 0; i < sample[2]; i++) {
-                RecipeNode recipe = recipe("pending_" + caseIndex + "_" + i, PLANK, 1, ingredient(LOG, 1));
-                tasks.add(completion.newInstance(PLANK, 1L, 0L, recipe.recipeId(), 1L, PLANK, i, recipe, null));
-                partial.add(new PureRecipePlanner.PlannedStep(recipe.recipeId(), 1));
+        var indexer = searchType.getDeclaredMethod("indexPending", PersistentTaskQueue.class); indexer.setAccessible(true);
+        Set<MaterialRef> resolving = RsiTestKit.getField(search, "resolving");
+        List<PlannedStep> steps = RsiTestKit.getField(search, "steps");
+        int bestD = -1, bestS = -1, ci = 0; IngredientRef expMiss = null; List<PlannedStep> expSteps = List.of(); FailureReason expReason = null;
+        for (int[] s : new int[][]{{2, 0, 2}, {1, 8, 5}, {2, 0, 1}, {2, 2, 1}, {2, 1, 2}, {3, 0, 1}}) {
+            resolving.clear(); for (int i = 0; i < s[0]; i++) resolving.add(m("diagnostic_ancestor_" + i));
+            steps.clear(); for (int i = 0; i < s[1]; i++) steps.add(step("done_" + ci + "_" + i, 1));
+            List<Object> tasks = new ArrayList<>(); List<PlannedStep> partial = new ArrayList<>(steps);
+            for (int i = 0; i < s[2]; i++) {
+                var r = rec("pending_" + ci + "_" + i, PLANK, 1, req(LOG, 1));
+                tasks.add(comp.newInstance(PLANK, 1L, 0L, r.recipeId(), 1L, PLANK, i, r, null)); partial.add(step(r, 1));
             }
-            PersistentTaskQueue<Object> pending = PersistentTaskQueue.from(tasks);
-            // 故意留下另一段队列的索引，验证计数会先与传入 pending 对齐。
             indexer.invoke(search, PersistentTaskQueue.empty());
-            IngredientRef missing = ingredient(material("diagnostic_missing_" + caseIndex), 1);
-            var reason = caseIndex++ % 2 == 0 ? PureRecipePlanner.FailureReason.CYCLE : PureRecipePlanner.FailureReason.MISSING_INPUTS;
-            if (sample[0] > bestDepth || sample[0] == bestDepth && partial.size() > bestSize) {
-                bestDepth = sample[0]; bestSize = partial.size(); expectedMissing = missing;
-                expectedSteps = List.copyOf(partial); expectedReason = reason;
-            }
-            recorder.invoke(search, demand.newInstance(missing, -1, 0), pending, reason, null, null, null);
-            for (var expectation : Map.of("deepestFailure", expectedMissing, "bestFailureSteps", expectedSteps,
-                    "deepestFailureReason", expectedReason).entrySet()) {
-                var field = searchType.getDeclaredField(expectation.getKey()); field.setAccessible(true);
-                assertEquals(expectation.getValue(), field.get(search));
-            }
+            IngredientRef miss = req(m("diagnostic_missing_" + ci), 1);
+            var reason = ci++ % 2 == 0 ? FailureReason.CYCLE : FailureReason.MISSING_INPUTS;
+            if (s[0] > bestD || s[0] == bestD && partial.size() > bestS) { bestD = s[0]; bestS = partial.size(); expMiss = miss; expSteps = List.copyOf(partial); expReason = reason; }
+            recorder.invoke(search, dem.newInstance(miss, -1, 0), PersistentTaskQueue.from(tasks), reason, null, null, null);
+            assertEquals(expMiss, RsiTestKit.getField(search, "deepestFailure"));
+            assertEquals(expSteps, RsiTestKit.getField(search, "bestFailureSteps"));
+            assertEquals(expReason, RsiTestKit.getField(search, "deepestFailureReason"));
         }
-        var sawMissing = searchType.getDeclaredField("sawMissingInputFailure"); sawMissing.setAccessible(true);
-        assertTrue(sawMissing.getBoolean(search));
+        assertTrue((boolean) RsiTestKit.getField(search, "sawMissingInputFailure"));
     }
 
-    @Test
-    void untargetedCoProductCanWaitForAnExistingLaterDemandInEitherOrder() {
-        RecipeNode producer = joint("untargeted", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(producer)));
+    @Test void untargetedCoProductCanWaitForAnExistingLaterDemandInEitherOrder() {
+        var prod = joint("untargeted", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1)); var g = graph(prod);
+        for (int memo : List.of(0, 256)) for (long b : List.of(1L, 7L, 100_000_000L))
+            for (var roots : List.of(List.of(req(STICK, b), req(PLANK, b)), List.of(req(PLANK, b), req(STICK, b)))) {
+                var r = PureRecipePlanner.resolve(g, Map.of(LOG, b), roots, 10, 1000, memo);
+                assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(prod, b)), r.steps());
+                assertEquals(Map.of(), r.remaining()); assertEquals(List.of(new MagicResourceCost(MagicResourceKind.MANA, 7L * b)), r.magicCosts());
+            }
+        assertFalse(g.recipesByOutput().containsKey(STICK));
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, Map.of(LOG, 1), List.of(req(STICK, 1)), 10).status());
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, Map.of(LOG, 1, PLANK, 1), List.of(req(STICK, 1), req(PLANK, 1)), 10, 1000, 256).status());
+    }
+
+    @Test void nestedInputsCanUseGuaranteedCoProductFromLaterRoot() {
+        MaterialRef mid = m("nested_coproduct_intermediate"), tgt = m("nested_coproduct_target");
+        RecipeNode prod = joint("nested_coproduct", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1)),
+                mMid = rec("nested_coproduct_input", mid, 1, req(STICK, 1)), mTgt = rec("nested_coproduct_target", tgt, 1, req(mid, 1));
+        var g = graph(prod, mMid, mTgt); var td = new IngredientRef(List.of(tgt), 1, NbtMatchMode.PARTIAL);
+        for (var roots : List.of(List.of(td, req(PLANK, 1)), List.of(req(PLANK, 1), td))) {
+            var r = PureRecipePlanner.resolve(g, Map.of(LOG, 1), roots, 16, 256, 0);
+            assertEquals(Status.SUCCESS, r.status(), r.toString());
+            assertEquals(List.of(prod.recipeId(), mMid.recipeId(), mTgt.recipeId()), r.steps().stream().map(PlannedStep::recipeId).toList());
+            assertEquals(Map.of(), r.remaining());
+        }
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, Map.of(LOG, 1), List.of(td), 16, 256, 0).status());
+    }
+
+    @Test void reverseConversionRemainsReachableThroughAnIndependentCoProduct() {
+        MaterialRef tgt = m("reverse_coproduct_target");
+        RecipeNode toP = rec("reverse_coproduct_use", PLANK, 1, req(STICK, 1)), toS = rec("reverse_coproduct_inverse", STICK, 1, req(PLANK, 1)),
+                ind = joint("reverse_coproduct_independent", tgt, Map.of(tgt, 1L, STICK, 1L), req(LOG, 1));
+        var r = PureRecipePlanner.resolve(graph(toP, toS, ind), Map.of(LOG, 1L), List.of(new IngredientRef(List.of(PLANK), 1L, NbtMatchMode.PARTIAL), req(tgt, 1)), 10, 1000, 256);
+        assertEquals(Status.SUCCESS, r.status(), r.toString());
+        assertEquals(List.of(step(ind, 1), step(toP, 1)), r.steps()); assertEquals(Map.of(), r.remaining());
+    }
+
+    @Test void reverseConversionWithoutAFirstBatchDoesNotEnumerateLargerPartialBatches() {
+        MaterialRef oth = m("unseeded_reverse_other");
+        var g = graph(rec("unseeded_reverse_first", STICK, 1, req(LOG, 1)), rec("unseeded_reverse_second", STICK, 1, req(oth, 1)),
+                rec("unseeded_reverse_log", LOG, 1, req(STICK, 1)), rec("unseeded_reverse_other_seed", oth, 1, req(STICK, 1)));
+        var r = PureRecipePlanner.resolve(g, Map.of(), List.of(new IngredientRef(List.of(STICK), 10_000_000L, NbtMatchMode.PARTIAL)), 10, 100, 256);
+        assertEquals(Status.UNRESOLVABLE, r.status(), r.toString()); assertEquals(FailureReason.CYCLE, r.failureReason()); assertTrue(r.expandedStates() < 10, r.toString());
+    }
+
+    @Test void deferredCoProductCanAccumulateFromSeveralLaterDemands() {
+        MaterialRef oth = m("other"), ext = m("extra");
+        RecipeNode a = joint("first", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1)), b = joint("second", ext, Map.of(ext, 1L, STICK, 2L), req(oth, 1));
+        var r = PureRecipePlanner.resolve(graph(a, b), Map.of(LOG, 1, oth, 1), List.of(req(STICK, 3), req(PLANK, 1), req(ext, 1)), 10, 1000, 256);
+        assertTrue(r.feasible(), r.toString()); assertEquals(1L, execs(r, a)); assertEquals(1L, execs(r, b)); assertEquals(Map.of(), r.remaining());
+    }
+
+    @Test void deferredCoProductRollsBackLaterRecipeChoiceAndItsInventory() {
+        MaterialRef oth = m("other"), ghost = m("ghost");
+        RecipeNode bad = joint("a_bad", PLANK, Map.of(PLANK, 1L, STICK, 1L, ghost, 1L), req(LOG, 1)),
+                good = joint("b_good", PLANK, Map.of(PLANK, 1L, STICK, 2L), req(oth, 1));
+        var g = graph(bad, good);
         for (int memo : List.of(0, 256)) {
-            for (long batches : List.of(1L, 7L, 100_000_000L)) {
-                for (var roots : List.of(List.of(ingredient(STICK, batches), ingredient(PLANK, batches)),
-                        List.of(ingredient(PLANK, batches), ingredient(STICK, batches)))) {
-                    var result = PureRecipePlanner.resolve(graph, Map.of(LOG, batches), roots, 10, 1000, memo);
-                    assertTrue(result.feasible(), result.toString());
-                    assertEquals(List.of(new PureRecipePlanner.PlannedStep(producer.recipeId(), batches)), result.steps());
-                    assertEquals(Map.of(), result.remaining());
-                    assertEquals(List.of(new MagicResourceCost(MagicResourceKind.MANA, 7L * batches)), result.magicCosts());
-                }
-            }
-        }
-        assertFalse(graph.recipesByOutput().containsKey(STICK));
-        var onlyByproduct = PureRecipePlanner.resolve(graph, Map.of(LOG, 1), List.of(ingredient(STICK, 1)), 10);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, onlyByproduct.status());
-        var alreadyHavePrimary = PureRecipePlanner.resolve(graph, Map.of(LOG, 1, PLANK, 1),
-                List.of(ingredient(STICK, 1), ingredient(PLANK, 1)), 10, 1000, 256);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, alreadyHavePrimary.status());
-    }
-
-    @Test
-    void nestedInputsCanUseGuaranteedCoProductFromLaterRoot() {
-        MaterialRef intermediate = material("nested_coproduct_intermediate");
-        MaterialRef target = material("nested_coproduct_target");
-        RecipeNode producer = joint("nested_coproduct", PLANK,
-                Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        RecipeNode makeIntermediate = recipe("nested_coproduct_input", intermediate, 1, ingredient(STICK, 1));
-        RecipeNode makeTarget = recipe("nested_coproduct_target", target, 1, ingredient(intermediate, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(
-                PLANK, List.of(producer), intermediate, List.of(makeIntermediate), target, List.of(makeTarget)));
-        IngredientRef targetDemand = new IngredientRef(List.of(target), 1, NbtMatchMode.PARTIAL);
-
-        for (var roots : List.of(List.of(targetDemand, ingredient(PLANK, 1)),
-                List.of(ingredient(PLANK, 1), targetDemand))) {
-            var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 1), roots, 16, 256, 0);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-            assertEquals(List.of(producer.recipeId(), makeIntermediate.recipeId(), makeTarget.recipeId()),
-                    result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
-            assertEquals(Map.of(), result.remaining());
-        }
-        var standalone = PureRecipePlanner.resolve(graph, Map.of(LOG, 1),
-                List.of(targetDemand), 16, 256, 0);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, standalone.status());
-    }
-
-    @Test
-    void reverseConversionRemainsReachableThroughAnIndependentCoProduct() {
-        MaterialRef target = material("reverse_coproduct_target");
-        RecipeNode toPlank = recipe("reverse_coproduct_use", PLANK, 1, ingredient(STICK, 1));
-        RecipeNode toStick = recipe("reverse_coproduct_inverse", STICK, 1, ingredient(PLANK, 1));
-        RecipeNode independent = joint("reverse_coproduct_independent", target,
-                Map.of(target, 1L, STICK, 1L), ingredient(LOG, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(
-                PLANK, List.of(toPlank), STICK, List.of(toStick), target, List.of(independent)));
-        var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 1L),
-                List.of(new IngredientRef(List.of(PLANK), 1L, NbtMatchMode.PARTIAL),
-                        ingredient(target, 1)), 10, 1_000, 256);
-
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(independent.recipeId(), 1),
-                new PureRecipePlanner.PlannedStep(toPlank.recipeId(), 1)), result.steps());
-        assertEquals(Map.of(), result.remaining());
-    }
-
-    @Test
-    void reverseConversionWithoutAFirstBatchDoesNotEnumerateLargerPartialBatches() {
-        MaterialRef otherSeed = material("unseeded_reverse_other");
-        RecipeNode first = recipe("unseeded_reverse_first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("unseeded_reverse_second", STICK, 1, ingredient(otherSeed, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second),
-                LOG, List.of(recipe("unseeded_reverse_log", LOG, 1, ingredient(STICK, 1))),
-                otherSeed, List.of(recipe("unseeded_reverse_other_seed", otherSeed, 1, ingredient(STICK, 1)))));
-        var result = PureRecipePlanner.resolve(graph, Map.of(),
-                List.of(new IngredientRef(List.of(STICK), 10_000_000L, NbtMatchMode.PARTIAL)),
-                10, 100, 256);
-
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(), result.toString());
-        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
-        assertTrue(result.expandedStates() < 10, result.toString());
-    }
-
-    @Test
-    void deferredCoProductCanAccumulateFromSeveralLaterDemands() {
-        MaterialRef other = material("other");
-        MaterialRef extra = material("extra");
-        RecipeNode first = joint("first", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        RecipeNode second = joint("second", extra, Map.of(extra, 1L, STICK, 2L), ingredient(other, 1));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(PLANK, List.of(first), extra, List.of(second))),
-                Map.of(LOG, 1, other, 1),
-                List.of(ingredient(STICK, 3), ingredient(PLANK, 1), ingredient(extra, 1)), 10, 1000, 256);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(1L, executions(result, first));
-        assertEquals(1L, executions(result, second));
-        assertEquals(Map.of(), result.remaining());
-    }
-
-    @Test
-    void deferredCoProductRollsBackLaterRecipeChoiceAndItsInventory() {
-        MaterialRef other = material("other");
-        MaterialRef ghost = material("ghost");
-        RecipeNode bad = joint("a_bad", PLANK, Map.of(PLANK, 1L, STICK, 1L, ghost, 1L), ingredient(LOG, 1));
-        RecipeNode good = joint("b_good", PLANK, Map.of(PLANK, 1L, STICK, 2L), ingredient(other, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(bad, good)));
-        for (int memo : List.of(0, 256)) {
-            var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 1, other, 1),
-                    List.of(ingredient(STICK, 2), ingredient(PLANK, 1)), 10, 1000, memo);
-            assertTrue(result.feasible(), result.toString());
-            assertTrue(result.backtracks() > 0);
-            assertEquals(List.of(new PureRecipePlanner.PlannedStep(good.recipeId(), 1)), result.steps());
-            assertEquals(Map.of(LOG, 1L), result.remaining());
-            assertTrue(result.materialFlow().events().stream().noneMatch(event ->
-                    event instanceof PureRecipePlanner.Production p && p.recipe().recipeId().equals(bad.recipeId())));
-            var impossible = PureRecipePlanner.resolve(graph, Map.of(LOG, 1, other, 1),
-                    List.of(ingredient(STICK, 2), ingredient(PLANK, 1), ingredient(ghost, 1)), 10, 1000, memo);
-            assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, impossible.status());
+            var r = PureRecipePlanner.resolve(g, Map.of(LOG, 1, oth, 1), List.of(req(STICK, 2), req(PLANK, 1)), 10, 1000, memo);
+            assertTrue(r.feasible(), r.toString()); assertTrue(r.backtracks() > 0);
+            assertEquals(List.of(step(good, 1)), r.steps()); assertEquals(Map.of(LOG, 1L), r.remaining());
+            assertTrue(r.materialFlow().events().stream().noneMatch(e -> e instanceof Production p && p.recipe().recipeId().equals(bad.recipeId())));
+            assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, Map.of(LOG, 1, oth, 1), List.of(req(STICK, 2), req(PLANK, 1), req(ghost, 1)), 10, 1000, memo).status());
         }
     }
 
-    @Test
-    void deferralCannotCompleteARecipeBeforeItsInputsOrRotateWithoutProgress() {
-        RecipeNode cyclic = joint("cyclic", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(STICK, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(cyclic)));
-        for (var roots : List.of(List.of(ingredient(STICK, 1), ingredient(PLANK, 1)),
-                List.of(ingredient(PLANK, 1), ingredient(STICK, 1)))) {
-            var result = PureRecipePlanner.resolve(graph, Map.of(), roots, 10, 200, 0);
-            assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(), result.toString());
-            assertTrue(result.expandedStates() < 30, result.toString());
-            assertEquals(Map.of(), result.remaining());
+    @Test void deferralCannotCompleteARecipeBeforeItsInputsOrRotateWithoutProgress() {
+        var g = graph(joint("cyclic", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(STICK, 1)));
+        for (var roots : List.of(List.of(req(STICK, 1), req(PLANK, 1)), List.of(req(PLANK, 1), req(STICK, 1)))) {
+            var r = PureRecipePlanner.resolve(g, Map.of(), roots, 10, 200, 0);
+            assertEquals(Status.UNRESOLVABLE, r.status(), r.toString()); assertTrue(r.expandedStates() < 30, r.toString()); assertEquals(Map.of(), r.remaining());
         }
-        RecipeNode missing = joint("missing", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        var noProgress = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(PLANK, List.of(missing))),
-                Map.of(), List.of(ingredient(STICK, 1), ingredient(PLANK, 1)), 10, 200, 0);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, noProgress.status());
-        assertTrue(noProgress.expandedStates() < 30, noProgress.toString());
+        var np = PureRecipePlanner.resolve(graph(joint("missing", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1))), Map.of(), List.of(req(STICK, 1), req(PLANK, 1)), 10, 200, 0);
+        assertEquals(Status.UNRESOLVABLE, np.status()); assertTrue(np.expandedStates() < 30, np.toString());
     }
 
-    @Test
-    void deferralHonorsLaterDemandRecipeRestrictionsAndBudgets() {
-        RecipeNode producer = joint("joint", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        RecipeNode plain = recipe("plain", PLANK, 1, ingredient(LOG, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(producer, plain)));
-        var stock = Map.of(LOG, 1);
-        var roots = List.of(ingredient(STICK, 1), ingredient(PLANK, 1));
-        for (var preference : List.of(
-                new PlanningPreferences(Map.of(), Map.of(), Set.of(producer.recipeId())),
+    @Test void deferralHonorsLaterDemandRecipeRestrictionsAndBudgets() {
+        RecipeNode prod = joint("joint", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1)), plain = rec("plain", PLANK, 1, req(LOG, 1));
+        var g = graph(prod, plain); var stock = Map.of(LOG, 1); var roots = List.of(req(STICK, 1), req(PLANK, 1));
+        for (var pref : List.of(new PlanningPreferences(Map.of(), Map.of(), Set.of(prod.recipeId())),
                 new PlanningPreferences(Map.of(PLANK.itemId().toString(), RecipeChoice.NoRecipe.INSTANCE), Map.of(), Set.of()))) {
-            var result = PureRecipePlanner.resolve(graph, stock, roots, 10, 1000, 256,
-                    Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), preference);
-            assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
+            assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, stock, roots, 10, 1000, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), pref).status());
         }
-        var forced = PureRecipePlanner.resolve(graph, stock, roots, 10, 1000, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(PLANK.itemId(), plain.recipeId()));
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, forced.status());
-        var stockOnly = new IngredientRef(List.of(PLANK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, PureRecipePlanner.resolve(graph, stock,
-                List.of(ingredient(STICK, 1), stockOnly), 10, 1000, 256).status());
-        var budget = PureRecipePlanner.resolve(graph, stock, roots, 10, 1, 256);
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, budget.status());
-        assertEquals(Map.of(LOG, 1L), budget.remaining());
-        MaterialRef end = material("end");
-        RecipeNode consumer = recipe("consumer", end, 1, ingredient(PLANK, 1));
-        var stepLimit = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(
-                        PLANK, List.of(producer), end, List.of(consumer))), stock,
-                List.of(ingredient(STICK, 1), ingredient(end, 1)), 1, 1000, 256);
-        assertEquals(PureRecipePlanner.Status.STEP_LIMIT, stepLimit.status());
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, stock, roots, 10, 1000, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(PLANK.itemId(), plain.recipeId())).status());
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, stock, List.of(req(STICK, 1), new IngredientRef(List.of(PLANK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false)), 10, 1000, 256).status());
+        var bud = PureRecipePlanner.resolve(g, stock, roots, 10, 1, 256);
+        assertEquals(Status.SEARCH_LIMIT, bud.status()); assertEquals(Map.of(LOG, 1L), bud.remaining());
+        MaterialRef end = m("end");
+        assertEquals(Status.STEP_LIMIT, PureRecipePlanner.resolve(graph(prod, rec("consumer", end, 1, req(PLANK, 1))), stock, List.of(req(STICK, 1), req(end, 1)), 1, 1000, 256).status());
     }
 
-    @Test
-    void deferredMatchingRespectsNbtAndStockOnlyConsumption() {
-        MaterialRef red = new MaterialRef(STICK.itemId(), "{color:1}");
-        MaterialRef blue = new MaterialRef(STICK.itemId(), "{color:2}");
-        RecipeNode producer = joint("colored", PLANK, Map.of(PLANK, 1L, red, 2L), ingredient(LOG, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(producer)));
-        var stockOnly = new IngredientRef(List.of(red), 2, NbtMatchMode.EXACT, DemandRole.CONSUMED, false);
-        var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 1),
-                List.of(stockOnly, ingredient(PLANK, 1)), 10, 1000, 256);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(Map.of(), result.remaining());
-        var wrongNbt = PureRecipePlanner.resolve(graph, Map.of(LOG, 1),
-                List.of(ingredient(blue, 1), ingredient(PLANK, 1)), 10, 1000, 256);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, wrongNbt.status());
+    @Test void deferredMatchingRespectsNbtAndStockOnlyConsumption() {
+        MaterialRef red = new MaterialRef(STICK.itemId(), "{color:1}"), blue = new MaterialRef(STICK.itemId(), "{color:2}");
+        var g = graph(joint("colored", PLANK, Map.of(PLANK, 1L, red, 2L), req(LOG, 1)));
+        var r = PureRecipePlanner.resolve(g, Map.of(LOG, 1), List.of(new IngredientRef(List.of(red), 2, NbtMatchMode.EXACT, DemandRole.CONSUMED, false), req(PLANK, 1)), 10, 1000, 256);
+        assertTrue(r.feasible(), r.toString()); assertEquals(Map.of(), r.remaining());
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, Map.of(LOG, 1), List.of(req(blue, 1), req(PLANK, 1)), 10, 1000, 256).status());
     }
 
-    @Test
-    void coProductsShareExecutionsInEitherDemandOrderAndKeepBatchSurplus() {
-        RecipeNode selected = joint("joint", PLANK, Map.of(PLANK, 2L, STICK, 1L), ingredient(LOG, 1));
-        RecipeNode other = new RecipeNode(selected.recipeId(), STICK, 1L, selected.inputs(),
-                selected.modTypeId(), selected.recipeTypeId(), selected.magicCosts(), false, false,
-                selected.guaranteedOutputs());
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(selected), STICK, List.of(other)));
-        for (List<IngredientRef> roots : List.of(
-                List.of(ingredient(PLANK, 1), ingredient(STICK, 1)),
-                List.of(ingredient(STICK, 1), ingredient(PLANK, 1)),
-                List.of(ingredient(PLANK, 5), ingredient(STICK, 3)))) {
-            long batches = roots.get(0).count() == 5 ? 3L : 1L;
-            var result = PureRecipePlanner.resolve(graph, Map.of(LOG, batches), roots, 10);
-            assertTrue(result.feasible(), result.toString());
-            assertEquals(List.of(new PureRecipePlanner.PlannedStep(selected.recipeId(), batches)), result.steps());
-            assertEquals(Map.of(PLANK, 1L), result.remaining());
-            assertEquals(List.of(new MagicResourceCost(MagicResourceKind.MANA, 7L * batches)), result.magicCosts());
+    @Test void coProductsShareExecutionsInEitherDemandOrderAndKeepBatchSurplus() {
+        var sel = joint("joint", PLANK, Map.of(PLANK, 2L, STICK, 1L), req(LOG, 1));
+        var oth = new RecipeNode(sel.recipeId(), STICK, 1L, sel.inputs(), sel.modTypeId(), sel.recipeTypeId(), sel.magicCosts(), false, false, sel.guaranteedOutputs());
+        var g = graph(sel, oth);
+        for (var roots : List.of(List.of(req(PLANK, 1), req(STICK, 1)), List.of(req(STICK, 1), req(PLANK, 1)), List.of(req(PLANK, 5), req(STICK, 3)))) {
+            long b = roots.get(0).count() == 5 ? 3L : 1L;
+            var r = PureRecipePlanner.resolve(g, Map.of(LOG, b), roots, 10);
+            assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(sel, b)), r.steps());
+            assertEquals(Map.of(PLANK, 1L), r.remaining()); assertEquals(List.of(new MagicResourceCost(MagicResourceKind.MANA, 7L * b)), r.magicCosts());
         }
     }
 
-    @Test
-    void failedCoProductBranchRestoresEveryOutputAndMaterialEvent() {
-        MaterialRef spare = material("spare");
-        MaterialRef finalItem = material("final");
-        MaterialRef ghost = material("ghost");
-        RecipeNode bad = joint("a_joint", PLANK, Map.of(PLANK, 1L, STICK, 1L, ghost, 1L), ingredient(LOG, 1));
-        RecipeNode fallback = recipe("b_fallback", PLANK, 1, ingredient(spare, 1));
-        RecipeNode last = recipe("last", finalItem, 1, ingredient(LOG, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(bad, fallback), finalItem, List.of(last)));
-        var stock = Map.of(LOG, 1, spare, 1);
-        var result = PureRecipePlanner.resolve(graph, stock,
-                List.of(ingredient(PLANK, 1), ingredient(finalItem, 1)), 20);
-        assertTrue(result.feasible(), result.toString());
-        assertTrue(result.backtracks() > 0);
-        assertEquals(Map.of(), result.remaining());
-        assertTrue(result.materialFlow().events().stream().noneMatch(event ->
-                event instanceof PureRecipePlanner.Production p && p.recipe().recipeId().equals(bad.recipeId())));
-        var impossible = PureRecipePlanner.resolve(graph, stock,
-                List.of(ingredient(PLANK, 1), ingredient(finalItem, 1), ingredient(STICK, 1)), 20);
-        assertFalse(impossible.feasible(), impossible.toString());
+    @Test void failedCoProductBranchRestoresEveryOutputAndMaterialEvent() {
+        MaterialRef spare = m("spare"), fin = m("final"), ghost = m("ghost");
+        RecipeNode bad = joint("a_joint", PLANK, Map.of(PLANK, 1L, STICK, 1L, ghost, 1L), req(LOG, 1)),
+                fb = rec("b_fallback", PLANK, 1, req(spare, 1)), last = rec("last", fin, 1, req(LOG, 1));
+        var g = graph(bad, fb, last); var stock = Map.of(LOG, 1, spare, 1);
+        var r = PureRecipePlanner.resolve(g, stock, List.of(req(PLANK, 1), req(fin, 1)), 20);
+        assertTrue(r.feasible(), r.toString()); assertTrue(r.backtracks() > 0); assertEquals(Map.of(), r.remaining());
+        assertTrue(r.materialFlow().events().stream().noneMatch(e -> e instanceof Production p && p.recipe().recipeId().equals(bad.recipeId())));
+        assertFalse(PureRecipePlanner.resolve(g, stock, List.of(req(PLANK, 1), req(fin, 1), req(STICK, 1)), 20).feasible());
     }
 
-    @Test
-    void splitsDemandBetweenRoutesInLargeChunks() {
-        MaterialRef other = material("other");
-        RecipeNode first = recipe("first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("second", STICK, 1, ingredient(other, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second)));
-        for (long scale : List.of(1L, 100_000_000L)) {
-            var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 6L * scale, other, 4L * scale),
-                    List.of(ingredient(STICK, 10L * scale)), 20, 2000, 256);
-            assertTrue(result.feasible(), result.toString());
-            assertEquals(6L * scale, executions(result, first));
-            assertEquals(4L * scale, executions(result, second));
-            assertEquals(2, result.steps().size());
-            assertEquals(Map.of(), result.remaining());
+    @Test void splitsDemandBetweenRoutesInLargeChunks() {
+        MaterialRef oth = m("other"); RecipeNode f = rec("first", STICK, 1, req(LOG, 1)), s = rec("second", STICK, 1, req(oth, 1));
+        var g = graph(f, s);
+        for (long sc : List.of(1L, 100_000_000L)) {
+            var r = PureRecipePlanner.resolve(g, Map.of(LOG, 6L * sc, oth, 4L * sc), List.of(req(STICK, 10L * sc)), 20, 2000, 256);
+            assertTrue(r.feasible(), r.toString()); assertEquals(6L * sc, execs(r, f)); assertEquals(4L * sc, execs(r, s));
+            assertEquals(2, r.steps().size()); assertEquals(Map.of(), r.remaining());
         }
-        var single = PureRecipePlanner.resolve(graph, Map.of(LOG, 10, other, 4),
-                List.of(ingredient(STICK, 10)), 20);
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(first.recipeId(), 10)), single.steps());
+        assertEquals(List.of(step(f, 10)), PureRecipePlanner.resolve(g, Map.of(LOG, 10, oth, 4), List.of(req(STICK, 10)), 20).steps());
     }
 
-    @Test
-    void splitsLargeOrderAtTheCapacityOfARecursiveInput() {
-        MaterialRef ore = material("capacity_ore");
-        MaterialRef dust = material("capacity_dust");
-        MaterialRef other = material("capacity_other");
-        RecipeNode mill = recipe("capacity_mill", dust, 3, ingredient(ore, 2));
-        RecipeNode press = recipe("capacity_press", LOG, 2, ingredient(dust, 3));
-        RecipeNode first = recipe("capacity_first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("capacity_second", STICK, 1, ingredient(other, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(
-                dust, List.of(mill), LOG, List.of(press), STICK, List.of(first, second)));
-        long firstCapacity = 617_283_947L;
-        long otherCapacity = 382_716_053L;
-
-        var result = PureRecipePlanner.resolve(graph, Map.of(ore, firstCapacity - 1, LOG, 1L, other, otherCapacity),
-                List.of(ingredient(STICK, firstCapacity + otherCapacity)), 30, 512, 128);
-
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-        assertEquals(firstCapacity, executions(result, first));
-        assertEquals(otherCapacity, executions(result, second));
-        assertEquals((firstCapacity - 1) / 2, executions(result, press));
-        assertEquals(executions(result, press), executions(result, mill));
-        assertEquals(Map.of(), result.remaining());
+    @Test void splitsLargeOrderAtTheCapacityOfARecursiveInput() {
+        MaterialRef ore = m("capacity_ore"), dust = m("capacity_dust"), oth = m("capacity_other");
+        RecipeNode mill = rec("capacity_mill", dust, 3, req(ore, 2)), press = rec("capacity_press", LOG, 2, req(dust, 3)),
+                f = rec("capacity_first", STICK, 1, req(LOG, 1)), s = rec("capacity_second", STICK, 1, req(oth, 1));
+        long fc = 617_283_947L, oc = 382_716_053L;
+        var r = PureRecipePlanner.resolve(graph(mill, press, f, s), Map.of(ore, fc - 1, LOG, 1L, oth, oc), List.of(req(STICK, fc + oc)), 30, 512, 128);
+        assertEquals(Status.SUCCESS, r.status(), r.toString()); assertEquals(fc, execs(r, f)); assertEquals(oc, execs(r, s));
+        assertEquals((fc - 1) / 2, execs(r, press)); assertEquals(execs(r, press), execs(r, mill)); assertEquals(Map.of(), r.remaining());
     }
 
-    @Test
-    void duplicateStockAllocationsDoNotRepeatAnImpossibleSuffix() {
-        List<IngredientRef> roots = new ArrayList<>();
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        for (int index = 0; index < 30; index++) {
-            MaterialRef present = material("duplicate_stock_" + index);
-            MaterialRef absent = material("absent_stock_" + index);
-            roots.add(new IngredientRef(List.of(present, absent), 1L, NbtMatchMode.ANY));
-            stock.put(present, 1L);
+    @Test void duplicateStockAllocationsDoNotRepeatAnImpossibleSuffix() {
+        List<IngredientRef> roots = new ArrayList<>(); Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) { MaterialRef p = m("duplicate_stock_" + i), a = m("absent_stock_" + i); roots.add(new IngredientRef(List.of(p, a), 1L, NbtMatchMode.ANY)); stock.put(p, 1L); }
+        MaterialRef miss = m("duplicate_stock_missing"); roots.add(req(miss, 1));
+        var r = PureRecipePlanner.resolve(emptyGraph(), stock, roots, 64, 64, 0, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, r.status(), r.toString()); assertEquals(List.of(req(miss, 1)), r.missing()); assertEquals(31, r.expandedStates());
+    }
+
+    @Test void splitRoutesCanBacktrackForALaterDependentDemand() {
+        MaterialRef oth = m("other"), fin = m("final");
+        RecipeNode f = rec("a_first", STICK, 1, req(LOG, 1)), s = rec("b_second", STICK, 1, req(oth, 1)), l = rec("last", fin, 1, req(LOG, 2));
+        var r = PureRecipePlanner.resolve(graph(f, s, l), Map.of(LOG, 6, oth, 6), List.of(req(STICK, 10), req(fin, 1)), 30, 20000, 2048);
+        assertTrue(r.feasible(), r.toString()); assertTrue(r.backtracks() > 0);
+        assertEquals(4L, execs(r, f)); assertEquals(6L, execs(r, s)); assertEquals(Map.of(), r.remaining());
+    }
+
+    @Test void splitsRoutesWithRecursiveInputsAndDoesNotDoubleSpendCoProducts() {
+        MaterialRef oth = m("other"), raw = m("raw");
+        RecipeNode f = joint("first", STICK, Map.of(STICK, 1L, PLANK, 1L), req(LOG, 1)),
+                s = joint("second", STICK, Map.of(STICK, 1L, PLANK, 1L), req(oth, 1)), in = rec("input", LOG, 1, req(raw, 1));
+        var g = graph(f, s, in); var stock = Map.of(raw, 6, oth, 4);
+        for (var roots : List.of(List.of(req(STICK, 10), req(PLANK, 10)), List.of(req(PLANK, 10), req(STICK, 10)))) {
+            var r = PureRecipePlanner.resolve(g, stock, roots, 30, 20000, 2048);
+            assertTrue(r.feasible(), r.toString()); assertEquals(6L, execs(r, f)); assertEquals(4L, execs(r, s)); assertEquals(Map.of(), r.remaining());
         }
-        MaterialRef missing = material("duplicate_stock_missing");
-        roots.add(ingredient(missing, 1));
-
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of()), stock,
-                roots, 64, 64, 0, Long.MAX_VALUE, System::nanoTime, Set.of(),
-                Map.of(), PlanningPreferences.empty(), false);
-
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(), result.toString());
-        assertEquals(List.of(ingredient(missing, 1)), result.missing());
-        assertEquals(31, result.expandedStates());
-    }
-
-    @Test
-    void splitRoutesCanBacktrackForALaterDependentDemand() {
-        MaterialRef other = material("other");
-        MaterialRef finalItem = material("final");
-        RecipeNode first = recipe("a_first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("b_second", STICK, 1, ingredient(other, 1));
-        RecipeNode last = recipe("last", finalItem, 1, ingredient(LOG, 2));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(
-                        STICK, List.of(first, second), finalItem, List.of(last))),
-                Map.of(LOG, 6, other, 6), List.of(ingredient(STICK, 10), ingredient(finalItem, 1)),
-                30, 20000, 2048);
-        assertTrue(result.feasible(), result.toString());
-        assertTrue(result.backtracks() > 0);
-        assertEquals(4L, executions(result, first));
-        assertEquals(6L, executions(result, second));
-        assertEquals(Map.of(), result.remaining());
-    }
-
-    @Test
-    void splitsRoutesWithRecursiveInputsAndDoesNotDoubleSpendCoProducts() {
-        MaterialRef other = material("other");
-        MaterialRef raw = material("raw");
-        RecipeNode first = joint("first", STICK, Map.of(STICK, 1L, PLANK, 1L), ingredient(LOG, 1));
-        RecipeNode second = joint("second", STICK, Map.of(STICK, 1L, PLANK, 1L), ingredient(other, 1));
-        RecipeNode input = recipe("input", LOG, 1, ingredient(raw, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second), LOG, List.of(input)));
-        var stock = Map.of(raw, 6, other, 4);
-        for (var roots : List.of(List.of(ingredient(STICK, 10), ingredient(PLANK, 10)),
-                List.of(ingredient(PLANK, 10), ingredient(STICK, 10)))) {
-            var result = PureRecipePlanner.resolve(graph, stock, roots, 30, 20000, 2048);
-            assertTrue(result.feasible(), result.toString());
-            assertEquals(6L, executions(result, first));
-            assertEquals(4L, executions(result, second));
-            assertEquals(Map.of(), result.remaining());
-        }
-        for (var roots : List.of(List.of(ingredient(STICK, 10), ingredient(PLANK, 11)),
-                List.of(ingredient(PLANK, 11), ingredient(STICK, 10)))) {
-            var impossible = PureRecipePlanner.resolve(graph, stock, roots, 30, 20000, 2048);
-            assertFalse(impossible.feasible(), impossible.toString());
+        for (var roots : List.of(List.of(req(STICK, 10), req(PLANK, 11)), List.of(req(PLANK, 11), req(STICK, 10)))) {
+            assertFalse(PureRecipePlanner.resolve(g, stock, roots, 30, 20000, 2048).feasible());
         }
     }
 
-    @Test
-    void splitBatchesRespectInputAndOutputCountsAndInitialStock() {
-        MaterialRef other = material("other");
-        RecipeNode first = recipe("first", STICK, 3, ingredient(LOG, 2));
-        RecipeNode second = recipe("second", STICK, 2, ingredient(other, 1));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second))),
-                Map.of(LOG, 4, other, 2, STICK, 1), List.of(ingredient(STICK, 10)), 20);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(2L, executions(result, first));
-        assertEquals(2L, executions(result, second));
-        assertEquals(Map.of(STICK, 1L), result.remaining());
+    @Test void splitBatchesRespectInputAndOutputCountsAndInitialStock() {
+        MaterialRef oth = m("other"); RecipeNode f = rec("first", STICK, 3, req(LOG, 2)), s = rec("second", STICK, 2, req(oth, 1));
+        var r = PureRecipePlanner.resolve(graph(f, s), Map.of(LOG, 4, oth, 2, STICK, 1), List.of(req(STICK, 10)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(2L, execs(r, f)); assertEquals(2L, execs(r, s)); assertEquals(Map.of(STICK, 1L), r.remaining());
     }
 
-    @Test
-    void partialCoProductsCanUnlockAPreviouslyUnreachableRoute() {
-        RecipeNode first = joint("first", STICK, Map.of(STICK, 1L, PLANK, 1L), ingredient(LOG, 1));
-        RecipeNode second = recipe("second", STICK, 1, ingredient(PLANK, 1));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second))),
-                Map.of(LOG, 6), List.of(ingredient(STICK, 10)), 20);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(6L, executions(result, first));
-        assertEquals(4L, executions(result, second));
-        assertEquals(Map.of(PLANK, 2L), result.remaining());
+    @Test void partialCoProductsCanUnlockAPreviouslyUnreachableRoute() {
+        RecipeNode f = joint("first", STICK, Map.of(STICK, 1L, PLANK, 1L), req(LOG, 1)), s = rec("second", STICK, 1, req(PLANK, 1));
+        var r = PureRecipePlanner.resolve(graph(f, s), Map.of(LOG, 6), List.of(req(STICK, 10)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(6L, execs(r, f)); assertEquals(4L, execs(r, s)); assertEquals(Map.of(PLANK, 2L), r.remaining());
     }
 
-    private static long executions(PureRecipePlanner.Result result, RecipeNode recipe) {
-        return result.steps().stream().filter(step -> step.recipeId().equals(recipe.recipeId()))
-                .mapToLong(PureRecipePlanner.PlannedStep::batches).sum();
+    @Test void partialSeededConversionsRemainUsableWithoutOpeningUnseededCycles() {
+        MaterialRef oth = m("other");
+        RecipeNode f = rec("first", STICK, 1, req(LOG, 1)), s = rec("second", STICK, 1, req(oth, 1));
+        var g = graph(f, s, rec("reverse_first", LOG, 1, req(STICK, 1)), rec("reverse_second", oth, 1, req(STICK, 1)));
+        var r = PureRecipePlanner.resolve(g, Map.of(LOG, 6, oth, 4), List.of(req(STICK, 10)), 30, 20000, 2048);
+        assertTrue(r.feasible(), r.toString()); assertEquals(6L, execs(r, f)); assertEquals(4L, execs(r, s));
+        assertFalse(PureRecipePlanner.resolve(g, Map.of(), List.of(req(STICK, 10)), 30, 20000, 2048).feasible());
     }
 
-    @Test
-    void partialSeededConversionsRemainUsableWithoutOpeningUnseededCycles() {
-        MaterialRef other = material("other");
-        RecipeNode first = recipe("first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("second", STICK, 1, ingredient(other, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second),
-                LOG, List.of(recipe("reverse_first", LOG, 1, ingredient(STICK, 1))),
-                other, List.of(recipe("reverse_second", other, 1, ingredient(STICK, 1)))));
-        var result = PureRecipePlanner.resolve(graph, Map.of(LOG, 6, other, 4),
-                List.of(ingredient(STICK, 10)), 30, 20000, 2048);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(6L, executions(result, first));
-        assertEquals(4L, executions(result, second));
-        assertFalse(PureRecipePlanner.resolve(graph, Map.of(), List.of(ingredient(STICK, 10)),
-                30, 20000, 2048).feasible());
+    @Test void jointOutputsCountTogetherWhenCheckingBroadFamilyGrowth() {
+        var prod = joint("growth", PLANK, Map.of(PLANK, 1L, STICK, 1L), req(LOG, 1));
+        var r = PureRecipePlanner.resolve(graph(prod), Map.of(LOG, 1), List.of(new IngredientRef(List.of(LOG, PLANK, STICK), 2)), 10);
+        assertTrue(r.feasible(), r.toString()); assertEquals(1L, execs(r, prod)); assertEquals(Map.of(), r.remaining());
     }
 
-    @Test
-    void jointOutputsCountTogetherWhenCheckingBroadFamilyGrowth() {
-        var producer = joint("growth", PLANK, Map.of(PLANK, 1L, STICK, 1L), ingredient(LOG, 1));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(PLANK, List.of(producer))),
-                Map.of(LOG, 1), List.of(new IngredientRef(List.of(LOG, PLANK, STICK), 2)), 10);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(1L, executions(result, producer));
-        assertEquals(Map.of(), result.remaining());
+    @Test void outputOverflowCannotLeaveAnyCoProductInStock() {
+        var r = PureRecipePlanner.resolve(graph(joint("overflow", PLANK, Map.of(PLANK, 1L, STICK, Long.MAX_VALUE), req(LOG, 1))), Map.of(LOG, 2), List.of(req(PLANK, 2)), 10);
+        assertFalse(r.feasible(), r.toString()); assertEquals(Map.of(LOG, 2L), r.remaining());
     }
 
-    @Test
-    void outputOverflowCannotLeaveAnyCoProductInStock() {
-        var producer = joint("overflow", PLANK, Map.of(PLANK, 1L, STICK, Long.MAX_VALUE), ingredient(LOG, 1));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(PLANK, List.of(producer))),
-                Map.of(LOG, 2), List.of(ingredient(PLANK, 2)), 10);
-        assertFalse(result.feasible(), result.toString());
-        assertEquals(Map.of(LOG, 2L), result.remaining());
+    @Test void partialProductionStillHonorsForcedExcludedAndPreferredRecipes() {
+        MaterialRef oth = m("other"); RecipeNode f = rec("first", STICK, 1, req(LOG, 1)), s = rec("second", STICK, 1, req(oth, 1));
+        var g = graph(f, s); var roots = List.of(req(STICK, 10)); var stock = Map.of(LOG, 6, oth, 4);
+        assertFalse(PureRecipePlanner.resolve(g, stock, roots, 20, 2000, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(STICK.itemId(), f.recipeId())).feasible());
+        assertFalse(PureRecipePlanner.resolve(g, stock, roots, 20, 2000, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), new PlanningPreferences(Map.of(), Map.of(), Set.of(s.recipeId()))).feasible());
+        var r = PureRecipePlanner.resolve(g, stock, roots, 20, 2000, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
+                new PlanningPreferences(Map.of(STICK.itemId().toString(), new RecipeChoice.Normal(s.recipeId())), Map.of(), Set.of()));
+        assertTrue(r.feasible(), r.toString()); assertEquals(s.recipeId(), r.steps().get(0).recipeId()); assertEquals(4L, execs(r, s)); assertEquals(6L, execs(r, f));
     }
 
-    @Test
-    void partialProductionStillHonorsForcedExcludedAndPreferredRecipes() {
-        MaterialRef other = material("other");
-        RecipeNode first = recipe("first", STICK, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("second", STICK, 1, ingredient(other, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(STICK, List.of(first, second)));
-        var roots = List.of(ingredient(STICK, 10));
-        var stock = Map.of(LOG, 6, other, 4);
-        var forced = PureRecipePlanner.resolve(graph, stock, roots, 20, 2000, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(STICK.itemId(), first.recipeId()));
-        assertFalse(forced.feasible());
-        var excluded = new PlanningPreferences(Map.of(), Map.of(), Set.of(second.recipeId()));
-        assertFalse(PureRecipePlanner.resolve(graph, stock, roots, 20, 2000, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), excluded).feasible());
-        var preferred = new PlanningPreferences(Map.of(STICK.itemId().toString(),
-                new RecipeChoice.Normal(second.recipeId())), Map.of(), Set.of());
-        var result = PureRecipePlanner.resolve(graph, stock, roots, 20, 2000, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), preferred);
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(second.recipeId(), result.steps().get(0).recipeId());
-        assertEquals(4L, executions(result, second));
-        assertEquals(6L, executions(result, first));
+    @Test void recursivelyPlansAndScalesBatchesWithoutMinecraftObjects() {
+        var r = PureRecipePlanner.resolve(graph(rec("planks", PLANK, 4, req(LOG, 1)), rec("sticks", STICK, 4, req(PLANK, 2))), Map.of(LOG, 2), List.of(req(STICK, 8)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("planks", 1), step("sticks", 2)), r.steps());
     }
 
-    private static RecipeNode joint(String name, MaterialRef selected, Map<MaterialRef, Long> outputs,
-                                    IngredientRef... inputs) {
-        return new RecipeNode(id(name), selected, outputs.get(selected), List.of(inputs), "generic",
-                new ResourceLocation("minecraft", "crafting"),
-                List.of(new MagicResourceCost(MagicResourceKind.MANA, 7)), false, false, outputs);
+    @Test void prefersDirectMetalIngotDecompositionOverEquivalentProcessingChain() {
+        MaterialRef ing = m("metal_ingot"), nug = m("metal_nugget"), tool = m("metal_tool");
+        var r = PureRecipePlanner.resolve(graph(rec("process_tool", nug, 1, req(tool, 1)), rec("decompose_ingot", nug, 9, req(ing, 1)), rec("make_tool", tool, 1, req(ing, 1))),
+                Map.of(ing, 1), List.of(req(nug, 1)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("decompose_ingot", 1)), r.steps());
     }
 
-    @Test
-    void recursivelyPlansAndScalesBatchesWithoutMinecraftObjects() {
-        RecipeNode planks = recipe("planks", PLANK, 4, ingredient(LOG, 1));
-        RecipeNode sticks = recipe("sticks", STICK, 4, ingredient(PLANK, 2));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                PLANK, List.of(planks), STICK, List.of(sticks)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, Map.of(LOG, 2),
-                List.of(ingredient(STICK, 8)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("planks"), 1),
-                new PureRecipePlanner.PlannedStep(id("sticks"), 2)), result.steps());
+    @Test void forcedRecipeWinsWithoutRemovingAlternativeFromTheGraph() {
+        MaterialRef t = m("forced_target"), a = m("forced_input_a"), b = m("forced_input_b");
+        var g = graph(rec("forced_recipe_a", t, 1, req(a, 1)), rec("forced_recipe_b", t, 1, req(b, 1)));
+        var r = PureRecipePlanner.resolve(g, Map.of(a, 1, b, 1), List.of(req(t, 1)), 20, 1024, 100, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(t.itemId(), id("forced_recipe_b")));
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("forced_recipe_b", 1)), r.steps()); assertEquals(2, g.recipesByOutput().get(t).size());
     }
 
-    @Test
-    void prefersDirectMetalIngotDecompositionOverEquivalentProcessingChain() {
-        MaterialRef ingot = material("metal_ingot");
-        MaterialRef nugget = material("metal_nugget");
-        MaterialRef tool = material("metal_tool");
-
-        RecipeNode direct = recipe("decompose_ingot", nugget, 9, ingredient(ingot, 1));
-        RecipeNode makeTool = recipe("make_tool", tool, 1, ingredient(ingot, 1));
-        RecipeNode processTool = recipe("process_tool", nugget, 1, ingredient(tool, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                nugget, List.of(processTool, direct), tool, List.of(makeTool)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(ingot, 1), List.of(ingredient(nugget, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("decompose_ingot"), 1)),
-                result.steps());
+    @Test void forcedRecipeIsHardAndDoesNotSilentlyFallBackToAnotherCandidate() {
+        MaterialRef t = m("hard_forced_target"), av = m("hard_forced_available_input"), mi = m("hard_forced_missing_input");
+        RecipeNode fb = rec("hard_forced_fallback", t, 1, req(av, 1)), fr = rec("hard_forced_selected", t, 1, req(mi, 1));
+        var r = PureRecipePlanner.resolve(graph(fb, fr), Map.of(av, 1), List.of(req(t, 1)), 20, 1024, 100, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(t.itemId(), fr.recipeId()));
+        assertFalse(r.feasible(), r.toString()); assertEquals(FailureReason.MISSING_INPUTS, r.failureReason(), r.toString());
+        assertTrue(r.steps().stream().noneMatch(s -> s.recipeId().equals(fb.recipeId())));
     }
 
-    @Test
-    void forcedRecipeWinsWithoutRemovingAlternativeFromTheGraph() {
-        MaterialRef target = material("forced_target");
-        MaterialRef firstInput = material("forced_input_a");
-        MaterialRef secondInput = material("forced_input_b");
-        RecipeNode first = recipe("forced_recipe_a", target, 1,
-                ingredient(firstInput, 1));
-        RecipeNode second = recipe("forced_recipe_b", target, 1,
-                ingredient(secondInput, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(
-                Map.of(target, List.of(first, second)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(firstInput, 1, secondInput, 1),
-                List.of(ingredient(target, 1)), 20, 1024, 100,
-                Long.MAX_VALUE, System::nanoTime, Set.of(),
-                Map.of(target.itemId(), id("forced_recipe_b")));
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("forced_recipe_b"), 1)), result.steps());
-        assertEquals(2, graph.recipesByOutput().get(target).size());
+    @Test void noRecipeConsumesStockAndNeverFallsBackToARecursiveProducer() {
+        MaterialRef t = m("stock_only_target"), in = m("stock_only_input");
+        var r = PureRecipePlanner.resolve(graph(rec("stock_only_producer", t, 1, req(in, 1))), Map.of(t, 1, in, 1), List.of(req(t, 2)),
+                20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), new PlanningPreferences(Map.of(t.itemId().toString(), RecipeChoice.NoRecipe.INSTANCE), Map.of(), Set.of()));
+        assertFalse(r.feasible(), r.toString()); assertTrue(r.steps().isEmpty()); assertEquals(1, r.missing().get(0).count());
     }
 
-    @Test
-    void forcedRecipeIsHardAndDoesNotSilentlyFallBackToAnotherCandidate() {
-        MaterialRef target = material("hard_forced_target");
-        MaterialRef availableInput = material("hard_forced_available_input");
-        MaterialRef missingInput = material("hard_forced_missing_input");
-        RecipeNode fallback = recipe("hard_forced_fallback", target, 1,
-                ingredient(availableInput, 1));
-        RecipeNode forced = recipe("hard_forced_selected", target, 1,
-                ingredient(missingInput, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(
-                Map.of(target, List.of(fallback, forced)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(availableInput, 1), List.of(ingredient(target, 1)),
-                20, 1024, 100, Long.MAX_VALUE, System::nanoTime, Set.of(),
-                Map.of(target.itemId(), forced.recipeId()));
-
-        assertFalse(result.feasible(), result.toString());
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS,
-                result.failureReason(), result.toString());
-        assertTrue(result.steps().stream().noneMatch(step ->
-                step.recipeId().equals(fallback.recipeId())), result.steps().toString());
+    @Test void savedNormalRecipeIsSoftAndFallsBackWhenItsInputsAreMissing() {
+        MaterialRef t = m("saved_soft_target"), av = m("saved_soft_available"), mi = m("saved_soft_missing");
+        RecipeNode fb = rec("saved_soft_fallback", t, 1, req(av, 1)), pr = rec("saved_soft_preferred", t, 1, req(mi, 1));
+        var r = PureRecipePlanner.resolve(graph(fb, pr), Map.of(av, 1), List.of(req(t, 1)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
+                new PlanningPreferences(Map.of(t.itemId().toString(), new RecipeChoice.Normal(pr.recipeId())), Map.of(), Set.of()));
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(fb, 1)), r.steps());
     }
 
-    @Test
-    void noRecipeConsumesStockAndNeverFallsBackToARecursiveProducer() {
-        MaterialRef target = material("stock_only_target");
-        MaterialRef input = material("stock_only_input");
-        RecipeNode producer = recipe("stock_only_producer", target, 1,
-                ingredient(input, 1));
-        PlanningPreferences preferences = new PlanningPreferences(
-                Map.of(target.itemId().toString(), RecipeChoice.NoRecipe.INSTANCE),
-                Map.of(), Set.of());
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(producer))),
-                Map.of(target, 1, input, 1), List.of(ingredient(target, 2)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
-                preferences);
-
-        assertFalse(result.feasible(), result.toString());
-        assertTrue(result.steps().isEmpty(), result.steps().toString());
-        assertEquals(1, result.missing().get(0).count());
+    @Test void savedExpensiveRecipeYieldsToSeededDuplicationAndRollsBackStock() {
+        var f = preferredSearchFixture(1, 96); var r = f.resolve(Map.of(), Set.of());
+        assertEquals(Status.SUCCESS, r.status(), r.toString()); assertEquals(List.of(step(f.fallback(), 1)), r.steps());
+        assertEquals(Map.of(f.target(), 1L, f.raw(), 1L), r.remaining()); assertTrue(r.backtracks() > 0, r.toString());
+        assertTrue(r.materialFlow().events().stream().filter(Production.class::isInstance).map(Production.class::cast).allMatch(e -> e.recipe().recipeId().equals(f.fallback().recipeId())));
+        assertTrue(r.expandedStates() <= 128);
     }
 
-    @Test
-    void savedNormalRecipeIsSoftAndFallsBackWhenItsInputsAreMissing() {
-        MaterialRef target = material("saved_soft_target");
-        MaterialRef availableInput = material("saved_soft_available");
-        MaterialRef missingInput = material("saved_soft_missing");
-        RecipeNode fallback = recipe("saved_soft_fallback", target, 1,
-                ingredient(availableInput, 1));
-        RecipeNode preferred = recipe("saved_soft_preferred", target, 1,
-                ingredient(missingInput, 1));
-        PlanningPreferences preferences = new PlanningPreferences(
-                Map.of(target.itemId().toString(),
-                        new RecipeChoice.Normal(preferred.recipeId())),
-                Map.of(), Set.of());
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(fallback, preferred))),
-                Map.of(availableInput, 1), List.of(ingredient(target, 1)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
-                preferences);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                fallback.recipeId(), 1)), result.steps());
+    @Test void savedRecipeStillWinsWhenItCanBeCompletedWithinItsBudget() {
+        var f = preferredSearchFixture(1, 0); var r = f.resolve(Map.of(), Set.of());
+        assertEquals(Status.SUCCESS, r.status(), r.toString()); assertEquals(List.of(step(f.preferred(), 1)), r.steps());
     }
 
-    @Test
-    void savedExpensiveRecipeYieldsToSeededDuplicationAndRollsBackStock() {
-        var fixture = preferredSearchFixture(1, 96);
-
-        var result = fixture.resolve(Map.of(), Set.of());
-
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.fallback().recipeId(), 1)), result.steps());
-        assertEquals(Map.of(fixture.target(), 1L, fixture.raw(), 1L), result.remaining());
-        assertTrue(result.backtracks() > 0, result.toString());
-        assertTrue(result.materialFlow().events().stream()
-                .filter(PureRecipePlanner.Production.class::isInstance)
-                .map(PureRecipePlanner.Production.class::cast)
-                .allMatch(event -> event.recipe().recipeId().equals(fixture.fallback().recipeId())));
-        assertTrue(result.expandedStates() <= 128);
+    @Test void nestedSavedRecipeYieldsWithoutAbandoningTheOuterSavedRecipe() {
+        var f = preferredSearchFixture(1, 96); var prod = m("preferred_search_product");
+        var pr = rec("preferred_search_parent", prod, 1, new IngredientRef(List.of(f.target()), 3, NbtMatchMode.STACK_IDENTITY));
+        var fb = rec("preferred_search_parent_fallback", prod, 1, req(f.gel(), 1));
+        var map = new HashMap<>(f.graph().recipesByOutput()); map.put(prod, List.of(fb, pr));
+        var prefs = new PlanningPreferences(Map.of(prod.itemId().toString(), new RecipeChoice.Normal(pr.recipeId()), f.target().itemId().toString(), new RecipeChoice.Normal(f.preferred().recipeId())), Map.of(), Set.of());
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(map), Map.of(f.target(), 1, f.raw(), 1, f.gel(), 1), List.of(new IngredientRef(List.of(prod), 1, NbtMatchMode.STACK_IDENTITY)),
+                256, 1024, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), prefs);
+        assertEquals(Status.SUCCESS, r.status(), r.toString()); assertEquals(List.of(step(f.fallback(), 1), step(pr, 1)), r.steps());
+        assertEquals(Map.of(f.target(), 1L, f.raw(), 1L), r.remaining());
     }
 
-    @Test
-    void savedRecipeStillWinsWhenItCanBeCompletedWithinItsBudget() {
-        var fixture = preferredSearchFixture(1, 0);
-
-        var result = fixture.resolve(Map.of(), Set.of());
-
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.preferred().recipeId(), 1)), result.steps());
+    @Test void explicitlySelectedExpensiveRecipeDoesNotYieldToSeededDuplication() {
+        var f = preferredSearchFixture(1, 96); var r = f.resolve(Map.of(f.target().itemId(), f.preferred().recipeId()), Set.of());
+        assertEquals(Status.SEARCH_LIMIT, r.status(), r.toString()); assertTrue(r.steps().isEmpty());
     }
 
-    @Test
-    void nestedSavedRecipeYieldsWithoutAbandoningTheOuterSavedRecipe() {
-        var fixture = preferredSearchFixture(1, 96);
-        var product = material("preferred_search_product");
-        // 精确栈身份需求绕开聚合，直接验证两层通用搜索各自的回退点。
-        var nestedDemand = new IngredientRef(List.of(fixture.target()), 3, NbtMatchMode.STACK_IDENTITY);
-        var root = new IngredientRef(List.of(product), 1, NbtMatchMode.STACK_IDENTITY);
-        var preferred = recipe("preferred_search_parent", product, 1, nestedDemand);
-        var fallback = recipe("preferred_search_parent_fallback", product, 1, ingredient(fixture.gel(), 1));
-        var recipes = new HashMap<>(fixture.graph().recipesByOutput());
-        recipes.put(product, List.of(fallback, preferred));
-        var preferences = new PlanningPreferences(Map.of(
-                product.itemId().toString(), new RecipeChoice.Normal(preferred.recipeId()),
-                fixture.target().itemId().toString(), new RecipeChoice.Normal(fixture.preferred().recipeId())),
-                Map.of(), Set.of());
-
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recipes),
-                Map.of(fixture.target(), 1, fixture.raw(), 1, fixture.gel(), 1), List.of(root),
-                256, 1024, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), preferences);
-
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(fixture.fallback().recipeId(), 1),
-                new PureRecipePlanner.PlannedStep(preferred.recipeId(), 1)), result.steps());
-        assertEquals(Map.of(fixture.target(), 1L, fixture.raw(), 1L), result.remaining());
+    @Test void savedExpensiveRecipeCannotFallBackToAnExcludedRecipe() {
+        var f = preferredSearchFixture(1, 96); var r = f.resolve(Map.of(), Set.of(f.fallback().recipeId()));
+        assertEquals(Status.SEARCH_LIMIT, r.status(), r.toString()); assertTrue(r.steps().isEmpty());
     }
 
-    @Test
-    void explicitlySelectedExpensiveRecipeDoesNotYieldToSeededDuplication() {
-        var fixture = preferredSearchFixture(1, 96);
-
-        var result = fixture.resolve(Map.of(fixture.target().itemId(), fixture.preferred().recipeId()), Set.of());
-
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
-        assertTrue(result.steps().isEmpty());
+    @Test void exhaustedSavedRouteWithNoSuccessfulAlternativeIsNotAProvenShortage() {
+        var f = preferredSearchFixture(2, 96); var r = f.resolve(Map.of(), Set.of());
+        assertEquals(Status.SEARCH_LIMIT, r.status(), r.toString()); assertEquals(Feasibility.UNKNOWN, r.feasibility());
+        assertEquals(FailureReason.NONE, r.failureReason()); assertTrue(r.missing().isEmpty()); assertTrue(r.expandedStates() <= 128);
     }
 
-    @Test
-    void savedExpensiveRecipeCannotFallBackToAnExcludedRecipe() {
-        var fixture = preferredSearchFixture(1, 96);
-
-        var result = fixture.resolve(Map.of(), Set.of(fixture.fallback().recipeId()));
-
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
-        assertTrue(result.steps().isEmpty());
+    private static PreferredSearchFixture preferredSearchFixture(int gelPerCopy, int chainLen) {
+        MaterialRef tgt = m("preferred_search_target"), gel = m("preferred_search_gel"), raw = m("preferred_search_raw"), prev = raw;
+        Map<MaterialRef, List<RecipeNode>> recs = new HashMap<>();
+        for (int i = 0; i < chainLen; i++) { var mid = m("preferred_search_intermediate_" + i); recs.put(mid, List.of(rec("preferred_search_chain_" + i, mid, 1, req(prev, 1)))); prev = mid; }
+        RecipeNode pr = rec("preferred_search_from_scratch", tgt, 3, req(gel, 1), req(prev, 1)), fb = rec("preferred_search_copy", tgt, 4, req(gel, gelPerCopy), req(tgt, 1));
+        recs.put(tgt, List.of(fb, pr)); return new PreferredSearchFixture(tgt, raw, gel, pr, fb, new ImmutableRecipeGraph(recs));
     }
 
-    @Test
-    void exhaustedSavedRouteWithNoSuccessfulAlternativeIsNotAProvenShortage() {
-        var fixture = preferredSearchFixture(2, 96);
-
-        var result = fixture.resolve(Map.of(), Set.of());
-
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status(), result.toString());
-        assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, result.feasibility());
-        assertEquals(PureRecipePlanner.FailureReason.NONE, result.failureReason());
-        assertTrue(result.missing().isEmpty());
-        assertTrue(result.expandedStates() <= 128, result.toString());
-    }
-
-    private static PreferredSearchFixture preferredSearchFixture(int gelPerCopy, int chainLength) {
-        var target = material("preferred_search_target");
-        var gel = material("preferred_search_gel");
-        var raw = material("preferred_search_raw");
-        Map<MaterialRef, List<RecipeNode>> recipes = new HashMap<>();
-        MaterialRef previous = raw;
-        for (int index = 0; index < chainLength; index++) {
-            var intermediate = material("preferred_search_intermediate_" + index);
-            recipes.put(intermediate, List.of(recipe("preferred_search_chain_" + index,
-                    intermediate, 1, ingredient(previous, 1))));
-            previous = intermediate;
-        }
-        var preferred = recipe("preferred_search_from_scratch", target, 3, ingredient(gel, 1), ingredient(previous, 1));
-        var fallback = recipe("preferred_search_copy", target, 4, ingredient(gel, gelPerCopy), ingredient(target, 1));
-        recipes.put(target, List.of(fallback, preferred));
-        return new PreferredSearchFixture(target, raw, gel, preferred, fallback, new ImmutableRecipeGraph(recipes));
-    }
-
-    private record PreferredSearchFixture(MaterialRef target, MaterialRef raw, MaterialRef gel, RecipeNode preferred,
-                                          RecipeNode fallback, ImmutableRecipeGraph graph) {
-        private PureRecipePlanner.Result resolve(Map<ResourceLocation, ResourceLocation> forced,
-                                                 Set<ResourceLocation> excluded) {
-            var preferences = new PlanningPreferences(
-                    Map.of(target.itemId().toString(), new RecipeChoice.Normal(preferred.recipeId())),
-                    Map.of(), excluded);
-            return PureRecipePlanner.resolve(graph, Map.of(target, 1, raw, 1, gel, 1), List.of(ingredient(target, 3)),
-                    256, 128, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), forced, preferences);
+    private record PreferredSearchFixture(MaterialRef target, MaterialRef raw, MaterialRef gel, RecipeNode preferred, RecipeNode fallback, ImmutableRecipeGraph graph) {
+        Result resolve(Map<ResourceLocation, ResourceLocation> forced, Set<ResourceLocation> excluded) {
+            return PureRecipePlanner.resolve(graph, Map.of(target, 1, raw, 1, gel, 1), List.of(req(target, 3)), 256, 128, 128, Long.MAX_VALUE, System::nanoTime, Set.of(), forced,
+                    new PlanningPreferences(Map.of(target.itemId().toString(), new RecipeChoice.Normal(preferred.recipeId())), Map.of(), excluded));
         }
     }
 
-    @Test
-    void excludedRecipeKeepsAlternativeAvailableToThePlanner() {
-        MaterialRef target = material("excluded_target");
-        MaterialRef input = material("excluded_input");
-        RecipeNode excluded = recipe("excluded_recipe", target, 1,
-                ingredient(input, 1));
-        RecipeNode usable = recipe("usable_alternative", target, 1,
-                ingredient(input, 1));
-        PlanningPreferences preferences = new PlanningPreferences(Map.of(), Map.of(),
-                Set.of(excluded.recipeId()));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(excluded, usable))),
-                Map.of(input, 1), List.of(ingredient(target, 1)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
-                preferences);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(usable.recipeId(), 1)),
-                result.steps());
+    @Test void excludedRecipeKeepsAlternativeAvailableToThePlanner() {
+        MaterialRef t = m("excluded_target"), in = m("excluded_input");
+        RecipeNode ex = rec("excluded_recipe", t, 1, req(in, 1)), us = rec("usable_alternative", t, 1, req(in, 1));
+        var r = PureRecipePlanner.resolve(graph(ex, us), Map.of(in, 1), List.of(req(t, 1)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), new PlanningPreferences(Map.of(), Map.of(), Set.of(ex.recipeId())));
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(us, 1)), r.steps());
     }
 
-    @Test
-    void missingFallbackIsNotReportedAsCycleBecauseAnExcludedRecipeWouldHaveLooped() {
-        MaterialRef ingot = material("crystal_matrix_ingot");
-        MaterialRef block = material("crystal_matrix");
-        MaterialRef lattice = material("diamond_lattice");
-        MaterialRef star = material("nether_star");
-        RecipeNode excludedNormal = recipe("crystal_matrix_ingot_normal", ingot, 1,
-                ingredient(lattice, 3), ingredient(star, 3));
-        RecipeNode decompression = recipe("crystal_matrix_ingot_from_block", ingot, 9,
-                ingredient(block, 1));
-        RecipeNode compression = recipe("crystal_matrix", block, 1,
-                ingredient(ingot, 9));
-        RecipeNode tableFallback = recipe("crystal_matrix_ingot_table", ingot, 1,
-                ingredient(lattice, 6), ingredient(star, 2));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                ingot, List.of(excludedNormal, decompression, tableFallback),
-                block, List.of(compression)));
-        PlanningPreferences preferences = new PlanningPreferences(
-                Map.of(ingot.itemId().toString(),
-                        new RecipeChoice.Normal(decompression.recipeId())),
-                Map.of(), Set.of(excludedNormal.recipeId()));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(lattice, 6), List.of(ingredient(ingot, 1)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime,
-                Set.of(), Map.of(), preferences);
-
-        assertFalse(result.feasible(), result.toString());
-        assertFalse(result.missing().isEmpty(), result.toString());
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS,
-                result.failureReason(), result.missing().toString());
+    @Test void missingFallbackIsNotReportedAsCycleBecauseAnExcludedRecipeWouldHaveLooped() {
+        MaterialRef ing = m("crystal_matrix_ingot"), blk = m("crystal_matrix"), lat = m("diamond_lattice"), star = m("nether_star");
+        RecipeNode ex = rec("crystal_matrix_ingot_normal", ing, 1, req(lat, 3), req(star, 3)), dec = rec("crystal_matrix_ingot_from_block", ing, 9, req(blk, 1)),
+                cmp = rec("crystal_matrix", blk, 1, req(ing, 9)), fb = rec("crystal_matrix_ingot_table", ing, 1, req(lat, 6), req(star, 2));
+        var r = PureRecipePlanner.resolve(graph(ex, dec, fb, cmp), Map.of(lat, 6), List.of(req(ing, 1)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
+                new PlanningPreferences(Map.of(ing.itemId().toString(), new RecipeChoice.Normal(dec.recipeId())), Map.of(), Set.of(ex.recipeId())));
+        assertFalse(r.feasible()); assertFalse(r.missing().isEmpty()); assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
     }
 
-    @Test
-    void valueOnlyDemandCanUseTaggedOutputVariant() {
-        MaterialRef sword = material("awakened_sword");
-        MaterialRef raw = material("sword_raw");
-        MaterialRef taggedSword = new MaterialRef(sword.itemId(), "{Unbreakable:1b}");
-        RecipeNode recipe = recipe("make_tagged_sword", taggedSword, 1, ingredient(raw, 1));
-        IngredientRef valueOnlySword = new IngredientRef(List.of(sword), 1,
-                NbtMatchMode.ANY, DemandRole.CONSUMED);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(taggedSword, List.of(recipe))),
-                Map.of(raw, 1), List.of(valueOnlySword), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("make_tagged_sword"), 1)), result.steps());
+    @Test void valueOnlyDemandCanUseTaggedOutputVariant() {
+        MaterialRef sw = m("awakened_sword"), raw = m("sword_raw"), tSw = new MaterialRef(sw.itemId(), "{Unbreakable:1b}");
+        var r = PureRecipePlanner.resolve(graph(rec("make_tagged_sword", tSw, 1, req(raw, 1))), Map.of(raw, 1), List.of(new IngredientRef(List.of(sw), 1, NbtMatchMode.ANY, DemandRole.CONSUMED)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("make_tagged_sword", 1)), r.steps());
     }
 
-    @Test
-    void anyNbtInputConsumesConcreteTaggedStockWithoutGraphBinding() {
-        MaterialRef target = material("tag_agnostic_result");
-        MaterialRef input = material("tag_agnostic_input");
-        MaterialRef enchanted = new MaterialRef(input.itemId(), "{Enchantments:[{lvl:1s}]}" );
-        IngredientRef anyInput = new IngredientRef(List.of(input), 1,
-                NbtMatchMode.ANY, DemandRole.CONSUMED);
-        RecipeNode recipe = recipe("consume_tagged_input", target, 1, anyInput);
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(target, List.of(recipe)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(enchanted, 1), List.of(ingredient(target, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(0L, result.remaining().getOrDefault(enchanted, 0L));
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("consume_tagged_input"), 1)), result.steps());
+    @Test void anyNbtInputConsumesConcreteTaggedStockWithoutGraphBinding() {
+        MaterialRef t = m("tag_agnostic_result"), in = m("tag_agnostic_input"), enc = new MaterialRef(in.itemId(), "{Enchantments:[{lvl:1s}]}");
+        var r = PureRecipePlanner.resolve(graph(rec("consume_tagged_input", t, 1, new IngredientRef(List.of(in), 1, NbtMatchMode.ANY, DemandRole.CONSUMED))), Map.of(enc, 1), List.of(req(t, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(0L, r.remaining().getOrDefault(enc, 0L)); assertEquals(List.of(step("consume_tagged_input", 1)), r.steps());
     }
 
-    @Test
-    void taggedWoodenSwordCanTraverseSmithingUpgradeChain() {
-        MaterialRef woodenSword = material("wooden_sword");
-        MaterialRef taggedWoodenSword = new MaterialRef(woodenSword.itemId(), "{Unbreakable:1b}");
-        MaterialRef stoneSword = material("stone_sword");
-        MaterialRef ironSword = material("iron_sword");
-        MaterialRef diamondSword = material("diamond_sword");
-        MaterialRef netheriteSword = material("netherite_sword");
-        MaterialRef immemorialSword = material("immemorialsword");
-        MaterialRef soulBlade = material("soul_blade");
-        MaterialRef template = material("upgrade_template");
-        MaterialRef stone = material("stone");
-        MaterialRef ironBlock = material("iron_block");
-        MaterialRef diamondBlock = material("diamond_block");
-        MaterialRef netheriteIngot = material("netherite_ingot");
-        MaterialRef immemorialIngot = material("immemorial_ingot");
-        MaterialRef soulIngot = material("soul_ingot");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        recipes.put(stoneSword, List.of(smithing("wood_to_stone", stoneSword,
-                ingredientAny(woodenSword), ingredient(stone, 1), ingredient(template, 1))));
-        recipes.put(ironSword, List.of(smithing("stone_to_iron", ironSword,
-                ingredientAny(stoneSword), ingredient(ironBlock, 1), ingredient(template, 1))));
-        recipes.put(diamondSword, List.of(smithing("iron_to_diamond", diamondSword,
-                ingredientAny(ironSword), ingredient(diamondBlock, 1), ingredient(template, 1))));
-        recipes.put(netheriteSword, List.of(smithing("diamond_to_netherite", netheriteSword,
-                ingredientAny(diamondSword), ingredient(netheriteIngot, 1), ingredient(template, 1))));
-        recipes.put(immemorialSword, List.of(smithing("make_immemorial", immemorialSword,
-                ingredientAny(netheriteSword), ingredient(immemorialIngot, 1), ingredient(template, 1))));
-        recipes.put(soulBlade, List.of(smithing("make_soul_blade", soulBlade,
-                ingredientAny(immemorialSword), ingredient(soulIngot, 1), ingredient(template, 1))));
-
-        Map<MaterialRef, Integer> stock = Map.of(
-                taggedWoodenSword, 1, stone, 1, ironBlock, 1, diamondBlock, 1,
-                netheriteIngot, 1, immemorialIngot, 1, soulIngot, 1, template, 6);
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), stock,
-                List.of(new IngredientRef(List.of(soulBlade), 1, NbtMatchMode.ANY)), 30);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(6, result.steps().size());
+    @Test void taggedWoodenSwordCanTraverseSmithingUpgradeChain() {
+        MaterialRef ws = m("wooden_sword"), tws = new MaterialRef(ws.itemId(), "{Unbreakable:1b}"), ss = m("stone_sword"), is = m("iron_sword"),
+                ds = m("diamond_sword"), ns = m("netherite_sword"), ims = m("immemorialsword"), sb = m("soul_blade"), tpl = m("upgrade_template"),
+                st = m("stone"), ib = m("iron_block"), db = m("diamond_block"), ni = m("netherite_ingot"), imi = m("immemorial_ingot"), si = m("soul_ingot");
+        var g = graph(smith("wood_to_stone", ss, any(ws), req(st, 1), req(tpl, 1)), smith("stone_to_iron", is, any(ss), req(ib, 1), req(tpl, 1)),
+                smith("iron_to_diamond", ds, any(is), req(db, 1), req(tpl, 1)), smith("diamond_to_netherite", ns, any(ds), req(ni, 1), req(tpl, 1)),
+                smith("make_immemorial", ims, any(ns), req(imi, 1), req(tpl, 1)), smith("make_soul_blade", sb, any(ims), req(si, 1), req(tpl, 1)));
+        var r = PureRecipePlanner.resolve(g, Map.of(tws, 1, st, 1, ib, 1, db, 1, ni, 1, imi, 1, si, 1, tpl, 6), List.of(new IngredientRef(List.of(sb), 1, NbtMatchMode.ANY)), 30);
+        assertTrue(r.feasible(), r.toString()); assertEquals(6, r.steps().size());
     }
 
-    @Test
-    void anyDemandConsumesTaggedStockVariant() {
-        MaterialRef plain = material("plain_sword");
-        MaterialRef tagged = new MaterialRef(plain.itemId(), "{Unbreakable:1b}");
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), Map.of(tagged, 1),
-                List.of(new IngredientRef(List.of(plain), 1, NbtMatchMode.ANY)), 10);
-        assertTrue(result.feasible(), result.toString());
+    @Test void anyDemandConsumesTaggedStockVariant() {
+        MaterialRef p = m("plain_sword");
+        assertTrue(PureRecipePlanner.resolve(emptyGraph(), Map.of(new MaterialRef(p.itemId(), "{Unbreakable:1b}"), 1), List.of(any(p)), 10).feasible());
     }
 
-    @Test
-    void reusableCatalystIsNotScaledOrConsumedAcrossBatches() {
-        MaterialRef copper = material("copper");
-        MaterialRef hammer = material("hammer");
-        MaterialRef plate = material("plate");
-        RecipeNode hammering = recipe("hammering", plate, 1,
-                ingredient(copper, 1), catalyst(hammer, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(plate, List.of(hammering))),
-                Map.of(copper, 10, hammer, 1), List.of(ingredient(plate, 10)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("hammering"), 10)),
-                result.steps());
-        assertEquals(1L, result.remaining().get(hammer));
+    @Test void reusableCatalystIsNotScaledOrConsumedAcrossBatches() {
+        MaterialRef cop = m("copper"), ham = m("hammer"), pl = m("plate");
+        var r = PureRecipePlanner.resolve(graph(rec("hammering", pl, 1, req(cop, 1), cat(ham, 1))), Map.of(cop, 10, ham, 1), List.of(req(pl, 10)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("hammering", 10)), r.steps()); assertEquals(1L, r.remaining().get(ham));
     }
 
-    @Test
-    void oneCatalystCanBeSharedByDifferentRecipeSteps() {
-        MaterialRef rawA = material("raw_a");
-        MaterialRef rawB = material("raw_b");
-        MaterialRef hammer = material("shared_hammer");
-        MaterialRef partA = material("part_a");
-        MaterialRef partB = material("part_b");
-        MaterialRef resultMaterial = material("shared_result");
-        RecipeNode makeA = recipe("make_a", partA, 1,
-                ingredient(rawA, 1), catalyst(hammer, 1));
-        RecipeNode makeB = recipe("make_b", partB, 1,
-                ingredient(rawB, 1), catalyst(hammer, 1));
-        RecipeNode assemble = recipe("assemble_shared", resultMaterial, 1,
-                ingredient(partA, 1), ingredient(partB, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        partA, List.of(makeA), partB, List.of(makeB),
-                        resultMaterial, List.of(assemble))),
-                Map.of(rawA, 1, rawB, 1, hammer, 1),
-                List.of(ingredient(resultMaterial, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(1L, result.remaining().get(hammer));
+    @Test void oneCatalystCanBeSharedByDifferentRecipeSteps() {
+        MaterialRef ra = m("raw_a"), rb = m("raw_b"), h = m("shared_hammer"), pa = m("part_a"), pb = m("part_b"), res = m("shared_result");
+        var r = PureRecipePlanner.resolve(graph(rec("make_a", pa, 1, req(ra, 1), cat(h, 1)), rec("make_b", pb, 1, req(rb, 1), cat(h, 1)), rec("assemble_shared", res, 1, req(pa, 1), req(pb, 1))),
+                Map.of(ra, 1, rb, 1, h, 1), List.of(req(res, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(1L, r.remaining().get(h));
     }
 
-    @Test
-    void missingCatalystIsProducedOnceAndThenReused() {
-        MaterialRef iron = material("hammer_iron");
-        MaterialRef copper = material("hammer_copper");
-        MaterialRef hammer = material("crafted_hammer");
-        MaterialRef plate = material("crafted_plate");
-        RecipeNode makeHammer = recipe("make_hammer", hammer, 1, ingredient(iron, 2));
-        RecipeNode hammering = recipe("crafted_hammering", plate, 1,
-                ingredient(copper, 1), catalyst(hammer, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        hammer, List.of(makeHammer), plate, List.of(hammering))),
-                Map.of(iron, 2, copper, 10), List.of(ingredient(plate, 10)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(1L, result.steps().stream()
-                .filter(step -> step.recipeId().equals(id("make_hammer"))).count());
-        assertEquals(1L, result.remaining().get(hammer));
+    @Test void missingCatalystIsProducedOnceAndThenReused() {
+        MaterialRef ir = m("hammer_iron"), cop = m("hammer_copper"), h = m("crafted_hammer"), pl = m("crafted_plate");
+        var r = PureRecipePlanner.resolve(graph(rec("make_hammer", h, 1, req(ir, 2)), rec("crafted_hammering", pl, 1, req(cop, 1), cat(h, 1))), Map.of(ir, 2, cop, 10), List.of(req(pl, 10)), 20);
+        assertTrue(r.feasible()); assertEquals(1L, r.steps().stream().filter(s -> s.recipeId().equals(id("make_hammer"))).count()); assertEquals(1L, r.remaining().get(h));
     }
 
-    @Test
-    void missingDurabilityToolIsProducedBeforeTheCuttingRecipe() {
-        MaterialRef iron = material("cutting_tool_iron");
-        MaterialRef carrot = material("cutting_tool_carrot");
-        MaterialRef knife = material("cutting_tool_knife");
-        MaterialRef slices = material("cutting_tool_slices");
-        RecipeNode makeKnife = recipe("make_cutting_knife", knife, 1, ingredient(iron, 1));
-        RecipeNode cutCarrot = recipe("cut_carrot", slices, 1,
-                ingredient(carrot, 1), durability(knife, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                knife, List.of(makeKnife), slices, List.of(cutCarrot)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(iron, 1, carrot, 1),
-                List.of(ingredient(slices, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(id("make_cutting_knife"), id("cut_carrot")),
-                result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
+    @Test void missingDurabilityToolIsProducedBeforeTheCuttingRecipe() {
+        MaterialRef ir = m("cutting_tool_iron"), car = m("cutting_tool_carrot"), kn = m("cutting_tool_knife"), sl = m("cutting_tool_slices");
+        var r = PureRecipePlanner.resolve(graph(rec("make_cutting_knife", kn, 1, req(ir, 1)), rec("cut_carrot", sl, 1, req(car, 1), dur(kn, 1))), Map.of(ir, 1, car, 1), List.of(req(sl, 1)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(id("make_cutting_knife"), id("cut_carrot")), r.steps().stream().map(PlannedStep::recipeId).toList());
     }
 
-    @Test
-    void twoCatalystSlotsStillRequireTwoTools() {
-        MaterialRef raw = material("double_tool_raw");
-        MaterialRef tool = material("double_tool");
-        MaterialRef output = material("double_tool_output");
-        RecipeNode recipe = recipe("double_tool_recipe", output, 1,
-                ingredient(raw, 1), catalyst(tool, 1), catalyst(tool, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(output, List.of(recipe)));
-
-        assertFalse(PureRecipePlanner.resolve(graph, Map.of(raw, 1, tool, 1),
-                List.of(ingredient(output, 1)), 20).feasible());
-        assertTrue(PureRecipePlanner.resolve(graph, Map.of(raw, 1, tool, 2),
-                List.of(ingredient(output, 1)), 20).feasible());
+    @Test void twoCatalystSlotsStillRequireTwoTools() {
+        MaterialRef raw = m("double_tool_raw"), tool = m("double_tool"), out = m("double_tool_output");
+        var g = graph(rec("double_tool_recipe", out, 1, req(raw, 1), cat(tool, 1), cat(tool, 1)));
+        assertFalse(PureRecipePlanner.resolve(g, Map.of(raw, 1, tool, 1), List.of(req(out, 1)), 20).feasible());
+        assertTrue(PureRecipePlanner.resolve(g, Map.of(raw, 1, tool, 2), List.of(req(out, 1)), 20).feasible());
     }
 
-    @Test
-    void catalystTagCanCombineDifferentStockedVariants() {
-        MaterialRef raw = material("tag_tool_raw");
-        MaterialRef ironTool = material("iron_tool");
-        MaterialRef goldTool = material("gold_tool");
-        MaterialRef output = material("tag_tool_output");
-        IngredientRef tools = new IngredientRef(List.of(ironTool, goldTool), 2,
-                NbtMatchMode.EXACT, DemandRole.CATALYST);
-        RecipeNode recipe = recipe("tag_tool_recipe", output, 1,
-                ingredient(raw, 1), tools);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(output, List.of(recipe))),
-                Map.of(raw, 1, ironTool, 1, goldTool, 1),
-                List.of(ingredient(output, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(1L, result.remaining().get(ironTool));
-        assertEquals(1L, result.remaining().get(goldTool));
+    @Test void catalystTagCanCombineDifferentStockedVariants() {
+        MaterialRef raw = m("tag_tool_raw"), it = m("iron_tool"), gt = m("gold_tool"), out = m("tag_tool_output");
+        var r = PureRecipePlanner.resolve(graph(rec("tag_tool_recipe", out, 1, req(raw, 1), new IngredientRef(List.of(it, gt), 2, NbtMatchMode.EXACT, DemandRole.CATALYST))),
+                Map.of(raw, 1, it, 1, gt, 1), List.of(req(out, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(1L, r.remaining().get(it)); assertEquals(1L, r.remaining().get(gt));
     }
 
-    @Test
-    void amplifiesTemplateFromFiftyNineStockToSixtyFiveOutput() {
-        MaterialRef template = material("template_with_large_seed_stock");
-        MaterialRef stone = material("stone_for_large_seed_stock");
-        RecipeNode duplicate = recipe("duplicate_template_large_seed_stock",
-                template, 2, ingredient(template, 1), ingredient(stone, 7));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                template, List.of(duplicate)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(template, 59, stone, 49), List.of(ingredient(template, 65)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_large_seed_stock"), 6)),
-                result.steps());
+    @Test void amplifiesTemplateFromFiftyNineStockToSixtyFiveOutput() {
+        MaterialRef tpl = m("template_with_large_seed_stock"), st = m("stone_for_large_seed_stock");
+        var r = PureRecipePlanner.resolve(graph(rec("duplicate_template_large_seed_stock", tpl, 2, req(tpl, 1), req(st, 7))), Map.of(tpl, 59, st, 49), List.of(req(tpl, 65)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("duplicate_template_large_seed_stock", 6)), r.steps());
     }
 
-    @Test
-    void amplifiesTemplateFromTwoStockToSixtyFiveOutputInSeedStages() {
-        MaterialRef template = material("template_with_small_seed_stock");
-        MaterialRef stone = material("stone_for_small_seed_stock");
-        RecipeNode duplicate = recipe("duplicate_template_small_seed_stock",
-                template, 2, ingredient(template, 1), ingredient(stone, 7));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                template, List.of(duplicate)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(template, 2, stone, 441), List.of(ingredient(template, 65)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 2),
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 4),
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 8),
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 16),
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 32),
-                new PureRecipePlanner.PlannedStep(
-                        id("duplicate_template_small_seed_stock"), 1)),
-                result.steps());
-        assertTrue(result.remaining().isEmpty());
+    @Test void amplifiesTemplateFromTwoStockToSixtyFiveOutputInSeedStages() {
+        MaterialRef tpl = m("template_with_small_seed_stock"), st = m("stone_for_small_seed_stock");
+        var r = PureRecipePlanner.resolve(graph(rec("duplicate_template_small_seed_stock", tpl, 2, req(tpl, 1), req(st, 7))), Map.of(tpl, 2, st, 441), List.of(req(tpl, 65)), 20);
+        assertTrue(r.feasible(), r.toString());
+        assertEquals(List.of(step("duplicate_template_small_seed_stock", 2), step("duplicate_template_small_seed_stock", 4), step("duplicate_template_small_seed_stock", 8),
+                step("duplicate_template_small_seed_stock", 16), step("duplicate_template_small_seed_stock", 32), step("duplicate_template_small_seed_stock", 1)), r.steps());
+        assertTrue(r.remaining().isEmpty());
     }
 
-    @Test
-    void runtimeNbtOutputStillRecognizesSmithingSelfAmplification() {
-        SmithingTransformRecipe recipe = new SmithingTransformRecipe(
-                id("runtime_template_duplicate"),
-                Ingredient.of(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
-                Ingredient.of(Items.NETHERRACK), Ingredient.of(Items.DIAMOND),
-                new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2));
-        ItemStack outputStack = recipe.getResultItem(RegistryAccess.EMPTY);
-        List<IngredientSpec> specs = new SmithingRecipeHandler().getIngredients(recipe);
-        RecipeNode duplicate = ImmutableRecipeGraphProjector.projectRecipe(
-                recipe, outputStack, specs, "smithing",
-                new ResourceLocation("minecraft", "smithing"), false);
-
-        assertFalse(duplicate.output().runtimeNbt());
-        assertTrue(SelfAmplifyingRecipePolicy.isSelfAmplifying(duplicate));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(
-                Map.of(duplicate.output(), List.of(duplicate)));
-
-        PureRecipePlanner.Result planningResult = PureRecipePlanner.resolve(graph,
-                Map.of(duplicate.output(), 2,
-                        minecraftMaterial("netherrack"), 512,
-                        minecraftMaterial("diamond"), 512),
-                SelfAmplifyingRecipePolicy.planningRoots(duplicate, 65, 2L), 20);
-
-        assertTrue(planningResult.feasible(), planningResult.toString());
-        assertTrue(planningResult.missing().isEmpty(), planningResult.toString());
-        assertEquals(6, planningResult.steps().size());
-        assertEquals(65L, planningResult.steps().stream()
-                .mapToLong(PureRecipePlanner.PlannedStep::batches)
-                .sum());
-        assertEquals(3L, planningResult.steps().get(
-                planningResult.steps().size() - 1).batches());
+    @Test void runtimeNbtOutputStillRecognizesSmithingSelfAmplification() {
+        var r = new SmithingTransformRecipe(id("runtime_template_duplicate"), Ingredient.of(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE), Ingredient.of(Items.NETHERRACK), Ingredient.of(Items.DIAMOND), new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2));
+        List<IngredientSpec> specs = new SmithingRecipeHandler().getIngredients(r);
+        RecipeNode dup = ImmutableRecipeGraphProjector.projectRecipe(r, r.getResultItem(RegistryAccess.EMPTY), specs, "smithing", ResourceLocation.fromNamespaceAndPath("minecraft", "smithing"), false);
+        assertFalse(dup.output().runtimeNbt()); assertTrue(SelfAmplifyingRecipePolicy.isSelfAmplifying(dup));
+        var res = PureRecipePlanner.resolve(graph(dup), Map.of(dup.output(), 2, mc("netherrack"), 512, mc("diamond"), 512), SelfAmplifyingRecipePolicy.planningRoots(dup, 65, 2L), 20);
+        assertTrue(res.feasible(), res.toString()); assertTrue(res.missing().isEmpty()); assertEquals(6, res.steps().size());
+        assertEquals(65L, res.steps().stream().mapToLong(PlannedStep::batches).sum()); assertEquals(3L, res.steps().get(5).batches());
     }
 
-    @Test
-    void amplificationRecipeStillRequiresASeed() {
-        MaterialRef template = material("template");
-        MaterialRef stone = material("stone");
-        RecipeNode duplicate = recipe("duplicate_template", template, 2,
-                ingredient(template, 1), ingredient(stone, 7));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                template, List.of(duplicate)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(stone, 49), List.of(ingredient(template, 8)), 20);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(Map.of(stone, 49L), result.remaining());
+    @Test void amplificationRecipeStillRequiresASeed() {
+        MaterialRef tpl = m("template"), st = m("stone");
+        var r = PureRecipePlanner.resolve(graph(rec("duplicate_template", tpl, 2, req(tpl, 1), req(st, 7))), Map.of(st, 49), List.of(req(tpl, 8)), 20);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(Map.of(st, 49L), r.remaining());
     }
 
-    @Test
-    void selfAmplifyingIntermediateScalesOtherInputsAcrossNodes() {
-        MaterialRef template = material("template_with_cost");
-        MaterialRef stone = material("template_cost_stone");
-        MaterialRef artifact = material("template_artifact");
-        RecipeNode duplicate = recipe("duplicate_template_with_cost", template, 2,
-                ingredient(template, 1), ingredient(stone, 7));
-        RecipeNode assemble = recipe("assemble_template_artifact", artifact, 1,
-                ingredient(template, 8));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                template, List.of(duplicate), artifact, List.of(assemble)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(template, 1, stone, 49), List.of(ingredient(artifact, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("duplicate_template_with_cost"), 1),
-                new PureRecipePlanner.PlannedStep(id("duplicate_template_with_cost"), 2),
-                new PureRecipePlanner.PlannedStep(id("duplicate_template_with_cost"), 4),
-                new PureRecipePlanner.PlannedStep(id("assemble_template_artifact"), 1)),
-                result.steps());
-        assertTrue(result.remaining().isEmpty());
-        assertEquals(0L, result.remaining().getOrDefault(stone, 0L));
+    @Test void selfAmplifyingIntermediateScalesOtherInputsAcrossNodes() {
+        MaterialRef tpl = m("template_with_cost"), st = m("template_cost_stone"), art = m("template_artifact");
+        var r = PureRecipePlanner.resolve(graph(rec("duplicate_template_with_cost", tpl, 2, req(tpl, 1), req(st, 7)), rec("assemble_template_artifact", art, 1, req(tpl, 8))),
+                Map.of(tpl, 1, st, 49), List.of(req(art, 1)), 20);
+        assertTrue(r.feasible(), r.toString());
+        assertEquals(List.of(step("duplicate_template_with_cost", 1), step("duplicate_template_with_cost", 2), step("duplicate_template_with_cost", 4), step("assemble_template_artifact", 1)), r.steps());
+        assertTrue(r.remaining().isEmpty()); assertEquals(0L, r.remaining().getOrDefault(st, 0L));
     }
 
-    @Test
-    void selfAmplifyingMaterialCanFeedASiblingIntermediateAndItsNestedRecipe() {
-        MaterialRef archaicBrick = material("archaic_brick");
-        MaterialRef soulSand = material("soul_sand");
-        MaterialRef clay = material("clay");
-        MaterialRef copper = material("copper");
-        MaterialRef copperPlate = material("copper_plate");
-        MaterialRef archaicCircuit = material("archaic_circuit");
-        MaterialRef intelligentApparatus = material("intelligent_apparatus");
-        MaterialRef controllerMatrix = material("controller_matrix");
-
-        RecipeNode makeBrick = recipe("embers_alchemy_archaic_brick",
-                archaicBrick, 5,
-                ingredient(archaicBrick, 1),
-                ingredient(soulSand, 1),
-                ingredient(clay, 2));
-        RecipeNode makeCircuit = recipe("archaic_circuit",
-                archaicCircuit, 1,
-                ingredient(archaicBrick, 4),
-                ingredient(copper, 2));
-        RecipeNode makeApparatus = recipe("intelligent_apparatus",
-                intelligentApparatus, 4,
-                ingredient(archaicCircuit, 2),
-                ingredient(copper, 2),
-                ingredient(copperPlate, 1));
-        RecipeNode makeController = recipe("controller_matrix",
-                controllerMatrix, 1,
-                ingredient(intelligentApparatus, 1),
-                ingredient(archaicBrick, 3));
-
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                archaicBrick, List.of(makeBrick),
-                archaicCircuit, List.of(makeCircuit),
-                intelligentApparatus, List.of(makeApparatus),
-                controllerMatrix, List.of(makeController)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph,
-                Map.of(archaicBrick, 1L, soulSand, 3L, clay, 6L,
-                        copper, 8L, copperPlate, 1L),
-                List.of(ingredient(controllerMatrix, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
+    private static Result resolveArchaicChain(String sfx, boolean withSeed) {
+        MaterialRef ab = m("archaic_brick" + sfx), ss = m("soul_sand" + sfx), cl = m("clay" + sfx), cop = m("copper" + sfx), cp = m("copper_plate" + sfx),
+                ac = m("archaic_circuit" + sfx), ia = m("intelligent_apparatus" + sfx), cm = m("controller_matrix" + sfx);
+        var g = graph(rec("embers_alchemy_archaic_brick" + sfx, ab, 5, req(ab, 1), req(ss, 1), req(cl, 2)), rec("archaic_circuit" + sfx, ac, 1, req(ab, 4), req(cop, 2)),
+                rec("intelligent_apparatus" + sfx, ia, 4, req(ac, 2), req(cop, 2), req(cp, 1)), rec("controller_matrix" + sfx, cm, 1, req(ia, 1), req(ab, 3)));
+        Map<MaterialRef, Long> stock = new LinkedHashMap<>(Map.of(ss, 3L, cl, 6L, cop, 8L, cp, 1L));
+        if (withSeed) stock.put(ab, 1L);
+        return PureRecipePlanner.resolve(g, stock, List.of(req(cm, 1)), 20);
     }
 
-    @Test
-    void sharedSelfAmplifyingChainReportsItsBootstrapMaterial() {
-        MaterialRef archaicBrick = material("archaic_brick_bootstrap");
-        MaterialRef soulSand = material("soul_sand_bootstrap");
-        MaterialRef clay = material("clay_bootstrap");
-        MaterialRef copper = material("copper_bootstrap");
-        MaterialRef copperPlate = material("copper_plate_bootstrap");
-        MaterialRef archaicCircuit = material("archaic_circuit_bootstrap");
-        MaterialRef intelligentApparatus = material("intelligent_apparatus_bootstrap");
-        MaterialRef controllerMatrix = material("controller_matrix_bootstrap");
+    @Test void selfAmplifyingMaterialCanFeedASiblingIntermediateAndItsNestedRecipe() { assertTrue(resolveArchaicChain("", true).feasible()); }
 
-        RecipeNode makeBrick = recipe("embers_alchemy_archaic_brick_bootstrap",
-                archaicBrick, 5,
-                ingredient(archaicBrick, 1),
-                ingredient(soulSand, 1),
-                ingredient(clay, 2));
-        RecipeNode makeCircuit = recipe("archaic_circuit_bootstrap",
-                archaicCircuit, 1,
-                ingredient(archaicBrick, 4),
-                ingredient(copper, 2));
-        RecipeNode makeApparatus = recipe("intelligent_apparatus_bootstrap",
-                intelligentApparatus, 4,
-                ingredient(archaicCircuit, 2),
-                ingredient(copper, 2),
-                ingredient(copperPlate, 1));
-        RecipeNode makeController = recipe("controller_matrix_bootstrap",
-                controllerMatrix, 1,
-                ingredient(intelligentApparatus, 1),
-                ingredient(archaicBrick, 3));
-
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                archaicBrick, List.of(makeBrick),
-                archaicCircuit, List.of(makeCircuit),
-                intelligentApparatus, List.of(makeApparatus),
-                controllerMatrix, List.of(makeController)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph,
-                Map.of(soulSand, 3L, clay, 6L, copper, 8L, copperPlate, 1L),
-                List.of(ingredient(controllerMatrix, 1)), 20);
-
-        assertFalse(result.feasible(), result.toString());
-        assertTrue(result.missing().stream().anyMatch(ingredient ->
-                ingredient.alternatives().contains(archaicBrick)), result.toString());
+    @Test void sharedSelfAmplifyingChainReportsItsBootstrapMaterial() {
+        var r = resolveArchaicChain("_bootstrap", false);
+        assertFalse(r.feasible(), r.toString());
+        assertTrue(r.missing().stream().anyMatch(i -> i.alternatives().contains(m("archaic_brick_bootstrap"))), r.toString());
     }
 
-    @Test
-    void cycleTerminatesAndReportsCycle() {
-        RecipeNode logFromPlank = recipe("log", LOG, 1, ingredient(PLANK, 1));
-        RecipeNode plankFromLog = recipe("plank", PLANK, 1, ingredient(LOG, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                LOG, List.of(logFromPlank), PLANK, List.of(plankFromLog)));
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, Map.of(),
-                List.of(ingredient(LOG, 1)), 20);
-        assertFalse(result.feasible());
-        assertEquals(1, result.missing().size());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
+    @Test void cycleTerminatesAndReportsCycle() {
+        var r = PureRecipePlanner.resolve(graph(rec("log", LOG, 1, req(PLANK, 1)), rec("plank", PLANK, 1, req(LOG, 1))), Map.of(), List.of(req(LOG, 1)), 20);
+        assertFalse(r.feasible()); assertEquals(1, r.missing().size()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(FailureReason.CYCLE, r.failureReason());
     }
 
-    @Test
-    void reverseCycleReportsTheUnsatisfiedInputInsteadOfTheStockedInput() {
-        MaterialRef target = material("reverse_target");
-        MaterialRef stocked = material("reverse_stocked");
-        MaterialRef missing = material("reverse_missing");
-        RecipeNode forward = recipe("reverse_forward", target, 1, ingredient(stocked, 1), ingredient(missing, 1));
-        RecipeNode reverse = recipe("reverse_blocked", missing, 1, ingredient(target, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                target, List.of(forward),
-                stocked, List.of(recipe("reverse_stocked", stocked, 1, ingredient(target, 1))),
-                missing, List.of(reverse)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(stocked, 1L), List.of(ingredient(target, 1)), 20);
-
-        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
-        assertNotNull(result.cycleTrace());
-        assertEquals(missing, result.cycleTrace().blockedMaterial());
-        assertEquals(List.of(target, missing, target), result.cycleTrace().materialChain());
-        assertEquals(List.of(reverse.recipeId(), forward.recipeId()), result.cycleTrace().involvedRecipes());
+    @Test void reverseCycleReportsTheUnsatisfiedInputInsteadOfTheStockedInput() {
+        MaterialRef tgt = m("reverse_target"), st = m("reverse_stocked"), miss = m("reverse_missing");
+        RecipeNode fwd = rec("reverse_forward", tgt, 1, req(st, 1), req(miss, 1)), rev = rec("reverse_blocked", miss, 1, req(tgt, 1));
+        var r = PureRecipePlanner.resolve(graph(fwd, rec("reverse_stocked", st, 1, req(tgt, 1)), rev), Map.of(st, 1L), List.of(req(tgt, 1)), 20);
+        assertEquals(FailureReason.CYCLE, r.failureReason()); assertNotNull(r.cycleTrace());
+        assertEquals(miss, r.cycleTrace().blockedMaterial()); assertEquals(List.of(tgt, miss, tgt), r.cycleTrace().materialChain());
+        assertEquals(List.of(rev.recipeId(), fwd.recipeId()), r.cycleTrace().involvedRecipes());
     }
 
-    @Test
-    void dependencyCycleDoesNotIncludeTheRecipeThatOnlyConsumesItsOutput() {
-        MaterialRef outer = material("outer");
-        RecipeNode outerRecipe = recipe("outer", outer, 1, ingredient(LOG, 1));
-        RecipeNode log = recipe("log", LOG, 1, ingredient(PLANK, 1));
-        RecipeNode plank = recipe("plank", PLANK, 1, ingredient(STICK, 1));
-        RecipeNode stick = recipe("stick", STICK, 1, ingredient(LOG, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                outer, List.of(outerRecipe), LOG, List.of(log), PLANK, List.of(plank), STICK, List.of(stick)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, Map.of(),
-                List.of(ingredient(outer, 1)), 20);
-
-        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason(), result.toString());
-        assertNotNull(result.cycleTrace());
-        assertEquals(List.of(LOG, PLANK, STICK, LOG), result.cycleTrace().materialChain());
-        assertEquals(List.of(stick.recipeId(), plank.recipeId(), log.recipeId()),
-                result.cycleTrace().involvedRecipes());
+    @Test void dependencyCycleDoesNotIncludeTheRecipeThatOnlyConsumesItsOutput() {
+        MaterialRef out = m("outer");
+        RecipeNode or = rec("outer", out, 1, req(LOG, 1)), lr = rec("log", LOG, 1, req(PLANK, 1)), pr = rec("plank", PLANK, 1, req(STICK, 1)), sr = rec("stick", STICK, 1, req(LOG, 1));
+        var r = PureRecipePlanner.resolve(graph(or, lr, pr, sr), Map.of(), List.of(req(out, 1)), 20);
+        assertEquals(FailureReason.CYCLE, r.failureReason(), r.toString()); assertNotNull(r.cycleTrace());
+        assertEquals(List.of(LOG, PLANK, STICK, LOG), r.cycleTrace().materialChain());
+        assertEquals(List.of(sr.recipeId(), pr.recipeId(), lr.recipeId()), r.cycleTrace().involvedRecipes());
     }
 
-    @Test
-    void terminalDecompressionLoopIsReportedAsCycle() {
-        MaterialRef ingot = material("cycle_ingot");
-        MaterialRef block = material("cycle_block");
-        RecipeNode decompress = recipe("cycle_decompress", ingot, 1,
-                ingredient(block, 1));
-        RecipeNode compress = recipe("cycle_compress", block, 1,
-                ingredient(ingot, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                ingot, List.of(decompress),
-                block, List.of(compress)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(), List.of(ingredient(block, 1)), 20,
-                256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(ingot));
-
-        assertFalse(result.feasible(), result.toString());
-        assertEquals(PureRecipePlanner.FailureReason.CYCLE, result.failureReason());
+    @Test void terminalDecompressionLoopIsReportedAsCycle() {
+        MaterialRef ing = m("cycle_ingot"), blk = m("cycle_block");
+        var r = PureRecipePlanner.resolve(graph(rec("cycle_decompress", ing, 1, req(blk, 1)), rec("cycle_compress", blk, 1, req(ing, 1))),
+                Map.of(), List.of(req(blk, 1)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(ing));
+        assertFalse(r.feasible()); assertEquals(FailureReason.CYCLE, r.failureReason());
     }
 
-    @Test
-    void reverseConversionCannotConsumeAnAncestorWhenForwardChainExists() {
-        MaterialRef nineX = material("acacia_log_9x");
-        MaterialRef eightX = material("acacia_log_8x");
-        MaterialRef sevenX = material("acacia_log_7x");
-        RecipeNode nineFromEight = recipe("compress_9x", nineX, 1, ingredient(eightX, 9));
-        RecipeNode eightFromNine = recipe("decompress_9x", eightX, 9, ingredient(nineX, 1));
-        RecipeNode eightFromSeven = recipe("compress_8x", eightX, 1, ingredient(sevenX, 9));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                nineX, List.of(nineFromEight),
-                eightX, List.of(eightFromNine, eightFromSeven)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(sevenX, 81), List.of(ingredient(nineX, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("compress_8x"), 9),
-                new PureRecipePlanner.PlannedStep(id("compress_9x"), 1)), result.steps());
+    @Test void reverseConversionCannotConsumeAnAncestorWhenForwardChainExists() {
+        MaterialRef n9 = m("acacia_log_9x"), n8 = m("acacia_log_8x"), n7 = m("acacia_log_7x");
+        var r = PureRecipePlanner.resolve(graph(rec("compress_9x", n9, 1, req(n8, 9)), rec("decompress_9x", n8, 9, req(n9, 1)), rec("compress_8x", n8, 1, req(n7, 9))),
+                Map.of(n7, 81), List.of(req(n9, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("compress_8x", 9), step("compress_9x", 1)), r.steps());
     }
 
-    @Test
-    void fullCompressionChainNeverReturnsToAnAncestorTier() {
+    private static ImmutableRecipeGraph compressionChain(String pfx, List<MaterialRef> tiers, boolean startAtTwo) {
+        Map<MaterialRef, List<RecipeNode>> map = new LinkedHashMap<>();
+        for (int t = 1; t < tiers.size(); t++) {
+            MaterialRef lo = tiers.get(t - 1), hi = tiers.get(t); int label = startAtTwo ? t + 1 : t;
+            var inputs = t == tiers.size() - 1 ? Collections.nCopies(9, req(lo, 1)) : List.of(req(lo, 9));
+            map.computeIfAbsent(hi, k -> new ArrayList<>()).add(new RecipeNode(
+                    id(pfx + "compress_" + label + "x"), hi, 1, inputs));
+            map.computeIfAbsent(lo, k -> new ArrayList<>()).add(rec(pfx + "decompress_" + label + "x", lo, 9, req(hi, 1)));
+        }
+        return new ImmutableRecipeGraph(map);
+    }
+
+    @Test void fullCompressionChainNeverReturnsToAnAncestorTier() {
+        List<MaterialRef> tiers = new ArrayList<>(); for (int t = 1; t <= 9; t++) tiers.add(m("full_chain_log_" + t + "x"));
+        var r = PureRecipePlanner.resolve(compressionChain("full_chain_", tiers, true), Map.of(tiers.get(6), 81), List.of(req(tiers.get(7), 9)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(tiers.get(8)));
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("full_chain_compress_8x", 9)), r.steps());
+    }
+
+    @Test void deepCompressionProvesShortageBeforeEnumeratingSplits() {
         List<MaterialRef> tiers = new ArrayList<>();
-        for (int tier = 1; tier <= 9; tier++) {
-            tiers.add(material("full_chain_log_" + tier + "x"));
-        }
-
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int tier = 1; tier < tiers.size(); tier++) {
-            MaterialRef lower = tiers.get(tier - 1);
-            MaterialRef higher = tiers.get(tier);
-            recipes.computeIfAbsent(higher, ignored -> new ArrayList<>()).add(
-                    recipe("full_chain_compress_" + (tier + 1) + "x",
-                            higher, 1, ingredient(lower, 9)));
-            recipes.computeIfAbsent(lower, ignored -> new ArrayList<>()).add(
-                    recipe("full_chain_decompress_" + (tier + 1) + "x",
-                            lower, 9, ingredient(higher, 1)));
-        }
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes),
-                Map.of(tiers.get(6), 81),
-                List.of(ingredient(tiers.get(7), 9)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime,
-                Set.of(tiers.get(8)));
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("full_chain_compress_8x"), 9)),
-                result.steps());
-    }
-
-    @Test
-    void plansRawDemandAboveIntegerMaxWithoutTruncatingStock() {
-        MaterialRef raw = material("large_chain_raw");
-        List<MaterialRef> tiers = new ArrayList<>();
-        tiers.add(raw);
-        for (int tier = 1; tier <= 9; tier++) {
-            tiers.add(material("large_chain_log_" + tier + "x"));
-        }
-
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int tier = 1; tier < tiers.size(); tier++) {
-            MaterialRef lower = tiers.get(tier - 1);
-            MaterialRef higher = tiers.get(tier);
-            recipes.computeIfAbsent(higher, ignored -> new ArrayList<>()).add(
-                    recipe("large_chain_compress_" + tier + "x",
-                            higher, 1, ingredient(lower, 9)));
-            recipes.computeIfAbsent(lower, ignored -> new ArrayList<>()).add(
-                    recipe("large_chain_decompress_" + tier + "x",
-                            lower, 9, ingredient(higher, 1)));
-        }
-
-        long requested = 6L;
-        long targetInput = requested * 9L;
-        long rawDemand = requested * 387_420_489L;
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes),
-                Map.of(raw, 3_000_000_000L),
-                List.of(ingredient(tiers.get(8), targetInput)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime,
-                Set.of(tiers.get(9)));
-
-        assertTrue(result.feasible(), result.toString());
-        assertTrue(rawDemand > Integer.MAX_VALUE);
-        assertEquals(rawDemand,
-                result.steps().stream()
-                        .filter(step -> step.recipeId().equals(id("large_chain_compress_1x")))
-                        .mapToLong(step -> step.batches() * 9L)
-                        .sum());
-        assertEquals(3_000_000_000L - rawDemand, result.remaining().getOrDefault(raw, 0L));
-    }
-
-    @Test
-    void targetOutputIsAncestorDuringRecursiveResolution() {
-        MaterialRef nineX = material("active_root_log_9x");
-        MaterialRef eightX = material("active_root_log_8x");
-        MaterialRef sevenX = material("active_root_log_7x");
-        RecipeNode nineFromEight = recipe("active_root_compress_9x", nineX, 1,
-                ingredient(eightX, 9));
-        RecipeNode eightFromNine = recipe("active_root_decompress_9x", eightX, 9,
-                ingredient(nineX, 1));
-        RecipeNode eightFromSeven = recipe("active_root_compress_8x", eightX, 1,
-                ingredient(sevenX, 9));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                nineX, List.of(nineFromEight),
-                eightX, List.of(eightFromNine, eightFromSeven)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(), List.of(ingredient(eightX, 9)),
-                20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(nineX));
-
-        assertFalse(result.feasible());
-        assertTrue(result.steps().stream().noneMatch(step ->
-                step.recipeId().equals(id("active_root_decompress_9x"))), result.steps().toString());
-    }
-
-    @Test
-    void partialStockCannotBootstrapAZeroGainReverseCycle() {
-        MaterialRef nineX = material("partial_acacia_log_9x");
-        MaterialRef eightX = material("partial_acacia_log_8x");
-        RecipeNode nineFromEight = recipe("partial_compress_9x", nineX, 1, ingredient(eightX, 9));
-        RecipeNode eightFromNine = recipe("partial_decompress_9x", eightX, 9, ingredient(nineX, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                nineX, List.of(nineFromEight),
-                eightX, List.of(eightFromNine)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(nineX, 1), List.of(ingredient(nineX, 2)), 20);
-
-        assertFalse(result.feasible());
-        assertTrue(result.steps().stream().noneMatch(step ->
-                step.recipeId().equals(id("partial_decompress_9x"))), result.steps().toString());
-    }
-
-    @Test
-    void reportsAllIndependentMissingLeavesFromTheSelectedPlan() {
-        MaterialRef iron = material("missing_iron");
-        MaterialRef gold = material("missing_gold");
-        MaterialRef artifact = material("missing_artifact");
-        RecipeNode assemble = recipe("assemble_missing_artifact", artifact, 1,
-                ingredient(iron, 2), ingredient(gold, 3), ingredient(iron, 4));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(artifact, List.of(assemble))),
-                Map.of(), List.of(ingredient(artifact, 1)), 20);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(List.of(ingredient(iron, 6), ingredient(gold, 3)), result.missing());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("assemble_missing_artifact"), 1)), result.steps());
-    }
-
-    @Test
-    void doesNotBlameStockedInputWhenLaterRootFails() {
-        MaterialRef raw = material("available_upstream_stock");
-        MaterialRef part = material("satisfied_upstream_part");
-        MaterialRef missing = material("unavailable_later_root");
-        RecipeNode makePart = recipe("make_satisfied_upstream_part", part, 1, ingredient(raw, 1));
-
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(part, List.of(makePart))),
-                Map.of(raw, 1_000L), List.of(ingredient(part, 1), ingredient(missing, 1)),
-                64, 1024, 0, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
-                PlanningPreferences.empty(), false);
-
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(List.of(ingredient(missing, 1)), result.missing());
-    }
-
-    @Test
-    void skipsUnavailableRecipeBeforeExploringIndependentStockChoices() {
-        MaterialRef part = material("part_with_missing_terminal_input");
-        MaterialRef missing = material("unavailable_terminal_input");
-        Map<MaterialRef, Long> stock = new HashMap<>();
-        List<IngredientRef> inputs = new ArrayList<>();
-        for (int slot = 0; slot < 10; slot++) {
-            MaterialRef first = material("stock_choice_" + slot + "_a");
-            MaterialRef second = material("stock_choice_" + slot + "_b");
-            stock.put(first, 64L);
-            stock.put(second, 64L);
-            inputs.add(new IngredientRef(List.of(first, second), 1));
-        }
-        inputs.add(ingredient(missing, 1));
-        RecipeNode recipe = recipe("part_with_missing_terminal_input", part, 1,
-                inputs.toArray(IngredientRef[]::new));
-
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(part, List.of(recipe))),
-                stock, List.of(ingredient(part, 1)), 64, 128, 0, Long.MAX_VALUE, System::nanoTime,
-                Set.of(), Map.of(), PlanningPreferences.empty(), false);
-
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status(), result.toString());
-        assertEquals(List.of(ingredient(missing, 1)), result.missing());
-    }
-
-    @Test
-    void requiredLaterRootDoesNotRevisitEarlierStockChoices() {
-        var part = material("later_part");
-        var component = material("later_component");
-        var missing = material("later_missing");
-        List<IngredientRef> roots = new ArrayList<>();
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        for (int slot = 0; slot < 16; slot++) {
-            var first = material("earlier_" + slot + "_a");
-            var second = material("earlier_" + slot + "_b");
-            roots.add(new IngredientRef(List.of(first, second), 1));
-            stock.put(first, 1L);
-            stock.put(second, 1L);
-        }
-        roots.add(ingredient(part, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(
-                part, List.of(recipe("later_part", part, 1, ingredient(component, 1))),
-                component, List.of(recipe("later_component", component, 1, ingredient(missing, 1)))));
-
-        var shortage = PureRecipePlanner.resolve(graph, stock, roots, 64, 512, 0);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, shortage.status());
-        assertEquals(List.of(ingredient(missing, 1)), shortage.missing());
-        assertNotNull(shortage.previewTrace());
-        assertEquals(2, shortage.steps().size());
-        assertTrue(shortage.expandedStates() < 32);
-        assertEquals(0, shortage.backtracks());
-
-        stock.put(missing, 1L);
-        var restocked = PureRecipePlanner.resolve(graph, stock, roots, 64, 512, 0);
-        assertTrue(restocked.feasible(), restocked.toString());
-        assertEquals(2, restocked.steps().size());
-    }
-
-    @Test
-    void unseededConversionAndCopyDoNotHideALaterRootShortage() {
-        var base = material("seed_base");
-        var seed = material("seed_catalyst");
-        var ingot = material("seed_ingot");
-        var block = material("seed_block");
-        var coProduct = material("seed_coproduct");
-        var locked = material("seed_missing");
-        var a = material("seed_a");
-        var b = material("seed_b");
-        var copy = recipe("seed_copy", seed, 4, ingredient(seed, 1), ingredient(base, 1));
-        var synthesize = recipe("seed_from_missing", seed, 1, ingredient(locked, 1));
-        var makeIngot = recipe("seed_make_ingot", ingot, 1, ingredient(seed, 2));
-        var pack = recipe("seed_pack", block, 1, ingredient(ingot, 9));
-        var unpack = recipe("seed_unpack", ingot, 9, ingredient(block, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(seed, List.of(copy, synthesize),
-                ingot, List.of(unpack, makeIngot), block, List.of(pack)));
-        var roots = List.of(new IngredientRef(List.of(a, b), 1), ingredient(ingot, 2), ingredient(seed, 1));
-        var stock = Map.of(base, 4L, a, 1L, b, 1L);
-
-        var result = PureRecipePlanner.resolve(graph, stock, roots, 64, 1024, 0);
-
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, result.failureReason());
-        assertEquals(0, result.expandedStates());
-        assertEquals(0, result.backtracks());
-        assertNotNull(result.previewTrace());
-        assertEquals(roots, result.previewTrace().rootSpecs());
-
-        var seeded = new HashMap<>(stock);
-        seeded.put(seed, 1L);
-        var available = PureRecipePlanner.resolve(graph, seeded, roots, 64, 1024, 0);
-        assertTrue(available.feasible(), available.toString());
-        assertTrue(available.steps().stream().anyMatch(step -> step.recipeId().equals(copy.recipeId())));
-
-        var byProductSource = recipe("seed_source", coProduct, 1, ingredient(base, 1))
-                .withAdditionalGuaranteedOutputs(Map.of(seed, 1L));
-        var buckets = new HashMap<>(graph.recipesByOutput());
-        buckets.put(coProduct, List.of(byProductSource));
-        var coProductGraph = new ImmutableRecipeGraph(buckets);
-        var rootsWithCoProduct = new ArrayList<>(roots);
-        rootsWithCoProduct.add(0, ingredient(coProduct, 1));
-        assertNull(PureSupplyProof.findMissingRoot(
-                coProductGraph, stock, rootsWithCoProduct, 1024, () -> {}));
-    }
-
-    @Test
-    void seededConversionBoundaryDoesNotEnumerateEveryPartialBatch() {
-        var vertical = material("boundary_vertical");
-        var wood = material("boundary_wood");
-        var strippedLog = material("boundary_stripped_log");
-        var strippedWood = material("boundary_stripped_wood");
-        var giantLog = material("boundary_giant_log");
-        var driftwood = material("boundary_driftwood");
-        var stairs = material("boundary_stairs");
-        var cut = recipe("boundary_cut", PLANK, 4,
-                new IngredientRef(List.of(LOG, wood, strippedLog, strippedWood), 1));
-        var target = recipe("boundary_stairs", stairs, 4,
-                ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1),
-                ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(
-                stairs, List.of(target),
-                PLANK, List.of(recipe("boundary_giant", PLANK, 64, ingredient(giantLog, 1)),
-                        recipe("boundary_revert", PLANK, 1, ingredient(vertical, 1)),
-                        cut, recipe("boundary_drift", PLANK, 4, ingredient(driftwood, 1))),
-                vertical, List.of(recipe("boundary_vertical", vertical, 3,
-                        ingredient(PLANK, 1), ingredient(PLANK, 1), ingredient(PLANK, 1))),
-                wood, List.of(recipe("boundary_wood", wood, 3,
-                        ingredient(LOG, 1), ingredient(LOG, 1), ingredient(LOG, 1), ingredient(LOG, 1))),
-                strippedWood, List.of(recipe("boundary_stripped", strippedWood, 3,
-                        ingredient(strippedLog, 4)))));
-
-        var shortage = AsyncPurePlanningService.resolveInScope(graph, Map.of(LOG, 2246L), target,
-                1498, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
-
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, shortage.status(), shortage.toString());
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS, shortage.failureReason());
-        assertTrue(shortage.expandedStates() <= 16, shortage.toString());
-        assertEquals(0, shortage.backtracks());
-        assertEquals(Map.of(LOG, 2246L), shortage.remaining());
-        assertEquals(List.of(cut.inputs().get(0)), shortage.missing());
-        for (int batches : List.of(1497, 1498)) {
-            long logs = (6L * batches + 3L) / 4L;
-            var available = AsyncPurePlanningService.resolveInScope(graph, Map.of(LOG, logs), target,
-                    batches, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
-
-            assertTrue(available.feasible(), available.toString());
-            assertEquals(List.of(new PureRecipePlanner.PlannedStep(cut.recipeId(), logs)), available.steps());
-            assertEquals(0L, available.remaining().getOrDefault(LOG, 0L));
-            assertEquals(logs * 4L - batches * 6L, available.remaining().getOrDefault(PLANK, 0L));
-            assertNotNull(available.materialFlow());
-            long rootConsumption = available.materialFlow().events().stream()
-                    .filter(PureRecipePlanner.MaterialUse.class::isInstance)
-                    .map(PureRecipePlanner.MaterialUse.class::cast)
-                    .filter(use -> use.consumer() < 0)
-                    .mapToLong(use -> use.materials().getOrDefault(PLANK, 0L)).sum();
-            assertEquals(batches * 6L, rootConsumption);
-        }
-    }
-
-    @Test
-    void quantityProofIncludesAllProducerVariantsAndGuaranteedCoProducts() {
-        var alternate = material("quantity_alternate");
-        var side = material("quantity_side");
-        var primary = recipe("quantity_primary", PLANK, 4, ingredient(LOG, 1));
-        var unpack = recipe("quantity_unpack", PLANK, 3, ingredient(STICK, 1));
-        var pack = recipe("quantity_pack", STICK, 1, ingredient(PLANK, 3));
-        var roots = List.of(ingredient(PLANK, 9));
-        var stock = Map.of(LOG, 2L, alternate, 1L);
-        var base = new ImmutableRecipeGraph(Map.of(PLANK, List.of(primary, unpack), STICK, List.of(pack)));
-        assertEquals(roots.get(0),
-                PureSupplyProof.findQuantityShortage(base, stock, roots, 4096, () -> {}));
-
-        var extra = recipe("quantity_extra", PLANK, 1, ingredient(alternate, 1));
-        var external = new ImmutableRecipeGraph(Map.of(
-                PLANK, List.of(primary, unpack, extra), STICK, List.of(pack)));
-        assertNull(PureSupplyProof.findQuantityShortage(external, stock, roots, 4096, () -> {}));
-        assertTrue(PureRecipePlanner.resolve(external, stock, roots, 64, 4096).feasible());
-
-        var coProduct = recipe("quantity_side", side, 1, ingredient(alternate, 1))
-                .withAdditionalGuaranteedOutputs(Map.of(PLANK, 1L));
-        var withSide = new ImmutableRecipeGraph(Map.of(
-                PLANK, List.of(primary, unpack), STICK, List.of(pack), side, List.of(coProduct)));
-        var sideRoots = List.of(ingredient(side, 1), roots.get(0));
-        assertNull(PureSupplyProof.findQuantityShortage(withSide, stock, sideRoots, 4096, () -> {}));
-        assertTrue(PureRecipePlanner.resolve(withSide, stock, sideRoots, 64, 4096).feasible());
-    }
-
-    @Test
-    void quantityProofFallsBackForGrowthFreeProductionAndReturnedInputs() {
-        var root = ingredient(PLANK, 8);
-        var copy = recipe("quantity_copy", PLANK, 2, ingredient(PLANK, 1));
-        var growing = new ImmutableRecipeGraph(Map.of(PLANK, List.of(copy)));
-        assertNull(PureSupplyProof.findQuantityShortage(growing, Map.of(PLANK, 1L), List.of(root), 4096, () -> {}));
-        assertTrue(PureRecipePlanner.resolve(growing, Map.of(PLANK, 1L), List.of(root), 64, 4096).feasible());
-
-        var free = recipe("quantity_free", PLANK, 1, catalyst(LOG, 1));
-        var freeGraph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(free)));
-        assertNull(PureSupplyProof.findQuantityShortage(freeGraph,
-                Map.of(LOG, 1L, PLANK, 1L), List.of(root), 4096, () -> {}));
-
-        var returnPlank = ingredient(LOG, 1).withTransition(
-                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(PLANK, 8)),
-                DemandRole.CONSUMED);
-        var returned = recipe("quantity_returned", STICK, 1, returnPlank);
-        var returnedGraph = new ImmutableRecipeGraph(Map.of(STICK, List.of(returned)));
-        var stock = Map.of(LOG, 1L, PLANK, 1L);
-        var roots = List.of(ingredient(STICK, 1), root);
-        assertNull(PureSupplyProof.findQuantityShortage(returnedGraph, stock, roots, 4096, () -> {}));
-        assertTrue(PureRecipePlanner.resolve(returnedGraph, stock, roots, 64, 4096).feasible());
-        assertNull(PureSupplyProof.findQuantityShortage(returnedGraph, stock, List.of(returnPlank, root),
-                4096, () -> {}));
-    }
-
-    @Test
-    void quantityProofKeepsNbtOptimisticKindsSeparateAndArithmeticExact() {
-        var tagged = new MaterialRef(LOG.resourceId(), "{grade:1}");
-        var otherTag = new MaterialRef(LOG.resourceId(), "{grade:2}");
-        var fluid = MaterialRef.fluid(LOG.resourceId());
-        var cut = recipe("quantity_kind", PLANK, 4, ingredient(tagged, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(PLANK, List.of(cut)));
-        var root = ingredient(PLANK, 9);
-        assertEquals(root, PureSupplyProof.findQuantityShortage(graph,
-                Map.of(tagged, 2L, fluid, Long.MAX_VALUE), List.of(root), 4096, () -> {}));
-        assertNull(PureSupplyProof.findQuantityShortage(graph,
-                Map.of(tagged, 2L, otherTag, 1L), List.of(root), 4096, () -> {}));
-        assertNull(PureSupplyProof.findQuantityShortage(graph,
-                Map.of(tagged, Long.MAX_VALUE), List.of(ingredient(PLANK, Long.MAX_VALUE)), 4096, () -> {}));
-        assertNull(PureSupplyProof.findQuantityShortage(graph,
-                Map.of(tagged, 2L), List.of(root), 1, () -> {}));
-        assertThrows(CancellationException.class, () -> PureSupplyProof.findQuantityShortage(
-                graph, Map.of(tagged, 2L), List.of(root), 4096, () -> { throw new CancellationException(); }));
-    }
-
-    @Test
-    void rootSupplyProofAllowsGuaranteedAndTransitionOutputsFromAnotherRoot() {
-        var source = material("root_supply_source");
-        var product = material("root_supply_product");
-        var byproduct = material("root_supply_byproduct");
-        var remainder = new MaterialRef(id("root_supply_remainder"), "{state:1}");
-        var input = ingredient(source, 1).withTransition(
-                new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(remainder, 1)),
-                DemandRole.CONSUMED);
-        var producer = new RecipeNode(id("root_supply_producer"), product, 1, List.of(input),
-                "crafting", id("crafting"), List.of(), false, false,
-                Map.of(product, 1L, byproduct, 1L));
-        var graph = new ImmutableRecipeGraph(Map.of(product, List.of(producer)));
-        var roots = List.of(ingredient(product, 1), ingredient(byproduct, 1), ingredient(remainder, 1));
-        var result = PureRecipePlanner.resolve(graph, Map.of(source, 1L), roots, 64, 512);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(1, result.steps().size());
-    }
-
-    @Test
-    void backtracksAcrossEarlierRootWhenItsFirstRecipeConsumesLaterMaterial() {
-        MaterialRef ore = material("ore");
-        MaterialRef fuel = material("fuel");
-        MaterialRef gear = material("gear");
-        RecipeNode gearFromFuel = recipe("gear_from_fuel", gear, 1, ingredient(fuel, 1));
-        RecipeNode gearFromOre = recipe("gear_from_ore", gear, 1, ingredient(ore, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                gear, List.of(gearFromFuel, gearFromOre)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(ore, 1, fuel, 1),
-                List.of(ingredient(gear, 1), ingredient(fuel, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("gear_from_ore"), 1)),
-                result.steps());
-        assertTrue(result.backtracks() > 0);
-    }
-
-    @Test
-    void equalCoveragePrefersRecipeWithFewerIndependentInputGroups() {
-        MaterialRef target = material("simple_route_target");
-        MaterialRef simpleInput = material("simple_route_input");
-        MaterialRef simpleSeed = material("simple_route_seed");
-        MaterialRef blockedA = material("complex_route_a");
-        MaterialRef blockedB = material("complex_route_b");
-        MaterialRef complexSeedA = material("complex_route_seed_a");
-        MaterialRef complexSeedB = material("complex_route_seed_b");
-        RecipeNode complex = recipe("a_complex_route", target, 1,
-                ingredient(blockedA, 4), ingredient(blockedB, 4));
-        RecipeNode simple = recipe("z_simple_route", target, 1,
-                ingredient(simpleInput, 8));
-        RecipeNode makeSimple = recipe("make_simple_input", simpleInput, 8,
-                ingredient(simpleSeed, 1));
-        RecipeNode makeComplexA = recipe("make_complex_a", blockedA, 4,
-                ingredient(complexSeedA, 1));
-        RecipeNode makeComplexB = recipe("make_complex_b", blockedB, 4,
-                ingredient(complexSeedB, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        target, List.of(complex, simple),
-                        simpleInput, List.of(makeSimple),
-                        blockedA, List.of(makeComplexA),
-                        blockedB, List.of(makeComplexB))),
-                Map.of(simpleSeed, 1, complexSeedA, 1, complexSeedB, 1),
-                List.of(ingredient(target, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("make_simple_input"), 1),
-                new PureRecipePlanner.PlannedStep(id("z_simple_route"), 1)), result.steps());
-        assertEquals(0, result.backtracks());
-    }
-
-    @Test
-    void wideStockedAlternativesKeepDependencyRankingWithinTheWorkBudget() {
-        MaterialRef target = material("wide_stocked_target");
-        List<IngredientRef> inputs = new ArrayList<>();
-        Map<MaterialRef, Long> stock = new LinkedHashMap<>();
-        for (int group = 0; group < 4; group++) {
-            List<MaterialRef> alternatives = new ArrayList<>();
-            for (int variant = 0; variant < 32; variant++) {
-                MaterialRef material = new MaterialRef(id("wide_stocked_input_" + group),
-                        "{variant:" + variant + "}");
-                alternatives.add(material);
-                stock.put(material, 1L);
-            }
-            inputs.add(new IngredientRef(alternatives, 1L, NbtMatchMode.ANY));
-        }
-        List<RecipeNode> producers = new ArrayList<>();
-        for (int i = 0; i < 128; i++) {
-            producers.add(new RecipeNode(id("wide_stocked_" + i), target, 1L, inputs));
-        }
-        AtomicLong work = new AtomicLong();
-
-        // 用确定性预算计数防止排序恢复为逐 NBT 替代项构建完整选材索引。
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, producers)), stock,
-                List.of(ingredient(target, 1)), 20, 65536, 8192,
-                5_000L, work::incrementAndGet);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("wide_stocked_0"), 1)), result.steps());
-        assertEquals(7, result.expandedStates());
-        assertEquals(124L, result.remaining().values().stream().mapToLong(Long::longValue).sum());
-    }
-
-    @Test
-    void dependencyRankingKeepsItemAndFluidStockSeparateForTheSameId() {
-        MaterialRef target = material("stock_kind_target");
-        MaterialRef sharedItem = material("stock_kind_shared");
-        MaterialRef sharedFluid = MaterialRef.fluid(sharedItem.resourceId());
-        MaterialRef fluidSeed = MaterialRef.fluid(id("stock_kind_seed"));
-        MaterialRef fluidIntermediate = MaterialRef.fluid(id("stock_kind_fluid_intermediate"));
-        MaterialRef stockedSeed = material("stock_kind_item_seed");
-        MaterialRef unstockedItem = material("stock_kind_intermediate");
-        RecipeNode fluidIntermediateProducer = recipe("make_stock_kind_fluid_intermediate",
-                fluidIntermediate, 1, ingredient(fluidSeed, 1));
-        RecipeNode fluidProducer = recipe("make_stock_kind_fluid", sharedFluid, 1,
-                ingredient(fluidIntermediate, 1));
-        RecipeNode itemProducer = recipe("make_stock_kind_item", unstockedItem, 1,
-                ingredient(stockedSeed, 1));
-        RecipeNode fluidRoute = recipe("a_stock_kind_fluid_route", target, 1,
-                ingredient(sharedFluid, 1));
-        RecipeNode itemRoute = recipe("z_stock_kind_item_route", target, 1,
-                ingredient(unstockedItem, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                target, List.of(fluidRoute, itemRoute),
-                fluidIntermediate, List.of(fluidIntermediateProducer),
-                sharedFluid, List.of(fluidProducer),
-                unstockedItem, List.of(itemProducer)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(sharedItem, 1, fluidSeed, 1, stockedSeed, 1),
-                List.of(ingredient(target, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(itemProducer.recipeId(), 1),
-                new PureRecipePlanner.PlannedStep(itemRoute.recipeId(), 1)), result.steps());
-        assertEquals(Map.of(sharedItem, 1L, fluidSeed, 1L), result.remaining());
-    }
-
-    @Test
-    void uniqueDirectStockSkipsWideReachabilityWithoutChangingThePlan() {
-        var target = new MaterialRef(id("wide_direct"), "{grade:1}");
-        var producers = new ArrayList<RecipeNode>();
-        for (int i = 0; i < 128; i++) {
-            producers.add(recipe("empty_" + i, target, 1, ingredient(material("absent_" + i), 1)));
-        }
-        producers.add(recipe("stocked_last", target, 1, ingredient(LOG, 1)));
-        var graph = new ImmutableRecipeGraph(Map.of(target, producers));
-        var roots = List.of(ingredient(target, 8));
-        var stock = Map.of(LOG, 8);
-        var baselineClock = new AtomicLong();
-        var directClock = new AtomicLong();
-        var baseline = directOrder(graph, stock, roots, baselineClock, false);
-        var direct = directOrder(graph, stock, roots, directClock, true);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, baseline.status());
-        assertEquals(baseline, direct);
-        assertTrue(directClock.get() < baselineClock.get(),
-                () -> "预算检查次数：原搜索=" + baselineClock.get() + "，现货优先=" + directClock.get());
-    }
-
-    @Test
-    void directStockFallsBackInTheSameFrameWhenASiblingNeedsItsInput() {
-        var target = new MaterialRef(id("wide_shared"), "{grade:1}");
-        var intermediate = material("unstocked_intermediate");
-        var direct = recipe("shared", target, 1, ingredient(LOG, 1));
-        var alternative = recipe("recursive", target, 1, ingredient(intermediate, 1));
-        var upstream = recipe("upstream", intermediate, 1, ingredient(PLANK, 1));
-        var producers = new ArrayList<>(List.of(direct));
-        for (int i = 0; i < 6; i++) {
-            producers.add(recipe("empty_" + i, target, 1, ingredient(material("absent_" + i), 1)));
-        }
-        producers.add(alternative);
-        var graph = new ImmutableRecipeGraph(Map.of(target, producers, intermediate, List.of(upstream)));
-        var roots = List.of(ingredient(target, 1),
-                new IngredientRef(List.of(LOG, STICK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false));
-        var stock = Map.of(LOG, 1, PLANK, 1);
-        var baseline = directOrder(graph, stock, roots, new AtomicLong(), false);
-        var result = directOrder(graph, stock, roots, new AtomicLong(), true);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertTrue(result.backtracks() > 0);
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(upstream.recipeId(), 1),
-                new PureRecipePlanner.PlannedStep(alternative.recipeId(), 1)), result.steps());
-        assertEquals(baseline, result);
-    }
-
-    private static PureRecipePlanner.Result directOrder(ImmutableRecipeGraph graph,
-                                                        Map<MaterialRef, Integer> stock, List<IngredientRef> roots,
-                                                        AtomicLong work, boolean directStockFirst) {
-        // 非无限截止值才会读取时钟；这里统计检查次数，不依赖测试机运行速度。
-        return PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256, Long.MAX_VALUE - 1,
-                work::incrementAndGet, Set.of(), Map.of(), PlanningPreferences.empty(), false, false, directStockFirst);
-    }
-
-    @Test
-    void wholeOrderStockRankingAvoidsTryingASingleBatchSeedFirst() {
-        MaterialRef target = new MaterialRef(id("stock_rank_target"), "{grade:1}");
-        RecipeNode scarce = recipe("a_scarce", target, 4, ingredient(LOG, 1), ingredient(LOG, 1));
-        RecipeNode stocked = recipe("z_stocked", target, 4, ingredient(PLANK, 2), catalyst(STICK, 1));
-        List<IngredientRef> roots = List.of(ingredient(target, 65));
-        Map<MaterialRef, Integer> stock = Map.of(target, 1, LOG, 2, PLANK, 32, STICK, 1);
-        for (List<RecipeNode> order : List.of(List.of(scarce, stocked), List.of(stocked, scarce))) {
-            ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(target, order));
-            var baseline = rankOrder(graph, stock, roots, false);
-            var ranked = rankOrder(graph, stock, roots, true);
-            assertEquals(PureRecipePlanner.Status.SUCCESS, baseline.status());
-            assertEquals(baseline.steps(), ranked.steps());
-            assertEquals(List.of(new PureRecipePlanner.PlannedStep(stocked.recipeId(), 16)), ranked.steps());
-            assertEquals(1L, ranked.remaining().get(STICK));
-            assertTrue(ranked.expandedStates() < baseline.expandedStates(),
-                    () -> "旧排序=" + baseline.expandedStates() + "，整单排序=" + ranked.expandedStates());
-        }
-    }
-
-    @Test
-    void wholeOrderStockRankingCanRollBackAfterAnUnreservedSiblingFails() {
-        MaterialRef target = new MaterialRef(id("stock_rank_rollback"), "{grade:1}");
-        RecipeNode first = recipe("z_shared", target, 1, ingredient(LOG, 1));
-        RecipeNode second = recipe("a_independent", target, 1, ingredientAny(PLANK));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(target, List.of(first, second)));
-        List<IngredientRef> roots = List.of(ingredient(target, 8),
-                new IngredientRef(List.of(LOG, STICK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false));
-        var stock = Map.of(LOG, 8, PLANK, 8);
-        var baseline = rankOrder(graph, stock, roots, false);
-        var result = rankOrder(graph, stock, roots, true);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, baseline.status());
-        assertEquals(0, baseline.backtracks());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(second.recipeId(), 8)), result.steps());
-        assertEquals(7L, result.remaining().get(LOG));
-        assertEquals(baseline.materialFlow(), result.materialFlow());
-        assertTrue(result.backtracks() > 0);
-
-        var limited = PureRecipePlanner.resolve(graph, stock, roots, 20, baseline.expandedStates(), 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false, true);
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, limited.status());
-        assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, limited.feasibility());
-        assertTrue(limited.steps().isEmpty());
-    }
-
-    @Test
-    void wholeOrderStockRankingCannotOverrideALockOrExclusion() {
-        MaterialRef target = new MaterialRef(id("stock_rank_lock"), "{grade:1}");
-        RecipeNode scarce = recipe("a_scarce", target, 1, ingredient(LOG, 1));
-        RecipeNode stocked = recipe("z_stocked", target, 1, ingredient(PLANK, 1));
-        var graph = new ImmutableRecipeGraph(Map.of(target, List.of(scarce, stocked)));
-        var stock = Map.of(LOG, 1, PLANK, 8);
-        var roots = List.of(ingredient(target, 8));
-        var forced = PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(),
-                Map.of(PlanningPreferences.preferenceKey(target), scarce.recipeId()),
-                PlanningPreferences.empty(), false, true);
-        var excluded = PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256,
-                Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(),
-                new PlanningPreferences(Map.of(), Map.of(), Set.of(stocked.recipeId())), false, true);
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, forced.status());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, excluded.status());
-    }
-
-    @Test
-    void wholeOrderStockRankingDeductsExactSiblingReservations() {
-        MaterialRef target = new MaterialRef(id("reserved_target"), "{grade:1}");
-        RecipeNode shared = recipe("a_reserved", target, 1, ingredient(LOG, 1));
-        RecipeNode independent = recipe("z_unreserved", target, 1, ingredient(PLANK, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(target, List.of(shared, independent)));
-        List<IngredientRef> roots = List.of(ingredient(target, 8), ingredient(LOG, 1));
-        var stock = Map.of(LOG, 8, PLANK, 8);
-        var baseline = rankOrder(graph, stock, roots, false);
-        var ranked = rankOrder(graph, stock, roots, true);
-        assertEquals(PureRecipePlanner.Status.SUCCESS, ranked.status());
-        assertEquals(baseline.steps(), ranked.steps());
-        assertTrue(baseline.backtracks() > 0);
-        assertEquals(0, ranked.backtracks());
-    }
-
-    private static PureRecipePlanner.Result rankOrder(ImmutableRecipeGraph graph,
-                                                       Map<MaterialRef, Integer> stock,
-                                                       List<IngredientRef> roots, boolean enabled) {
-        return PureRecipePlanner.resolve(graph, stock, roots, 20, 4096, 256, Long.MAX_VALUE,
-                System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), true, enabled);
-    }
-
-    @Test
-    void equalScoredCandidatesUseRecipeIdAsStableFinalTieBreaker() {
-        MaterialRef target = material("stable_tie_target");
-        MaterialRef input = material("stable_tie_input");
-        RecipeNode laterId = recipe("tie_b", target, 1, ingredient(input, 1));
-        RecipeNode earlierId = recipe("tie_a", target, 1, ingredient(input, 1));
-
-        PureRecipePlanner.Result first = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(laterId, earlierId))),
-                Map.of(input, 1), List.of(ingredient(target, 1)), 20);
-        PureRecipePlanner.Result reversed = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(earlierId, laterId))),
-                Map.of(input, 1), List.of(ingredient(target, 1)), 20);
-
-        List<PureRecipePlanner.PlannedStep> expected =
-                List.of(new PureRecipePlanner.PlannedStep(id("tie_a"), 1));
-        assertEquals(expected, first.steps());
-        assertEquals(expected, reversed.steps());
-    }
-
-    @Test
-    void backtracksAcrossStockedIngredientAlternatives() {
-        MaterialRef copper = material("copper");
-        MaterialRef tin = material("tin");
-        IngredientRef eitherMetal = new IngredientRef(List.of(copper, tin), 1);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), Map.of(copper, 1, tin, 1),
-                List.of(eitherMetal, ingredient(copper, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(0, result.remaining().size());
-        assertTrue(result.backtracks() > 0);
-    }
-
-    @Test
-    void stockedFallbackVariantIsUsedWithoutCraftingPreferredVariant() {
-        MaterialRef whiteWool = minecraftMaterial("white_wool");
-        MaterialRef greenWool = minecraftMaterial("green_wool");
-        MaterialRef string = minecraftMaterial("string");
-        IngredientRef anyWool = new IngredientRef(List.of(whiteWool, greenWool), 1);
-        RecipeNode makeWhite = recipe("make_white_wool", whiteWool, 1,
-                ingredient(string, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(whiteWool, List.of(makeWhite))),
-                Map.of(greenWool, 1, string, 1), List.of(anyWool), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertTrue(result.steps().isEmpty());
-        assertEquals(1L, result.remaining().get(string));
-    }
-
-    @Test
-    void preferredVariantIsProducedFirstOnlyAfterAcceptedStockRunsOut() {
-        MaterialRef whiteWool = minecraftMaterial("white_wool");
-        MaterialRef greenWool = minecraftMaterial("green_wool");
-        MaterialRef string = minecraftMaterial("string");
-        MaterialRef dye = material("green_dye");
-        IngredientRef anyWool = new IngredientRef(List.of(greenWool, whiteWool), 1);
-        RecipeNode makeGreen = recipe("make_green_wool", greenWool, 1,
-                ingredient(dye, 1));
-        RecipeNode makeWhite = recipe("make_white_wool", whiteWool, 1,
-                ingredient(string, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        greenWool, List.of(makeGreen), whiteWool, List.of(makeWhite))),
-                Map.of(string, 1, dye, 1), List.of(anyWool), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("make_white_wool"), 1)), result.steps());
-        assertEquals(1L, result.remaining().get(dye));
-    }
-
-    @Test
-    void impossiblePreferredVariantFallsBackToAnotherProductiveVariant() {
-        MaterialRef whiteWool = minecraftMaterial("white_wool");
-        MaterialRef greenWool = minecraftMaterial("green_wool");
-        MaterialRef missing = material("missing_white_input");
-        MaterialRef dye = material("available_green_input");
-        IngredientRef anyWool = new IngredientRef(List.of(whiteWool, greenWool), 1);
-        RecipeNode makeWhite = recipe("blocked_white_wool", whiteWool, 1,
-                ingredient(missing, 1));
-        RecipeNode makeGreen = recipe("make_green_wool", greenWool, 1,
-                ingredient(dye, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        whiteWool, List.of(makeWhite), greenWool, List.of(makeGreen))),
-                Map.of(dye, 1), List.of(anyWool), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("make_green_wool"), 1)), result.steps());
-    }
-
-    @Test
-    void preferredVariantDoesNotAuthorizeAZeroGainRecoloringChain() {
-        MaterialRef whiteWool = minecraftMaterial("white_wool");
-        MaterialRef greenWool = minecraftMaterial("green_wool");
-        MaterialRef redWool = minecraftMaterial("red_wool");
-        MaterialRef purpleWool = minecraftMaterial("purple_wool");
-        IngredientRef anyWool = new IngredientRef(
-                List.of(whiteWool, greenWool, redWool, purpleWool), 2);
-        RecipeNode greenToRed = recipe("green_to_red", redWool, 1,
-                ingredient(greenWool, 1));
-        RecipeNode redToPurple = recipe("red_to_purple", purpleWool, 1,
-                ingredient(redWool, 1));
-        RecipeNode purpleToWhite = recipe("purple_to_white", whiteWool, 1,
-                ingredient(purpleWool, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(
-                        redWool, List.of(greenToRed),
-                        purpleWool, List.of(redToPurple),
-                        whiteWool, List.of(purpleToWhite))),
-                Map.of(greenWool, 1), List.of(anyWool), 20);
-
-        assertFalse(result.feasible());
-        assertTrue(result.steps().isEmpty(), result.toString());
-    }
-
-    @Test
-    void aggregatesTagVariantsWhilePreservingLaterExactDemand() {
-        MaterialRef whiteWool = material("white_wool");
-        MaterialRef blackWool = material("black_wool");
-        IngredientRef anyWool = new IngredientRef(List.of(whiteWool, blackWool), 6);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), Map.of(whiteWool, 4, blackWool, 4),
-                List.of(anyWool, ingredient(whiteWool, 2)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertTrue(result.remaining().isEmpty());
-    }
-
-    @Test
-    void producesOnlyTheUnreservedShortfallForAnyModeTagDemand() {
-        MaterialRef whiteWool = minecraftMaterial("white_wool");
-        MaterialRef greenWool = minecraftMaterial("green_wool");
-        MaterialRef dye = material("spare_green_dye");
-        IngredientRef anyWool = new IngredientRef(List.of(whiteWool, greenWool), 2,
-                NbtMatchMode.ANY, DemandRole.CONSUMED);
-        RecipeNode makeGreen = recipe("make_reserved_green_wool", greenWool, 1,
-                ingredient(dye, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(greenWool, List.of(makeGreen))),
-                Map.of(whiteWool, 2, greenWool, 1, dye, 1),
-                List.of(anyWool, ingredient(whiteWool, 2)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("make_reserved_green_wool"), 1)), result.steps());
-        assertTrue(result.remaining().isEmpty());
-    }
-
-    @Test
-    void largeTagUsesAggregateStockWithoutRecipeSearch() {
-        List<MaterialRef> fuels = new ArrayList<>();
-        Map<MaterialRef, Integer> stock = new LinkedHashMap<>();
-        for (int i = 0; i < 128; i++) {
-            MaterialRef fuel = material("fuel_" + i);
-            fuels.add(fuel);
-            stock.put(fuel, 1);
-        }
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), stock,
-                List.of(new IngredientRef(fuels, 96)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertTrue(result.expandedStates() <= 2);
-    }
-
-    @Test
-    void mergesRepeatedEquivalentDemandsBeforeSearching() {
-        MaterialRef token = material("token");
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), Map.of(token, 9),
-                List.of(ingredient(token, 1), ingredient(token, 3), ingredient(token, 5)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(2, result.expandedStates());
-        assertTrue(result.remaining().isEmpty());
-    }
-
-    @Test
-    void stockedTagVariantIsExpandedBeforeAbsentVariants() {
-        MaterialRef plank = material("oak_plank");
-        MaterialRef oakChest = material("oak_chest");
-        List<MaterialRef> chestVariants = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int i = 0; i < 32; i++) {
-            MaterialRef variant = material("absent_chest_" + i);
-            MaterialRef missing = material("missing_input_" + i);
-            chestVariants.add(variant);
-            recipes.put(variant, List.of(recipe("absent_chest_" + i, variant, 1,
-                    ingredient(missing, 1))));
-        }
-        chestVariants.add(oakChest);
-        recipes.put(oakChest, List.of(recipe("oak_chest", oakChest, 1,
-                ingredient(plank, 1))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(oakChest, 1, plank, 7),
-                List.of(new IngredientRef(chestVariants, 8)), 20, 6);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("oak_chest"), 7)),
-                result.steps());
-    }
-
-    @Test
-    void prefabStyleCompressedTagSkipsUnseededVariants() {
-        MaterialRef dirt = material("dirt");
-        MaterialRef compressedDirt = material("compressed_dirt");
-        MaterialRef prefabDoubleDirt = material("prefab_double_compressed_dirt");
-        List<MaterialRef> doubleDirtVariants = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-
-        for (int i = 0; i < 96; i++) {
-            MaterialRef deadVariant = material("dead_double_dirt_" + i);
-            MaterialRef missingCompressedVariant = material("missing_compressed_dirt_" + i);
-            doubleDirtVariants.add(deadVariant);
-            recipes.put(deadVariant, List.of(recipe("dead_double_dirt_" + i,
-                    deadVariant, 1, ingredient(missingCompressedVariant, 9))));
-        }
-        doubleDirtVariants.add(prefabDoubleDirt);
-        recipes.put(compressedDirt, List.of(recipe("compress_dirt", compressedDirt, 1,
-                ingredient(dirt, 9))));
-        recipes.put(prefabDoubleDirt, List.of(recipe("double_compress_dirt",
-                prefabDoubleDirt, 1, ingredient(compressedDirt, 9))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(dirt, 243),
-                List.of(new IngredientRef(doubleDirtVariants, 3)),
-                20, 20);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("compress_dirt"), 27),
-                new PureRecipePlanner.PlannedStep(id("double_compress_dirt"), 3)),
-                result.steps());
-        assertTrue(result.expandedStates() < 20);
-    }
-
-    @Test
-    void prefabTimberChainDoesNotPrewalkEveryLogVariantRecipe() {
-        List<MaterialRef> logs = new ArrayList<>();
-        Map<MaterialRef, Integer> stock = new LinkedHashMap<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int species = 0; species < 67; species++) {
-            MaterialRef log = material("log_species_" + species);
-            logs.add(log);
-            stock.put(log, species == 66 ? 3 : 11); // 66 * 11 + 3 = 729 logs
-
-            MaterialRef previous = material("dead_log_input_" + species + "_0");
-            recipes.put(log, List.of(recipe("dead_log_recipe_" + species, log, 1,
-                    ingredient(previous, 1))));
-            for (int depth = 1; depth < 128; depth++) {
-                MaterialRef next = material("dead_log_input_" + species + "_" + depth);
-                recipes.put(previous, List.of(recipe(
-                        "dead_log_chain_" + species + "_" + depth,
-                        previous, 1, ingredient(next, 1))));
-                previous = next;
+        for (int t = 0; t <= 10; t++) tiers.add(m("deep_compression_" + t));
+        var graph = compressionChain("deep_compression_", tiers, false);
+        var raw = tiers.get(0);
+        var block = tiers.get(1);
+        var eight = tiers.get(9);
+        var terminal = Set.of(tiers.get(10));
+        for (var stock : List.of(Map.<MaterialRef, Long>of(), Map.of(block, 299_566_667L, tiers.get(10), 213L))) {
+            for (int repeats : List.of(1, 11)) {
+                var roots = List.of(req(eight, 9L * repeats));
+                var r = PureRecipePlanner.resolve(graph, stock, roots,
+                        4096, 65_536, 65_536, Long.MAX_VALUE, System::nanoTime, terminal,
+                        Map.of(), PlanningPreferences.empty(), false);
+                assertEquals(Status.UNRESOLVABLE, r.status(), r::toString);
+                assertEquals(Feasibility.INFEASIBLE, r.feasibility());
+                assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
+                assertEquals(roots, r.missing());
+                assertTrue(r.expandedStates() < 4_096, r::toString);
             }
         }
 
-        MaterialRef bundle = material("bundle_of_timber");
-        MaterialRef heap = material("heap_of_timber");
-        MaterialRef ton = material("ton_of_timber");
-        recipes.put(bundle, List.of(recipe("bundle_of_timber", bundle, 1,
-                new IngredientRef(logs, 9))));
-        recipes.put(heap, List.of(recipe("heap_of_timber", heap, 1,
-                ingredient(bundle, 9))));
-        recipes.put(ton, List.of(recipe("ton_of_timber", ton, 1,
-                ingredient(heap, 9))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), stock, List.of(ingredient(ton, 1)),
-                20, 1_000, 1_000, System.nanoTime() + 200_000_000L);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("bundle_of_timber"), 81),
-                new PureRecipePlanner.PlannedStep(id("heap_of_timber"), 9),
-                new PureRecipePlanner.PlannedStep(id("ton_of_timber"), 1)), result.steps());
-        // 编译边界也计入工作量，但不能预遍历每个原木变体的生产链。
-        assertTrue(result.expandedStates() < logs.size(), result.toString());
+        // 一个 8x 来自现货，其余八个从铜锭加工；耗用超过 int 上限。
+        long ingots = 8L * 387_420_489L;
+        var mixed = PureRecipePlanner.resolve(graph, Map.of(raw, ingots, eight, 1L),
+                List.of(req(eight, 9L)), 4096, 65_536, 65_536, Long.MAX_VALUE, System::nanoTime, terminal);
+        assertTrue(mixed.feasible(), mixed::toString);
+        assertEquals(0L, mixed.remaining().getOrDefault(raw, 0L));
+        assertEquals(0L, mixed.remaining().getOrDefault(eight, 0L));
     }
 
-    @Test
-    void missingPrefabLogsStillReturnTheSelectedCompressionTrace() {
-        List<MaterialRef> logs = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int species = 0; species < 67; species++) {
-            logs.add(material("missing_log_" + species));
+    @Test void plansRawDemandAboveIntegerMaxWithoutTruncatingStock() {
+        MaterialRef raw = m("large_chain_raw"); List<MaterialRef> tiers = new ArrayList<>(); tiers.add(raw);
+        for (int t = 1; t <= 9; t++) tiers.add(m("large_chain_log_" + t + "x"));
+        long reqCnt = 6L, rawDem = reqCnt * 387_420_489L;
+        var r = PureRecipePlanner.resolve(compressionChain("large_chain_", tiers, false), Map.of(raw, 3_000_000_000L), List.of(req(tiers.get(8), reqCnt * 9L)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(tiers.get(9)));
+        assertTrue(r.feasible(), r.toString()); assertTrue(rawDem > Integer.MAX_VALUE);
+        assertEquals(rawDem, r.steps().stream().filter(s -> s.recipeId().equals(id("large_chain_compress_1x"))).mapToLong(s -> s.batches() * 9L).sum());
+        assertEquals(3_000_000_000L - rawDem, r.remaining().getOrDefault(raw, 0L));
+    }
+
+    @Test void targetOutputIsAncestorDuringRecursiveResolution() {
+        MaterialRef n9 = m("active_root_log_9x"), n8 = m("active_root_log_8x"), n7 = m("active_root_log_7x");
+        var r = PureRecipePlanner.resolve(graph(rec("active_root_compress_9x", n9, 1, req(n8, 9)), rec("active_root_decompress_9x", n8, 9, req(n9, 1)), rec("active_root_compress_8x", n8, 1, req(n7, 9))),
+                Map.of(), List.of(req(n8, 9)), 20, 256, 256, Long.MAX_VALUE, System::nanoTime, Set.of(n9));
+        assertFalse(r.feasible()); assertTrue(r.steps().stream().noneMatch(s -> s.recipeId().equals(id("active_root_decompress_9x"))));
+    }
+
+    @Test void partialStockCannotBootstrapAZeroGainReverseCycle() {
+        MaterialRef n9 = m("partial_acacia_log_9x"), n8 = m("partial_acacia_log_8x");
+        var r = PureRecipePlanner.resolve(graph(rec("partial_compress_9x", n9, 1, req(n8, 9)), rec("partial_decompress_9x", n8, 9, req(n9, 1))), Map.of(n9, 1), List.of(req(n9, 2)), 20);
+        assertFalse(r.feasible()); assertTrue(r.steps().stream().noneMatch(s -> s.recipeId().equals(id("partial_decompress_9x"))));
+    }
+
+    @Test void reportsAllIndependentMissingLeavesFromTheSelectedPlan() {
+        MaterialRef ir = m("missing_iron"), gd = m("missing_gold"), art = m("missing_artifact");
+        var r = PureRecipePlanner.resolve(graph(rec("assemble_missing_artifact", art, 1, req(ir, 2), req(gd, 3), req(ir, 4))), Map.of(), List.of(req(art, 1)), 20);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status());
+        assertEquals(List.of(req(ir, 6), req(gd, 3)), r.missing()); assertEquals(List.of(step("assemble_missing_artifact", 1)), r.steps());
+    }
+
+    @Test void doesNotBlameStockedInputWhenLaterRootFails() {
+        MaterialRef raw = m("available_upstream_stock"), part = m("satisfied_upstream_part"), miss = m("unavailable_later_root");
+        var r = PureRecipePlanner.resolve(graph(rec("make_satisfied_upstream_part", part, 1, req(raw, 1))), Map.of(raw, 1000L), List.of(req(part, 1), req(miss, 1)),
+                64, 1024, 0, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(List.of(req(miss, 1)), r.missing());
+    }
+
+    @Test void skipsUnavailableRecipeBeforeExploringIndependentStockChoices() {
+        MaterialRef part = m("part_with_missing_terminal_input"), miss = m("unavailable_terminal_input");
+        Map<MaterialRef, Long> stock = new HashMap<>(); List<IngredientRef> ins = new ArrayList<>();
+        for (int s = 0; s < 10; s++) { MaterialRef a = m("stock_choice_" + s + "_a"), b = m("stock_choice_" + s + "_b"); stock.put(a, 64L); stock.put(b, 64L); ins.add(new IngredientRef(List.of(a, b), 1)); }
+        ins.add(req(miss, 1));
+        var r = PureRecipePlanner.resolve(graph(rec("part_with_missing_terminal_input", part, 1, ins.toArray(IngredientRef[]::new))), stock, List.of(req(part, 1)),
+                64, 128, 0, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false);
+        assertEquals(Status.UNRESOLVABLE, r.status(), r.toString()); assertEquals(List.of(req(miss, 1)), r.missing());
+    }
+
+    @Test void requiredLaterRootDoesNotRevisitEarlierStockChoices() {
+        MaterialRef part = m("later_part"), comp = m("later_component"), miss = m("later_missing");
+        List<IngredientRef> roots = new ArrayList<>(); Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int s = 0; s < 16; s++) { MaterialRef a = m("earlier_" + s + "_a"), b = m("earlier_" + s + "_b"); roots.add(new IngredientRef(List.of(a, b), 1)); stock.put(a, 1L); stock.put(b, 1L); }
+        roots.add(req(part, 1));
+        var g = graph(rec("later_part", part, 1, req(comp, 1)), rec("later_component", comp, 1, req(miss, 1)));
+        var sh = PureRecipePlanner.resolve(g, stock, roots, 64, 512, 0);
+        assertEquals(Status.UNRESOLVABLE, sh.status()); assertEquals(List.of(req(miss, 1)), sh.missing());
+        assertNotNull(sh.previewTrace()); assertEquals(2, sh.steps().size()); assertTrue(sh.expandedStates() < 32); assertEquals(0, sh.backtracks());
+        stock.put(miss, 1L);
+        var ok = PureRecipePlanner.resolve(g, stock, roots, 64, 512, 0);
+        assertTrue(ok.feasible(), ok.toString()); assertEquals(2, ok.steps().size());
+    }
+
+    @Test void unseededConversionAndCopyDoNotHideALaterRootShortage() {
+        MaterialRef base = m("seed_base"), seed = m("seed_catalyst"), ing = m("seed_ingot"), blk = m("seed_block"), cp = m("seed_coproduct"), locked = m("seed_missing"), a = m("seed_a"), b = m("seed_b");
+        var copy = rec("seed_copy", seed, 4, req(seed, 1), req(base, 1));
+        var g = graph(copy, rec("seed_from_missing", seed, 1, req(locked, 1)), rec("seed_unpack", ing, 9, req(blk, 1)), rec("seed_make_ingot", ing, 1, req(seed, 2)), rec("seed_pack", blk, 1, req(ing, 9)));
+        var roots = List.of(new IngredientRef(List.of(a, b), 1), req(ing, 2), req(seed, 1)); var stock = Map.of(base, 4L, a, 1L, b, 1L);
+        var r = PureRecipePlanner.resolve(g, stock, roots, 64, 1024, 0);
+        assertEquals(FailureReason.MISSING_INPUTS, r.failureReason()); assertEquals(0, r.expandedStates()); assertEquals(0, r.backtracks());
+        assertNotNull(r.previewTrace()); assertEquals(roots, r.previewTrace().rootSpecs());
+        var seeded = new HashMap<>(stock); seeded.put(seed, 1L);
+        var av = PureRecipePlanner.resolve(g, seeded, roots, 64, 1024, 0);
+        assertTrue(av.feasible(), av.toString()); assertTrue(av.steps().stream().anyMatch(s -> s.recipeId().equals(copy.recipeId())));
+        var buckets = new HashMap<>(g.recipesByOutput()); buckets.put(cp, List.of(rec("seed_source", cp, 1, req(base, 1)).withAdditionalGuaranteedOutputs(Map.of(seed, 1L))));
+        var rcp = new ArrayList<>(roots); rcp.add(0, req(cp, 1));
+        assertNull(PureSupplyProof.findMissingRoot(new ImmutableRecipeGraph(buckets), stock, rcp, 1024, () -> {}));
+    }
+
+    @Test void seededConversionBoundaryDoesNotEnumerateEveryPartialBatch() {
+        MaterialRef vert = m("boundary_vertical"), wood = m("boundary_wood"), sl = m("boundary_stripped_log"), sw = m("boundary_stripped_wood"), gl = m("boundary_giant_log"), dw = m("boundary_driftwood"), st = m("boundary_stairs");
+        var cut = rec("boundary_cut", PLANK, 4, new IngredientRef(List.of(LOG, wood, sl, sw), 1));
+        var tgt = rec("boundary_stairs", st, 4, req(PLANK, 1), req(PLANK, 1), req(PLANK, 1), req(PLANK, 1), req(PLANK, 1), req(PLANK, 1));
+        var g = graph(tgt, rec("boundary_giant", PLANK, 64, req(gl, 1)), rec("boundary_revert", PLANK, 1, req(vert, 1)), cut, rec("boundary_drift", PLANK, 4, req(dw, 1)),
+                rec("boundary_vertical", vert, 3, req(PLANK, 1), req(PLANK, 1), req(PLANK, 1)), rec("boundary_wood", wood, 3, req(LOG, 1), req(LOG, 1), req(LOG, 1), req(LOG, 1)),
+                rec("boundary_stripped", sw, 3, req(sl, 4)));
+        var sh = AsyncPurePlanningService.resolveInScope(g, Map.of(LOG, 2246L), tgt, 1498, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+        assertEquals(Status.UNRESOLVABLE, sh.status(), sh.toString()); assertEquals(FailureReason.MISSING_INPUTS, sh.failureReason());
+        assertTrue(sh.expandedStates() <= 16); assertEquals(0, sh.backtracks()); assertEquals(Map.of(LOG, 2246L), sh.remaining()); assertEquals(List.of(cut.inputs().get(0)), sh.missing());
+        for (int b : List.of(1497, 1498)) {
+            long logs = (6L * b + 3L) / 4L;
+            var av = AsyncPurePlanningService.resolveInScope(g, Map.of(LOG, logs), tgt, b, 4096, 65536, 8192, Long.MAX_VALUE, Map.of(), PlanningPreferences.empty());
+            assertTrue(av.feasible(), av.toString()); assertEquals(List.of(step(cut, logs)), av.steps());
+            assertEquals(0L, av.remaining().getOrDefault(LOG, 0L)); assertEquals(logs * 4L - b * 6L, av.remaining().getOrDefault(PLANK, 0L));
+            assertNotNull(av.materialFlow());
+            assertEquals(b * 6L, av.materialFlow().events().stream().filter(MaterialUse.class::isInstance).map(MaterialUse.class::cast).filter(u -> u.consumer() < 0).mapToLong(u -> u.materials().getOrDefault(PLANK, 0L)).sum());
         }
-        MaterialRef bundle = material("missing_bundle");
-        MaterialRef heap = material("missing_heap");
-        MaterialRef ton = material("missing_ton");
-        recipes.put(bundle, List.of(recipe("missing_bundle", bundle, 1,
-                new IngredientRef(logs, 9))));
-        recipes.put(heap, List.of(recipe("missing_heap", heap, 1,
-                ingredient(bundle, 9))));
-        recipes.put(ton, List.of(recipe("missing_ton", ton, 1,
-                ingredient(heap, 9))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(), List.of(ingredient(ton, 1)),
-                20, 2_000, 1_000, System.nanoTime() + 200_000_000L);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(logs, result.missing().get(0).alternatives());
-        assertEquals(729, result.missing().get(0).count());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("missing_bundle"), 81),
-                new PureRecipePlanner.PlannedStep(id("missing_heap"), 9),
-                new PureRecipePlanner.PlannedStep(id("missing_ton"), 1)), result.steps());
     }
 
-    @Test
-    void partialBroadWoodStockRejectsCrossVariantConversionRingWithinBudget() {
-        List<MaterialRef> logs = new ArrayList<>();
-        List<MaterialRef> boards = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int species = 0; species < 67; species++) {
-            logs.add(material("ring_log_" + species));
-            boards.add(material("ring_board_" + species));
+    @Test void quantityProofIncludesAllProducerVariantsAndGuaranteedCoProducts() {
+        MaterialRef alt = m("quantity_alternate"), side = m("quantity_side");
+        RecipeNode pri = rec("quantity_primary", PLANK, 4, req(LOG, 1)), unp = rec("quantity_unpack", PLANK, 3, req(STICK, 1)), pk = rec("quantity_pack", STICK, 1, req(PLANK, 3));
+        var roots = List.of(req(PLANK, 9)); var stock = Map.of(LOG, 2L, alt, 1L);
+        assertEquals(roots.get(0), PureSupplyProof.findQuantityShortage(graph(pri, unp, pk), stock, roots, 4096, () -> {}));
+        var ext = graph(pri, unp, rec("quantity_extra", PLANK, 1, req(alt, 1)), pk);
+        assertNull(PureSupplyProof.findQuantityShortage(ext, stock, roots, 4096, () -> {})); assertTrue(PureRecipePlanner.resolve(ext, stock, roots, 64, 4096).feasible());
+        var ws = graph(pri, unp, pk, rec("quantity_side", side, 1, req(alt, 1)).withAdditionalGuaranteedOutputs(Map.of(PLANK, 1L)));
+        var sr = List.of(req(side, 1), roots.get(0));
+        assertNull(PureSupplyProof.findQuantityShortage(ws, stock, sr, 4096, () -> {})); assertTrue(PureRecipePlanner.resolve(ws, stock, sr, 64, 4096).feasible());
+    }
+
+    @Test void quantityProofFallsBackForGrowthFreeProductionAndReturnedInputs() {
+        var root = req(PLANK, 8); var gr = graph(rec("quantity_copy", PLANK, 2, req(PLANK, 1)));
+        assertNull(PureSupplyProof.findQuantityShortage(gr, Map.of(PLANK, 1L), List.of(root), 4096, () -> {}));
+        assertTrue(PureRecipePlanner.resolve(gr, Map.of(PLANK, 1L), List.of(root), 64, 4096).feasible());
+        assertNull(PureSupplyProof.findQuantityShortage(graph(rec("quantity_free", PLANK, 1, cat(LOG, 1))), Map.of(LOG, 1L, PLANK, 1L), List.of(root), 4096, () -> {}));
+        var rp = req(LOG, 1).withTransition(new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(PLANK, 8)), DemandRole.CONSUMED);
+        var rg = graph(rec("quantity_returned", STICK, 1, rp)); var stock = Map.of(LOG, 1L, PLANK, 1L); var roots = List.of(req(STICK, 1), root);
+        assertNull(PureSupplyProof.findQuantityShortage(rg, stock, roots, 4096, () -> {})); assertTrue(PureRecipePlanner.resolve(rg, stock, roots, 64, 4096).feasible());
+        assertNull(PureSupplyProof.findQuantityShortage(rg, stock, List.of(rp, root), 4096, () -> {}));
+    }
+
+    @Test void quantityProofKeepsNbtOptimisticKindsSeparateAndArithmeticExact() {
+        MaterialRef t1 = new MaterialRef(LOG.resourceId(), "{grade:1}"), t2 = new MaterialRef(LOG.resourceId(), "{grade:2}"), fl = MaterialRef.fluid(LOG.resourceId());
+        var g = graph(rec("quantity_kind", PLANK, 4, req(t1, 1))); var root = req(PLANK, 9);
+        assertEquals(root, PureSupplyProof.findQuantityShortage(g, Map.of(t1, 2L, fl, Long.MAX_VALUE), List.of(root), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(g, Map.of(t1, 2L, t2, 1L), List.of(root), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(g, Map.of(t1, Long.MAX_VALUE), List.of(req(PLANK, Long.MAX_VALUE)), 4096, () -> {}));
+        assertNull(PureSupplyProof.findQuantityShortage(g, Map.of(t1, 2L), List.of(root), 1, () -> {}));
+        assertThrows(CancellationException.class, () -> PureSupplyProof.findQuantityShortage(g, Map.of(t1, 2L), List.of(root), 4096, () -> { throw new CancellationException(); }));
+    }
+
+    @Test void rootSupplyProofAllowsGuaranteedAndTransitionOutputsFromAnotherRoot() {
+        MaterialRef src = m("root_supply_source"), prod = m("root_supply_product"), byp = m("root_supply_byproduct"), rem = new MaterialRef(id("root_supply_remainder"), "{state:1}");
+        var in = req(src, 1).withTransition(new FrozenInputTransition.Replace(new FrozenInputTransition.Remainder(rem, 1)), DemandRole.CONSUMED);
+        var p = new RecipeNode(id("root_supply_producer"), prod, 1, List.of(in), "crafting", id("crafting"), List.of(), false, false, Map.of(prod, 1L, byp, 1L));
+        var r = PureRecipePlanner.resolve(graph(p), Map.of(src, 1L), List.of(req(prod, 1), req(byp, 1), req(rem, 1)), 64, 512);
+        assertTrue(r.feasible(), r.toString()); assertEquals(1, r.steps().size());
+    }
+
+    @Test void backtracksAcrossEarlierRootWhenItsFirstRecipeConsumesLaterMaterial() {
+        MaterialRef ore = m("ore"), fuel = m("fuel"), gear = m("gear");
+        var r = PureRecipePlanner.resolve(graph(rec("gear_from_fuel", gear, 1, req(fuel, 1)), rec("gear_from_ore", gear, 1, req(ore, 1))), Map.of(ore, 1, fuel, 1), List.of(req(gear, 1), req(fuel, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertEquals(List.of(step("gear_from_ore", 1)), r.steps()); assertTrue(r.backtracks() > 0);
+    }
+
+    @Test void equalCoveragePrefersRecipeWithFewerIndependentInputGroups() {
+        MaterialRef t = m("simple_route_target"), si = m("simple_route_input"), ss = m("simple_route_seed"), ba = m("complex_route_a"), bb = m("complex_route_b"), ca = m("complex_route_seed_a"), cb = m("complex_route_seed_b");
+        var r = PureRecipePlanner.resolve(graph(rec("a_complex_route", t, 1, req(ba, 4), req(bb, 4)), rec("z_simple_route", t, 1, req(si, 8)),
+                rec("make_simple_input", si, 8, req(ss, 1)), rec("make_complex_a", ba, 4, req(ca, 1)), rec("make_complex_b", bb, 4, req(cb, 1))),
+                Map.of(ss, 1, ca, 1, cb, 1), List.of(req(t, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("make_simple_input", 1), step("z_simple_route", 1)), r.steps()); assertEquals(0, r.backtracks());
+    }
+
+    @Test void wideStockedAlternativesKeepDependencyRankingWithinTheWorkBudget() {
+        MaterialRef tgt = m("wide_stocked_target"); List<IngredientRef> ins = new ArrayList<>(); Map<MaterialRef, Long> stock = new LinkedHashMap<>();
+        for (int g = 0; g < 4; g++) {
+            List<MaterialRef> alts = new ArrayList<>();
+            for (int v = 0; v < 32; v++) { var mv = new MaterialRef(id("wide_stocked_input_" + g), "{variant:" + v + "}"); alts.add(mv); stock.put(mv, 1L); }
+            ins.add(new IngredientRef(alts, 1L, NbtMatchMode.ANY));
         }
-        for (int species = 0; species < logs.size(); species++) {
-            MaterialRef log = logs.get(species);
-            MaterialRef board = boards.get(species);
-            MaterialRef nextLog = logs.get((species + 1) % logs.size());
-            recipes.put(log, List.of(recipe("ring_log_" + species, log, 1,
-                    ingredient(board, 1))));
-            recipes.put(board, List.of(recipe("ring_board_" + species, board, 1,
-                    ingredient(nextLog, 1))));
+        List<RecipeNode> prods = new ArrayList<>(); for (int i = 0; i < 128; i++) prods.add(new RecipeNode(id("wide_stocked_" + i), tgt, 1L, ins));
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(tgt, prods)), stock, List.of(req(tgt, 1)), 20, 65536, 8192, 5_000L, new AtomicLong()::incrementAndGet);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("wide_stocked_0", 1)), r.steps()); assertEquals(7, r.expandedStates());
+        assertEquals(124L, r.remaining().values().stream().mapToLong(Long::longValue).sum());
+    }
+
+    @Test void dependencyRankingKeepsItemAndFluidStockSeparateForTheSameId() {
+        MaterialRef tgt = m("stock_kind_target"), shI = m("stock_kind_shared"), shF = MaterialRef.fluid(shI.resourceId()), fSeed = MaterialRef.fluid(id("stock_kind_seed")),
+                fMid = MaterialRef.fluid(id("stock_kind_fluid_intermediate")), sSeed = m("stock_kind_item_seed"), uItem = m("stock_kind_intermediate");
+        RecipeNode ip = rec("make_stock_kind_item", uItem, 1, req(sSeed, 1)), ir = rec("z_stock_kind_item_route", tgt, 1, req(uItem, 1));
+        var g = graph(rec("a_stock_kind_fluid_route", tgt, 1, req(shF, 1)), ir, rec("make_stock_kind_fluid_intermediate", fMid, 1, req(fSeed, 1)), rec("make_stock_kind_fluid", shF, 1, req(fMid, 1)), ip);
+        var r = PureRecipePlanner.resolve(g, Map.of(shI, 1, fSeed, 1, sSeed, 1), List.of(req(tgt, 1)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step(ip, 1), step(ir, 1)), r.steps()); assertEquals(Map.of(shI, 1L, fSeed, 1L), r.remaining());
+    }
+
+    @Test void uniqueDirectStockSkipsWideReachabilityWithoutChangingThePlan() {
+        var tgt = new MaterialRef(id("wide_direct"), "{grade:1}"); List<RecipeNode> ps = new ArrayList<>();
+        for (int i = 0; i < 128; i++) ps.add(rec("empty_" + i, tgt, 1, req(m("absent_" + i), 1)));
+        ps.add(rec("stocked_last", tgt, 1, req(LOG, 1)));
+        var g = new ImmutableRecipeGraph(Map.of(tgt, ps)); AtomicLong bc = new AtomicLong(), dc = new AtomicLong();
+        var base = directOrder(g, Map.of(LOG, 8), List.of(req(tgt, 8)), bc, false);
+        var dir = directOrder(g, Map.of(LOG, 8), List.of(req(tgt, 8)), dc, true);
+        assertEquals(Status.SUCCESS, base.status()); assertEquals(base, dir); assertTrue(dc.get() < bc.get());
+    }
+
+    @Test void directStockFallsBackInTheSameFrameWhenASiblingNeedsItsInput() {
+        MaterialRef tgt = new MaterialRef(id("wide_shared"), "{grade:1}"), mid = m("unstocked_intermediate");
+        RecipeNode alt = rec("recursive", tgt, 1, req(mid, 1)), up = rec("upstream", mid, 1, req(PLANK, 1));
+        List<RecipeNode> ps = new ArrayList<>(List.of(rec("shared", tgt, 1, req(LOG, 1))));
+        for (int i = 0; i < 6; i++) ps.add(rec("empty_" + i, tgt, 1, req(m("absent_" + i), 1)));
+        ps.add(alt);
+        var g = new ImmutableRecipeGraph(Map.of(tgt, ps, mid, List.of(up)));
+        var roots = List.of(req(tgt, 1), new IngredientRef(List.of(LOG, STICK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false));
+        var base = directOrder(g, Map.of(LOG, 1, PLANK, 1), roots, new AtomicLong(), false);
+        var r = directOrder(g, Map.of(LOG, 1, PLANK, 1), roots, new AtomicLong(), true);
+        assertEquals(Status.SUCCESS, r.status()); assertTrue(r.backtracks() > 0);
+        assertEquals(List.of(step(up, 1), step(alt, 1)), r.steps()); assertEquals(base, r);
+    }
+
+    private static Result directOrder(ImmutableRecipeGraph g, Map<MaterialRef, Integer> st, List<IngredientRef> roots, AtomicLong w, boolean dir) {
+        return PureRecipePlanner.resolve(g, st, roots, 20, 4096, 256, Long.MAX_VALUE - 1, w::incrementAndGet, Set.of(), Map.of(), PlanningPreferences.empty(), false, false, dir);
+    }
+
+    private static Result rankOrder(ImmutableRecipeGraph g, Map<MaterialRef, Integer> st, List<IngredientRef> roots, boolean enabled) {
+        return PureRecipePlanner.resolve(g, st, roots, 20, 4096, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), true, enabled);
+    }
+
+    @Test void wholeOrderStockRankingAvoidsTryingASingleBatchSeedFirst() {
+        var tgt = new MaterialRef(id("stock_rank_target"), "{grade:1}");
+        RecipeNode sc = rec("a_scarce", tgt, 4, req(LOG, 1), req(LOG, 1)), st = rec("z_stocked", tgt, 4, req(PLANK, 2), cat(STICK, 1));
+        var stock = Map.of(tgt, 1, LOG, 2, PLANK, 32, STICK, 1); var roots = List.of(req(tgt, 65));
+        for (var ord : List.of(List.of(sc, st), List.of(st, sc))) {
+            var g = new ImmutableRecipeGraph(Map.of(tgt, ord));
+            var base = rankOrder(g, stock, roots, false); var ranked = rankOrder(g, stock, roots, true);
+            assertEquals(Status.SUCCESS, base.status()); assertEquals(base.steps(), ranked.steps());
+            assertEquals(List.of(step(st, 16)), ranked.steps()); assertEquals(1L, ranked.remaining().get(STICK));
+            assertTrue(ranked.expandedStates() < base.expandedStates());
         }
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(logs.get(0), 1),
-                List.of(new IngredientRef(logs, 2)), 20, 20_000, 4_000,
-                System.nanoTime() + 200_000_000L);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertTrue(result.expandedStates() < 1_000);
     }
 
-    @Test
-    void partialPrefabWoodStockRejectsDeepUnseededVariantsWithinBudget() {
-        List<MaterialRef> logs = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int species = 0; species < 67; species++) {
-            MaterialRef log = material("partial_log_" + species);
-            logs.add(log);
-            MaterialRef input = material("partial_input_" + species + "_0");
-            recipes.put(log, List.of(recipe("partial_log_recipe_" + species, log, 1,
-                    ingredient(input, 1))));
-            for (int depth = 1; depth < 128; depth++) {
-                MaterialRef next = material("partial_input_" + species + "_" + depth);
-                recipes.put(input, List.of(recipe(
-                        "partial_chain_" + species + "_" + depth,
-                        input, 1, ingredient(next, 1))));
-                input = next;
-            }
+    @Test void wholeOrderStockRankingCanRollBackAfterAnUnreservedSiblingFails() {
+        var tgt = new MaterialRef(id("stock_rank_rollback"), "{grade:1}");
+        RecipeNode a = rec("z_shared", tgt, 1, req(LOG, 1)), b = rec("a_independent", tgt, 1, any(PLANK));
+        var g = graph(a, b); var stock = Map.of(LOG, 8, PLANK, 8);
+        var roots = List.of(req(tgt, 8), new IngredientRef(List.of(LOG, STICK), 1, NbtMatchMode.EXACT, DemandRole.CONSUMED, false));
+        var base = rankOrder(g, stock, roots, false); var r = rankOrder(g, stock, roots, true);
+        assertEquals(Status.SUCCESS, base.status()); assertEquals(0, base.backtracks());
+        assertEquals(Status.SUCCESS, r.status()); assertEquals(List.of(step(b, 8)), r.steps());
+        assertEquals(7L, r.remaining().get(LOG)); assertEquals(base.materialFlow(), r.materialFlow()); assertTrue(r.backtracks() > 0);
+        var lim = PureRecipePlanner.resolve(g, stock, roots, 20, base.expandedStates(), 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), PlanningPreferences.empty(), false, true);
+        assertEquals(Status.SEARCH_LIMIT, lim.status()); assertEquals(Feasibility.UNKNOWN, lim.feasibility()); assertTrue(lim.steps().isEmpty());
+    }
+
+    @Test void wholeOrderStockRankingCannotOverrideALockOrExclusion() {
+        var tgt = new MaterialRef(id("stock_rank_lock"), "{grade:1}");
+        RecipeNode sc = rec("a_scarce", tgt, 1, req(LOG, 1)), st = rec("z_stocked", tgt, 1, req(PLANK, 1));
+        var g = graph(sc, st); var stock = Map.of(LOG, 1, PLANK, 8); var roots = List.of(req(tgt, 8));
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, stock, roots, 20, 4096, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(PlanningPreferences.preferenceKey(tgt), sc.recipeId()), PlanningPreferences.empty(), false, true).status());
+        assertEquals(Status.UNRESOLVABLE, PureRecipePlanner.resolve(g, stock, roots, 20, 4096, 256, Long.MAX_VALUE, System::nanoTime, Set.of(), Map.of(), new PlanningPreferences(Map.of(), Map.of(), Set.of(st.recipeId())), false, true).status());
+    }
+
+    @Test void wholeOrderStockRankingDeductsExactSiblingReservations() {
+        var tgt = new MaterialRef(id("reserved_target"), "{grade:1}");
+        var g = graph(rec("a_reserved", tgt, 1, req(LOG, 1)), rec("z_unreserved", tgt, 1, req(PLANK, 1)));
+        var stock = Map.of(LOG, 8, PLANK, 8); var roots = List.of(req(tgt, 8), req(LOG, 1));
+        var base = rankOrder(g, stock, roots, false); var ranked = rankOrder(g, stock, roots, true);
+        assertEquals(Status.SUCCESS, ranked.status()); assertEquals(base.steps(), ranked.steps()); assertTrue(base.backtracks() > 0); assertEquals(0, ranked.backtracks());
+    }
+
+    @Test void equalScoredCandidatesUseRecipeIdAsStableFinalTieBreaker() {
+        MaterialRef t = m("stable_tie_target"), in = m("stable_tie_input");
+        RecipeNode b = rec("tie_b", t, 1, req(in, 1)), a = rec("tie_a", t, 1, req(in, 1));
+        var exp = List.of(step("tie_a", 1));
+        assertEquals(exp, PureRecipePlanner.resolve(graph(b, a), Map.of(in, 1), List.of(req(t, 1)), 20).steps());
+        assertEquals(exp, PureRecipePlanner.resolve(graph(a, b), Map.of(in, 1), List.of(req(t, 1)), 20).steps());
+    }
+
+    @Test void backtracksAcrossStockedIngredientAlternatives() {
+        MaterialRef cop = m("copper"), tin = m("tin");
+        var r = PureRecipePlanner.resolve(emptyGraph(), Map.of(cop, 1, tin, 1), List.of(new IngredientRef(List.of(cop, tin), 1), req(cop, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(0, r.remaining().size()); assertTrue(r.backtracks() > 0);
+    }
+
+    @Test void stockedFallbackVariantIsUsedWithoutCraftingPreferredVariant() {
+        MaterialRef ww = mc("white_wool"), gw = mc("green_wool"), st = mc("string");
+        var r = PureRecipePlanner.resolve(graph(rec("make_white_wool", ww, 1, req(st, 1))), Map.of(gw, 1, st, 1), List.of(new IngredientRef(List.of(ww, gw), 1)), 20);
+        assertTrue(r.feasible()); assertTrue(r.steps().isEmpty()); assertEquals(1L, r.remaining().get(st));
+    }
+
+    @Test void preferredVariantIsProducedFirstOnlyAfterAcceptedStockRunsOut() {
+        MaterialRef ww = mc("white_wool"), gw = mc("green_wool"), st = mc("string"), dye = m("green_dye");
+        var r = PureRecipePlanner.resolve(graph(rec("make_green_wool", gw, 1, req(dye, 1)), rec("make_white_wool", ww, 1, req(st, 1))),
+                Map.of(st, 1, dye, 1), List.of(new IngredientRef(List.of(gw, ww), 1)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("make_white_wool", 1)), r.steps()); assertEquals(1L, r.remaining().get(dye));
+    }
+
+    @Test void impossiblePreferredVariantFallsBackToAnotherProductiveVariant() {
+        MaterialRef ww = mc("white_wool"), gw = mc("green_wool"), miss = m("missing_white_input"), dye = m("available_green_input");
+        var r = PureRecipePlanner.resolve(graph(rec("blocked_white_wool", ww, 1, req(miss, 1)), rec("make_green_wool", gw, 1, req(dye, 1))),
+                Map.of(dye, 1), List.of(new IngredientRef(List.of(ww, gw), 1)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("make_green_wool", 1)), r.steps());
+    }
+
+    @Test void preferredVariantDoesNotAuthorizeAZeroGainRecoloringChain() {
+        MaterialRef ww = mc("white_wool"), gw = mc("green_wool"), rw = mc("red_wool"), pw = mc("purple_wool");
+        var r = PureRecipePlanner.resolve(graph(rec("green_to_red", rw, 1, req(gw, 1)), rec("red_to_purple", pw, 1, req(rw, 1)), rec("purple_to_white", ww, 1, req(pw, 1))),
+                Map.of(gw, 1), List.of(new IngredientRef(List.of(ww, gw, rw, pw), 2)), 20);
+        assertFalse(r.feasible()); assertTrue(r.steps().isEmpty());
+    }
+
+    @Test void aggregatesTagVariantsWhilePreservingLaterExactDemand() {
+        MaterialRef ww = m("white_wool"), bw = m("black_wool");
+        var r = PureRecipePlanner.resolve(emptyGraph(), Map.of(ww, 4, bw, 4), List.of(new IngredientRef(List.of(ww, bw), 6), req(ww, 2)), 20);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertTrue(r.remaining().isEmpty());
+    }
+
+    @Test void producesOnlyTheUnreservedShortfallForAnyModeTagDemand() {
+        MaterialRef ww = mc("white_wool"), gw = mc("green_wool"), dye = m("spare_green_dye");
+        var r = PureRecipePlanner.resolve(graph(rec("make_reserved_green_wool", gw, 1, req(dye, 1))), Map.of(ww, 2, gw, 1, dye, 1),
+                List.of(new IngredientRef(List.of(ww, gw), 2, NbtMatchMode.ANY, DemandRole.CONSUMED), req(ww, 2)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("make_reserved_green_wool", 1)), r.steps()); assertTrue(r.remaining().isEmpty());
+    }
+
+    @Test void largeTagUsesAggregateStockWithoutRecipeSearch() {
+        List<MaterialRef> fuels = new ArrayList<>(); Map<MaterialRef, Integer> stock = new LinkedHashMap<>();
+        for (int i = 0; i < 128; i++) { var f = m("fuel_" + i); fuels.add(f); stock.put(f, 1); }
+        var r = PureRecipePlanner.resolve(emptyGraph(), stock, List.of(new IngredientRef(fuels, 96)), 20);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertTrue(r.expandedStates() <= 2);
+    }
+
+    @Test void mergesRepeatedEquivalentDemandsBeforeSearching() {
+        var tok = m("token");
+        var r = PureRecipePlanner.resolve(emptyGraph(), Map.of(tok, 9), List.of(req(tok, 1), req(tok, 3), req(tok, 5)), 20);
+        assertTrue(r.feasible()); assertEquals(2, r.expandedStates()); assertTrue(r.remaining().isEmpty());
+    }
+
+    @Test void stockedTagVariantIsExpandedBeforeAbsentVariants() {
+        MaterialRef pl = m("oak_plank"), oc = m("oak_chest"); List<MaterialRef> vs = new ArrayList<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int i = 0; i < 32; i++) { var v = m("absent_chest_" + i); vs.add(v); recs.put(v, List.of(rec("absent_chest_" + i, v, 1, req(m("missing_input_" + i), 1)))); }
+        vs.add(oc); recs.put(oc, List.of(rec("oak_chest", oc, 1, req(pl, 1))));
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(oc, 1, pl, 7), List.of(new IngredientRef(vs, 8)), 20, 6);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertEquals(List.of(step("oak_chest", 7)), r.steps());
+    }
+
+    @Test void prefabStyleCompressedTagSkipsUnseededVariants() {
+        MaterialRef dirt = m("dirt"), cd = m("compressed_dirt"), dd = m("prefab_double_compressed_dirt");
+        List<MaterialRef> vs = new ArrayList<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int i = 0; i < 96; i++) { var dv = m("dead_double_dirt_" + i); vs.add(dv); recs.put(dv, List.of(rec("dead_double_dirt_" + i, dv, 1, req(m("missing_compressed_dirt_" + i), 9)))); }
+        vs.add(dd); recs.put(cd, List.of(rec("compress_dirt", cd, 1, req(dirt, 9)))); recs.put(dd, List.of(rec("double_compress_dirt", dd, 1, req(cd, 9))));
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(dirt, 243), List.of(new IngredientRef(vs, 3)), 20, 20);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertEquals(List.of(step("compress_dirt", 27), step("double_compress_dirt", 3)), r.steps());
+        assertTrue(r.expandedStates() < 20);
+    }
+
+    @Test void prefabTimberChainDoesNotPrewalkEveryLogVariantRecipe() {
+        List<MaterialRef> logs = new ArrayList<>(); Map<MaterialRef, Integer> stock = new LinkedHashMap<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int s = 0; s < 67; s++) {
+            var log = m("log_species_" + s); logs.add(log); stock.put(log, s == 66 ? 3 : 11);
+            var prev = m("dead_log_input_" + s + "_0"); recs.put(log, List.of(rec("dead_log_recipe_" + s, log, 1, req(prev, 1))));
+            for (int d = 1; d < 128; d++) { var next = m("dead_log_input_" + s + "_" + d); recs.put(prev, List.of(rec("dead_log_chain_" + s + "_" + d, prev, 1, req(next, 1)))); prev = next; }
         }
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(logs.get(0), 1),
-                List.of(new IngredientRef(logs, 729)), 20, 20_000, 4_000,
-                System.nanoTime() + 200_000_000L);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(1, result.expandedStates());
+        MaterialRef b = m("bundle_of_timber"), h = m("heap_of_timber"), t = m("ton_of_timber");
+        recs.put(b, List.of(rec("bundle_of_timber", b, 1, new IngredientRef(logs, 9)))); recs.put(h, List.of(rec("heap_of_timber", h, 1, req(b, 9)))); recs.put(t, List.of(rec("ton_of_timber", t, 1, req(h, 9))));
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), stock, List.of(req(t, 1)), 20, 1000, 1000, System.nanoTime() + 200_000_000L);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertEquals(List.of(step("bundle_of_timber", 81), step("heap_of_timber", 9), step("ton_of_timber", 1)), r.steps());
+        assertTrue(r.expandedStates() < logs.size());
     }
 
-    @Test
-    void broadFamilyGuardPreservesRealAmplification() {
-        MaterialRef oak = material("amplify_oak");
-        MaterialRef birch = material("amplify_birch");
-        RecipeNode duplicate = recipe("duplicate_birch", birch, 2,
-                ingredient(oak, 1));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(birch, List.of(duplicate))),
-                Map.of(oak, 1), List.of(new IngredientRef(List.of(oak, birch), 2)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("duplicate_birch"), 1)), result.steps());
+    @Test void missingPrefabLogsStillReturnTheSelectedCompressionTrace() {
+        List<MaterialRef> logs = new ArrayList<>(); for (int s = 0; s < 67; s++) logs.add(m("missing_log_" + s));
+        MaterialRef b = m("missing_bundle"), h = m("missing_heap"), t = m("missing_ton");
+        var r = PureRecipePlanner.resolve(graph(rec("missing_bundle", b, 1, new IngredientRef(logs, 9)), rec("missing_heap", h, 1, req(b, 9)), rec("missing_ton", t, 1, req(h, 9))),
+                Map.of(), List.of(req(t, 1)), 20, 2000, 1000, System.nanoTime() + 200_000_000L);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status());
+        assertEquals(logs, r.missing().get(0).alternatives()); assertEquals(729, r.missing().get(0).count());
+        assertEquals(List.of(step("missing_bundle", 81), step("missing_heap", 9), step("missing_ton", 1)), r.steps());
     }
 
-    @Test
-    void entirelyUnseededLargeTagFailsWithoutSearchingEveryVariant() {
-        List<MaterialRef> variants = new ArrayList<>();
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        for (int i = 0; i < 96; i++) {
-            MaterialRef variant = material("dead_variant_" + i);
-            MaterialRef missing = material("missing_" + i);
-            variants.add(variant);
-            recipes.put(variant, List.of(recipe("dead_variant_" + i, variant, 1,
-                    ingredient(missing, 1))));
+    @Test void partialBroadWoodStockRejectsCrossVariantConversionRingWithinBudget() {
+        List<MaterialRef> logs = new ArrayList<>(), boards = new ArrayList<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int s = 0; s < 67; s++) { logs.add(m("ring_log_" + s)); boards.add(m("ring_board_" + s)); }
+        for (int s = 0; s < logs.size(); s++) {
+            recs.put(logs.get(s), List.of(rec("ring_log_" + s, logs.get(s), 1, req(boards.get(s), 1))));
+            recs.put(boards.get(s), List.of(rec("ring_board_" + s, boards.get(s), 1, req(logs.get((s + 1) % logs.size()), 1))));
         }
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(),
-                List.of(new IngredientRef(variants, 1)), 20, 4);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(1, result.expandedStates());
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(logs.get(0), 1), List.of(new IngredientRef(logs, 2)), 20, 20000, 4000, System.nanoTime() + 200_000_000L);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertTrue(r.expandedStates() < 1000);
     }
 
-    @Test
-    void exactCompressedDemandSkipsUnseededProducerChain() {
-        MaterialRef timber = material("timber");
-        MaterialRef compressedTimber = material("compressed_timber");
-        MaterialRef tonOfTimber = material("ton_of_timber");
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                compressedTimber, List.of(recipe("compress_timber", compressedTimber, 1,
-                        ingredient(timber, 9))),
-                tonOfTimber, List.of(recipe("compress_ton_of_timber", tonOfTimber, 1,
-                        ingredient(compressedTimber, 9)))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(), List.of(ingredient(tonOfTimber, 1)), 20, 2);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(1, result.expandedStates());
-    }
-
-    @Test
-    void unseededReverseConversionIsPrunedWithoutExhaustingSearch() {
-        MaterialRef compressed = material("compressed_stone");
-        MaterialRef doubleCompressed = material("double_compressed_stone");
-        RecipeNode decompress = recipe("decompress_double", compressed, 9,
-                ingredient(doubleCompressed, 1));
-        RecipeNode compress = recipe("compress_double", doubleCompressed, 1,
-                ingredient(compressed, 9));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                compressed, List.of(decompress), doubleCompressed, List.of(compress)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(), List.of(ingredient(compressed, 9)), 20, 2);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(1, result.expandedStates());
-    }
-
-    @Test
-    void stockedCompressedInputStillAllowsDecompression() {
-        MaterialRef compressed = material("compressed_stone");
-        MaterialRef doubleCompressed = material("double_compressed_stone");
-        RecipeNode decompress = recipe("decompress_double", compressed, 9,
-                ingredient(doubleCompressed, 1));
-        RecipeNode compress = recipe("compress_double", doubleCompressed, 1,
-                ingredient(compressed, 9));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                compressed, List.of(decompress), doubleCompressed, List.of(compress)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(doubleCompressed, 1),
-                List.of(ingredient(compressed, 9)), 20, 6);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(id("decompress_double"), 1)),
-                result.steps());
-    }
-
-    @Test
-    void existingTargetSeedAllowsCrossMaterialAmplification() {
-        MaterialRef shard = material("shard");
-        MaterialRef cluster = material("cluster");
-        RecipeNode unpack = recipe("unpack_cluster", shard, 2, ingredient(cluster, 1));
-        RecipeNode pack = recipe("pack_cluster", cluster, 1, ingredient(shard, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                shard, List.of(unpack), cluster, List.of(pack)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(shard, 1), List.of(ingredient(shard, 2)), 20, 8);
-
-        assertTrue(result.feasible());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("pack_cluster"), 1),
-                new PureRecipePlanner.PlannedStep(id("unpack_cluster"), 1)), result.steps());
-    }
-
-    @Test
-    void partialTraceRanksStockForTheOutstandingOrder() {
-        MaterialRef target = material("partial_order"), rare = material("rare"), common = material("common");
-        MaterialRef binder = material("binder");
-        var rareRoute = recipe("a_rare", target, 1, ingredient(rare, 1), ingredient(binder, 1));
-        var commonRoute = recipe("z_common", target, 1, ingredient(common, 2), ingredient(binder, 2));
-        var result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of(target, List.of(rareRoute, commonRoute))),
-                Map.of(rare, 1, common, 16), List.of(ingredient(target, 10)), 20, 256);
-        assertFalse(result.feasible());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(commonRoute.recipeId(), 10)), result.steps());
-        assertTrue(result.missing().containsAll(List.of(ingredient(common, 4), ingredient(binder, 20))));
-    }
-
-    @Test
-    void partialStockOnlyPlansRemainingProductionBatches() {
-        MaterialRef ingot = material("partially_stocked_ingot");
-        MaterialRef ore = material("partially_stocked_ore");
-        RecipeNode smelt = recipe("smelt_remaining_ingots", ingot, 1, ingredient(ore, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(ingot, List.of(smelt)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(ingot, 77, ore, 7),
-                List.of(ingredient(ingot, 84)), 20, 256);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("smelt_remaining_ingots"), 7)),
-                result.steps());
-    }
-
-    @Test
-    void quartzConversionsPruneReverseLoopInsteadOfReportingChiseledQuartzMissing() {
-        MaterialRef quartz = material("quartz_block");
-        MaterialRef slab = material("quartz_slab");
-        MaterialRef chiseled = material("chiseled_quartz_block");
-        MaterialRef stairs = material("quartz_stairs");
-
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                slab, List.of(
-                        recipe("slabs_from_chiseled", slab, 2, ingredient(chiseled, 1)),
-                        recipe("slabs_from_quartz", slab, 2, ingredient(quartz, 1))),
-                chiseled, List.of(recipe("chiseled_from_slabs", chiseled, 1,
-                        ingredient(slab, 2))),
-                stairs, List.of(recipe("stairs_from_chiseled", stairs, 4,
-                        ingredient(chiseled, 6)))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph, Map.of(quartz, 8),
-                List.of(ingredient(slab, 1), ingredient(stairs, 2), ingredient(chiseled, 1)), 20);
-
-        assertTrue(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SUCCESS, result.status());
-        assertEquals(0, result.backtracks());
-        assertTrue(result.steps().stream().anyMatch(step ->
-                step.recipeId().equals(id("slabs_from_quartz"))));
-    }
-
-    @Test
-    void searchBudgetProducesExplicitNonSuccessStatus() {
-        MaterialRef target = material("target");
-        RecipeNode impossibleA = recipe("impossible_a", target, 1, ingredient(LOG, 1));
-        RecipeNode impossibleB = recipe("impossible_b", target, 1, ingredient(PLANK, 1));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                target, List.of(impossibleA, impossibleB)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(LOG, 1, PLANK, 1),
-                List.of(ingredient(target, 2)), 20, 1);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.SEARCH_LIMIT, result.status());
-        assertTrue(result.expandedStates() > 1);
-        assertTrue(result.steps().isEmpty());
-        assertEquals(Map.of(LOG, 1L, PLANK, 1L), result.remaining());
-    }
-
-    @Test
-    void stepBudgetProducesExplicitNonSuccessStatus() {
-        MaterialRef board = material("board");
-        MaterialRef handle = material("handle");
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                board, List.of(recipe("board", board, 1, ingredient(LOG, 1))),
-                handle, List.of(recipe("handle", handle, 1, ingredient(board, 1)))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph, Map.of(LOG, 1), List.of(ingredient(handle, 1)), 1, 100);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.STEP_LIMIT, result.status());
-        assertTrue(result.steps().isEmpty());
-        assertEquals(Map.of(LOG, 1L), result.remaining());
-    }
-
-    @Test
-    void expiredDeadlineProducesUnknownTimeLimit() {
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of()), Map.of(), List.of(ingredient(LOG, 1)),
-                20, 100, 100, System.nanoTime() - 1L);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, result.feasibility());
-        assertEquals(PureRecipePlanner.Status.TIME_LIMIT, result.status());
-    }
-
-    @Test
-    void expiredSearchStillBuildsABoundedMultiMissingTrace() {
-        MaterialRef iron = material("timed_out_iron");
-        MaterialRef gold = material("timed_out_gold");
-        MaterialRef artifact = material("timed_out_artifact");
-        RecipeNode assemble = recipe("assemble_timed_out_artifact", artifact, 1,
-                ingredient(iron, 2), ingredient(gold, 3));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(artifact, List.of(assemble))),
-                Map.of(), List.of(ingredient(artifact, 1)),
-                20, 100, 100, System.nanoTime() - 1L);
-
-        assertEquals(PureRecipePlanner.Status.TIME_LIMIT, result.status());
-        assertEquals(List.of(ingredient(iron, 2), ingredient(gold, 3)), result.missing());
-        assertEquals(List.of(new PureRecipePlanner.PlannedStep(
-                id("assemble_timed_out_artifact"), 1)), result.steps());
-    }
-
-    @Test
-    void reachabilityIndexStopsAtTheSearchDeadline() {
-        MaterialRef target = material("reachability_target");
-        MaterialRef missing = material("reachability_missing");
-        List<RecipeNode> targetProducers = new ArrayList<>();
-        for (int index = 0; index < 5; index++) {
-            targetProducers.add(recipe("reachability_producer_" + index, target, 1,
-                    ingredient(missing, 1)));
+    @Test void partialPrefabWoodStockRejectsDeepUnseededVariantsWithinBudget() {
+        List<MaterialRef> logs = new ArrayList<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int s = 0; s < 67; s++) {
+            var log = m("partial_log_" + s); logs.add(log); var in = m("partial_input_" + s + "_0");
+            recs.put(log, List.of(rec("partial_log_recipe_" + s, log, 1, req(in, 1))));
+            for (int d = 1; d < 128; d++) { var next = m("partial_input_" + s + "_" + d); recs.put(in, List.of(rec("partial_chain_" + s + "_" + d, in, 1, req(next, 1)))); in = next; }
         }
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        recipes.put(target, targetProducers);
-        for (int index = 0; index < 128; index++) {
-            MaterialRef output = material("reachability_output_" + index);
-            recipes.put(output, List.of(recipe("reachability_recipe_" + index,
-                    output, 1, ingredient(material("reachability_input_" + index), 1))));
-        }
-        AtomicLong clock = new AtomicLong();
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(),
-                List.of(ingredient(target, 1)), 20, 100, 100, 32L,
-                clock::incrementAndGet);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Feasibility.UNKNOWN, result.feasibility());
-        assertEquals(PureRecipePlanner.Status.TIME_LIMIT, result.status());
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(logs.get(0), 1), List.of(new IngredientRef(logs, 729)), 20, 20000, 4000, System.nanoTime() + 200_000_000L);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(1, r.expandedStates());
     }
 
-    @Test
-    void singleProducerDoesNotScanUnrelatedGraphBeforeResolvingItsMissingInput() {
-        MaterialRef target = material("focused_target");
-        MaterialRef missing = material("focused_missing");
-        Map<MaterialRef, List<RecipeNode>> recipes = new LinkedHashMap<>();
-        recipes.put(target, List.of(recipe("focused_producer", target, 1,
-                ingredient(missing, 1))));
-        for (int index = 0; index < 128; index++) {
-            MaterialRef output = material("unrelated_output_" + index);
-            recipes.put(output, List.of(recipe("unrelated_recipe_" + index,
-                    output, 1, ingredient(material("unrelated_input_" + index), 1))));
-        }
-        AtomicLong clock = new AtomicLong();
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(recipes), Map.of(),
-                List.of(ingredient(target, 1)), 20, 100, 100, 20L,
-                clock::incrementAndGet);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Feasibility.INFEASIBLE, result.feasibility());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(List.of(ingredient(missing, 1)), result.missing());
+    @Test void broadFamilyGuardPreservesRealAmplification() {
+        MaterialRef oak = m("amplify_oak"), birch = m("amplify_birch");
+        var r = PureRecipePlanner.resolve(graph(rec("duplicate_birch", birch, 2, req(oak, 1))), Map.of(oak, 1), List.of(new IngredientRef(List.of(oak, birch), 2)), 20);
+        assertTrue(r.feasible()); assertEquals(List.of(step("duplicate_birch", 1)), r.steps());
     }
 
-    @Test
-    void partialTraceTimeoutKeepsKnownUnresolvableResult() {
-        MaterialRef target = material("partial_target");
-        MaterialRef missing = material("partial_missing");
-        RecipeNode producer = recipe("partial_producer", target, 1,
-                ingredient(missing, 1));
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(producer))), Map.of(),
-                List.of(ingredient(target, 1)), 20, 100, 100, 1L,
-                // 只让诊断阶段到期，不依赖求解内部调用时钟的次数。
-                () -> StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
-                        frame.getClassName().endsWith("$PartialPlanBuilder"))) ? 2L : 0L);
-
-        assertFalse(result.feasible());
-        assertEquals(PureRecipePlanner.Status.UNRESOLVABLE, result.status());
-        assertEquals(List.of(ingredient(missing, 1)), result.missing());
+    @Test void entirelyUnseededLargeTagFailsWithoutSearchingEveryVariant() {
+        List<MaterialRef> vs = new ArrayList<>(); Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>();
+        for (int i = 0; i < 96; i++) { var v = m("dead_variant_" + i); vs.add(v); recs.put(v, List.of(rec("dead_variant_" + i, v, 1, req(m("missing_" + i), 1)))); }
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(), List.of(new IngredientRef(vs, 1)), 20, 4);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(1, r.expandedStates());
     }
 
-    @Test
-    void interruptedPlanningStopsCooperatively() {
+    @Test void exactCompressedDemandSkipsUnseededProducerChain() {
+        MaterialRef tim = m("timber"), ct = m("compressed_timber"), ton = m("ton_of_timber");
+        var r = PureRecipePlanner.resolve(graph(rec("compress_timber", ct, 1, req(tim, 9)), rec("compress_ton_of_timber", ton, 1, req(ct, 9))), Map.of(), List.of(req(ton, 1)), 20, 2);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(1, r.expandedStates());
+    }
+
+    @Test void unseededReverseConversionIsPrunedWithoutExhaustingSearch() {
+        MaterialRef c = m("compressed_stone"), dc = m("double_compressed_stone");
+        var r = PureRecipePlanner.resolve(graph(rec("decompress_double", c, 9, req(dc, 1)), rec("compress_double", dc, 1, req(c, 9))), Map.of(), List.of(req(c, 9)), 20, 2);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(1, r.expandedStates());
+    }
+
+    @Test void stockedCompressedInputStillAllowsDecompression() {
+        MaterialRef c = m("compressed_stone"), dc = m("double_compressed_stone");
+        var r = PureRecipePlanner.resolve(graph(rec("decompress_double", c, 9, req(dc, 1)), rec("compress_double", dc, 1, req(c, 9))), Map.of(dc, 1), List.of(req(c, 9)), 20, 6);
+        assertTrue(r.feasible()); assertEquals(List.of(step("decompress_double", 1)), r.steps());
+    }
+
+    @Test void existingTargetSeedAllowsCrossMaterialAmplification() {
+        MaterialRef sh = m("shard"), cl = m("cluster");
+        var graph = graph(rec("unpack_cluster", sh, 2, req(cl, 1)), rec("pack_cluster", cl, 1, req(sh, 1)));
+        var r = PureRecipePlanner.resolve(graph, Map.of(sh, 1), List.of(req(sh, 2)), 20, 8);
+        assertTrue(r.feasible()); assertEquals(List.of(step("pack_cluster", 1), step("unpack_cluster", 1)), r.steps());
+        var terminalSeed = PureRecipePlanner.resolve(graph, Map.of(cl, 1), List.of(req(sh, 2)),
+                20, 64, 64, Long.MAX_VALUE, System::nanoTime, Set.of(cl));
+        assertTrue(terminalSeed.feasible(), terminalSeed::toString);
+        assertEquals(List.of(step("unpack_cluster", 1)), terminalSeed.steps());
+    }
+
+    @Test void partialTraceRanksStockForTheOutstandingOrder() {
+        MaterialRef tgt = m("partial_order"), rare = m("rare"), com = m("common"), bind = m("binder");
+        RecipeNode rr = rec("a_rare", tgt, 1, req(rare, 1), req(bind, 1)), cr = rec("z_common", tgt, 1, req(com, 2), req(bind, 2));
+        var r = PureRecipePlanner.resolve(graph(rr, cr), Map.of(rare, 1, com, 16), List.of(req(tgt, 10)), 20, 256);
+        assertFalse(r.feasible()); assertEquals(List.of(step(cr, 10)), r.steps()); assertTrue(r.missing().containsAll(List.of(req(com, 4), req(bind, 20))));
+    }
+
+    @Test void partialStockOnlyPlansRemainingProductionBatches() {
+        MaterialRef ing = m("partially_stocked_ingot"), ore = m("partially_stocked_ore");
+        var r = PureRecipePlanner.resolve(graph(rec("smelt_remaining_ingots", ing, 1, req(ore, 1))), Map.of(ing, 77, ore, 7), List.of(req(ing, 84)), 20, 256);
+        assertTrue(r.feasible()); assertEquals(List.of(step("smelt_remaining_ingots", 7)), r.steps());
+    }
+
+    @Test void quartzConversionsPruneReverseLoopInsteadOfReportingChiseledQuartzMissing() {
+        MaterialRef q = m("quartz_block"), sl = m("quartz_slab"), ch = m("chiseled_quartz_block"), st = m("quartz_stairs");
+        var r = PureRecipePlanner.resolve(graph(rec("slabs_from_chiseled", sl, 2, req(ch, 1)), rec("slabs_from_quartz", sl, 2, req(q, 1)),
+                rec("chiseled_from_slabs", ch, 1, req(sl, 2)), rec("stairs_from_chiseled", st, 4, req(ch, 6))), Map.of(q, 8), List.of(req(sl, 1), req(st, 2), req(ch, 1)), 20);
+        assertTrue(r.feasible()); assertEquals(Status.SUCCESS, r.status()); assertEquals(0, r.backtracks());
+        assertTrue(r.steps().stream().anyMatch(s -> s.recipeId().equals(id("slabs_from_quartz"))));
+    }
+
+    @Test void searchBudgetProducesExplicitNonSuccessStatus() {
+        MaterialRef t = m("target");
+        var r = PureRecipePlanner.resolve(graph(rec("impossible_a", t, 1, req(LOG, 1)), rec("impossible_b", t, 1, req(PLANK, 1))), Map.of(LOG, 1, PLANK, 1), List.of(req(t, 2)), 20, 1);
+        assertFalse(r.feasible()); assertEquals(Status.SEARCH_LIMIT, r.status()); assertTrue(r.expandedStates() > 1);
+        assertEquals(Feasibility.UNKNOWN, r.feasibility()); assertTrue(r.missing().isEmpty());
+        assertTrue(r.steps().isEmpty()); assertEquals(Map.of(LOG, 1L, PLANK, 1L), r.remaining());
+    }
+
+    @Test void stepBudgetProducesExplicitNonSuccessStatus() {
+        MaterialRef b = m("board"), h = m("handle");
+        var r = PureRecipePlanner.resolve(graph(rec("board", b, 1, req(LOG, 1)), rec("handle", h, 1, req(b, 1))), Map.of(LOG, 1), List.of(req(h, 1)), 1, 100);
+        assertFalse(r.feasible()); assertEquals(Status.STEP_LIMIT, r.status()); assertTrue(r.steps().isEmpty()); assertEquals(Map.of(LOG, 1L), r.remaining());
+    }
+
+    @Test void expiredDeadlineProducesUnknownTimeLimit() {
+        var r = PureRecipePlanner.resolve(emptyGraph(), Map.of(), List.of(req(LOG, 1)), 20, 100, 100, System.nanoTime() - 1L);
+        assertFalse(r.feasible()); assertEquals(Feasibility.UNKNOWN, r.feasibility()); assertEquals(Status.TIME_LIMIT, r.status());
+    }
+
+    @Test void expiredSearchStillBuildsABoundedMultiMissingTrace() {
+        MaterialRef ir = m("timed_out_iron"), gd = m("timed_out_gold"), art = m("timed_out_artifact");
+        var r = PureRecipePlanner.resolve(graph(rec("assemble_timed_out_artifact", art, 1, req(ir, 2), req(gd, 3))), Map.of(), List.of(req(art, 1)), 20, 100, 100, System.nanoTime() - 1L);
+        assertEquals(Status.TIME_LIMIT, r.status()); assertEquals(List.of(req(ir, 2), req(gd, 3)), r.missing()); assertEquals(List.of(step("assemble_timed_out_artifact", 1)), r.steps());
+    }
+
+    @Test void reachabilityIndexStopsAtTheSearchDeadline() {
+        MaterialRef tgt = m("reachability_target"), miss = m("reachability_missing");
+        List<RecipeNode> tps = new ArrayList<>(); for (int i = 0; i < 5; i++) tps.add(rec("reachability_producer_" + i, tgt, 1, req(miss, 1)));
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); recs.put(tgt, tps);
+        for (int i = 0; i < 128; i++) { var o = m("reachability_output_" + i); recs.put(o, List.of(rec("reachability_recipe_" + i, o, 1, req(m("reachability_input_" + i), 1)))); }
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(), List.of(req(tgt, 1)), 20, 100, 100, 32L, new AtomicLong()::incrementAndGet);
+        assertFalse(r.feasible()); assertEquals(Feasibility.UNKNOWN, r.feasibility()); assertEquals(Status.TIME_LIMIT, r.status());
+    }
+
+    @Test void singleProducerDoesNotScanUnrelatedGraphBeforeResolvingItsMissingInput() {
+        MaterialRef tgt = m("focused_target"), miss = m("focused_missing");
+        Map<MaterialRef, List<RecipeNode>> recs = new LinkedHashMap<>(); recs.put(tgt, List.of(rec("focused_producer", tgt, 1, req(miss, 1))));
+        for (int i = 0; i < 128; i++) { var o = m("unrelated_output_" + i); recs.put(o, List.of(rec("unrelated_recipe_" + i, o, 1, req(m("unrelated_input_" + i), 1)))); }
+        var r = PureRecipePlanner.resolve(new ImmutableRecipeGraph(recs), Map.of(), List.of(req(tgt, 1)), 20, 100, 100, 20L, new AtomicLong()::incrementAndGet);
+        assertFalse(r.feasible()); assertEquals(Feasibility.INFEASIBLE, r.feasibility()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(List.of(req(miss, 1)), r.missing());
+    }
+
+    @Test void partialTraceTimeoutKeepsKnownUnresolvableResult() {
+        MaterialRef tgt = m("partial_target"), miss = m("partial_missing");
+        var r = PureRecipePlanner.resolve(graph(rec("partial_producer", tgt, 1, req(miss, 1))), Map.of(), List.of(req(tgt, 1)), 20, 100, 100, 1L,
+                () -> StackWalker.getInstance().walk(fs -> fs.anyMatch(f -> f.getClassName().endsWith("$PartialPlanBuilder"))) ? 2L : 0L);
+        assertFalse(r.feasible()); assertEquals(Status.UNRESOLVABLE, r.status()); assertEquals(List.of(req(miss, 1)), r.missing());
+    }
+
+    @Test void interruptedPlanningStopsCooperatively() {
         Thread.currentThread().interrupt();
-        try {
-            assertThrows(CancellationException.class, () -> PureRecipePlanner.resolve(
-                    new ImmutableRecipeGraph(Map.of()), Map.of(), List.of(ingredient(LOG, 1)), 20));
-        } finally {
-            Thread.interrupted();
-        }
+        try { assertThrows(CancellationException.class, () -> PureRecipePlanner.resolve(emptyGraph(), Map.of(), List.of(req(LOG, 1)), 20)); }
+        finally { Thread.interrupted(); }
     }
 
-    @Test
-    void scaledRecipeFailurePreservesAnyNbtSemantics() {
-        MaterialRef target = material("any_nbt_target");
-        MaterialRef input = material("any_nbt_input");
-        IngredientRef anyNbtInput = new IngredientRef(
-                List.of(input), 2, NbtMatchMode.ANY);
-        RecipeNode producer = recipe("any_nbt_producer", target, 1, anyNbtInput);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                new ImmutableRecipeGraph(Map.of(target, List.of(producer))), Map.of(),
-                List.of(ingredient(target, 3)), 20);
-
-        assertFalse(result.feasible());
-        assertEquals(NbtMatchMode.ANY, result.missing().get(0).nbtMatchMode());
-        assertEquals(6, result.missing().get(0).count());
+    @Test void scaledRecipeFailurePreservesAnyNbtSemantics() {
+        MaterialRef t = m("any_nbt_target"), in = m("any_nbt_input");
+        var r = PureRecipePlanner.resolve(graph(rec("any_nbt_producer", t, 1, new IngredientRef(List.of(in), 2, NbtMatchMode.ANY))), Map.of(), List.of(req(t, 3)), 20);
+        assertFalse(r.feasible()); assertEquals(NbtMatchMode.ANY, r.missing().get(0).nbtMatchMode()); assertEquals(6, r.missing().get(0).count());
     }
 
-    @Test
-    void candidateCoverageIsRecomputedAfterEarlierRecipeConsumesItsSeed() {
-        MaterialRef rawA = material("score_raw_a");
-        MaterialRef rawB = material("score_raw_b");
-        MaterialRef intermediate = material("score_intermediate");
-        MaterialRef first = material("score_first");
-        MaterialRef second = material("score_second");
-        List<RecipeNode> producers = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
-            producers.add(recipe("a_seed_" + i, intermediate, 1, ingredient(rawA, 1)));
-            producers.add(recipe("b_seed_" + i, intermediate, 1, ingredient(rawB, 1)));
-        }
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                intermediate, producers,
-                first, List.of(recipe("make_first", first, 1, ingredient(intermediate, 1))),
-                second, List.of(recipe("make_second", second, 1, ingredient(intermediate, 1)))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(rawA, 1, rawB, 1), List.of(ingredient(first, 1), ingredient(second, 1)), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        // 汇总边界现在可以由两条路线分担，先生产两份中间件再消费。
-        assertEquals(List.of(id("a_seed_0"), id("b_seed_0"), id("make_first"), id("make_second")),
-                result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
-        assertTrue(result.remaining().isEmpty());
+    @Test void candidateCoverageIsRecomputedAfterEarlierRecipeConsumesItsSeed() {
+        MaterialRef ra = m("score_raw_a"), rb = m("score_raw_b"), mid = m("score_intermediate"), f = m("score_first"), s = m("score_second");
+        List<RecipeNode> ps = new ArrayList<>(); for (int i = 0; i < 3; i++) { ps.add(rec("a_seed_" + i, mid, 1, req(ra, 1))); ps.add(rec("b_seed_" + i, mid, 1, req(rb, 1))); }
+        var g = new ImmutableRecipeGraph(Map.of(mid, ps, f, List.of(rec("make_first", f, 1, req(mid, 1))), s, List.of(rec("make_second", s, 1, req(mid, 1)))));
+        var r = PureRecipePlanner.resolve(g, Map.of(ra, 1, rb, 1), List.of(req(f, 1), req(s, 1)), 20);
+        assertTrue(r.feasible(), r.toString());
+        assertEquals(List.of(id("a_seed_0"), id("b_seed_0"), id("make_first"), id("make_second")), r.steps().stream().map(PlannedStep::recipeId).toList());
+        assertTrue(r.remaining().isEmpty());
     }
 
-    @Test
-    void overlappingNbtAlternativesDoNotCountTheSameStockTwiceForCatalysts() {
-        MaterialRef red = new MaterialRef(id("same_tool"), "{color:1}");
-        MaterialRef blue = new MaterialRef(id("same_tool"), "{color:2}");
-        IngredientRef tool = new IngredientRef(List.of(red, blue), 2,
-                NbtMatchMode.ANY, DemandRole.CATALYST);
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(new ImmutableRecipeGraph(Map.of()),
-                Map.of(red, 1), List.of(tool), 20);
-
-        assertFalse(result.feasible());
-        assertEquals(Map.of(red, 1L), result.remaining());
+    @Test void overlappingNbtAlternativesDoNotCountTheSameStockTwiceForCatalysts() {
+        MaterialRef red = new MaterialRef(id("same_tool"), "{color:1}"), blue = new MaterialRef(id("same_tool"), "{color:2}");
+        var r = PureRecipePlanner.resolve(emptyGraph(), Map.of(red, 1), List.of(new IngredientRef(List.of(red, blue), 2, NbtMatchMode.ANY, DemandRole.CATALYST)), 20);
+        assertFalse(r.feasible()); assertEquals(Map.of(red, 1L), r.remaining());
     }
 
-    @Test
-    void laterDemandSeesNbtVariantProducedAfterInitialStockMatching() {
-        MaterialRef oldTool = new MaterialRef(id("evolving_tool"), "{version:1}");
-        MaterialRef newTool = new MaterialRef(id("evolving_tool"), "{version:2}");
-        MaterialRef raw = material("new_tool_seed");
-        MaterialRef first = material("tool_first_result");
-        IngredientRef anyTool = new IngredientRef(List.of(oldTool, newTool), 1, NbtMatchMode.ANY);
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                first, List.of(recipe("use_old_tool", first, 1, anyTool)),
-                newTool, List.of(recipe("produce_new_tools", newTool, 2, ingredient(raw, 1)))));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(graph,
-                Map.of(oldTool, 1, raw, 1),
-                List.of(ingredient(first, 1), ingredient(newTool, 1), anyTool), 20);
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(id("use_old_tool"), id("produce_new_tools")),
-                result.steps().stream().map(PureRecipePlanner.PlannedStep::recipeId).toList());
-        assertTrue(result.remaining().isEmpty());
+    @Test void laterDemandSeesNbtVariantProducedAfterInitialStockMatching() {
+        MaterialRef oldT = new MaterialRef(id("evolving_tool"), "{version:1}"), newT = new MaterialRef(id("evolving_tool"), "{version:2}"), raw = m("new_tool_seed"), f = m("tool_first_result");
+        var anyT = new IngredientRef(List.of(oldT, newT), 1, NbtMatchMode.ANY);
+        var r = PureRecipePlanner.resolve(graph(rec("use_old_tool", f, 1, anyT), rec("produce_new_tools", newT, 2, req(raw, 1))), Map.of(oldT, 1, raw, 1), List.of(req(f, 1), req(newT, 1), anyT), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(id("use_old_tool"), id("produce_new_tools")), r.steps().stream().map(PlannedStep::recipeId).toList());
+        assertTrue(r.remaining().isEmpty());
     }
 
-    @Test
-    void recursivelyPlansFluidProducersWithLongMillibucketAmounts() {
-        MaterialRef ore = material("fluid_ore");
-        MaterialRef molten = MaterialRef.fluid(id("molten_metal"));
-        MaterialRef target = material("cast_plate");
-        RecipeNode melt = recipe("melt_ore", molten, 750, ingredient(ore, 1));
-        RecipeNode cast = recipe("cast_plate", target, 1,
-                ingredient(molten, 1_500));
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                molten, List.of(melt),
-                target, List.of(cast)
-        ));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph,
-                Map.of(ore, 2),
-                List.of(ingredient(target, 1)),
-                20
-        );
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(List.of(
-                new PureRecipePlanner.PlannedStep(id("melt_ore"), 2),
-                new PureRecipePlanner.PlannedStep(id("cast_plate"), 1)
-        ), result.steps());
-        assertTrue(result.remaining().isEmpty(), result.remaining().toString());
+    @Test void recursivelyPlansFluidProducersWithLongMillibucketAmounts() {
+        MaterialRef ore = m("fluid_ore"), mol = MaterialRef.fluid(id("molten_metal")), tgt = m("cast_plate");
+        var r = PureRecipePlanner.resolve(graph(rec("melt_ore", mol, 750, req(ore, 1)), rec("cast_plate", tgt, 1, req(mol, 1500))), Map.of(ore, 2), List.of(req(tgt, 1)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("melt_ore", 2), step("cast_plate", 1)), r.steps()); assertTrue(r.remaining().isEmpty());
     }
 
-    @Test
-    void nonRecursiveFluidInputCannotUseAProducer() {
-        MaterialRef ore = material("nonrecursive_fluid_ore");
-        MaterialRef molten = MaterialRef.fluid(id("nonrecursive_molten"));
-        MaterialRef target = material("nonrecursive_target");
-        RecipeNode melt = recipe("nonrecursive_melt", molten, 1_000,
-                ingredient(ore, 1));
-        IngredientRef directOnly = new IngredientRef(
-                List.of(molten), 1_000, NbtMatchMode.EXACT,
-                DemandRole.CONSUMED, false);
-        RecipeNode consumer = recipe(
-                "nonrecursive_consumer", target, 1, directOnly);
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(Map.of(
-                molten, List.of(melt),
-                target, List.of(consumer)
-        ));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph,
-                Map.of(ore, 1),
-                List.of(ingredient(target, 1)),
-                20
-        );
-
-        assertFalse(result.feasible(), result.toString());
-        assertEquals(PureRecipePlanner.FailureReason.MISSING_INPUTS,
-                result.failureReason(), result.toString());
+    @Test void nonRecursiveFluidInputCannotUseAProducer() {
+        MaterialRef ore = m("nonrecursive_fluid_ore"), mol = MaterialRef.fluid(id("nonrecursive_molten")), tgt = m("nonrecursive_target");
+        var r = PureRecipePlanner.resolve(graph(rec("nonrecursive_melt", mol, 1000, req(ore, 1)),
+                rec("nonrecursive_consumer", tgt, 1, new IngredientRef(List.of(mol), 1000, NbtMatchMode.EXACT, DemandRole.CONSUMED, false))), Map.of(ore, 1), List.of(req(tgt, 1)), 20);
+        assertFalse(r.feasible()); assertEquals(FailureReason.MISSING_INPUTS, r.failureReason());
     }
 
-    @Test
-    void runtimeIdentityProducerCanSatisfyAnExplicitDynamicOutputTarget() {
-        MaterialRef raw = material("dynamic_raw");
-        MaterialRef runtimeOutput = new MaterialRef(
-                id("dynamic_result"), "", true);
-        MaterialRef exactTarget = new MaterialRef(
-                id("dynamic_result"), "{query:\"ruby\"}");
-        RecipeNode producer = new RecipeNode(
-                id("dynamic_producer"),
-                runtimeOutput,
-                1,
-                List.of(ingredient(raw, 1)),
-                "generic",
-                new ResourceLocation("minecraft", "crafting"),
-                List.of(),
-                false,
-                true
-        );
-        ImmutableRecipeGraph graph = new ImmutableRecipeGraph(
-                Map.of(runtimeOutput, List.of(producer)));
-
-        PureRecipePlanner.Result result = PureRecipePlanner.resolve(
-                graph,
-                Map.of(raw, 1),
-                List.of(new IngredientRef(
-                        List.of(exactTarget), 1, NbtMatchMode.EXACT)),
-                20
-        );
-
-        assertTrue(result.feasible(), result.toString());
-        assertEquals(
-                List.of(new PureRecipePlanner.PlannedStep(
-                        id("dynamic_producer"), 1)),
-                result.steps()
-        );
-    }
-
-    private static RecipeNode recipe(String id, MaterialRef output, int count, IngredientRef... inputs) {
-        return new RecipeNode(id(id), output, count, List.of(inputs));
-    }
-
-    private static IngredientRef ingredient(MaterialRef material, long count) {
-        return new IngredientRef(List.of(material), count);
-    }
-
-    private static IngredientRef ingredientAny(MaterialRef material) {
-        return new IngredientRef(List.of(material), 1, NbtMatchMode.ANY);
-    }
-
-    private static RecipeNode smithing(String id, MaterialRef output, IngredientRef... inputs) {
-        return new RecipeNode(id(id), output, 1, List.of(inputs), "smithing",
-                new ResourceLocation("minecraft", "smithing"));
-    }
-
-    private static IngredientRef catalyst(MaterialRef material, int count) {
-        return new IngredientRef(List.of(material), count, NbtMatchMode.EXACT,
-                DemandRole.CATALYST);
-    }
-
-    private static IngredientRef durability(MaterialRef material, int count) {
-        return new IngredientRef(List.of(material), count, NbtMatchMode.EXACT,
-                DemandRole.DURABILITY);
-    }
-
-    private static MaterialRef material(String path) {
-        return new MaterialRef(id(path), "");
-    }
-
-    private static MaterialRef minecraftMaterial(String path) {
-        return new MaterialRef(new ResourceLocation("minecraft", path), "");
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("test", path);
+    @Test void runtimeIdentityProducerCanSatisfyAnExplicitDynamicOutputTarget() {
+        MaterialRef raw = m("dynamic_raw"), ro = new MaterialRef(id("dynamic_result"), "", true), et = new MaterialRef(id("dynamic_result"), "{query:\"ruby\"}");
+        var p = new RecipeNode(id("dynamic_producer"), ro, 1, List.of(req(raw, 1)), "generic", ResourceLocation.fromNamespaceAndPath("minecraft", "crafting"), List.of(), false, true);
+        var r = PureRecipePlanner.resolve(graph(p), Map.of(raw, 1), List.of(new IngredientRef(List.of(et), 1, NbtMatchMode.EXACT)), 20);
+        assertTrue(r.feasible(), r.toString()); assertEquals(List.of(step("dynamic_producer", 1)), r.steps());
     }
 }

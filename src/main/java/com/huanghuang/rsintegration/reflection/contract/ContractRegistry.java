@@ -30,6 +30,24 @@ public final class ContractRegistry {
         }
     }
 
+    public static void registerClass(String modId, Class<?> holder, String className,
+                                     String fieldName, boolean required) {
+        String description = modId + "." + className.substring(className.lastIndexOf('.') + 1);
+        try {
+            Field targetField = holder.getDeclaredField(fieldName);
+            register(new ReflectionContract(modId, description, className, required));
+            registerTarget(description, targetField);
+        } catch (NoSuchFieldException e) {
+            throw new RuntimeException(holder.getSimpleName() + " field not found: " + fieldName, e);
+        }
+    }
+
+    public static void registerRequired(String modId, Class<?> holder, String... classAndFieldPairs) {
+        for (int i = 0; i < classAndFieldPairs.length; i += 2) {
+            registerClass(modId, holder, classAndFieldPairs[i], classAndFieldPairs[i + 1], true);
+        }
+    }
+
     public static List<ReflectionContract> contracts() {
         return Collections.unmodifiableList(CONTRACTS);
     }

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -120,6 +121,7 @@ public final class DeterministicRecipePlanner {
                     started = true;
                     CompilationCache trial = new CompilationCache(base.graph, base.forced, base.preferences, 0);
                     trial.stockView = base.stockView;
+                    trial.rejectProducer = base.rejectProducer;
                     trial.routes = this;
                     Prepared prepared;
                     try {
@@ -260,6 +262,7 @@ public final class DeterministicRecipePlanner {
         private RouteSearch routes;
         private Set<IngredientRef> activeRouteSpecificInputs = Set.of();
         private StockFamilies stockView;
+        @Nullable private BiPredicate<RecipeNode, Runnable> rejectProducer;
 
         CompilationCache(ImmutableRecipeGraph graph, Map<ResourceLocation, ResourceLocation> forced,
                          PlanningPreferences preferences, int maxUnits) {
@@ -270,6 +273,10 @@ public final class DeterministicRecipePlanner {
         }
 
         int compilationCount() { return compilationCount; }
+
+        void restrictProducers(BiPredicate<RecipeNode, Runnable> rejectProducer) {
+            this.rejectProducer = rejectProducer;
+        }
 
         @Nullable
         private Definition sharedDefinition(MaterialRef material) {
@@ -720,6 +727,7 @@ public final class DeterministicRecipePlanner {
                     budget.tick();
                     candidateCount++;
                     if (preferences.excludes(recipe.recipeId())
+                            || rejectProducer != null && rejectProducer.test(recipe, budget::tick)
                             || forcedId != null && !forcedId.equals(recipe.recipeId())) continue;
                     sawAnyCandidate = true;
                     boolean exactOutput = recipe.output().equals(material);

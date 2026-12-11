@@ -32,6 +32,8 @@ public final class ReforgingRestockRequestPacket {
         context.setPacketHandled(true);
     }
 
+    static void runFor(ServerPlayer player) { run(player); }
+
     private static void run(ServerPlayer player) {
         if (player == null || !isSupported(player.containerMenu) || player.containerMenu.slots.size() < 3) {
             send(player, new ReforgingRestockResultPacket(ReforgingRestockResultPacket.Status.INVALID, 0, 0));

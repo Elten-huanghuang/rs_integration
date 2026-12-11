@@ -1,9 +1,7 @@
 package com.huanghuang.rsintegration.reflection.probes;
 
-import java.lang.reflect.Field;
 
 import com.huanghuang.rsintegration.reflection.contract.ContractRegistry;
-import com.huanghuang.rsintegration.reflection.contract.ReflectionContract;
 import com.huanghuang.rsintegration.util.ModIds;
 
 @ModReflection(modId = ModIds.WIZARDS_REBORN, description = "Wizard's Reborn crafting system")
@@ -50,14 +48,7 @@ public final class WRReflection {
     }
 
     private static void register(String className, String fieldName, boolean required) {
-        String description = MOD + "." + className.substring(className.lastIndexOf('.') + 1);
-        try {
-            Field targetField = WRReflection.class.getDeclaredField(fieldName);
-            ContractRegistry.register(new ReflectionContract(MOD, description, className, required));
-            ContractRegistry.registerTarget(description, targetField);
-        } catch (NoSuchFieldException e) {
-            throw new RuntimeException("WRReflection field not found: " + fieldName, e);
-        }
+        ContractRegistry.registerClass(MOD, WRReflection.class, className, fieldName, required);
     }
 
     public static boolean isAvailable() { return arcaneWorkbenchBEClass != null; }

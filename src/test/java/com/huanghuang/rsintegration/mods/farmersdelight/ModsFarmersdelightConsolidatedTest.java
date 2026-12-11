@@ -4,6 +4,7 @@ import com.huanghuang.rsintegration.crafting.consumption.RecipeConsumption;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
+import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate.PreparationState;
 import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OutputAccounting;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
@@ -12,11 +13,15 @@ import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
 import com.huanghuang.rsintegration.crafting.plan.PlanStep;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -26,11 +31,63 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.withSettings;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
-class ModsFarmersdelightConsolidatedTest {
+public class ModsFarmersdelightConsolidatedTest {
+    @Nested
+    class CookingHeatTest extends BootstrapTest {
+        @Test
+        void interfaceDefaultHeatCheckRejectsColdMachineAndAcceptsHeatedMachine() {
+            HeatProbe delegate = new HeatProbe(mock(ServerLevel.class));
+            BlockEntity machine = mock(BlockEntity.class, withSettings()
+                    .extraInterfaces(Heatable.class).defaultAnswer(CALLS_REAL_METHODS));
+
+            assertFalse(delegate.isHeated(machine));
+            doReturn(true).when((Heatable) machine).isHeated(delegate.level(), BlockPos.ZERO);
+            assertTrue(delegate.isHeated(machine));
+            doReturn(machine).when(delegate.level()).getBlockEntity(BlockPos.ZERO);
+            HeatProbe prepared = spy(delegate);
+            ResourceLocation recipeId = ResourceLocation.parse("test:heat");
+            doReturn(true).when(prepared).validateAndInit(null, recipeId, null, BlockPos.ZERO);
+            doReturn(false).when((Heatable) machine).isHeated(delegate.level(), BlockPos.ZERO);
+            assertEquals(PreparationState.RETRY,
+                    prepared.prepare(null, recipeId, null, BlockPos.ZERO).state());
+            doReturn(true).when((Heatable) machine).isHeated(delegate.level(), BlockPos.ZERO);
+            assertEquals(PreparationState.READY,
+                    prepared.prepare(null, recipeId, null, BlockPos.ZERO).state());
+        }
+
+        @Test
+        void missingMethodFailedInvocationAndMissingContextRejectMachine() {
+            HeatProbe delegate = new HeatProbe(mock(ServerLevel.class));
+            assertFalse(delegate.isHeated(mock(BlockEntity.class)));
+            assertFalse(delegate.isHeated(null));
+            BlockEntity broken = mock(BlockEntity.class, withSettings().extraInterfaces(Heatable.class));
+            doThrow(new IllegalStateException("heat unavailable"))
+                    .when((Heatable) broken).isHeated(delegate.level(), BlockPos.ZERO);
+            assertFalse(delegate.isHeated(broken));
+            assertFalse(new HeatProbe(null).isHeated(broken));
+        }
+    }
+
+    public interface Heatable {
+        default boolean isHeated(Level level, BlockPos pos) { return false; }
+    }
+
+    private static class HeatProbe extends CookingPotBatchDelegate {
+        HeatProbe(ServerLevel level) {
+            myLevel = level;
+            myPos = BlockPos.ZERO;
+        }
+
+        ServerLevel level() { return myLevel; }
+    }
+
     @Nested
     class CookingPotInputBufferTest extends BootstrapTest {
 

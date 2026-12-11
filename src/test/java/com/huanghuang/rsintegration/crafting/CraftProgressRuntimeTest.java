@@ -1,32 +1,15 @@
 package com.huanghuang.rsintegration.crafting;
-import com.huanghuang.rsintegration.crafting.graph.CaptureSession;
-import com.huanghuang.rsintegration.crafting.graph.OperationExecutionKernel;
-import com.huanghuang.rsintegration.crafting.graph.OperationResourceCoordinator;
+
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.batch.*;
+import com.huanghuang.rsintegration.crafting.graph.*;
+import com.huanghuang.rsintegration.crafting.model.MaterialKey;
+import com.huanghuang.rsintegration.crafting.model.OutputKind;
+import com.huanghuang.rsintegration.crafting.model.OutputProbability;
 import com.huanghuang.rsintegration.crafting.runtime.AsyncCraftChain;
 import com.huanghuang.rsintegration.crafting.runtime.CraftFailureCode;
 import com.huanghuang.rsintegration.crafting.runtime.CraftNodeRuntime;
-
-import com.huanghuang.rsintegration.crafting.batch.MachineOperation;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.registry.ModType;
-import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.crafting.batch.OperationStartContext;
-import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.graph.ConcurrentNodeExecutor;
-import com.huanghuang.rsintegration.crafting.graph.CraftNode;
-import com.huanghuang.rsintegration.crafting.model.MaterialKey;
-import com.huanghuang.rsintegration.crafting.graph.InputPortId;
-import com.huanghuang.rsintegration.crafting.graph.NodeOutputAccumulator;
-import com.huanghuang.rsintegration.crafting.graph.OutputDeclaration;
-import com.huanghuang.rsintegration.crafting.model.OutputProbability;
-import com.huanghuang.rsintegration.crafting.model.OutputKind;
-import com.huanghuang.rsintegration.crafting.graph.OutputPortId;
-import com.huanghuang.rsintegration.crafting.graph.NodeId;
-import com.huanghuang.rsintegration.crafting.graph.CaptureLeaseRegistry;
-import com.huanghuang.rsintegration.crafting.graph.MachineLeaseRegistry;
-import com.huanghuang.rsintegration.crafting.graph.OperationBudget;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -37,564 +20,265 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import java.util.List;
-import java.util.Map;
-import java.util.ArrayList;
-import java.util.UUID;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class CraftProgressRuntimeTest extends BootstrapTest {
     private ServerPlayer player;
     private ServerLevel level;
 
-    @BeforeEach
-    void createWorldContext() {
-        MinecraftServer server = mock(MinecraftServer.class);
-        level = mock(ServerLevel.class);
-        player = mock(ServerPlayer.class);
-        when(player.getServer()).thenReturn(server);
-        when(player.serverLevel()).thenReturn(level);
+    @BeforeAll static void loadDefaultServerConfig() {
+        CommentedConfig cfg = CommentedConfig.inMemory();
+        RSIntegrationConfig.SERVER_SPEC.correct(cfg); RSIntegrationConfig.SERVER_SPEC.setConfig(cfg);
     }
 
-    @BeforeAll
-    static void loadDefaultServerConfig() {
-        CommentedConfig config = CommentedConfig.inMemory();
-        RSIntegrationConfig.SERVER_SPEC.correct(config);
-        RSIntegrationConfig.SERVER_SPEC.setConfig(config);
+    @BeforeEach void createWorldContext() {
+        MinecraftServer server = mock(MinecraftServer.class); level = mock(ServerLevel.class); player = mock(ServerPlayer.class);
+        when(player.getServer()).thenReturn(server); when(player.serverLevel()).thenReturn(level);
     }
 
-    @Test
-    void completedOptionalWorldOutputDoesNotWaitForeverForAnEntityThatMayNeverExist() {
-        IBatchDelegate delegate = mock(IBatchDelegate.class);
-        when(delegate.machineOperation()).thenReturn(mock(MachineOperation.class));
-        when(delegate.machineOperation().observe(level)).thenReturn(
-                new MachineOperation.CraftObservation(MachineOperation.CraftPhase.DONE));
-        when(delegate.validateExecutionContext(player)).thenReturn(true);
-        when(delegate.outputSource()).thenReturn(p -> OperationOutputSource.Handoff.physical(List.of(), null));
-        when(delegate.outputContract()).thenReturn(new OutputContract(List.of(
-                new OutputContract.Port("random", null, new ItemStack(Items.DIAMOND), 0,
-                        OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD, 0, 1,
-                        OutputProbability.probabilistic(0.35, 16, "world"), false, null))));
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                new NodeId(0), "test:random_world", delegate, null, null);
-        CaptureSession capture = mock(CaptureSession.class);
-        when(capture.snapshot()).thenReturn(List.of());
-        when(capture.drainAndClose()).thenReturn(List.of());
-        runtime.attachCapture(capture);
-        runtime.setChainContext(new ArrayList<>(), player);
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
+    private CraftNodeRuntime rt(NodeId n, String id, IBatchDelegate del, List<ItemStack> bag) {
+        var r = new CraftNodeRuntime(n, id, del, null, null); r.setChainContext(bag, player); return r;
+    }
+    private CraftNodeRuntime rt(int n, String id, IBatchDelegate del) { return rt(new NodeId(n), id, del, new ArrayList<>()); }
+    private static OutputDeclaration diamondOut(NodeId n, int qty) {
+        return OutputDeclaration.item(new OutputPortId(n, 0), MaterialKey.of(new ItemStack(Items.DIAMOND)), qty, OutputKind.PRIMARY);
+    }
+    private static OperationExecutionKernel.Session openSession(NodeId node) {
+        var kernel = new OperationExecutionKernel(new OperationResourceCoordinator(new MachineLeaseRegistry(), new CaptureLeaseRegistry(), new OperationBudget(1, 2)));
+        ResourceLocation ow = ResourceLocation.parse("minecraft:overworld");
+        var s = kernel.tryPrepare(UUID.randomUUID(), node, 0, new OperationBudget(1, 2),
+                new MachineLeaseRegistry.MachineKey(ow, BlockPos.ZERO, "test"),
+                new OperationResourceCoordinator.CaptureRequest(ow, new AABB(0, 0, 0, 1, 1, 1), new ItemStack(Items.DIAMOND)));
+        assertNotNull(s); assertTrue(s.commit(() -> true)); assertTrue(s.tryStart(() -> true)); return s;
     }
 
-    @Test
-    void graphPublishesTheActualCatalystBeforeFinishCleanupAndOnlyOnce() {
-        ItemStack catalyst = new ItemStack(Items.STICK);
-        catalyst.getOrCreateTag().putString("owner", "original");
+    @Test void completedOptionalWorldOutputDoesNotWaitForeverForAnEntityThatMayNeverExist() {
+        IBatchDelegate del = mock(IBatchDelegate.class);
+        when(del.machineOperation()).thenReturn(mock(MachineOperation.class));
+        when(del.machineOperation().observe(level)).thenReturn(new MachineOperation.CraftObservation(MachineOperation.CraftPhase.DONE));
+        when(del.validateExecutionContext(player)).thenReturn(true);
+        when(del.outputSource()).thenReturn(p -> OperationOutputSource.Handoff.physical(List.of(), null));
+        when(del.outputContract()).thenReturn(new OutputContract(List.of(new OutputContract.Port("random", null, new ItemStack(Items.DIAMOND), 0,
+                OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD, 0, 1, OutputProbability.probabilistic(0.35, 16, "world"), false, null))));
+        var rt = rt(0, "test:random_world", del);
+        CaptureSession cap = mock(CaptureSession.class); when(cap.snapshot()).thenReturn(List.of()); when(cap.drainAndClose()).thenReturn(List.of());
+        rt.attachCapture(cap);
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+    }
+
+    @Test void graphPublishesTheActualCatalystBeforeFinishCleanupAndOnlyOnce() {
+        ItemStack cat = new ItemStack(Items.STICK); cat.getOrCreateTag().putString("owner", "original");
         List<String> calls = new ArrayList<>();
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
+        StubDelegate del = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
+            @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(p -> new ItemStack(Items.DIAMOND, 4), outputContract()); }
+            @Override public List<ItemStack> collectReusableMaterials(ServerPlayer p) { calls.add("collect"); return List.of(cat.copy()); }
+            @Override public void cleanup(ServerPlayer p) { calls.add("finish"); }
+            @Override public void releaseReusableMaterials(ServerPlayer p) { calls.add("release"); }
+        };
+        NodeId n = new NodeId(20); var rt = rt(n, "test:catalyst-return", del, new ArrayList<>());
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, 4),
+                OutputDeclaration.item(new OutputPortId(n, 1), MaterialKey.of(cat), 1, OutputKind.CATALYST_RETURN, 1, 1, OutputProbability.guaranteed(), false, new InputPortId(n, 0)))));
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        var pub = rt.drainIncrementalOutputs();
+        assertTrue(rt.outputsComplete()); assertEquals(List.of("collect", "finish", "release"), calls);
+        assertEquals(2, pub.size()); assertTrue(ItemStack.isSameItemSameTags(cat, pub.get(1).stack()));
+        assertTrue(rt.drainIncrementalOutputs().isEmpty());
+    }
+
+    @Test void reusableCollectionFailureStillCleansTheMachineAndPreservesItsActualOutput() {
+        NodeId n = new NodeId(18);
+        StubDelegate del = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
+            @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(p -> new ItemStack(Items.DIAMOND), outputContract()); }
+            @Override public List<ItemStack> collectReusableMaterials(ServerPlayer p) { throw new IllegalStateException("catalyst inventory unavailable"); }
+        };
+        var rt = rt(n, "test:catalyst_collection_error", del, new ArrayList<>());
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, 1))));
+        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, rt.observe());
+        rt.cleanupFailure(); rt.cleanupFailure();
+        assertEquals(0, del.failureCleanups); assertEquals(1, del.finishCleanups);
+        assertEquals(1, rt.drainIncrementalOutputs().get(0).stack().getCount()); assertTrue(rt.drainIncrementalOutputs().isEmpty());
+    }
+
+    @Test void failureAfterPartialPublicationRecoversOnlyUnpublishedPhysicalFragmentsOnce() {
+        NodeId n = new NodeId(19);
+        StubDelegate del = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
             @Override public OperationOutputSource outputSource() {
-                return OperationOutputSource.single(player -> new ItemStack(Items.DIAMOND, 4), outputContract());
-            }
-
-            @Override
-            public List<ItemStack> collectReusableMaterials(ServerPlayer player) {
-                calls.add("collect");
-                return List.of(catalyst.copy());
-            }
-
-            @Override
-            public void cleanup(ServerPlayer player) {
-                calls.add("finish");
-            }
-
-            @Override
-            public void releaseReusableMaterials(ServerPlayer player) {
-                calls.add("release");
+                return p -> OperationOutputSource.Handoff.physical(List.of(new ItemStack(Items.DIAMOND, 4), new ItemStack(Items.DIAMOND, 2)), outputContract());
             }
         };
-        NodeId node = new NodeId(20);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:catalyst-return", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(
-                OutputDeclaration.item(new OutputPortId(node, 0),
-                        MaterialKey.of(new ItemStack(Items.DIAMOND)), 4, OutputKind.PRIMARY),
-                OutputDeclaration.item(new OutputPortId(node, 1), MaterialKey.of(catalyst), 1,
-                        OutputKind.CATALYST_RETURN, 1, 1, OutputProbability.guaranteed(),
-                        false, new InputPortId(node, 0)))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        var published = runtime.drainIncrementalOutputs();
-
-        assertTrue(runtime.outputsComplete());
-        assertEquals(List.of("collect", "finish", "release"), calls);
-        assertEquals(2, published.size());
-        assertTrue(ItemStack.isSameItemSameTags(catalyst, published.get(1).stack()));
-        assertTrue(runtime.drainIncrementalOutputs().isEmpty());
+        List<ItemStack> rec = new ArrayList<>(); var rt = rt(n, "test:partial-publication", del, rec);
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, 6))));
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        rt.prepareGraphPublications(); assertEquals(4, rt.nextGraphPublication().stack().getCount()); rt.graphPublicationCompleted();
+        rt.cleanupFailure(); rt.cleanupFailure();
+        assertFalse(rt.hasPendingPublications()); assertEquals(2, rec.stream().mapToInt(ItemStack::getCount).sum());
+        assertTrue(rt.drainIncrementalOutputs().isEmpty()); assertEquals(1, del.finishCleanups); assertEquals(0, del.failureCleanups);
     }
 
-    @Test
-    void reusableCollectionFailureStillCleansTheMachineAndPreservesItsActualOutput() {
-        NodeId node = new NodeId(18);
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
-            @Override public OperationOutputSource outputSource() {
-                return OperationOutputSource.single(player -> new ItemStack(Items.DIAMOND), outputContract());
-            }
-
-            @Override
-            public List<ItemStack> collectReusableMaterials(ServerPlayer player) {
-                throw new IllegalStateException("catalyst inventory unavailable");
-            }
-        };
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:catalyst_collection_error", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                new OutputPortId(node, 0), MaterialKey.of(new ItemStack(Items.DIAMOND)),
-                1, OutputKind.PRIMARY))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, runtime.observe());
-        runtime.cleanupFailure();
-        runtime.cleanupFailure();
-
-        // 已取得成品，催化剂访问失败不能转回输入退款路径。
-        assertEquals(0, delegate.failureCleanups);
-        assertEquals(1, delegate.finishCleanups);
-        assertEquals(1, runtime.drainIncrementalOutputs().get(0).stack().getCount());
-        assertTrue(runtime.drainIncrementalOutputs().isEmpty());
+    @Test void graphStillRejectsAnUnrecoveredCatalyst() {
+        NodeId n = new NodeId(21); var rt = rt(n, "test:missing-catalyst", new StubDelegate(MachineOperation.CraftPhase.DONE, ""), new ArrayList<>());
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(new OutputPortId(n, 0), MaterialKey.of(new ItemStack(Items.STICK)), 1, OutputKind.CATALYST_RETURN, 1, 1, OutputProbability.guaranteed(), false, new InputPortId(n, 0)))));
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        assertTrue(rt.drainIncrementalOutputs().isEmpty()); assertFalse(rt.outputsComplete()); assertTrue(rt.outputShortageDetail().contains("catalyst_return"));
     }
 
-    @Test
-    void failureAfterPartialPublicationRecoversOnlyUnpublishedPhysicalFragmentsOnce() {
-        NodeId node = new NodeId(19);
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
-            @Override public OperationOutputSource outputSource() {
-                return player -> OperationOutputSource.Handoff.physical(List.of(new ItemStack(Items.DIAMOND, 4), new ItemStack(Items.DIAMOND, 2)), outputContract());
-            }
-        };
-        List<ItemStack> recovered = new ArrayList<>();
-        CraftNodeRuntime runtime = new CraftNodeRuntime(node, "test:partial-publication",
-                delegate, null, null);
-        runtime.setChainContext(recovered, player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                new OutputPortId(node, 0), MaterialKey.of(new ItemStack(Items.DIAMOND)),
-                6, OutputKind.PRIMARY))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        runtime.prepareGraphPublications();
-        assertEquals(4, runtime.nextGraphPublication().stack().getCount());
-        runtime.graphPublicationCompleted();
-
-        runtime.cleanupFailure();
-        runtime.cleanupFailure();
-
-        assertFalse(runtime.hasPendingPublications());
-        assertEquals(2, recovered.stream().mapToInt(ItemStack::getCount).sum());
-        assertTrue(runtime.drainIncrementalOutputs().isEmpty());
-        assertEquals(1, delegate.finishCleanups);
-        assertEquals(0, delegate.failureCleanups);
+    @Test void ordinaryRuntimeReportsOneRunningOperationThenCompletion() {
+        var del = new StubDelegate(MachineOperation.CraftPhase.DONE, ""); var rt = rt(4, "test:ordinary", del);
+        assertEquals(0, rt.completedOperations()); assertEquals(1, rt.totalOperations()); assertEquals(1, rt.runningOperations());
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        assertSame(level, del.observedLevel); assertEquals(1, rt.completedOperations()); assertEquals(0, rt.runningOperations());
     }
 
-    @Test
-    void graphStillRejectsAnUnrecoveredCatalyst() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        NodeId node = new NodeId(21);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:missing-catalyst", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(
-                OutputDeclaration.item(new OutputPortId(node, 0),
-                        MaterialKey.of(new ItemStack(Items.STICK)), 1,
-                        OutputKind.CATALYST_RETURN, 1, 1, OutputProbability.guaranteed(),
-                        false, new InputPortId(node, 0)))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertTrue(runtime.drainIncrementalOutputs().isEmpty());
-        assertFalse(runtime.outputsComplete());
-        assertTrue(runtime.outputShortageDetail().contains("catalyst_return"));
+    @Test void observationSlicesCountElapsedWorldTicksInsteadOfOnlyPollingCalls() {
+        var rt = rt(4, "test:waiting", new StubDelegate(MachineOperation.CraftPhase.WORKING, ""));
+        when(level.getGameTime()).thenReturn(100L); assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe()); assertEquals(1, rt.waitTicks());
+        when(level.getGameTime()).thenReturn(120L); assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe()); assertEquals(21, rt.waitTicks());
+        when(level.getGameTime()).thenReturn(120L + RSIntegrationConfig.MULTIBLOCK_CRAFT_TIMEOUT_SECONDS.get() * 20L);
+        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, rt.observe()); assertEquals(CraftFailureCode.TIMEOUT, rt.failureCode());
     }
 
-    @Test
-    void ordinaryRuntimeReportsOneRunningOperationThenCompletion() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                new NodeId(4), "test:ordinary", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-
-        assertEquals(0, runtime.completedOperations());
-        assertEquals(1, runtime.totalOperations());
-        assertEquals(1, runtime.runningOperations());
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertSame(level, delegate.observedLevel);
-        assertEquals(1, runtime.completedOperations());
-        assertEquals(0, runtime.runningOperations());
+    @Test void failedAndStoppedRuntimeReportsDetailAndDrainingWithoutCompleting() {
+        var del = new StubDelegate(MachineOperation.CraftPhase.FAILED, "machine jammed"); var rt = rt(5, "test:failing", del);
+        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, rt.observe()); assertEquals("machine jammed", rt.failureReason());
+        rt.stopDispatch(); rt.cleanupFailure();
+        assertTrue(rt.isDraining()); assertEquals(0, rt.completedOperations()); assertEquals(0, rt.runningOperations()); assertEquals(1, del.failureCleanups);
     }
 
-    @Test
-    void observationSlicesCountElapsedWorldTicksInsteadOfOnlyPollingCalls() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.WORKING, "");
-        CraftNodeRuntime runtime = new CraftNodeRuntime(new NodeId(4), "test:waiting", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        when(level.getGameTime()).thenReturn(100L);
-        assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-        assertEquals(1, runtime.waitTicks());
-
-        when(level.getGameTime()).thenReturn(120L);
-        assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-        assertEquals(21, runtime.waitTicks());
-        when(level.getGameTime()).thenReturn(120L
-                + RSIntegrationConfig.MULTIBLOCK_CRAFT_TIMEOUT_SECONDS.get() * 20L);
-        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, runtime.observe());
-        assertEquals(CraftFailureCode.TIMEOUT, runtime.failureCode());
+    @Test void bufferedRuntimeReportsLogicalOperationsInsteadOfPhysicalWorkerCount() {
+        var rt = rt(14, "test:buffered", new StubDelegate(MachineOperation.CraftPhase.DONE, "")); rt.setLogicalOperations(6);
+        assertEquals(6, rt.totalOperations()); assertEquals(6, rt.runningOperations());
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        assertEquals(6, rt.completedOperations()); assertEquals(0, rt.runningOperations());
     }
 
-    @Test
-    void failedAndStoppedRuntimeReportsDetailAndDrainingWithoutCompleting() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.FAILED, "machine jammed");
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                new NodeId(5), "test:failing", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-
-        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, runtime.observe());
-        assertEquals("machine jammed", runtime.failureReason());
-        runtime.stopDispatch();
-        runtime.cleanupFailure();
-
-        assertTrue(runtime.isDraining());
-        assertEquals(0, runtime.completedOperations());
-        assertEquals(0, runtime.runningOperations());
-        assertEquals(1, delegate.failureCleanups);
+    @Test void missingWorldContextFailsBeforeCallingDelegate() {
+        var del = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
+        var rt = new CraftNodeRuntime(new NodeId(10), "test:missing-world", del, null, null);
+        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, rt.observe());
+        assertEquals("graph observation level unavailable", rt.failureReason());
+        assertEquals(0, del.observationCalls); assertEquals(0, rt.completedOperations());
     }
 
-    @Test
-    void bufferedRuntimeReportsLogicalOperationsInsteadOfPhysicalWorkerCount() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                new NodeId(14), "test:buffered", delegate, null, null);
-        runtime.setLogicalOperations(6);
-        runtime.setChainContext(new ArrayList<>(), player);
-
-        assertEquals(6, runtime.totalOperations());
-        assertEquals(6, runtime.runningOperations());
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertEquals(6, runtime.completedOperations());
-        assertEquals(0, runtime.runningOperations());
-    }
-
-    @Test
-    void missingWorldContextFailsBeforeCallingDelegate() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                new NodeId(10), "test:missing-world", delegate, null, null);
-
-        assertEquals(ConcurrentNodeExecutor.Observation.FAILED, runtime.observe());
-        assertEquals("graph observation level unavailable", runtime.failureReason());
-        assertEquals(0, delegate.observationCalls);
-        assertEquals(0, runtime.completedOperations());
-    }
-
-    @Test
-    void cancellationRecoversReusableMaterialsBeforeMachineCleanup() {
+    @Test void cancellationRecoversReusableMaterialsBeforeMachineCleanup() {
         List<String> calls = new ArrayList<>();
-        CraftNodeRuntime.runFailureCleanup(true,
-                () -> calls.add("reusable"), () -> calls.add("cleanup"));
-
+        CraftNodeRuntime.runFailureCleanup(true, () -> calls.add("reusable"), () -> calls.add("cleanup"));
         assertEquals(List.of("reusable", "cleanup"), calls);
     }
 
-    @Test
-    void catalystRecoveryFailureDoesNotSkipMachineCleanup() {
+    @Test void catalystRecoveryFailureDoesNotSkipMachineCleanup() {
         List<String> calls = new ArrayList<>();
-        CraftNodeRuntime.runFailureCleanup(true,
-                () -> { throw new IllegalStateException("recovery failed"); },
-                () -> calls.add("cleanup"));
-
+        CraftNodeRuntime.runFailureCleanup(true, () -> { throw new IllegalStateException("recovery failed"); }, () -> calls.add("cleanup"));
         assertEquals(List.of("cleanup"), calls);
     }
 
-    @Test
-    void inFlightInputsRefundOnlyAfterPhysicalMachineCleanup() {
-        assertTrue(CraftNodeRuntime.shouldRefundInFlightMaterials(
-                OperationExecutionKernel.TerminalClass.IN_FLIGHT, true));
-        assertFalse(CraftNodeRuntime.shouldRefundInFlightMaterials(
-                OperationExecutionKernel.TerminalClass.IN_FLIGHT, false));
-        assertFalse(CraftNodeRuntime.shouldRefundInFlightMaterials(
-                OperationExecutionKernel.TerminalClass.SETTLED, true));
+    @Test void inFlightInputsRefundOnlyAfterPhysicalMachineCleanup() {
+        assertTrue(CraftNodeRuntime.shouldRefundInFlightMaterials(OperationExecutionKernel.TerminalClass.IN_FLIGHT, true));
+        assertFalse(CraftNodeRuntime.shouldRefundInFlightMaterials(OperationExecutionKernel.TerminalClass.IN_FLIGHT, false));
+        assertFalse(CraftNodeRuntime.shouldRefundInFlightMaterials(OperationExecutionKernel.TerminalClass.SETTLED, true));
     }
 
-    @Test
-    void completionFailureKeepsOutputShortageDetail() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        NodeId node = new NodeId(6);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(node, "test:shortage", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                new OutputPortId(node, 0), MaterialKey.of(new ItemStack(net.minecraft.world.item.Items.DIAMOND)),
-                1, OutputKind.PRIMARY))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        String detail = runtime.outputShortageDetail();
-        runtime.markCompletionFailed(detail);
-
-        assertTrue(detail.contains("minecraft:diamond"));
-        assertTrue(detail.contains("missing=1"));
-        assertEquals(detail, runtime.failureReason());
+    @Test void completionFailureKeepsOutputShortageDetail() {
+        NodeId n = new NodeId(6); var rt = rt(n, "test:shortage", new StubDelegate(MachineOperation.CraftPhase.DONE, ""), new ArrayList<>());
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, 1))));
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        String detail = rt.outputShortageDetail(); rt.markCompletionFailed(detail);
+        assertTrue(detail.contains("minecraft:diamond")); assertTrue(detail.contains("missing=1")); assertEquals(detail, rt.failureReason());
     }
 
-    @Test
-    void worldStateMutationDoesNotRequireDisplayOnlyGraphOutput() {
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
-            @Override
-            public boolean publishesDeclaredGraphOutputs() {
-                return false;
-            }
-        };
-        NodeId node = new NodeId(9);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:world-state-mutation", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                new OutputPortId(node, 0), MaterialKey.of(new ItemStack(Items.DIAMOND)),
-                1, OutputKind.PRIMARY))));
-
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertTrue(runtime.outputsComplete());
+    @Test void worldStateMutationDoesNotRequireDisplayOnlyGraphOutput() {
+        NodeId n = new NodeId(9);
+        var rt = rt(n, "test:world-state-mutation", new StubDelegate(MachineOperation.CraftPhase.DONE, "") { @Override public boolean publishesDeclaredGraphOutputs() { return false; } }, new ArrayList<>());
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, 1))));
+        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe()); assertTrue(rt.outputsComplete());
     }
 
-    @Test
-    void worldCaptureRuntimeDoesNotTrustDoneBeforePhysicalOutputArrives() {
-        NodeId node = new NodeId(7);
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
-        OperationExecutionKernel kernel = new OperationExecutionKernel(
-                new OperationResourceCoordinator(new MachineLeaseRegistry(),
-                        new CaptureLeaseRegistry(), new OperationBudget(1, 2)));
-        try (OperationExecutionKernel.Session session = kernel.tryPrepare(
-                UUID.randomUUID(), node, 0, new OperationBudget(1, 2),
-                new MachineLeaseRegistry.MachineKey(new ResourceLocation("minecraft", "overworld"),
-                        BlockPos.ZERO, "test"),
-                new OperationResourceCoordinator.CaptureRequest(
-                        new ResourceLocation("minecraft", "overworld"),
-                        new AABB(0, 0, 0, 1, 1, 1), new ItemStack(Items.DIAMOND)))) {
-            assertNotNull(session);
-            assertTrue(session.commit(() -> true));
-            assertTrue(session.tryStart(() -> true));
-            CraftNodeRuntime runtime = new CraftNodeRuntime(node, "test:capture", delegate,
-                    null, null, session);
-            runtime.setChainContext(new ArrayList<>(), player);
-
-            assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-            assertSame(level, delegate.observedLevel);
+    @Test void worldCaptureRuntimeDoesNotTrustDoneBeforePhysicalOutputArrives() {
+        NodeId n = new NodeId(7); var del = new StubDelegate(MachineOperation.CraftPhase.DONE, "");
+        try (var s = openSession(n)) {
+            var rt = new CraftNodeRuntime(n, "test:capture", del, null, null, s); rt.setChainContext(new ArrayList<>(), player);
+            assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe()); assertSame(level, del.observedLevel);
         }
     }
 
-    @Test
-    void slotCollectingRuntimeCanFinishWhileDefensiveWorldCaptureIsEmpty() {
-        NodeId node = new NodeId(8);
-        StubDelegate delegate = new StubDelegate(MachineOperation.CraftPhase.DONE, "") {
-            @Override
-            public boolean canCollectResultWithoutWorldCapture() {
-                return true;
-            }
-        };
-        OperationExecutionKernel kernel = new OperationExecutionKernel(
-                new OperationResourceCoordinator(new MachineLeaseRegistry(),
-                        new CaptureLeaseRegistry(), new OperationBudget(1, 2)));
-        try (OperationExecutionKernel.Session session = kernel.tryPrepare(
-                UUID.randomUUID(), node, 0, new OperationBudget(1, 2),
-                new MachineLeaseRegistry.MachineKey(new ResourceLocation("minecraft", "overworld"),
-                        BlockPos.ZERO, "test"),
-                new OperationResourceCoordinator.CaptureRequest(
-                        new ResourceLocation("minecraft", "overworld"),
-                        new AABB(0, 0, 0, 1, 1, 1), new ItemStack(Items.DIAMOND)))) {
-            assertNotNull(session);
-            assertTrue(session.commit(() -> true));
-            assertTrue(session.tryStart(() -> true));
-            CraftNodeRuntime runtime = new CraftNodeRuntime(node, "test:slot-output", delegate,
-                    null, null, session);
-            runtime.setChainContext(new ArrayList<>(), player);
-
-            assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-            assertSame(level, delegate.observedLevel);
+    @Test void slotCollectingRuntimeCanFinishWhileDefensiveWorldCaptureIsEmpty() {
+        NodeId n = new NodeId(8);
+        var del = new StubDelegate(MachineOperation.CraftPhase.DONE, "") { @Override public boolean canCollectResultWithoutWorldCapture() { return true; } };
+        try (var s = openSession(n)) {
+            var rt = new CraftNodeRuntime(n, "test:slot-output", del, null, null, s); rt.setChainContext(new ArrayList<>(), player);
+            assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe()); assertSame(level, del.observedLevel);
         }
     }
 
-    @Test
-    void capturedBatchWithWrongNbtStillReachesOutputValidation() {
-        NodeId node = new NodeId(15);
-        StubDelegate delegate = bufferedDelegate(2, MachineOperation.CraftPhase.WORKING);
-        List<ItemStack> captured = new ArrayList<>();
-        CaptureSession capture = capture(captured);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:wrong-nbt", delegate, null, null);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachCapture(capture);
-        ItemStack declared = new ItemStack(Items.DIAMOND);
-        CompoundTag tag = new CompoundTag();
-        tag.putString("variant", "required");
-        declared.setTag(tag);
-        runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                new OutputPortId(node, 0), MaterialKey.of(declared), 2, OutputKind.PRIMARY))));
-
-        captured.add(new ItemStack(Items.DIAMOND));
-        assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-        captured.add(new ItemStack(Items.DIAMOND));
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertTrue(runtime.drainIncrementalOutputs().isEmpty());
-        assertFalse(runtime.outputsComplete());
-        assertTrue(runtime.outputShortageDetail().contains("missing=2"));
+    @Test void capturedBatchWithWrongNbtStillReachesOutputValidation() {
+        NodeId n = new NodeId(15); List<ItemStack> cap = new ArrayList<>();
+        var rt = rt(n, "test:wrong-nbt", bufferedDelegate(2, MachineOperation.CraftPhase.WORKING), new ArrayList<>());
+        rt.attachCapture(capture(cap));
+        ItemStack decl = new ItemStack(Items.DIAMOND); CompoundTag tag = new CompoundTag(); tag.putString("variant", "required"); decl.setTag(tag);
+        rt.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(new OutputPortId(n, 0), MaterialKey.of(decl), 2, OutputKind.PRIMARY))));
+        cap.add(new ItemStack(Items.DIAMOND)); assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe());
+        cap.add(new ItemStack(Items.DIAMOND)); assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        assertTrue(rt.drainIncrementalOutputs().isEmpty()); assertFalse(rt.outputsComplete()); assertTrue(rt.outputShortageDetail().contains("missing=2"));
     }
 
-    @ParameterizedTest
-    @CsvSource({
-            "3, WORKING, true",
-            "6, DONE, true",
-            "3, WORKING, false"
-    })
-    void bufferedWorldCaptureWaitsForEveryOutputBeforeCleaningTheMachine(
-            int operations, MachineOperation.CraftPhase phase, boolean declaredOutputs) {
-        NodeId node = new NodeId(16);
-        StubDelegate delegate = bufferedDelegate(operations, phase);
-        List<ItemStack> captured = new ArrayList<>();
-        CaptureSession capture = capture(captured);
-        CraftNodeRuntime runtime = new CraftNodeRuntime(
-                node, "test:buffered-capture", delegate, null, null);
-        runtime.setLogicalOperations(operations);
-        runtime.setChainContext(new ArrayList<>(), player);
-        runtime.attachCapture(capture);
-        if (declaredOutputs) {
-            runtime.attachOutputs(new NodeOutputAccumulator(List.of(OutputDeclaration.item(
-                    new OutputPortId(node, 0), MaterialKey.of(new ItemStack(Items.DIAMOND)),
-                    operations, OutputKind.PRIMARY))));
+    @ParameterizedTest @CsvSource({"3, WORKING, true", "6, DONE, true", "3, WORKING, false"})
+    void bufferedWorldCaptureWaitsForEveryOutputBeforeCleaningTheMachine(int ops, MachineOperation.CraftPhase phase, boolean declared) {
+        NodeId n = new NodeId(16); var del = bufferedDelegate(ops, phase); List<ItemStack> cap = new ArrayList<>(); var cs = capture(cap);
+        var rt = rt(n, "test:buffered-capture", del, new ArrayList<>()); rt.setLogicalOperations(ops); rt.attachCapture(cs);
+        if (declared) rt.attachOutputs(new NodeOutputAccumulator(List.of(diamondOut(n, ops))));
+        for (int c = 1; c < ops; c++) {
+            cap.add(new ItemStack(Items.DIAMOND)); assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe());
+            assertEquals(0, rt.completedOperations()); assertEquals(0, del.finishCleanups);
+            assertTrue(rt.consumeProgressSignal()); assertEquals(0, rt.waitTicks()); verify(cs, never()).drainAndClose();
         }
-
-        for (int count = 1; count < operations; count++) {
-            captured.add(new ItemStack(Items.DIAMOND));
-            assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-            assertEquals(0, runtime.completedOperations());
-            assertEquals(0, delegate.finishCleanups);
-            assertTrue(runtime.consumeProgressSignal());
-            assertEquals(0, runtime.waitTicks());
-            verify(capture, never()).drainAndClose();
-        }
-        assertEquals(ConcurrentNodeExecutor.Observation.WORKING, runtime.observe());
-        assertFalse(runtime.consumeProgressSignal());
-        assertEquals(1, runtime.waitTicks());
-
-        captured.add(new ItemStack(Items.DIAMOND));
-        assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, runtime.observe());
-        assertEquals(operations, runtime.completedOperations());
-        assertEquals(1, delegate.finishCleanups);
-        verify(capture).drainAndClose();
-        if (declaredOutputs) {
-            assertEquals(operations, runtime.drainIncrementalOutputs().stream()
-                    .mapToInt(publication -> publication.stack().getCount()).sum());
-            assertTrue(runtime.outputsComplete());
-            assertTrue(runtime.drainIncrementalOutputs().isEmpty());
+        assertEquals(ConcurrentNodeExecutor.Observation.WORKING, rt.observe()); assertFalse(rt.consumeProgressSignal()); assertEquals(1, rt.waitTicks());
+        cap.add(new ItemStack(Items.DIAMOND)); assertEquals(ConcurrentNodeExecutor.Observation.SUCCEEDED, rt.observe());
+        assertEquals(ops, rt.completedOperations()); assertEquals(1, del.finishCleanups); verify(cs).drainAndClose();
+        if (declared) {
+            assertEquals(ops, rt.drainIncrementalOutputs().stream().mapToInt(p -> p.stack().getCount()).sum());
+            assertTrue(rt.outputsComplete()); assertTrue(rt.drainIncrementalOutputs().isEmpty());
         }
     }
 
-    @Test
-    void incrementalPublishedOutputUpdatesReportedOperationsForBufferedMachines() {
-        NodeId nodeId = new NodeId(1);
-        OutputPortId port = new OutputPortId(nodeId, 0);
-        var declaration = OutputDeclaration.item(port, MaterialKey.of(new ItemStack(Items.IRON_INGOT)),
-                52L, OutputKind.PRIMARY);
-        var node = mock(CraftNode.class);
-        when(node.outputs()).thenReturn(List.of(declaration));
-
+    @Test void incrementalPublishedOutputUpdatesReportedOperationsForBufferedMachines() {
+        OutputPortId port = new OutputPortId(new NodeId(1), 0);
+        var node = mock(CraftNode.class); when(node.outputs()).thenReturn(List.of(OutputDeclaration.item(port, MaterialKey.of(new ItemStack(Items.IRON_INGOT)), 52L, OutputKind.PRIMARY)));
         assertEquals(0, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of()));
         assertEquals(14, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, 14L)));
         assertEquals(51, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, 52L)));
         assertEquals(51, AsyncCraftChain.incrementalCompletedOperations(node, 52, Map.of(port, Long.MAX_VALUE)));
     }
 
-    private static StubDelegate bufferedDelegate(int operations, MachineOperation.CraftPhase phase) {
-        return new StubDelegate(phase, "") {
-            @Override
-            public ExpectedProduction getExpectedProduction() {
-                return new ExpectedProduction(new ItemStack(Items.DIAMOND), operations);
-            }
-        };
+    private static StubDelegate bufferedDelegate(int ops, MachineOperation.CraftPhase phase) {
+        return new StubDelegate(phase, "") { @Override public ExpectedProduction getExpectedProduction() { return new ExpectedProduction(new ItemStack(Items.DIAMOND), ops); } };
     }
-
-    private static CaptureSession capture(List<ItemStack> captured) {
-        CaptureSession capture = mock(CaptureSession.class);
-        when(capture.hasCaptured()).thenAnswer(call -> !captured.isEmpty());
-        when(capture.snapshot()).thenAnswer(call -> List.copyOf(captured));
-        when(capture.drainAndClose()).thenAnswer(call -> List.copyOf(captured));
-        return capture;
+    private static CaptureSession capture(List<ItemStack> cap) {
+        CaptureSession s = mock(CaptureSession.class);
+        when(s.hasCaptured()).thenAnswer(c -> !cap.isEmpty());
+        when(s.snapshot()).thenAnswer(c -> List.copyOf(cap));
+        when(s.drainAndClose()).thenAnswer(c -> List.copyOf(cap));
+        return s;
     }
 
     private static class StubDelegate implements IBatchDelegate, MachineOperation {
+        final CraftPhase phase; final String detail; int failureCleanups, finishCleanups, observationCalls; ServerLevel observedLevel;
+        StubDelegate(CraftPhase p, String d) { phase = p; detail = d; }
         @Override public MachineOperation machineOperation() { return this; }
-
-        private final CraftPhase phase;
-        private final String detail;
-        private int failureCleanups;
-        private int finishCleanups;
-        private ServerLevel observedLevel;
-        private int observationCalls;
-
-        private StubDelegate(CraftPhase phase, String detail) {
-            this.phase = phase;
-            this.detail = detail;
-        }
-
-        @Override
-        public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
-                                       ResourceLocation dim, BlockPos pos) {
-            return true;
-        }
-
-        @Override
-        public boolean start(OperationStartContext context) {
-            return true;
-        }
-
-
-        @Override
-        public CraftObservation observe(ServerLevel level) {
-            observedLevel = level;
-            observationCalls++;
-            return new CraftObservation(phase, detail);
-        }
-
-        @Override public OperationOutputSource outputSource() {
-            return OperationOutputSource.single(player -> ItemStack.EMPTY, outputContract());
-        }
-
-        @Override
-        public ItemStack getExpectedOutput() {
-            return new ItemStack(Items.DIAMOND);
-        }
-
-        @Override
-        public void recover(ServerPlayer player, String reason) {
-            failureCleanups++;
-        }
-
-        @Override
-        public void cleanup(ServerPlayer player) {
-            finishCleanups++;
-        }
-
-        @Override
-        public BlockPos getMachinePos() {
-            return BlockPos.ZERO;
-        }
+        @Override public boolean validateAndInit(ServerPlayer p, ResourceLocation r, ResourceLocation d, BlockPos pos) { return true; }
+        @Override public boolean start(OperationStartContext c) { return true; }
+        @Override public CraftObservation observe(ServerLevel l) { observedLevel = l; observationCalls++; return new CraftObservation(phase, detail); }
+        @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(p -> ItemStack.EMPTY, outputContract()); }
+        @Override public ItemStack getExpectedOutput() { return new ItemStack(Items.DIAMOND); }
+        @Override public void recover(ServerPlayer p, String r) { failureCleanups++; }
+        @Override public void cleanup(ServerPlayer p) { finishCleanups++; }
+        @Override public BlockPos getMachinePos() { return BlockPos.ZERO; }
     }
 }

@@ -1,20 +1,20 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
 import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.IBatchDelegate;
-import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoint;
+import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
+import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.storage.transfer.PlayerUtils;
+import com.huanghuang.rsintegration.util.ServerLevelLookup;
 import com.rekindled.embers.api.tile.IBin;
 import com.rekindled.embers.api.upgrades.UpgradeUtil;
 import com.rekindled.embers.blockentity.StampBaseBlockEntity;
@@ -36,6 +36,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.items.ItemStackHandler;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,8 @@ import java.util.UUID;
 
 /** 自动复用或更换印模；底座供料，产物落地时由合成链直接捕获。 */
 public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
+    private static final String ERR = "rsi.embers_machine.error.";
+
     private ServerLevel level;
     private BlockPos pos;
     private StamperBlockEntity stamper;
@@ -55,8 +58,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
     private ItemStack initialStamp = ItemStack.EMPTY;
     private ItemStack placedStamp = ItemStack.EMPTY;
     private ItemStack replacedStamp = ItemStack.EMPTY;
-    @Nullable
-    private CraftStorageEndpoint stampReturnEndpoint;
+    @Nullable private CraftStorageEndpoint stampReturnEndpoint;
     private FluidStack placedFluid = FluidStack.EMPTY;
     private boolean needsStamp;
     private boolean started;
@@ -67,36 +69,28 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
     private Component failureMessage;
     private UUID ownerId;
 
-    @Override public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
-                                               @Nullable ResourceLocation dim, BlockPos target) {
+    @Override
+    public PreparationResult prepare(ServerPlayer player, ResourceLocation recipeId,
+                                     @Nullable ResourceLocation dim, BlockPos target) {
         level = ServerLevelLookup.resolveLevel(player.server, dim, player);
         if (level == null || !level.hasChunkAt(target) || !level.hasChunkAt(target.below(3))) {
             return PreparationResult.retry("压印结构区块尚未加载");
         }
         Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (!(found instanceof IStampingRecipe stamping)) {
-            return PreparationResult.fatal("不是余烬压印配方",
-                    Component.translatable("rsi.embers_machine.error.recipe"));
-        }
-        BlockEntity hammer = level.getBlockEntity(target);
-        BlockEntity lower = level.getBlockEntity(target.below(2));
-        if (!(hammer instanceof StamperBlockEntity machine)
-                || !(lower instanceof StampBaseBlockEntity stampBase)) {
-            return PreparationResult.fatal("压印结构不完整",
-                    Component.translatable("rsi.embers_machine.error.stamper_structure"));
+        if (!(found instanceof IStampingRecipe stamping)) return fatal("不是余烬压印配方", "recipe");
+        if (!(level.getBlockEntity(target) instanceof StamperBlockEntity machine)
+                || !(level.getBlockEntity(target.below(2)) instanceof StampBaseBlockEntity stampBase)) {
+            return fatal("压印结构不完整", "stamper_structure");
         }
         if (level.getBlockEntity(target.below(3)) instanceof IBin) {
-            return PreparationResult.fatal("压印底座下方不能放置收集箱",
-                    Component.translatable("rsi.embers_machine.error.stamper_collector"));
+            return fatal("压印底座下方不能放置收集箱", "stamper_collector");
         }
         var handler = ModRecipeHandlers.claimFor(found).winner();
         List<IngredientSpec> specs = handler == null ? null : handler.getIngredients(found);
         ItemStack result = handler == null ? ItemStack.EMPTY
                 : handler.getResultItem(found, level.registryAccess());
-        if (specs == null || specs.isEmpty() || result.isEmpty()) {
-            return PreparationResult.fatal("压印配方材料或产物无效",
-                    Component.translatable("rsi.embers_machine.error.recipe"));
-        }
+        if (specs == null || specs.isEmpty() || result.isEmpty()) return fatal("压印配方材料或产物无效", "recipe");
+
         pos = target.immutable();
         stamper = machine;
         base = stampBase;
@@ -107,55 +101,45 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         if (needsStamp && EmbersStampingRecipeHandler.hasMatchingInstalledStamp(player, stamping)) {
             return PreparationResult.retry("另一台已绑定压印锤装有正确印模");
         }
-        required = needsStamp ? List.copyOf(specs) : specs.stream()
-                .filter(spec -> spec.role() != DemandRole.CATALYST).toList();
+        required = needsStamp ? List.copyOf(specs)
+                : specs.stream().filter(spec -> spec.role() != DemandRole.CATALYST).toList();
         machineDim = level.dimension().location();
         machineServer = player.server;
         ownerId = player.getUUID();
-        if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(
+        resolveStorageEndpointIfMissing(() -> CraftEndpointSelection.resolveEndpointForCraft(
                 player, level.dimension(), target).orElse(null));
         if (!stamping.getDisplayInputFluid().getFluids().isEmpty()
                 && (storageEndpoint() == null || !MachineWaterSupply.supportsFluidStorage(storageEndpoint()))) {
-            return PreparationResult.fatal("压印流体材料需要流体存储",
-                    Component.translatable("rsi.embers_machine.error.fluid_storage"));
+            return fatal("压印流体材料需要流体存储", "fluid_storage");
         }
-        if (!idle()) return PreparationResult.retry("印模底座仍有材料或压印锤尚未复位",
-                Component.translatable("rsi.embers_machine.error.stamper_occupied"));
-        if (!hasPower()) return PreparationResult.retry("压印锤缺少 Ember 能量",
-                Component.translatable("rsi.embers_machine.error.no_ember"));
+        if (!idle()) return retry("印模底座仍有材料或压印锤尚未复位", "stamper_occupied");
+        if (!hasPower()) return retry("压印锤缺少 Ember 能量", "no_ember");
         return PreparationResult.ready();
     }
 
     @Override public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
-                                            @Nullable ResourceLocation dim, BlockPos pos) {
+                                             @Nullable ResourceLocation dim, BlockPos pos) {
         return prepare(player, recipeId, dim, pos).state() == PreparationState.READY;
     }
 
     private boolean structureValid() {
-        return stamper != null && base != null
-                && !stamper.isRemoved() && !base.isRemoved()
+        return stamper != null && base != null && !stamper.isRemoved() && !base.isRemoved()
                 && level.hasChunkAt(pos) && level.hasChunkAt(pos.below(3))
-                && level.getBlockEntity(pos) == stamper
-                && level.getBlockEntity(pos.below(2)) == base;
+                && level.getBlockEntity(pos) == stamper && level.getBlockEntity(pos.below(2)) == base;
     }
 
-    private boolean outputPathClear() {
-        return !(level.getBlockEntity(pos.below(3)) instanceof IBin);
-    }
+    private boolean outputPathClear() { return !(level.getBlockEntity(pos.below(3)) instanceof IBin); }
 
     private boolean installedStampMatches() {
         Ingredient stamp = recipe.getDisplayStamp();
         return stamp == null || stamp.isEmpty() || stamp.test(stamper.stamp.getStackInSlot(0));
     }
 
-    private boolean stampSlotUnchanged() {
-        return sameStack(stamper.stamp.getStackInSlot(0), initialStamp);
-    }
+    private boolean stampSlotUnchanged() { return sameStack(stamper.stamp.getStackInSlot(0), initialStamp); }
 
     private static boolean sameStack(ItemStack current, ItemStack snapshot) {
         return current.getCount() == snapshot.getCount()
-                && (current.isEmpty() && snapshot.isEmpty()
-                || ItemStack.isSameItemSameTags(current, snapshot));
+                && (current.isEmpty() && snapshot.isEmpty() || ItemStack.isSameItemSameTags(current, snapshot));
     }
 
     /** 只有印模槽未被其他操作改动且新印模正确时，才执行替换。 */
@@ -172,8 +156,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
 
     private boolean idle() {
         return base.inventory.getStackInSlot(0).isEmpty()
-                && base.getTank().getFluidInTank(0).isEmpty()
-                && !stamper.powered;
+                && base.getTank().getFluidInTank(0).isEmpty() && !stamper.powered;
     }
 
     private boolean hasPower() {
@@ -188,22 +171,18 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
                 && (started || idle() && hasPower());
     }
 
-    @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(required);
-    }
+    @Override public MaterialPlan materialPlan() { return MaterialPlan.graphSlots(required); }
     @Override public ItemStack getExpectedOutput() { return expected.copy(); }
     @Override public ExpectedProduction getExpectedProduction() {
         return expected.isEmpty() ? null : new ExpectedProduction(expected.copy(), expected.getCount());
     }
-    @Override public AABB getOutputCaptureRegion() {
-        return pos == null ? null : new AABB(pos.below()).inflate(0.25);
-    }
+    @Override public AABB getOutputCaptureRegion() { return pos == null ? null : new AABB(pos.below()).inflate(0.25); }
     @Override public Component materialReservationFailureMessage(ServerPlayer player) {
-        return needsStamp ? Component.translatable("rsi.embers_machine.error.stamp_unavailable") : null;
+        return needsStamp ? err("stamp_unavailable") : null;
     }
 
-    @Override public boolean startSingleOperation(ServerPlayer player) {
+    @Override
+    public boolean startSingleOperation(ServerPlayer player) {
         if (!validateExecutionContext(player)) return false;
         ledger = materialAccess().newLedger();
         ledger.setStorageEndpoint(storageEndpoint());
@@ -214,12 +193,12 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
             if (material.isEmpty()) { ledger.rollback(player); return false; }
             materials.add(material.copy());
         }
-        if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-        return start(player, materials);
+        return ledger.commitToEndpoint(storageEndpoint(), player) && start(player, materials);
     }
 
-    @Override public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                                   ExtractionLedger sharedLedger) {
+    @Override
+    public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
+                                          ExtractionLedger sharedLedger) {
         useSharedLedger(sharedLedger);
         return start(player, materials);
     }
@@ -234,24 +213,17 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
                     || !spec.ingredient().test(material)) return false;
             remaining.add(material.copy());
         }
-        int index = 0;
         boolean needsItem = recipe.getDisplayInput() != null && !recipe.getDisplayInput().isEmpty();
-        if (needsItem) {
-            ItemStack item = materials.get(index);
-            if (!base.inventory.insertItem(0, item.copy(), true).isEmpty()) return false;
-            index++;
-        }
         boolean needsFluid = !recipe.getDisplayInputFluid().getFluids().isEmpty();
-        if (needsFluid) {
-            FluidStack fluid = FluidTokenItem.fluid(materials.get(index));
-            if (fluid.isEmpty() || base.getTank().fill(fluid.copy(), IFluidHandler.FluidAction.SIMULATE)
-                    != fluid.getAmount()) return false;
-        }
+        int fluidIndex = needsItem ? 1 : 0;
+        FluidStack fluid = needsFluid ? FluidTokenItem.fluid(materials.get(fluidIndex)) : FluidStack.EMPTY;
+        if (needsItem && !base.inventory.insertItem(0, materials.get(0).copy(), true).isEmpty()) return false;
+        if (needsFluid && (fluid.isEmpty()
+                || base.getTank().fill(fluid.copy(), IFluidHandler.FluidAction.SIMULATE) != fluid.getAmount())) return false;
         if (needsStamp) {
             int stampIndex = required.size() - 1;
             ItemStack replacement = materials.get(stampIndex);
-            if (!replaceStamp(stamper.stamp, initialStamp, replacement,
-                    recipe.getDisplayStamp())) return false;
+            if (!replaceStamp(stamper.stamp, initialStamp, replacement, recipe.getDisplayStamp())) return false;
             replacedStamp = initialStamp.copy();
             placedStamp = replacement.copy();
             stampReturnEndpoint = storageEndpoint();
@@ -260,25 +232,19 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
             // 前一子批次已经投放了这枚印模，材料视图中的副本不是另一份实物。
             remaining.set(required.size() - 1, ItemStack.EMPTY);
         }
-        index = 0;
         if (needsItem) {
-            ItemStack item = materials.get(index);
+            ItemStack item = materials.get(0);
             ItemStack rest = base.inventory.insertItem(0, item.copy(), false);
             int added = item.getCount() - rest.getCount();
-            if (added > 0) {
-                placedItem = item.copyWithCount(added);
-                remaining.set(index, rest.copy());
-            }
+            if (added > 0) { placedItem = item.copyWithCount(added); remaining.set(0, rest.copy()); }
             if (!rest.isEmpty()) return false;
-            index++;
         }
         if (needsFluid) {
-            FluidStack fluid = FluidTokenItem.fluid(materials.get(index));
             int filled = base.getTank().fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
             if (filled > 0) {
                 placedFluid = fluid.copy();
                 placedFluid.setAmount(filled);
-                remaining.set(index, materials.get(index).copyWithCount(fluid.getAmount() - filled));
+                remaining.set(fluidIndex, materials.get(fluidIndex).copyWithCount(fluid.getAmount() - filled));
             }
             if (filled != fluid.getAmount()) return false;
         }
@@ -292,59 +258,44 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         return true;
     }
 
-    @Override protected CraftObservation observeMachineCraft(ServerLevel current, BlockEntity be) {
-        if (!structureValid()) {
-            failureMessage = Component.translatable("rsi.embers_machine.error.structure_changed");
-            return failObservation("压印结构已改变");
-        }
+    @Override
+    protected CraftObservation observeMachineCraft(ServerLevel current, BlockEntity be) {
+        if (!structureValid()) return fail("structure_changed", "压印结构已改变");
         boolean inputMissing = !placedItem.isEmpty() && base.inventory.getStackInSlot(0).isEmpty()
                 || !placedFluid.isEmpty() && base.getTank().getFluidInTank(0).isEmpty();
         if (inputMissing) consumed = true;
-        if (!outputPathClear()) {
-            failureMessage = Component.translatable("rsi.embers_machine.error.stamper_collector");
-            return failObservation("压印期间放入了收集箱，无法直接捕获产物");
-        }
+        if (!outputPathClear()) return fail("stamper_collector", "压印期间放入了收集箱，无法直接捕获产物");
         // 原版在同一游戏刻消耗底座材料并生成掉落物，先让合成链检查捕获缓存。
         if (started && inputMissing) {
             if (inputMissingTick < 0) inputMissingTick = level.getGameTime();
-            if (level.getGameTime() - inputMissingTick <= 2) return workingObservation();
-            consumed = true;
-            failureMessage = Component.translatable("rsi.embers_machine.error.stamper_output_removed");
-            return failObservation("压印材料已消耗，但未捕获到掉落产物");
+            return level.getGameTime() - inputMissingTick <= 2 ? workingObservation()
+                    : fail("stamper_output_removed", "压印材料已消耗，但未捕获到掉落产物");
         }
         // 原版在能量不足时保留底座材料等待供能，不把这段等待算作加工卡死。
         if (!hasPower()) unpoweredTicks++;
         if (level.getGameTime() - startTick - unpoweredTicks > 600) {
-            failureMessage = Component.translatable("rsi.embers_machine.error.stamper_stalled");
-            return failObservation("压印加工超时，请检查余烬能量供应和产物掉落位置");
+            return fail("stamper_stalled", "压印加工超时，请检查余烬能量供应和产物掉落位置");
         }
         return workingObservation();
     }
 
-    @Override public Component craftFailureMessage(CraftObservation observation) {
-        return failureMessage;
-    }
-
+    @Override public Component craftFailureMessage(CraftObservation observation) { return failureMessage; }
     @Override public boolean failureConsumesInputs(CraftObservation observation) { return consumed; }
     @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
+        return player -> OperationOutputSource.Handoff.physical(takeResults(), outputContract());
     }
-    private List<ItemStack> takeResults(ServerPlayer player) {
+
+    private List<ItemStack> takeResults() {
         if (!started) return List.of();
-        List<ItemStack> collected = new ArrayList<>();
-        remaining.stream().filter(stack -> !stack.isEmpty()).forEach(stack -> collected.add(stack.copy()));
+        List<ItemStack> collected = copyRemaining();
         if (structureValid()) collected.addAll(recoverPlacedInputs());
-        if (!replacedStamp.isEmpty()) {
-            collected.add(replacedStamp.copy());
-            replacedStamp = ItemStack.EMPTY;
-        }
+        if (!replacedStamp.isEmpty()) { collected.add(replacedStamp.copy()); replacedStamp = ItemStack.EMPTY; }
         return collected;
     }
 
     private List<ItemStack> recoverPlacedInputs() {
         List<ItemStack> recovered = new ArrayList<>();
-        ItemStack item = base.inventory.getStackInSlot(0);
-        if (!placedItem.isEmpty() && ItemStack.isSameItemSameTags(item, placedItem)) {
+        if (!placedItem.isEmpty() && ItemStack.isSameItemSameTags(base.inventory.getStackInSlot(0), placedItem)) {
             ItemStack removed = base.inventory.extractItem(0, placedItem.getCount(), false);
             if (!removed.isEmpty()) recovered.add(removed);
         }
@@ -355,7 +306,8 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         return recovered;
     }
 
-    @Override public List<ItemStack> collectReusableMaterials(ServerPlayer player) {
+    @Override
+    public List<ItemStack> collectReusableMaterials(ServerPlayer player) {
         // 只发布本次投放的印模，玩家原先安装的印模仍属于机器。
         if (!started || placedStamp.isEmpty() || !structureValid()
                 || !sameStack(stamper.stamp.getStackInSlot(0), placedStamp)) return List.of();
@@ -366,7 +318,8 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         return List.of(removed.copy());
     }
 
-    @Override public boolean transferReusableMaterialsTo(IBatchDelegate successor) {
+    @Override
+    public boolean transferReusableMaterialsTo(IBatchDelegate successor) {
         if (placedStamp.isEmpty()) return true;
         if (!(successor instanceof EmbersStamperBatchDelegate next)
                 || !structureValid() || next.stamper != stamper || next.base != base
@@ -380,12 +333,13 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         return true;
     }
 
-    @Override public void releaseReusableMaterials(ServerPlayer player) {
-        CraftStorageEndpoint endpoint = stampReturnEndpoint != null
-                ? stampReturnEndpoint : storageEndpoint();
+    @Override
+    public void releaseReusableMaterials(ServerPlayer player) {
+        CraftStorageEndpoint endpoint = stampReturnEndpoint != null ? stampReturnEndpoint : storageEndpoint();
         for (ItemStack stamp : collectReusableMaterials(player)) {
-            ItemStack leftover = endpoint == null ? stamp : CraftStorageEndpoint.insertInternal(endpoint, player, stamp, false)
-                    .remainder().orElse(ItemStack.EMPTY);
+            ItemStack leftover = endpoint == null ? stamp
+                    : CraftStorageEndpoint.insertInternal(endpoint, player, stamp, false)
+                            .remainder().orElse(ItemStack.EMPTY);
             if (!leftover.isEmpty()) PlayerUtils.safeGiveToStorage(player, leftover, endpoint);
         }
         if (placedStamp.isEmpty()) stampReturnEndpoint = null;
@@ -394,8 +348,7 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
     private void recoverInstalledStamp(List<ItemStack> recovered, @Nullable ServerPlayer player) {
         if (placedStamp.isEmpty()) return;
         if (level.hasChunkAt(pos) && level.getBlockEntity(pos) == stamper
-                && stamper.stamp.getStackInSlot(0).getCount() == placedStamp.getCount()
-                && ItemStack.isSameItemSameTags(stamper.stamp.getStackInSlot(0), placedStamp)) {
+                && sameStack(stamper.stamp.getStackInSlot(0), placedStamp)) {
             stamper.stamp.setStackInSlot(0, replacedStamp.copy());
             recovered.add(placedStamp.copy());
             replacedStamp = ItemStack.EMPTY;
@@ -415,48 +368,34 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         if (leftover.isEmpty()) return;
         if (player != null) {
             PlayerUtils.safeGiveToStorage(player, leftover, storageEndpoint());
-        } else {
-            ServerLevel dropLevel = level != null && pos != null && level.hasChunkAt(pos)
-                    ? level : machineServer == null ? null : machineServer.overworld();
-            if (dropLevel != null) {
-                BlockPos dropPos = dropLevel == level ? pos : dropLevel.getSharedSpawnPos();
-                dropLevel.addFreshEntity(new ItemEntity(dropLevel, dropPos.getX() + 0.5,
-                        dropPos.getY() + 0.5, dropPos.getZ() + 0.5, leftover));
-            }
+            return;
+        }
+        ServerLevel dropLevel = level != null && pos != null && level.hasChunkAt(pos)
+                ? level : machineServer == null ? null : machineServer.overworld();
+        if (dropLevel != null) {
+            BlockPos dropPos = dropLevel == level ? pos : dropLevel.getSharedSpawnPos();
+            dropLevel.addFreshEntity(new ItemEntity(dropLevel, dropPos.getX() + 0.5,
+                    dropPos.getY() + 0.5, dropPos.getZ() + 0.5, leftover));
         }
     }
-
-
-
 
     @Override public void releasePreparationResources() {
         // 失败时若机器区块已卸载，基类不会调用机器清理钩子；先保全旧印模。
-        if (!replacedStamp.isEmpty() && level != null && pos != null
-                && !level.hasChunkAt(pos)) returnReplacedStamp(null);
+        if (!replacedStamp.isEmpty() && level != null && pos != null && !level.hasChunkAt(pos)) returnReplacedStamp(null);
     }
 
-    @Override protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) {
-        List<ItemStack> recovered = new ArrayList<>();
-        remaining.stream().filter(stack -> !stack.isEmpty()).forEach(stack -> recovered.add(stack.copy()));
-        if (structureValid()) recovered.addAll(recoverPlacedInputs());
-        recoverInstalledStamp(recovered, player);
-        recordFailureRecoveredInputs(recovered);
-        if (!usingSharedLedger && ledger != null && ledger.isCommitted()) {
-            ledger.retainCommittedRefunds(recovered);
-            ledger.refundCommittedToEndpoint(storageEndpoint(), player);
-        }
-        resetState();
-    }
+    @Override protected void clearMachineState(BlockEntity be, @Nullable ServerPlayer player) { finishFailureCleanup(true, player); }
+    @Override protected void clearMissingMachineState(@Nullable ServerPlayer player) { finishFailureCleanup(false, player); }
 
-    @Override protected void clearMissingMachineState(@Nullable ServerPlayer player) {
-        List<ItemStack> recovered = remaining.stream().filter(stack -> !stack.isEmpty())
-                .map(ItemStack::copy).toList();
-        returnReplacedStamp(player);
-        recordFailureRecoveredInputs(recovered);
-        if (!usingSharedLedger && ledger != null && ledger.isCommitted()) {
-            ledger.retainCommittedRefunds(recovered);
-            ledger.refundCommittedToEndpoint(storageEndpoint(), player);
+    private void finishFailureCleanup(boolean machinePresent, @Nullable ServerPlayer player) {
+        List<ItemStack> recovered = copyRemaining();
+        if (machinePresent) {
+            if (structureValid()) recovered.addAll(recoverPlacedInputs());
+            recoverInstalledStamp(recovered, player);
+        } else {
+            returnReplacedStamp(player);
         }
+        settleFailureRecoveredInputs(recovered, player);
         resetState();
     }
 
@@ -466,4 +405,14 @@ public final class EmbersStamperBatchDelegate extends AbstractBatchDelegate {
         resetState();
     }
     @Override public BlockPos getMachinePos() { return pos; }
+
+    private List<ItemStack> copyRemaining() {
+        List<ItemStack> copy = new ArrayList<>();
+        for (ItemStack stack : remaining) if (!stack.isEmpty()) copy.add(stack.copy());
+        return copy;
+    }
+    private CraftObservation fail(String key, String detail) { failureMessage = err(key); return failObservation(detail); }
+    private static Component err(String key) { return Component.translatable(ERR + key); }
+    private static PreparationResult fatal(String detail, String key) { return PreparationResult.fatal(detail, err(key)); }
+    private static PreparationResult retry(String detail, String key) { return PreparationResult.retry(detail, err(key)); }
 }

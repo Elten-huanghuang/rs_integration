@@ -1,16 +1,15 @@
 package com.huanghuang.rsintegration.crafting.tree;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
-
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 
 import com.huanghuang.rsintegration.client.recipe.FluidContainerClientCatalog;
 import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserSlowCallDiagnostics;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
 import com.huanghuang.rsintegration.crafting.fluid.FluidContainerRecipe;
-import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
 import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.forge.ForgeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
@@ -22,409 +21,221 @@ import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 
-/**
- * JEI recipe preview rendering for tree-node tooltips (ported from JEICT).
- * <p>
- * Caches {@link IRecipeLayoutDrawable} per recipeId. Follows the JEICT pattern:
- * vanilla recipe → output focus → category lookup → match → drawable.
- */
+/** JEI/EMI recipe preview & workstation/candidate cache for plan tree nodes and candidate cards. */
 public final class RecipePreviewRenderer {
+    public record CandidateDetails(String name, String searchText, int outputCount) {
+        public CandidateDetails { outputCount = Math.max(1, outputCount); }
+        public CandidateDetails(String name, String searchText) { this(name, searchText, 1); }
+    }
+
+    public record PreviewBounds(int width, int height) {}
+
+    private static final ResourceLocation GOETY_DARK_ALTAR = new ResourceLocation("goety", "dark_altar");
+    private static final ResourceLocation APOTHEOSIS_GEM_TABLE = new ResourceLocation("apotheosis", "gem_cutting_table");
+    private static final ResourceLocation FFB_MARKET = new ResourceLocation("farmingforblockheads", "market");
 
     private final Map<ResourceLocation, Optional<IRecipeLayoutDrawable<?>>> cache = new HashMap<>();
     private final Map<ResourceLocation, Optional<IDrawable>> iconCache = new HashMap<>();
     private final Map<ResourceLocation, Optional<Component>> titleCache = new HashMap<>();
     private final Map<ResourceLocation, ItemStack> workstationCache = new HashMap<>();
     private final Map<ResourceLocation, CandidateDetails> candidateCache = new HashMap<>();
-    private final Minecraft mc;
-    @Nullable
-    private IJeiRuntime cachedJeiRuntime;
-    @Nullable
-    private List<FluidContainerRecipe> cachedFluidCatalog;
+    private final List<Map<ResourceLocation, ?>> allCaches = List.of(cache, iconCache, titleCache, workstationCache, candidateCache);
+    private final Minecraft mc = Minecraft.getInstance();
 
-    // Cached items for synthetic recipe icons
-    private Item gemCuttingTableItem;
-    private Item marketItem;
-    private Item scrollForgeItem;
-    private Item arcaneAnvilItem;
-    private Item goetyDarkAltarItem;
+    @Nullable private IJeiRuntime cachedJeiRuntime;
+    @Nullable private List<FluidContainerRecipe> cachedFluidCatalog;
 
-    public RecipePreviewRenderer() {
-        this.mc = Minecraft.getInstance();
-    }
+    public RecipePreviewRenderer() {}
 
-    @Nullable
-    private static IJeiRuntime resolveJeiRuntime() {
-        Object runtime = RecipePreviewHooks.getJeiRuntime();
-        return runtime instanceof IJeiRuntime jei ? jei : null;
+    @Nullable private static IJeiRuntime resolveJeiRuntime() {
+        return RecipePreviewHooks.getJeiRuntime() instanceof IJeiRuntime jei ? jei : null;
     }
 
     public void clear() {
-        clearJeiCaches();
+        for (var m : allCaches) m.clear();
         cachedJeiRuntime = resolveJeiRuntime();
-        gemCuttingTableItem = null;  // Clear cached item on reset
-        marketItem = null;
-        goetyDarkAltarItem = null;
     }
 
-    private void clearJeiCaches() {
-        cache.clear();
-        iconCache.clear();
-        titleCache.clear();
-        workstationCache.clear();
-        candidateCache.clear();
+    @Nullable private IJeiRuntime currentJeiRuntime() {
+        IJeiRuntime cur = resolveJeiRuntime();
+        if (cur != cachedJeiRuntime) { for (var m : allCaches) m.clear(); cachedJeiRuntime = cur; }
+        return cur;
     }
 
-    @Nullable
-    private IJeiRuntime currentJeiRuntime() {
-        IJeiRuntime current = resolveJeiRuntime();
-        if (current != cachedJeiRuntime) {
-            clearJeiCaches();
-            cachedJeiRuntime = current;
-        }
-        return current;
-    }
-
-    /**
-     * Render a recipe preview tooltip near the given screen position.
-     * Returns true when something was drawn (caller should suppress plain item tooltip).
-     */
-    public boolean renderRecipeTooltip(GuiGraphics gfx, Font font,
-                                       ResourceLocation recipeId,
-                                       int anchorX, int anchorY, int screenW, int screenH,
-                                       int mouseX, int mouseY) {
-        if (RecipeBrowserBridge.renderEmiRecipePreview(gfx, recipeId,
-                anchorX, anchorY, screenW, screenH, mouseX, mouseY)) {
-            return true;
-        }
-        Optional<IRecipeLayoutDrawable<?>> opt = getDrawable(recipeId);
-        if (opt.isPresent()) {
-            long started = RecipeBrowserSlowCallDiagnostics.begin();
-            try {
-                renderJeiTooltip(gfx, font, opt.get(),
-                        anchorX, anchorY, screenW, screenH, mouseX, mouseY);
-            } finally {
-                RecipeBrowserSlowCallDiagnostics.finish("JEI", "tooltip_draw", recipeId,
-                        opt.get().getClass().getName(), started);
-            }
-            return true;
-        }
-
-        Recipe<?> recipe = resolveRecipe(recipeId);
-        if (recipe != null) {
-            renderManualTooltip(gfx, font, recipe, anchorX, anchorY, screenW, screenH);
-            return true;
-        }
-
-        return false;
-    }
-
-    // ── Layer 1: JEI drawable (JEICT pattern) ──────────────────────
-
-    @Nullable
-    private Optional<IRecipeLayoutDrawable<?>> getDrawable(ResourceLocation recipeId) {
-        if (currentJeiRuntime() == null || mc.level == null) return Optional.empty();
-        if (isFluidContainerRecipe(recipeId)) refreshFluidRecipeCache();
-        return cache.computeIfAbsent(recipeId, this::createDrawable);
-    }
-
-    private void refreshFluidRecipeCache() {
+    private void refreshFluidRecipeCache(ResourceLocation id) {
+        if (!isFluidContainerRecipe(id) || mc.level == null) return;
         var ready = FluidContainerClientCatalog.requestRecipes(mc.level);
         if (ready == cachedFluidCatalog) return;
         cachedFluidCatalog = ready;
-        cache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
-        iconCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
-        titleCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
-        workstationCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
-        candidateCache.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
+        for (var m : allCaches) m.keySet().removeIf(RecipePreviewRenderer::isFluidContainerRecipe);
+    }
+
+    public boolean renderRecipeTooltip(GuiGraphics gfx, Font font, ResourceLocation recipeId,
+                                       int anchorX, int anchorY, int screenW, int screenH, int mouseX, int mouseY) {
+        if (RecipeBrowserBridge.renderEmiRecipePreview(gfx, recipeId, anchorX, anchorY, screenW, screenH, mouseX, mouseY)) return true;
+        Optional<IRecipeLayoutDrawable<?>> opt = getDrawable(recipeId);
+        if (opt.isPresent()) {
+            long t0 = RecipeBrowserSlowCallDiagnostics.begin();
+            try { renderJeiTooltip(gfx, opt.get(), anchorX, anchorY, screenW, screenH, mouseX, mouseY); }
+            finally { RecipeBrowserSlowCallDiagnostics.finish("JEI", "tooltip_draw", recipeId, opt.get().getClass().getName(), t0); }
+            return true;
+        }
+        Recipe<?> recipe = resolveRecipe(recipeId);
+        if (recipe == null) return false;
+        renderManualTooltip(gfx, font, recipe, anchorX, anchorY, screenW, screenH);
+        return true;
+    }
+
+    // ── Layer 1: JEI Drawable ───────────────────────────────────
+
+    private Optional<IRecipeLayoutDrawable<?>> getDrawable(ResourceLocation recipeId) {
+        if (currentJeiRuntime() == null || mc.level == null) return Optional.empty();
+        refreshFluidRecipeCache(recipeId);
+        return cache.computeIfAbsent(recipeId, this::createDrawable);
     }
 
     private Optional<IRecipeLayoutDrawable<?>> createDrawable(ResourceLocation recipeId) {
         IJeiRuntime jei = resolveJeiRuntime();
-        if (jei == null || mc.level == null) return Optional.empty();
-
-        Recipe<?> vanilla = resolveRecipe(recipeId);
+        Recipe<?> vanilla = jei == null || mc.level == null ? null : resolveRecipe(recipeId);
         if (vanilla == null) return Optional.empty();
-
-        long started = RecipeBrowserSlowCallDiagnostics.begin();
-        try {
-            return findHandlingCategory(jei, vanilla)
-                    .flatMap(cat -> createDrawableForCategory(jei, cat, vanilla));
-        } catch (Exception e) {
-            return Optional.empty();
-        } finally {
-            RecipeBrowserSlowCallDiagnostics.finish("JEI", "layout_create", recipeId,
-                    vanilla.getClass().getName(), started);
-        }
+        long t0 = RecipeBrowserSlowCallDiagnostics.begin();
+        try { return findHandlingCategory(jei, vanilla).flatMap(cat -> createDrawableForCategory(jei, cat, vanilla)); }
+        catch (Exception e) { return Optional.empty(); }
+        finally { RecipeBrowserSlowCallDiagnostics.finish("JEI", "layout_create", recipeId, vanilla.getClass().getName(), t0); }
     }
 
-    /**
-     * First JEI category whose recipe type actually <em>handles</em> {@code vanilla} — not merely
-     * one that lists the output. Resolving purely by output focus + {@code findFirst()} picks an
-     * arbitrary producer (usually the vanilla crafting category), so a multiblock recipe would show
-     * the wrong machine icon. Output focus narrows the search; {@link #categoryHandles} verifies it.
-     * <p>
-     * Two robustness details, both needed for machine recipes:
-     * <ul>
-     *   <li><b>Empty result.</b> Many mod recipes (Malum/Lodestone {@code ILodestoneRecipe}, Eidolon,
-     *       …) return an EMPTY {@code getResultItem} — their real output lives in a custom field the
-     *       JEI category reads directly. JEI's focus factory throws on an empty ingredient, so we skip
-     *       the focus lookup when the result is empty and treat any focus failure as "fall through to
-     *       the unfocused scan below".</li>
-     *   <li><b>Hidden recipes.</b> Some mods (e.g. Malum) hide their own recipes from the JEI browser
-     *       at runtime via {@code IRecipeManager.hideRecipes}. {@code includeHidden()} keeps their
-     *       category visible to the reverse lookup so the tree still gets an icon/title/preview.</li>
-     * </ul>
-     */
     private Optional<IRecipeCategory<?>> findHandlingCategory(IJeiRuntime jei, Recipe<?> vanilla) {
         ItemStack output = vanilla.getResultItem(mc.level.registryAccess());
         if (!output.isEmpty()) {
             try {
                 IFocus<?> focus = jei.getJeiHelpers().getFocusFactory()
                         .createFocus(RecipeIngredientRole.OUTPUT, VanillaTypes.ITEM_STACK, output);
-                Optional<IRecipeCategory<?>> byOutput = jei.getRecipeManager().createRecipeCategoryLookup()
-                        .limitFocus(List.of(focus))
-                        .includeHidden()
-                        .get()
-                        .filter(cat -> categoryHandles(cat, vanilla))
-                        .findFirst();
-                if (byOutput.isPresent()) return byOutput;
-            } catch (Exception ignored) {
-                // Empty/invalid focus — fall through to the unfocused scan.
-            }
+                Optional<IRecipeCategory<?>> byOut = jei.getRecipeManager().createRecipeCategoryLookup()
+                        .limitFocus(List.of(focus)).includeHidden().get()
+                        .filter(cat -> categoryHandles(cat, vanilla)).findFirst();
+                if (byOut.isPresent()) return byOut;
+            } catch (Exception ignored) {}
         }
-        // Unfocused scan: iterate every category (including hidden) and pick the one whose recipe
-        // type actually handles this recipe. Covers empty-result machine recipes that the focus
-        // lookup can't reach.
-        return jei.getRecipeManager().createRecipeCategoryLookup()
-                .includeHidden()
-                .get()
-                .filter(cat -> categoryHandles(cat, vanilla))
-                .findFirst();
+        return jei.getRecipeManager().createRecipeCategoryLookup().includeHidden().get()
+                .filter(cat -> categoryHandles(cat, vanilla)).findFirst();
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean categoryHandles(IRecipeCategory<?> cat, Recipe<?> vanilla) {
         try {
-            Class<?> recipeClass = cat.getRecipeType().getRecipeClass();
-            return recipeClass.isInstance(vanilla) && ((IRecipeCategory) cat).isHandled(vanilla);
-        } catch (Exception e) {
-            return false;
-        }
+            Class<?> cls = cat.getRecipeType().getRecipeClass();
+            return cls.isInstance(vanilla) && ((IRecipeCategory) cat).isHandled(vanilla);
+        } catch (Exception e) { return false; }
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Optional<IRecipeLayoutDrawable<?>> createDrawableForCategory(
-            IJeiRuntime jei, IRecipeCategory cat, Recipe<?> vanilla) {
+    private static Optional<IRecipeLayoutDrawable<?>> createDrawableForCategory(IJeiRuntime jei, IRecipeCategory cat, Recipe<?> vanilla) {
         try {
-            Class<?> recipeClass = cat.getRecipeType().getRecipeClass();
-            if (!recipeClass.isInstance(vanilla)) return Optional.empty();
-            if (!cat.isHandled(vanilla)) return Optional.empty();
-            return jei.getRecipeManager().createRecipeLayoutDrawable(
-                    cat,
-                    recipeClass.cast(vanilla),
-                    jei.getJeiHelpers().getFocusFactory().getEmptyFocusGroup()
-            ).map(d -> d);
-        } catch (Exception e) {
-            return Optional.empty();
-        }
+            Class<?> cls = cat.getRecipeType().getRecipeClass();
+            if (!cls.isInstance(vanilla) || !cat.isHandled(vanilla)) return Optional.empty();
+            return jei.getRecipeManager().createRecipeLayoutDrawable(cat, cls.cast(vanilla),
+                    jei.getJeiHelpers().getFocusFactory().getEmptyFocusGroup()).map(d -> d);
+        } catch (Exception e) { return Optional.empty(); }
     }
 
-    private void renderJeiTooltip(GuiGraphics gfx, Font font,
-                                  IRecipeLayoutDrawable<?> drawable,
-                                  int anchorX, int anchorY, int screenW, int screenH,
-                                  int mouseX, int mouseY) {
-        int w = drawable.getRect().getWidth();
-        int h = drawable.getRect().getHeight();
-        int pad = 6;
-        int panelW = w + pad * 2;
-        int panelH = h + pad * 2;
-
-        int px = anchorX + 12;
-        int py = anchorY + 4;
+    private static int[] placePopup(int anchorX, int anchorY, int panelW, int panelH, int screenW, int screenH) {
+        int px = anchorX + 12, py = anchorY + 4;
         if (px + panelW > screenW) px = anchorX - panelW - 12;
         if (py + panelH > screenH) py = anchorY - panelH - 4;
-        px = Math.max(2, Math.min(px, screenW - panelW - 2));
-        py = Math.max(2, Math.min(py, screenH - panelH - 2));
-
-        // 主题统一的锐利工业浮层边框 + 柔和投影，抬升至 z=890/900 避免被右侧详情栏或树控件遮挡
-        gfx.flush();
-        gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 890);
-        PlanUiDraw.dropShadow(gfx, px, py, panelW, panelH, 3);
-        PlanUiDraw.framed(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 0,
-                Color.PANEL.value(), Color.ACCENT.value());
-        gfx.flush();
-        gfx.pose().popPose();
-
-        int recipeX = px + pad;
-        int recipeY = py + pad;
-        drawable.setPosition(recipeX, recipeY);
-        gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 900);
-        drawable.drawRecipe(gfx, mouseX, mouseY);
-        drawable.drawOverlays(gfx, mouseX, mouseY);
-        gfx.flush();
-        gfx.pose().popPose();
+        return new int[]{ Math.max(2, Math.min(px, screenW - panelW - 2)), Math.max(2, Math.min(py, screenH - panelH - 2)) };
     }
 
-    // ── Layer 2: manual grid fallback ──────────────────────────────
+    private static void drawPopupFrame(GuiGraphics gfx, int px, int py, int panelW, int panelH) {
+        PlanUiDraw.dropShadow(gfx, px, py, panelW, panelH, 3);
+        PlanUiDraw.framed(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 0, Color.PANEL.value(), Color.ACCENT.value());
+    }
 
-    private void renderManualTooltip(GuiGraphics gfx, Font font,
-                                     Recipe<?> recipe,
+    private void renderJeiTooltip(GuiGraphics gfx, IRecipeLayoutDrawable<?> drawable,
+                                  int anchorX, int anchorY, int screenW, int screenH, int mouseX, int mouseY) {
+        int pad = 6, panelW = drawable.getRect().getWidth() + pad * 2, panelH = drawable.getRect().getHeight() + pad * 2;
+        int[] pos = placePopup(anchorX, anchorY, panelW, panelH, screenW, screenH);
+        gfx.flush(); gfx.pose().pushPose(); gfx.pose().translate(0, 0, 890);
+        drawPopupFrame(gfx, pos[0], pos[1], panelW, panelH);
+        gfx.flush(); gfx.pose().popPose();
+
+        drawable.setPosition(pos[0] + pad, pos[1] + pad);
+        gfx.pose().pushPose(); gfx.pose().translate(0, 0, 900);
+        drawable.drawRecipe(gfx, mouseX, mouseY);
+        drawable.drawOverlays(gfx, mouseX, mouseY);
+        gfx.flush(); gfx.pose().popPose();
+    }
+
+    // ── Layer 2: Manual Grid Fallback ───────────────────────────
+
+    private void renderManualTooltip(GuiGraphics gfx, Font font, Recipe<?> recipe,
                                      int anchorX, int anchorY, int screenW, int screenH) {
         List<Ingredient> inputs = recipe.getIngredients();
         ItemStack output = recipe.getResultItem(mc.level.registryAccess());
         if (inputs.isEmpty() && output.isEmpty()) return;
 
-        int cell = 24;
-        int cols = Math.min(inputs.size(), 4);
-        int rows = inputs.isEmpty() ? 1 : (inputs.size() + cols - 1) / cols;
-        int gridW = cols * cell;
-        int arrowW = 24;
-        int outW = cell;
-        int totalW = gridW + (inputs.isEmpty() ? 0 : arrowW) + outW;
+        int cell = 24, cols = Math.min(inputs.size(), 4), rows = inputs.isEmpty() ? 1 : (inputs.size() + cols - 1) / cols;
+        int gridW = cols * cell, arrowW = 24, pad = 6, titleH = font.lineHeight + 4;
+        int panelW = gridW + (inputs.isEmpty() ? 0 : arrowW) + cell + pad * 2, panelH = titleH + rows * cell + pad * 2;
+        int[] pos = placePopup(anchorX, anchorY, panelW, panelH, screenW, screenH);
+        int px = pos[0], py = pos[1];
 
-        int pad = 6;
-        int panelW = totalW + pad * 2;
-        int titleH = font.lineHeight + 4;
-        int panelH = titleH + rows * cell + pad * 2;
-
-        int px = anchorX + 12;
-        int py = anchorY + 4;
-        if (px + panelW > screenW) px = anchorX - panelW - 12;
-        if (py + panelH > screenH) py = anchorY - panelH - 4;
-        px = Math.max(2, Math.min(px, screenW - panelW - 2));
-        py = Math.max(2, Math.min(py, screenH - panelH - 2));
-
-        gfx.flush();
-        gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 890);
-        PlanUiDraw.dropShadow(gfx, px, py, panelW, panelH, 3);
-        PlanUiDraw.framed(gfx, px - 1, py - 1, panelW + 2, panelH + 2, 0,
-                Color.PANEL.value(), Color.ACCENT.value());
-
-        String title = recipe.getId().getPath();
-        title = font.plainSubstrByWidth(title, panelW - pad * 2);
-        gfx.drawString(font, title, px + pad + 2, py + pad, Color.MUTED.value(), false);
+        gfx.flush(); gfx.pose().pushPose(); gfx.pose().translate(0, 0, 890);
+        drawPopupFrame(gfx, px, py, panelW, panelH);
+        gfx.drawString(font, font.plainSubstrByWidth(recipe.getId().getPath(), panelW - pad * 2), px + pad + 2, py + pad, Color.MUTED.value(), false);
 
         int gridTop = py + pad + titleH;
         for (int i = 0; i < inputs.size(); i++) {
-            int cx = px + pad + (i % cols) * cell + 4;
-            int cy = gridTop + (i / cols) * cell + 4;
+            int cx = px + pad + (i % cols) * cell + 4, cy = gridTop + (i / cols) * cell + 4;
             PlanUiDraw.slot(gfx, cx - 2, cy - 2, 20, 20);
             ItemStack[] items = inputs.get(i).getItems();
-            if (items.length > 0) {
-                FluidTokenRenderer.render(gfx, items[0], cx, cy);
-            }
+            if (items.length > 0) FluidTokenRenderer.render(gfx, items[0], cx, cy);
         }
-
-        int arrowX = px + pad + gridW;
-        int arrowY = gridTop + (rows * cell) / 2 - 4;
+        int arrowX = px + pad + gridW, arrowY = gridTop + (rows * cell) / 2 - 4;
         if (!inputs.isEmpty()) {
             gfx.fill(arrowX, arrowY, arrowX + arrowW - 4, arrowY + 2, Color.ACCENT.value());
             gfx.fill(arrowX + arrowW - 8, arrowY - 2, arrowX + arrowW - 4, arrowY + 4, Color.ACCENT.value());
         }
-
-        int outX = inputs.isEmpty() ? px + pad : arrowX + arrowW;
-        int outY = gridTop + (rows * cell) / 2 - cell / 2;
+        int outX = inputs.isEmpty() ? px + pad : arrowX + arrowW, outY = gridTop + (rows * cell - cell) / 2;
         if (!output.isEmpty()) {
             PlanUiDraw.slot(gfx, outX + 2, outY + 2, 20, 20, Color.ACCENT.value());
             FluidTokenRenderer.render(gfx, output, outX + 4, outY + 4);
-            String cnt = FluidTokenRenderer.quantity(output, output.getCount());
-            gfx.drawString(font, cnt, outX + cell + 2, outY + (cell - font.lineHeight) / 2,
-                    Color.TEXT.value(), false);
+            gfx.drawString(font, FluidTokenRenderer.quantity(output, output.getCount()), outX + cell + 2, outY + (cell - font.lineHeight) / 2, Color.TEXT.value(), false);
         }
-        gfx.flush();
-        gfx.pose().popPose();
+        gfx.flush(); gfx.pose().popPose();
     }
 
-    // ── Recipe-category icon (for tree nodes) ──────────────────────
+    // ── Workstation & Category Icons / Titles ───────────────────
 
-    /**
-     * Draw the JEI recipe-category icon for {@code recipeId} at ({@code x},{@code y}), scaled to
-     * fit {@code size}. Returns false when JEI is unavailable or the category has no icon — the
-     * caller then falls back to its placeholder. Fully guarded; never throws.
-     */
-    public boolean drawCategoryIcon(GuiGraphics gfx, ResourceLocation recipeId,
-                                    int x, int y, int size) {
-        ItemStack customStation = RecipePreviewHooks.workstationStack(recipeId);
-        if (!customStation.isEmpty()) {
-            return renderItemIcon(gfx, customStation.getItem(), x, y, size);
-        }
-        if (isGoetyRitualRecipe(recipeId)) {
-            if (goetyDarkAltarItem == null) {
-                goetyDarkAltarItem = ForgeRegistries.ITEMS
-                        .getValue(new ResourceLocation("goety", "dark_altar"));
-            }
-            if (renderItemIcon(gfx, goetyDarkAltarItem, x, y, size)) return true;
-        }
-        if (isSyntheticBrewingRecipe(recipeId)) {
-            gfx.renderItem(new ItemStack(Items.BREWING_STAND), x, y);
-            return true;
-        }
-        if (isSyntheticGemCuttingRecipe(recipeId)) {
-            if (gemCuttingTableItem == null) {
-                gemCuttingTableItem = ForgeRegistries.ITEMS
-                        .getValue(new ResourceLocation("apotheosis", "gem_cutting_table"));
-            }
-            if (gemCuttingTableItem != null && gemCuttingTableItem != Items.AIR) {
-                gfx.renderItem(new ItemStack(gemCuttingTableItem), x, y);
-                return true;
-            }
-        }
-        if (isVirtualMarketRecipe(recipeId)) {
-            try {
-                if (marketItem == null) {
-                    marketItem = ForgeRegistries.ITEMS
-                            .getValue(new ResourceLocation("farmingforblockheads", "market"));
-                }
-                if (marketItem != null && marketItem != Items.AIR) {
-                    gfx.pose().pushPose();
-                    try {
-                        gfx.pose().translate(x, y, 0);
-                        float scale = size / 16.0f;
-                        gfx.pose().scale(scale, scale, 1.0f);
-                        gfx.renderItem(new ItemStack(marketItem), 0, 0);
-                    } finally {
-                        gfx.pose().popPose();
-                    }
-                    return true;
-                }
-            } catch (RuntimeException ignored) {
-                // Registry lookup/rendering must not prevent the recipe tree from drawing.
-            }
-        }
-        // 优先直接用原版 GuiGraphics.renderItem 绘制真实工作方块（支持 z=500 浮层，不会像部分 JEI IDrawable 那样被深度或矩阵吞掉）
+    public boolean drawCategoryIcon(GuiGraphics gfx, ResourceLocation recipeId, int x, int y, int size) {
         ItemStack workstation = workstationStack(recipeId);
-        if (!workstation.isEmpty() && renderItemStackIcon(gfx, workstation, x, y, size)) {
-            return true;
-        }
+        if (!workstation.isEmpty() && renderItemStackIcon(gfx, workstation, x, y, size)) return true;
         IDrawable icon = null;
         if (currentJeiRuntime() != null && mc.level != null) {
-            if (isFluidContainerRecipe(recipeId)) refreshFluidRecipeCache();
+            refreshFluidRecipeCache(recipeId);
             icon = iconCache.computeIfAbsent(recipeId, this::lookupCategoryIcon).orElse(null);
         }
-        if (icon == null) {
-            return RecipeBrowserBridge.drawEmiRecipeCategoryIcon(gfx, recipeId, x, y, size);
-        }
+        if (icon == null) return RecipeBrowserBridge.drawEmiRecipeCategoryIcon(gfx, recipeId, x, y, size);
         try {
-            int iw = icon.getWidth();
-            int ih = icon.getHeight();
+            int iw = icon.getWidth(), ih = icon.getHeight();
             if (iw <= 0 || ih <= 0) return false;
             gfx.pose().pushPose();
             gfx.pose().translate(x, y, 0);
@@ -433,112 +244,37 @@ public final class RecipePreviewRenderer {
             icon.draw(gfx);
             gfx.pose().popPose();
             return true;
-        } catch (Exception e) {
-            return false;
-        }
+        } catch (Exception e) { return false; }
     }
 
     private Optional<IDrawable> lookupCategoryIcon(ResourceLocation recipeId) {
         IJeiRuntime jei = resolveJeiRuntime();
-        if (jei == null || mc.level == null) return Optional.empty();
-        Recipe<?> vanilla = resolveRecipe(recipeId);
+        Recipe<?> vanilla = jei == null || mc.level == null ? null : resolveRecipe(recipeId);
         if (vanilla == null) return Optional.empty();
-        long started = RecipeBrowserSlowCallDiagnostics.begin();
-        try {
-            return findHandlingCategory(jei, vanilla)
-                    .map(IRecipeCategory::getIcon)
-                    .filter(Objects::nonNull);
-        } catch (Exception e) {
-            return Optional.empty();
-        } finally {
-            RecipeBrowserSlowCallDiagnostics.finish("JEI", "category_icon_lookup",
-                    recipeId, vanilla.getClass().getName(), started);
-        }
+        long t0 = RecipeBrowserSlowCallDiagnostics.begin();
+        try { return findHandlingCategory(jei, vanilla).map(IRecipeCategory::getIcon).filter(Objects::nonNull); }
+        catch (Exception e) { return Optional.empty(); }
+        finally { RecipeBrowserSlowCallDiagnostics.finish("JEI", "category_icon_lookup", recipeId, vanilla.getClass().getName(), t0); }
     }
 
-    private static boolean isSyntheticBrewingRecipe(ResourceLocation recipeId) {
-        return "rs_integration".equals(recipeId.getNamespace())
-                && recipeId.getPath().startsWith("vanilla_brewing/");
-    }
-
-    static boolean isFluidContainerRecipe(ResourceLocation recipeId) {
-        return recipeId != null && "rs_integration".equals(recipeId.getNamespace())
-                && recipeId.getPath().startsWith("fluid_container/");
-    }
-
-    private static boolean isIronSpellBooksRecipe(ResourceLocation recipeId) {
-        if (recipeId == null || !"rs_integration".equals(recipeId.getNamespace())) return false;
-        String path = recipeId.getPath();
-        return path.startsWith("irons_spellbooks/scroll_forge/")
-                || path.startsWith("irons_spellbooks/arcane_anvil/")
-                || path.startsWith("irons_spellbooks/recycle/")
-                || path.startsWith("irons_spellbooks/bottle/");
-    }
-
-    private boolean isGoetyRitualRecipe(ResourceLocation recipeId) {
-        if (recipeId == null || !"goety".equals(recipeId.getNamespace()) || mc.level == null) {
-            return false;
-        }
-        Recipe<?> recipe = mc.level.getRecipeManager().byKey(recipeId).orElse(null);
-        return recipe != null && recipe.getClass().getName()
-                .equals("com.Polarice3.Goety.common.crafting.RitualRecipe");
-    }
-
-    private static boolean renderItemIcon(GuiGraphics gfx, @Nullable Item item,
-                                          int x, int y, int size) {
-        if (item == null || item == Items.AIR) return false;
-        return renderItemStackIcon(gfx, new ItemStack(item), x, y, size);
-    }
-
-    private static boolean renderItemStackIcon(GuiGraphics gfx, ItemStack stack,
-                                               int x, int y, int size) {
-        if (stack == null || stack.isEmpty()) return false;
-        gfx.pose().pushPose();
-        try {
-            gfx.pose().translate(x, y, 0);
-            float scale = size / 16.0f;
-            gfx.pose().scale(scale, scale, 1.0f);
-            gfx.renderItem(stack, 0, 0);
-            return true;
-        } catch (RuntimeException ignored) {
-            return false;
-        } finally {
-            gfx.pose().popPose();
-        }
-    }
-
-    /**
-     * 解析配方对应的真实工作方块（如工作台、熔炉、黑暗祭坛、动力合成器等）。
-     * 优先查询合成规则对应的特殊工作方块与 JEI Recipe Catalysts，再回退到原版 {@link Recipe#getToastSymbol()}。
-     */
     public ItemStack workstationStack(ResourceLocation recipeId) {
         if (recipeId == null) return ItemStack.EMPTY;
-        if (isFluidContainerRecipe(recipeId) && mc.level != null) refreshFluidRecipeCache();
+        refreshFluidRecipeCache(recipeId);
         return workstationCache.computeIfAbsent(recipeId, this::resolveWorkstationStack);
     }
 
     public Optional<Component> workstationName(ResourceLocation recipeId) {
         ItemStack stack = workstationStack(recipeId);
-        if (!stack.isEmpty()) return Optional.of(stack.getHoverName());
-        return categoryTitle(recipeId);
+        return !stack.isEmpty() ? Optional.of(stack.getHoverName()) : categoryTitle(recipeId);
     }
 
     private ItemStack resolveWorkstationStack(ResourceLocation recipeId) {
-        ItemStack customStation = RecipePreviewHooks.workstationStack(recipeId);
-        if (!customStation.isEmpty()) return customStation;
-        if (isGoetyRitualRecipe(recipeId)) {
-            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("goety", "dark_altar"));
-            if (item != null && item != Items.AIR) return new ItemStack(item);
-        }
-        if (isSyntheticBrewingRecipe(recipeId)) return new ItemStack(Items.BREWING_STAND);
-        if (isSyntheticGemCuttingRecipe(recipeId)) {
-            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("apotheosis", "gem_cutting_table"));
-            if (item != null && item != Items.AIR) return new ItemStack(item);
-        }
-        if (isVirtualMarketRecipe(recipeId)) {
-            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation("farmingforblockheads", "market"));
-            if (item != null && item != Items.AIR) return new ItemStack(item);
-        }
+        ItemStack custom = RecipePreviewHooks.workstationStack(recipeId);
+        if (!custom.isEmpty()) return custom;
+        if (isGoetyRitualRecipe(recipeId)) { ItemStack s = stackOf(GOETY_DARK_ALTAR); if (!s.isEmpty()) return s; }
+        if ("rs_integration".equals(recipeId.getNamespace()) && recipeId.getPath().startsWith("vanilla_brewing/")) return new ItemStack(Items.BREWING_STAND);
+        if ("rs_integration".equals(recipeId.getNamespace()) && recipeId.getPath().startsWith("gem_cutting/")) { ItemStack s = stackOf(APOTHEOSIS_GEM_TABLE); if (!s.isEmpty()) return s; }
+        if (isVirtualMarketRecipe(recipeId)) { ItemStack s = stackOf(FFB_MARKET); if (!s.isEmpty()) return s; }
         if (mc.level == null) return ItemStack.EMPTY;
         Recipe<?> vanilla = resolveRecipe(recipeId);
         if (vanilla == null) return ItemStack.EMPTY;
@@ -547,301 +283,216 @@ public final class RecipePreviewRenderer {
             try {
                 Optional<IRecipeCategory<?>> cat = findHandlingCategory(jei, vanilla);
                 if (cat.isPresent()) {
-                    Optional<ItemStack> catalyst = jei.getRecipeManager()
-                            .createRecipeCatalystLookup(cat.get().getRecipeType())
-                            .get()
+                    Optional<ItemStack> catalyst = jei.getRecipeManager().createRecipeCatalystLookup(cat.get().getRecipeType()).get()
                             .map(typed -> typed.getIngredient(VanillaTypes.ITEM_STACK).orElse(ItemStack.EMPTY))
-                            .filter(s -> !s.isEmpty())
-                            .findFirst();
+                            .filter(s -> !s.isEmpty()).findFirst();
                     if (catalyst.isPresent()) return catalyst.get().copy();
                 }
-            } catch (RuntimeException | LinkageError ignored) {
-                // JEI 催化物查询失败时回退到原版 ToastSymbol
-            }
+            } catch (RuntimeException | LinkageError ignored) {}
         }
-        try {
-            ItemStack toast = vanilla.getToastSymbol();
-            if (toast != null && !toast.isEmpty()) return toast.copy();
-        } catch (RuntimeException ignored) {
-            // 某些自定义配方可能不安全实现 getToastSymbol
-        }
+        try { ItemStack toast = vanilla.getToastSymbol(); if (toast != null && !toast.isEmpty()) return toast.copy(); }
+        catch (RuntimeException ignored) {}
         return ItemStack.EMPTY;
     }
 
-    private static boolean isSyntheticGemCuttingRecipe(ResourceLocation recipeId) {
-        return "rs_integration".equals(recipeId.getNamespace())
-                && recipeId.getPath().startsWith("gem_cutting/");
-    }
-
-    static boolean isVirtualMarketRecipe(ResourceLocation recipeId) {
-        return recipeId != null
-                && "farmingforblockheads".equals(recipeId.getNamespace())
-                && recipeId.getPath().startsWith("market/");
-    }
-
-    private static boolean isPmmoSalvageRecipe(ResourceLocation recipeId) {
-        return recipeId != null && "rs_integration".equals(recipeId.getNamespace())
-                && recipeId.getPath().startsWith("pmmo_salvage/");
-    }
-
-    /**
-     * Human-readable JEI category title for {@code recipeId} (e.g. "Spirit Altar", "Crafting"),
-     * resolved from the category that actually handles the recipe. Cached; empty when JEI is off.
-     */
     public Optional<Component> categoryTitle(ResourceLocation recipeId) {
-        Component customTitle = RecipePreviewHooks.categoryTitle(recipeId);
-        if (customTitle != null) return Optional.of(customTitle);
-        if (isVirtualMarketRecipe(recipeId)) {
-            return Optional.of(Component.translatable("block.farmingforblockheads.market"));
-        }
+        Component custom = RecipePreviewHooks.categoryTitle(recipeId);
+        if (custom != null) return Optional.of(custom);
+        if (isVirtualMarketRecipe(recipeId)) return Optional.of(Component.translatable("block.farmingforblockheads.market"));
         if (currentJeiRuntime() == null || mc.level == null) return Optional.empty();
-        if (isFluidContainerRecipe(recipeId)) refreshFluidRecipeCache();
+        refreshFluidRecipeCache(recipeId);
         return titleCache.computeIfAbsent(recipeId, this::lookupCategoryTitle);
     }
 
     private Optional<Component> lookupCategoryTitle(ResourceLocation recipeId) {
         IJeiRuntime jei = resolveJeiRuntime();
-        if (jei == null || mc.level == null) return Optional.empty();
-        Recipe<?> vanilla = resolveRecipe(recipeId);
+        Recipe<?> vanilla = jei == null || mc.level == null ? null : resolveRecipe(recipeId);
         if (vanilla == null) return Optional.empty();
-        long started = RecipeBrowserSlowCallDiagnostics.begin();
-        try {
-            return findHandlingCategory(jei, vanilla).map(IRecipeCategory::getTitle);
-        } catch (Exception e) {
-            return Optional.empty();
-        } finally {
-            RecipeBrowserSlowCallDiagnostics.finish("JEI", "category_title_lookup",
-                    recipeId, vanilla.getClass().getName(), started);
-        }
+        long t0 = RecipeBrowserSlowCallDiagnostics.begin();
+        try { return findHandlingCategory(jei, vanilla).map(IRecipeCategory::getTitle); }
+        catch (Exception e) { return Optional.empty(); }
+        finally { RecipeBrowserSlowCallDiagnostics.finish("JEI", "category_title_lookup", recipeId, vanilla.getClass().getName(), t0); }
     }
 
-    /** 原生配方管理器之外的内部配方，也必须能展示具体卷轴与墨水身份。 */
-    @Nullable
-    private Recipe<?> resolveRecipe(ResourceLocation recipeId) {
-        if (mc.level == null) return null;
-        Recipe<?> recipe = mc.level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (recipe != null) return recipe;
-        try {
-            Recipe<?> provided = RecipePreviewHooks.resolveRecipe(mc.level, recipeId);
-            if (provided != null) return provided;
-            if (isFluidContainerRecipe(recipeId)) return FluidContainerClientCatalog.resolve(mc.level, recipeId);
-        } catch (RuntimeException | LinkageError ignored) {
-            // 可选模组或客户端目录尚未就绪时，仍保留候选和配方 ID。
-        }
-        return null;
-    }
+    // ── Candidate Search Metadata & Embedded Area Renderer ──────
 
-    public record CandidateDetails(String name, String searchText, int outputCount) {
-        public CandidateDetails {
-            outputCount = Math.max(1, outputCount);
-        }
-
-        public CandidateDetails(String name, String searchText) {
-            this(name, searchText, 1);
-        }
-    }
-
-    /** 搜索索引只收集文字；不为屏幕外的数百个候选创建 JEI 布局。 */
     public CandidateDetails candidateDetails(ResourceLocation id, ItemStack fallback) {
-        long started = RecipeBrowserSlowCallDiagnostics.begin();
+        long t0 = RecipeBrowserSlowCallDiagnostics.begin();
         try {
-            if (isFluidContainerRecipe(id)) refreshFluidRecipeCache();
-            return candidateCache.computeIfAbsent(id, ignored -> {
-                Recipe<?> recipe = resolveRecipe(id);
-                if (recipe == null) return new CandidateDetails(id.getPath(), id.toString());
-                List<ItemStack> inputs = previewInputs(recipe);
-                ItemStack output = previewOutput(recipe, fallback);
-                String name = inputs.isEmpty() ? output.getHoverName().getString()
-                        : inputs.get(0).getHoverName().getString() + " → " + output.getHoverName().getString();
-                if (LongTravailCrownRecipes.isRecipeId(id)
-                        && recipe instanceof CraftingRecipe crown
-                        && crown.getIngredients().size() > 4) {
-                    ItemStack[] flowers = crown.getIngredients().get(4).getItems();
-                    if (flowers.length > 0 && !flowers[0].isEmpty()) {
-                        name = flowers[0].getHoverName().getString()
-                                + " → " + output.getHoverName().getString();
-                    }
-                }
-                String customName = RecipePreviewHooks.customCandidateName(id, recipe);
-                if (customName != null) {
-                    name = customName;
-                }
-                StringBuilder search = new StringBuilder(id.toString()).append(' ').append(name);
-                for (ItemStack input : inputs) {
-                    search.append(' ').append(input.getHoverName().getString());
-                    try {
-                        for (Component line : input.getTooltipLines(mc.player, TooltipFlag.Default.NORMAL)) {
-                            search.append(' ').append(line.getString());
-                        }
-                    } catch (RuntimeException | LinkageError ignoredTooltip) {
-                        // 个别第三方物品的提示依赖菜单状态，不影响整个候选面板。
-                    }
-                }
-                search.append(' ').append(output.getHoverName().getString())
-                        .append(" x").append(Math.max(1, output.getCount()));
-                return new CandidateDetails(name, search.toString(),
-                        Math.max(1, output.getCount()));
-            });
+            refreshFluidRecipeCache(id);
+            return candidateCache.computeIfAbsent(id, ignored -> buildCandidateDetails(id, fallback));
         } finally {
-            RecipeBrowserSlowCallDiagnostics.finish("RecipeBrowser", "candidate_details_build",
-                    id, "candidate-cache", started);
+            RecipeBrowserSlowCallDiagnostics.finish("RecipeBrowser", "candidate_details_build", id, "candidate-cache", t0);
         }
     }
 
-    /** 在候选行的固定区域中展示 JEI 布局，返回鼠标下的材料用于未缩放的提示。 */
-    public int previewWidthHint(ResourceLocation id) {
-        Optional<IRecipeLayoutDrawable<?>> cached = cache.get(id);
-        if (cached != null && cached.isPresent()) {
-            int width = cached.get().getRect().getWidth();
-            if (width > 0) return width;
-        }
+    private CandidateDetails buildCandidateDetails(ResourceLocation id, ItemStack fallback) {
         Recipe<?> recipe = resolveRecipe(id);
-        if (recipe == null) return 0;
-        int columns = previewColumns(previewInputsMeasured(
-                id, recipe, "preview_width_input_expand").size());
-        return columns * 22 + 42;
+        if (recipe == null) return new CandidateDetails(id.getPath(), id.toString());
+        List<ItemStack> inputs = previewInputs(recipe);
+        ItemStack output = previewOutput(recipe, fallback);
+        String name = inputs.isEmpty() ? output.getHoverName().getString()
+                : inputs.get(0).getHoverName().getString() + " → " + output.getHoverName().getString();
+        if (LongTravailCrownRecipes.isRecipeId(id) && recipe instanceof CraftingRecipe crown && crown.getIngredients().size() > 4) {
+            ItemStack[] flowers = crown.getIngredients().get(4).getItems();
+            if (flowers.length > 0 && !flowers[0].isEmpty()) name = flowers[0].getHoverName().getString() + " → " + output.getHoverName().getString();
+        }
+        String custom = RecipePreviewHooks.customCandidateName(id, recipe);
+        if (custom != null) name = custom;
+        StringBuilder sb = new StringBuilder(id.toString()).append(' ').append(name);
+        for (ItemStack in : inputs) {
+            sb.append(' ').append(in.getHoverName().getString());
+            try { for (Component l : in.getTooltipLines(mc.player, TooltipFlag.Default.NORMAL)) sb.append(' ').append(l.getString()); }
+            catch (RuntimeException | LinkageError ignored) {}
+        }
+        sb.append(' ').append(output.getHoverName().getString()).append(" x").append(Math.max(1, output.getCount()));
+        return new CandidateDetails(name, sb.toString(), Math.max(1, output.getCount()));
     }
 
-    /** 在候选行的固定区域中展示 JEI 布局，返回鼠标下的材料用于未缩放的提示。 */
+    public int previewWidthHint(ResourceLocation id) {
+        var cached = cache.get(id);
+        if (cached != null && cached.isPresent() && cached.get().getRect().getWidth() > 0) return cached.get().getRect().getWidth();
+        Recipe<?> recipe = resolveRecipe(id);
+        return recipe == null ? 0 : previewColumns(previewInputsMeasured(id, recipe, "preview_width_input_expand").size()) * 22 + 42;
+    }
+
     public PreviewBounds previewBounds(ResourceLocation id) {
-        Optional<IRecipeLayoutDrawable<?>> layout = getDrawable(id);
+        var layout = getDrawable(id);
         if (layout.isPresent()) {
-            var rect = layout.get().getRect();
-            if (rect.getWidth() > 0 && rect.getHeight() > 0) {
-                return new PreviewBounds(rect.getWidth(), rect.getHeight());
-            }
+            var r = layout.get().getRect();
+            if (r.getWidth() > 0 && r.getHeight() > 0) return new PreviewBounds(r.getWidth(), r.getHeight());
         }
         Recipe<?> recipe = resolveRecipe(id);
         if (recipe == null) return new PreviewBounds(1, 1);
         List<ItemStack> inputs = previewInputsMeasured(id, recipe, "preview_bounds_input_expand");
-        int columns = previewColumns(inputs.size());
-        int rows = Math.max(1, (inputs.size() + columns - 1) / columns);
-        return new PreviewBounds(columns * 22 + 42, rows * 22);
+        int cols = previewColumns(inputs.size());
+        return new PreviewBounds(cols * 22 + 42, Math.max(1, (inputs.size() + cols - 1) / cols) * 22);
     }
 
-    public record PreviewBounds(int width, int height) {}
-
-    /** 在候选行的固定区域中展示 JEI 布局，返回鼠标下的材料用于未缩放的提示。 */
-    public ItemStack renderRecipeInArea(GuiGraphics graphics, Font font, ResourceLocation id,
-                                       int x, int y, int width, int height, int mouseX, int mouseY,
-                                       ItemStack fallback) {
-        Optional<IRecipeLayoutDrawable<?>> layout = getDrawable(id);
+    public ItemStack renderRecipeInArea(GuiGraphics g, Font font, ResourceLocation id, int x, int y, int width, int height,
+                                        int mx, int my, ItemStack fallback) {
+        var layout = getDrawable(id);
         if (layout.isPresent()) {
-            var drawable = layout.get();
-            long started = RecipeBrowserSlowCallDiagnostics.begin();
+            var d = layout.get();
+            long t0 = RecipeBrowserSlowCallDiagnostics.begin();
             try {
-                int recipeW = Math.max(1, drawable.getRect().getWidth());
-                int recipeH = Math.max(1, drawable.getRect().getHeight());
-                float scale = Math.min(1f, Math.min(width / (float) recipeW, height / (float) recipeH));
-                int left = x + (int) ((width - recipeW * scale) / 2);
-                int top = y + (int) ((height - recipeH * scale) / 2);
-                int localX = (int) Math.floor((mouseX - left) / scale);
-                int localY = (int) Math.floor((mouseY - top) / scale);
-                drawable.setPosition(0, 0);
-                graphics.pose().pushPose();
+                int rw = Math.max(1, d.getRect().getWidth()), rh = Math.max(1, d.getRect().getHeight());
+                float scale = Math.min(1f, Math.min(width / (float) rw, height / (float) rh));
+                int left = x + (int) ((width - rw * scale) / 2), top = y + (int) ((height - rh * scale) / 2);
+                int lx = (int) Math.floor((mx - left) / scale), ly = (int) Math.floor((my - top) / scale);
+                d.setPosition(0, 0);
+                g.pose().pushPose();
                 try {
-                    graphics.enableScissor(x, y, x + width, y + height);
-                    graphics.pose().translate(left, top, 0);
-                    graphics.pose().scale(scale, scale, 1);
-                    drawable.drawRecipe(graphics, localX, localY);
-                } finally {
-                    graphics.disableScissor();
-                    graphics.pose().popPose();
-                }
-                if (mouseX < x || mouseX >= x + width
-                        || mouseY < y || mouseY >= y + height) return ItemStack.EMPTY;
-                ItemStack item = drawable.getIngredientUnderMouse(localX, localY, VanillaTypes.ITEM_STACK)
-                        .orElse(ItemStack.EMPTY);
-                if (!item.isEmpty()) return item;
-                return drawable.getIngredientUnderMouse(localX, localY, ForgeTypes.FLUID_STACK)
-                        .map(FluidTokenItem::token).orElse(ItemStack.EMPTY);
-            } finally {
-                RecipeBrowserSlowCallDiagnostics.finish("JEI", "candidate_card_draw",
-                        id, drawable.getClass().getName(), started);
-            }
+                    g.enableScissor(x, y, x + width, y + height);
+                    g.pose().translate(left, top, 0); g.pose().scale(scale, scale, 1);
+                    d.drawRecipe(g, lx, ly);
+                } finally { g.disableScissor(); g.pose().popPose(); }
+                if (mx < x || mx >= x + width || my < y || my >= y + height) return ItemStack.EMPTY;
+                ItemStack item = d.getIngredientUnderMouse(lx, ly, VanillaTypes.ITEM_STACK).orElse(ItemStack.EMPTY);
+                return !item.isEmpty() ? item : d.getIngredientUnderMouse(lx, ly, ForgeTypes.FLUID_STACK).map(FluidTokenItem::token).orElse(ItemStack.EMPTY);
+            } finally { RecipeBrowserSlowCallDiagnostics.finish("JEI", "candidate_card_draw", id, d.getClass().getName(), t0); }
         }
 
         Recipe<?> recipe = resolveRecipe(id);
         if (recipe == null) {
-            graphics.drawString(font, Component.translatable("rsi.plan.recipe_picker.no_preview"),
-                    x + 2, y + 4, 0xFF8CA898, false);
+            g.drawString(font, Component.translatable("rsi.plan.recipe_picker.no_preview"), x + 2, y + 4, 0xFF8CA898, false);
             return ItemStack.EMPTY;
         }
-        List<ItemStack> inputs = previewInputsMeasured(
-                id, recipe, "fallback_preview_input_expand");
-        int columns = previewColumns(inputs.size());
-        int rows = Math.max(1, (inputs.size() + columns - 1) / columns);
-        int naturalW = columns * 22 + 42;
-        int naturalH = rows * 22;
-        float scale = Math.min(1f, Math.min(width / (float) naturalW, height / (float) naturalH));
-        int left = x + (int) ((width - naturalW * scale) / 2);
-        int top = y + (int) ((height - naturalH * scale) / 2);
-        double localX = (mouseX - left) / scale, localY = (mouseY - top) / scale;
+        List<ItemStack> inputs = previewInputsMeasured(id, recipe, "fallback_preview_input_expand");
+        int cols = previewColumns(inputs.size()), rows = Math.max(1, (inputs.size() + cols - 1) / cols);
+        int nw = cols * 22 + 42, nh = rows * 22;
+        float scale = Math.min(1f, Math.min(width / (float) nw, height / (float) nh));
+        int left = x + (int) ((width - nw * scale) / 2), top = y + (int) ((height - nh * scale) / 2);
+        double lx = (mx - left) / scale, ly = (my - top) / scale;
         ItemStack hovered = ItemStack.EMPTY;
-        graphics.pose().pushPose();
+        g.pose().pushPose();
         try {
-            graphics.enableScissor(x, y, x + width, y + height);
-            graphics.pose().translate(left, top, 0);
-            graphics.pose().scale(scale, scale, 1);
+            g.enableScissor(x, y, x + width, y + height);
+            g.pose().translate(left, top, 0); g.pose().scale(scale, scale, 1);
             for (int i = 0; i < inputs.size(); i++) {
-                int slotX = (i % columns) * 22, slotY = (i / columns) * 22;
-                renderPreviewSlot(graphics, font, inputs.get(i), slotX, slotY);
-                if (localX >= slotX && localX < slotX + 18 && localY >= slotY && localY < slotY + 18) hovered = inputs.get(i);
+                int sx = (i % cols) * 22, sy = (i / cols) * 22;
+                renderPreviewSlot(g, font, inputs.get(i), sx, sy);
+                if (lx >= sx && lx < sx + 18 && ly >= sy && ly < sy + 18) hovered = inputs.get(i);
             }
-            int outputX = columns * 22 + 24, outputY = (naturalH - 18) / 2;
-            graphics.drawString(font, "→", columns * 22 + 4, outputY + 4, 0xFFB8D1C0, false);
-            ItemStack output = previewOutput(recipe, fallback);
-            renderPreviewSlot(graphics, font, output, outputX, outputY);
-            if (localX >= outputX && localX < outputX + 18 && localY >= outputY && localY < outputY + 18) hovered = output;
-        } finally {
-            graphics.disableScissor();
-            graphics.pose().popPose();
-        }
+            int ox = cols * 22 + 24, oy = (nh - 18) / 2;
+            g.drawString(font, "→", cols * 22 + 4, oy + 4, 0xFFB8D1C0, false);
+            ItemStack out = previewOutput(recipe, fallback);
+            renderPreviewSlot(g, font, out, ox, oy);
+            if (lx >= ox && lx < ox + 18 && ly >= oy && ly < oy + 18) hovered = out;
+        } finally { g.disableScissor(); g.pose().popPose(); }
         return hovered;
     }
 
-    private static int previewColumns(int inputCount) {
-        if (inputCount <= 0) return 1;
-        return Math.max(1, Math.min(9, (int) Math.ceil(Math.sqrt(inputCount))));
+    // ── Utilities ───────────────────────────────────────────────
+
+    static boolean isFluidContainerRecipe(ResourceLocation id) { return id != null && "rs_integration".equals(id.getNamespace()) && id.getPath().startsWith("fluid_container/"); }
+    static boolean isVirtualMarketRecipe(ResourceLocation id) { return id != null && "farmingforblockheads".equals(id.getNamespace()) && id.getPath().startsWith("market/"); }
+
+    private boolean isGoetyRitualRecipe(ResourceLocation id) {
+        if (id == null || !"goety".equals(id.getNamespace()) || mc.level == null) return false;
+        Recipe<?> r = mc.level.getRecipeManager().byKey(id).orElse(null);
+        return r != null && "com.Polarice3.Goety.common.crafting.RitualRecipe".equals(r.getClass().getName());
     }
 
-    private static void renderPreviewSlot(GuiGraphics graphics, Font font, ItemStack stack, int x, int y) {
-        graphics.fill(x, y, x + 18, y + 18, 0xFF4C8060);
-        graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF14251B);
-        FluidTokenRenderer.render(graphics, stack, x + 1, y + 1);
-        if (stack.getCount() > 1) {
-            String count = Integer.toString(stack.getCount());
-            graphics.drawString(font, count, x + 18 - font.width(count), y + 10, 0xFFFFFFFF, true);
-        }
+    private static ItemStack stackOf(ResourceLocation id) {
+        try { Item item = ForgeRegistries.ITEMS.getValue(id); return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item); }
+        catch (RuntimeException ignored) { return ItemStack.EMPTY; }
     }
 
-    private List<ItemStack> previewInputsMeasured(ResourceLocation id, Recipe<?> recipe,
-                                                   String stage) {
-        long started = RecipeBrowserSlowCallDiagnostics.begin();
+    private static boolean renderItemStackIcon(GuiGraphics gfx, ItemStack stack, int x, int y, int size) {
+        if (stack == null || stack.isEmpty()) return false;
+        gfx.pose().pushPose();
         try {
-            return previewInputs(recipe);
-        } finally {
-            RecipeBrowserSlowCallDiagnostics.finish("RecipeBrowser", stage,
-                    id, recipe.getClass().getName(), started);
+            gfx.pose().translate(x, y, 0);
+            float scale = size / 16.0f;
+            gfx.pose().scale(scale, scale, 1.0f);
+            gfx.renderItem(stack, 0, 0);
+            return true;
+        } catch (RuntimeException ignored) { return false; }
+        finally { gfx.pose().popPose(); }
+    }
+
+    @Nullable private Recipe<?> resolveRecipe(ResourceLocation id) {
+        if (mc.level == null) return null;
+        Recipe<?> r = mc.level.getRecipeManager().byKey(id).orElse(null);
+        if (r != null) return r;
+        try {
+            Recipe<?> provided = RecipePreviewHooks.resolveRecipe(mc.level, id);
+            if (provided != null) return provided;
+            if (isFluidContainerRecipe(id)) return FluidContainerClientCatalog.resolve(mc.level, id);
+        } catch (RuntimeException | LinkageError ignored) {}
+        return null;
+    }
+
+    private static int previewColumns(int n) { return n <= 0 ? 1 : Math.max(1, Math.min(9, (int) Math.ceil(Math.sqrt(n)))); }
+
+    private static void renderPreviewSlot(GuiGraphics g, Font font, ItemStack stack, int x, int y) {
+        g.fill(x, y, x + 18, y + 18, 0xFF4C8060);
+        g.fill(x + 1, y + 1, x + 17, y + 17, 0xFF14251B);
+        FluidTokenRenderer.render(g, stack, x + 1, y + 1);
+        if (stack.getCount() > 1) {
+            String c = Integer.toString(stack.getCount());
+            g.drawString(font, c, x + 18 - font.width(c), y + 10, 0xFFFFFFFF, true);
         }
+    }
+
+    private List<ItemStack> previewInputsMeasured(ResourceLocation id, Recipe<?> recipe, String stage) {
+        long t0 = RecipeBrowserSlowCallDiagnostics.begin();
+        try { return previewInputs(recipe); }
+        finally { RecipeBrowserSlowCallDiagnostics.finish("RecipeBrowser", stage, id, recipe.getClass().getName(), t0); }
     }
 
     private static List<ItemStack> previewInputs(Recipe<?> recipe) {
         List<ItemStack> custom = RecipePreviewHooks.customPreviewInputs(recipe);
-        if (custom != null) {
-            return custom;
-        }
-        List<ItemStack> inputs = new ArrayList<>();
-        for (Ingredient ingredient : recipe.getIngredients()) {
-            ItemStack[] items = ingredient.getItems();
-            if (items.length > 0) inputs.add(items[0]);
-        }
-        return inputs;
+        if (custom != null) return custom;
+        List<ItemStack> out = new ArrayList<>();
+        for (Ingredient ing : recipe.getIngredients()) { ItemStack[] items = ing.getItems(); if (items.length > 0) out.add(items[0]); }
+        return out;
     }
 
     private ItemStack previewOutput(Recipe<?> recipe, ItemStack fallback) {
-        ItemStack output = recipe.getResultItem(mc.level.registryAccess());
-        if (output.isEmpty()) output = ModRecipeHandlers.tryGetResultItem(recipe, mc.level.registryAccess());
-        return output.isEmpty() ? fallback : output;
+        ItemStack out = recipe.getResultItem(mc.level.registryAccess());
+        if (out.isEmpty()) out = ModRecipeHandlers.tryGetResultItem(recipe, mc.level.registryAccess());
+        return out.isEmpty() ? fallback : out;
     }
 }

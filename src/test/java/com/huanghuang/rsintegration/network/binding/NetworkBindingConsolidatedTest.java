@@ -7,6 +7,8 @@ import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.machine.FurnaceMachineAccess;
 import com.huanghuang.rsintegration.network.binding.MachineBindingService.PlayerEndpoint;
 import com.huanghuang.rsintegration.testutil.BootstrapTest;
+import com.huanghuang.rsintegration.testutil.RsiTestKit;
+import com.huanghuang.rsintegration.util.CuriosAccess;
 import ironfurnaces.tileentity.furnaces.BlockIronFurnaceTileBase;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,10 +16,13 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
@@ -36,11 +41,90 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 合并同包小型回归测试，减少碎片测试类数量。 */
 class NetworkBindingConsolidatedTest {
+    @Nested
+    class BindingScanCacheTest extends BootstrapTest {
+        @AfterEach
+        void clearCache() {
+            AltarBindingRegistry.invalidateScanCache();
+            AltarBindingRegistry.registerStorageAvailabilityCheck((reference, player) -> false);
+        }
+
+        @Test
+        void storageAvailabilityRefreshesAfterTwentyTicksOrExplicitInvalidation() {
+            var env = RsiTestKit.mockEnv();
+            ItemStack book = new ItemStack(Items.BOOK);
+            env.inventory().items.set(0, book);
+            AtomicBoolean storageAvailable = new AtomicBoolean(true);
+            AltarBindingRegistry.registerStorageAvailabilityCheck(
+                    (reference, player) -> storageAvailable.get());
+            CompoundTag data = new CompoundTag();
+            data.putInt("networkId", 1);
+            AltarBindingRegistry.bind(env.playerId(), Level.OVERWORLD, BlockPos.ZERO,
+                    new AltarBinding(AltarBinding.BD_NETWORK, Component.empty(), data));
+            var entry = new BindingStorage.BindingEntry(Level.OVERWORLD.location(), BlockPos.ZERO,
+                    "custom_gui", "minecraft:chest", null);
+            try (var bindings = mockStatic(BindingStorage.class);
+                 var curios = mockStatic(CuriosAccess.class)) {
+                bindings.when(() -> BindingStorage.getBindings(env.server(), book)).thenReturn(List.of(entry));
+                when(env.level().getGameTime()).thenReturn(100L);
+                assertTrue(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                storageAvailable.set(false);
+                assertTrue(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(1));
+
+                when(env.level().getGameTime()).thenReturn(119L);
+                assertTrue(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(1));
+
+                when(env.level().getGameTime()).thenReturn(120L);
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(2));
+                storageAvailable.set(true);
+                AltarBindingRegistry.invalidateScanCache();
+                assertTrue(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(3));
+
+                storageAvailable.set(false);
+                when(env.level().getGameTime()).thenReturn(99L);
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(4));
+            } finally {
+                AltarBindingRegistry.unbindAll(Level.OVERWORLD, BlockPos.ZERO);
+            }
+        }
+
+        @Test
+        void inventoryAndBindingChangesInvalidateWithinTheSameTick() {
+            var env = RsiTestKit.mockEnv();
+            ItemStack book = new ItemStack(Items.BOOK);
+            env.inventory().items.set(0, book);
+            try (var bindings = mockStatic(BindingStorage.class);
+                 var curios = mockStatic(CuriosAccess.class)) {
+                bindings.when(() -> BindingStorage.getBindings(env.server(), book)).thenReturn(List.of());
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(1));
+
+                env.inventory().setChanged();
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(2));
+
+                AltarBindingRegistry.bind(env.playerId(), Level.OVERWORLD, BlockPos.ZERO,
+                        new AltarBinding(AltarBinding.BD_NETWORK, Component.empty(), new CompoundTag()));
+                assertFalse(AltarBindingRegistry.hasAnyBindingForType(env.player(), ModType.CUSTOM_GUI));
+                bindings.verify(() -> BindingStorage.getBindings(env.server(), book), times(3));
+            } finally {
+                AltarBindingRegistry.unbindAll(Level.OVERWORLD, BlockPos.ZERO);
+            }
+        }
+    }
+
     @Nested
     class BindingGuiChunkAccessTest extends BootstrapTest {
         private static final BlockPos ALTAR = new BlockPos(-4, 129, -35);

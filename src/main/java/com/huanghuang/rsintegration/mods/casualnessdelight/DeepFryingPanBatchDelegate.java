@@ -1,22 +1,18 @@
 package com.huanghuang.rsintegration.mods.casualnessdelight;
 
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
-import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.mods.common.BufferedSlotMachineDelegate;
 import com.huanghuang.rsintegration.reflection.probes.CasualnessDelightReflection;
+import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -28,34 +24,19 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.items.ItemHandlerHelper;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
+
 import javax.annotation.Nullable;
+import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
-/**
- * 随意乐事炸锅委托。
- *
- * <p>原生炸锅只有一个输入槽，能接收整叠原料；每完成一份就向锅边生成一个世界掉落，
- * 并从输入槽扣一个。因此批量启动只调用一次 {@code addItemToCook}，输出由世界捕获累计。</p>
- */
-public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
-
+/** 随意乐事炸锅委托（基于 {@link BufferedSlotMachineDelegate} 内核 + MethodHandle 反射）。 */
+public final class DeepFryingPanBatchDelegate extends BufferedSlotMachineDelegate {
     private static final int INPUT_SLOT = 0;
-    // 默认 MaterialPlan 使用 slot:<index> 作为稳定 ID，输入缓冲
-    // 必须沿用同一身份，否则预扣材料无法绑定到炸锅唯一输入槽。
     static final String INPUT_ID = "slot:0";
     private static final String OUTPUT_ID = "casualness_delight:deep_frying_pan:output";
 
-    private ServerPlayer player;
-    private ServerLevel myLevel;
-    private BlockPos myPos;
-    private Recipe<?> recipe;
     private ItemStack placedInput = ItemStack.EMPTY;
-    private int plannedOperations = 1;
-    private int activeOperations = 1;
     private boolean craftStarted;
     private boolean observedCooking;
 
@@ -70,39 +51,18 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
                 List.of());
     }
 
-    @Override
-    public boolean allowsOverlappingOutputCaptureOrigins() {
-        return true;
-    }
+    @Override public boolean allowsOverlappingOutputCaptureOrigins() { return true; }
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
-        this.player = player;
-        this.myLevel = level;
-        this.machineDim = level.dimension().location();
-        this.myPos = pos;
-        this.recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (!isSupportedRecipe(recipe)) {
-            CraftChatNotifier.sendError(player, Component.translatable(
-                    "rsi.generic.error.recipe_not_found", recipeId.toString()));
-            return false;
-        }
-        BlockEntity be = level.getBlockEntity(pos);
+        if (!initBaseContext(player, recipeId, dim, pos, DeepFryingPanBatchDelegate::isSupportedRecipe)) return false;
+        BlockEntity be = myLevel.getBlockEntity(pos);
         IItemHandler inventory = getInventory(be);
         if (!CasualnessDelightReflection.isDeepFryingPan(be)
                 || inventory == null || inventory.getSlots() <= INPUT_SLOT
                 || resultItem().isEmpty()) return false;
-        placedInput = ItemStack.EMPTY;
-        plannedOperations = 1;
-        activeOperations = 1;
-        craftStarted = false;
-        observedCooking = false;
+        resetOperationState();
         return true;
     }
 
@@ -112,106 +72,45 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
                 && !candidate.isSpecial();
     }
 
-    @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
-    }
-
-    List<IngredientSpec> recipeSlots() {
-        if (!isSupportedRecipe(recipe)) return null;
-        var handler = ModRecipeHandlers.claimFor(recipe).winner();
-        return handler == null ? null : handler.getIngredients(recipe);
-    }
-
-    @Override
-    public boolean startSingleOperation(ServerPlayer player) {
-        return false;
-    }
-
-    @Override
-    public int prepareFlatBatch(int remainingOperations) {
-        if (!supportsInputBuffer()) return Math.max(0, Math.min(1, remainingOperations));
-        plannedOperations = inputBufferPlan(Math.max(1, remainingOperations)).operations();
-        return plannedOperations;
-    }
-
-    @Override
-    public void prepareGraphBatch(int executions) {
-        plannedOperations = Math.max(1, executions);
-    }
-
-    @Override
-    public int preferredParallelBatchSize(int totalOperations, int workerCount) {
-        int capacity = supportsInputBuffer()
-                ? inputBufferContract().operationLimit() : 1;
-        return ParallelBatchSizing.boundedEvenShare(totalOperations, workerCount,
-                Math.max(1, capacity));
-    }
-
-    @Override
-    public int flatBatchOperationLimit(int configuredLimit) {
-        return supportsInputBuffer()
-                ? Math.max(Math.max(1, configuredLimit), inputBufferLimit())
-                : Math.max(1, configuredLimit);
-    }
-
-    @Override
-    public boolean expandsFlatBatchOperationLimit() {
-        return supportsInputBuffer();
-    }
+    @Override protected List<IngredientSpec> recipeSlots() { return isSupportedRecipe(recipe) ? super.recipeSlots() : null; }
+    @Override public boolean startSingleOperation(ServerPlayer player) { return false; }
+    @Override protected int inputBufferLimit() { return safeConfigInt(RSIntegrationConfig.CD_DEEP_FRYING_PAN_INPUT_BUFFER_LIMIT); }
 
     @Override
     public boolean supportsInputBuffer() {
-        if (!inputBufferEnabled() || recipe == null || myLevel == null || myPos == null
-                || !myLevel.hasChunkAt(myPos)) return false;
+        if (!safeConfigBool(RSIntegrationConfig.ENABLE_CD_DEEP_FRYING_PAN_INPUT_BUFFER)
+                || recipe == null || myLevel == null || myPos == null || !myLevel.hasChunkAt(myPos)) return false;
         BlockEntity be = myLevel.getBlockEntity(myPos);
         IItemHandler inventory = getInventory(be);
         List<IngredientSpec> specs = recipeSlots();
-        ItemStack result = resultItem();
         return CasualnessDelightReflection.isDeepFryingPan(be)
                 && inventory != null && inventory.getSlots() > INPUT_SLOT
                 && specs != null && specs.size() == 1
-                && specs.get(0).count() == 1
-                && specs.get(0).role() == DemandRole.CONSUMED
-                && !ingredientPrototype(specs.get(0)).isEmpty()
-                && !result.isEmpty();
+                && specs.get(0).count() == 1 && specs.get(0).role() == DemandRole.CONSUMED
+                && !ingredientPrototype(specs.get(0)).isEmpty() && !resultItem().isEmpty();
     }
 
     @Override
     public InputBufferContract inputBufferContract() {
         if (!supportsInputBuffer()) return InputBufferContract.none();
-        BlockEntity be = myLevel.getBlockEntity(myPos);
-        IItemHandler inventory = getInventory(be);
+        IItemHandler inventory = getInventory(myLevel.getBlockEntity(myPos));
         IngredientSpec spec = recipeSlots().get(0);
-        ItemStack prototype = ingredientPrototype(spec);
-        int capacity = Math.max(1, Math.min(inputBufferLimit(),
-                Math.min(inventory.getSlotLimit(INPUT_SLOT), prototype.getMaxStackSize())));
+        ItemStack proto = ingredientPrototype(spec);
+        int capacity = Math.max(1, Math.min(inputBufferLimit(), slotCapacity(inventory, INPUT_SLOT, proto)));
         ItemStack result = resultItem();
         return new InputBufferContract(capacity,
-                List.of(new InputBufferContract.InputSlot(INPUT_ID, INPUT_SLOT,
-                        prototype, 1, capacity, spec.consumption())),
-                List.of(new OutputContract.Port(OUTPUT_ID, null, result,
-                        result.getCount(), OutputContract.Kind.PRIMARY,
-                        OutputContract.Source.WORLD)));
+                List.of(new InputBufferContract.InputSlot(INPUT_ID, INPUT_SLOT, proto, 1, capacity, spec.consumption())),
+                List.of(new OutputContract.Port(OUTPUT_ID, null, result, result.getCount(),
+                        OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
     }
 
     @Override
-    public InputBufferPlan inputBufferPlan(int requestedOperations) {
-        return inputBufferContract().plan(requestedOperations);
-    }
-
-    @Override
-    public boolean startBufferedOperation(ServerPlayer player, InputBufferPlan plan,
-                                           ExtractionLedger sharedLedger) {
-        if (!supportsInputBuffer() || plan == null || !plan.enabled()
-                || plan.operations() <= 0) return false;
-        InputBufferPlan.InputSlot input = plan.inputs().stream()
-                .filter(slot -> INPUT_ID.equals(slot.entryId()))
-                .findFirst().orElse(null);
+    public boolean startBufferedOperation(ServerPlayer player, InputBufferPlan plan, ExtractionLedger sharedLedger) {
+        if (!supportsInputBuffer() || plan == null || !plan.enabled() || plan.operations() <= 0) return false;
+        InputBufferPlan.InputSlot input = inputByEntryId(plan, INPUT_ID);
         List<IngredientSpec> specs = recipeSlots();
         if (input == null || specs == null || specs.size() != 1
-                || input.consumption().reusableWithinWorkerBatch()
-                || input.perOperation() != 1
+                || input.consumption().reusableWithinWorkerBatch() || input.perOperation() != 1
                 || input.stack().getCount() != plan.operations()
                 || !specs.get(0).ingredient().test(input.stack())) return false;
         plannedOperations = plan.operations();
@@ -219,8 +118,7 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
     }
 
     @Override
-    public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+    public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials, ExtractionLedger sharedLedger) {
         if (recipe == null || myLevel == null || myPos == null || materials.size() != 1) return false;
         BlockEntity be = myLevel.getBlockEntity(myPos);
         IItemHandler inventory = getInventory(be);
@@ -229,18 +127,16 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
                 || !inventory.getStackInSlot(INPUT_SLOT).isEmpty()) return false;
         ItemStack input = materials.get(0);
         int operations = supportsInputBuffer() ? Math.max(1, plannedOperations) : 1;
-        if (input.isEmpty() || input.getCount() != operations) return false;
-        IngredientSpec spec = recipeSlots() == null ? null : recipeSlots().get(0);
-        if (spec == null || !spec.ingredient().test(input)) return false;
-        if (!isHeated(be)) {
+        List<IngredientSpec> specs = recipeSlots();
+        if (input.isEmpty() || input.getCount() != operations || specs == null || specs.isEmpty()
+                || !specs.get(0).ingredient().test(input)) return false;
+        if (!callBooleanMethod(be, "isHeated")) {
             CraftChatNotifier.sendError(player, Component.translatable("rsi.casualness_delight.no_heat"));
             return false;
         }
-
         this.player = player;
         this.usingSharedLedger = true;
-        ItemStack remainder = addItemToCook(be, input.copy(), player);
-        if (!remainder.isEmpty()) return false;
+        if (!addItemToCook(be, input.copy(), player).isEmpty()) return false;
         placedInput = input.copy();
         activeOperations = operations;
         craftStarted = true;
@@ -253,16 +149,11 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
 
     @Override
     protected CraftObservation observeMachineCraft(ServerLevel level, BlockEntity be) {
-        if (!CasualnessDelightReflection.isDeepFryingPan(be)) {
-            return failObservation("deep frying pan block entity changed");
-        }
+        if (!CasualnessDelightReflection.isDeepFryingPan(be)) return failObservation("deep frying pan block entity changed");
         ItemStack stored = getStoredStack(be);
-        if (!stored.isEmpty() && !sameItem(stored, placedInput)) {
-            return failObservation("deep frying pan input changed");
-        }
-        if (isCooking(be)) observedCooking = true;
-        if (stored.isEmpty() && observedCooking) return doneObservation();
-        return workingObservation();
+        if (!stored.isEmpty() && !sameNonEmpty(stored, placedInput)) return failObservation("deep frying pan input changed");
+        if (callBooleanMethod(be, "isCooking")) observedCooking = true;
+        return stored.isEmpty() && observedCooking ? doneObservation() : workingObservation();
     }
 
     @Override
@@ -270,44 +161,19 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         return craftStarted && observedCooking && getStoredStack(be).isEmpty();
     }
 
-    @Override public OperationOutputSource outputSource() {
-        return OperationOutputSource.single(this::takeResult, outputContract());
-    }
-
-    private ItemStack takeResult(ServerPlayer player) {
-        // 炸锅原生通过世界掉落产出，捕获器负责消费实体；这里不能重复取槽。
-        return ItemStack.EMPTY;
-    }
+    @Override public OperationOutputSource outputSource() { return OperationOutputSource.single(p -> ItemStack.EMPTY, outputContract()); }
 
     @Override
     public ItemStack getExpectedOutput() {
         ItemStack result = resultItem();
-        if (result.isEmpty()) return null;
-        long count = (long) result.getCount() * Math.max(1, activeOperations);
-        return result.copyWithCount(count > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) count);
+        return result.isEmpty() ? null : result.copyWithCount(expectedOutputCount());
     }
 
-    @Nullable
-    @Override
-    public ExpectedProduction getExpectedProduction() {
-        ItemStack expected = getExpectedOutput();
-        return expected == null || expected.isEmpty()
-                ? null : new ExpectedProduction(expected, expected.getCount());
+    @Override public OutputContract outputContract() {
+        return singlePortOutputContract(OUTPUT_ID, null, OutputContract.Source.WORLD);
     }
 
-    @Override
-    public OutputContract outputContract() {
-        if (!supportsInputBuffer()) return OutputContract.none();
-        ItemStack result = resultItem();
-        return result.isEmpty() ? OutputContract.none() : new OutputContract(List.of(
-                new OutputContract.Port(OUTPUT_ID, null, result, result.getCount(),
-                        OutputContract.Kind.PRIMARY, OutputContract.Source.WORLD)));
-    }
-
-    @Override
-    public AABB getOutputCaptureRegion() {
-        return myPos == null ? null : new AABB(myPos).inflate(1.5);
-    }
+    @Override public AABB getOutputCaptureRegion() { return myPos == null ? null : new AABB(myPos).inflate(1.5); }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
@@ -315,11 +181,11 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         IItemHandler inventory = getInventory(be);
         if (inventory != null && inventory.getSlots() > INPUT_SLOT) {
             ItemStack current = inventory.getStackInSlot(INPUT_SLOT);
-            if (!current.isEmpty() && sameItem(current, placedInput)) {
+            if (sameNonEmpty(current, placedInput)) {
                 ItemStack removed = inventory.extractItem(INPUT_SLOT, current.getCount(), false);
                 if (!removed.isEmpty()) {
                     recovered.add(removed.copy());
-                    if (!usingSharedLedger) refundToStorage(removed);
+                    if (!usingSharedLedger) refundToStorageOrPlayer(removed);
                 }
             }
             be.setChanged();
@@ -345,14 +211,8 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         resetState();
     }
 
-    @Override
-    public BlockPos getMachinePos() {
-        return myPos;
-    }
-
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                                   @Nullable ResourceLocation dim,
-                                                   @Nullable BlockPos pos) {
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
         return List.of(Component.translatable("rsi.casualness_delight.heat_warning"));
     }
 
@@ -364,91 +224,22 @@ public final class DeepFryingPanBatchDelegate extends AbstractBatchDelegate {
         activeOperations = 1;
     }
 
-    private ItemStack resultItem() {
-        return recipe == null || myLevel == null ? ItemStack.EMPTY
-                : ModRecipeHandlers.tryGetResultItem(recipe, myLevel.registryAccess());
-    }
-
-    private static ItemStack ingredientPrototype(IngredientSpec spec) {
-        return spec == null || spec.ingredient() == null ? ItemStack.EMPTY
-                : Arrays.stream(spec.ingredient().getItems())
-                .filter(stack -> stack != null && !stack.isEmpty())
-                .findFirst().map(ItemStack::copy).orElse(ItemStack.EMPTY);
-    }
-
-    private static boolean sameItem(ItemStack left, ItemStack right) {
-        return !left.isEmpty() && !right.isEmpty()
-                && ItemStack.isSameItemSameTags(left, right);
-    }
-
-    private static boolean inputBufferEnabled() {
-        try {
-            return RSIntegrationConfig.ENABLE_CD_DEEP_FRYING_PAN_INPUT_BUFFER.get();
-        } catch (IllegalStateException | NullPointerException ignored) {
-            return false;
-        }
-    }
-
-    private static int inputBufferLimit() {
-        try {
-            return Math.max(1, RSIntegrationConfig.CD_DEEP_FRYING_PAN_INPUT_BUFFER_LIMIT.get());
-        } catch (IllegalStateException | NullPointerException ignored) {
-            return 1;
-        }
-    }
-
     @Nullable
     private static IItemHandler getInventory(@Nullable BlockEntity be) {
-        if (be == null || !CasualnessDelightReflection.isDeepFryingPan(be)) return null;
-        try {
-            Object value = be.getClass().getMethod("getInventory").invoke(be);
-            return value instanceof IItemHandler handler ? handler : null;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return be.getCapability(ForgeCapabilities.ITEM_HANDLER)
-                    .resolve().orElse(null);
-        }
+        return CasualnessDelightReflection.isDeepFryingPan(be) ? findItemHandler(be, "getInventory") : null;
     }
 
     private static ItemStack getStoredStack(BlockEntity be) {
-        try {
-            Object value = be.getClass().getMethod("getStoredStack").invoke(be);
-            return value instanceof ItemStack stack ? stack : ItemStack.EMPTY;
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            IItemHandler inventory = getInventory(be);
-            return inventory == null || inventory.getSlots() <= INPUT_SLOT
-                    ? ItemStack.EMPTY : inventory.getStackInSlot(INPUT_SLOT);
-        }
-    }
-
-    private static boolean isCooking(BlockEntity be) {
-        return invokeBoolean(be, "isCooking");
-    }
-
-    private static boolean isHeated(BlockEntity be) {
-        return invokeBoolean(be, "isHeated");
-    }
-
-    private static boolean invokeBoolean(BlockEntity be, String method) {
-        try {
-            return Boolean.TRUE.equals(be.getClass().getMethod(method).invoke(be));
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            return false;
-        }
+        MethodHandle mh = Reflect.methodHandle(be.getClass(), "getStoredStack");
+        Object val = Reflect.call(mh, be);
+        if (val instanceof ItemStack stack) return stack;
+        IItemHandler inv = getInventory(be);
+        return inv == null || inv.getSlots() <= INPUT_SLOT ? ItemStack.EMPTY : inv.getStackInSlot(INPUT_SLOT);
     }
 
     private static ItemStack addItemToCook(BlockEntity be, ItemStack input, Player player) {
-        try {
-            Object value = be.getClass().getMethod("addItemToCook", ItemStack.class, Player.class)
-                    .invoke(be, input, player);
-            return value instanceof ItemStack stack ? stack : input;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            RsiCore.LOGGER.debug("[RSI-Batch-DeepFrying] addItemToCook failed", e);
-            return input;
-        }
-    }
-
-    private void refundToStorage(ItemStack stack) {
-        ItemStack remainder = insertIntoStorage(player, stack, false);
-        if (!remainder.isEmpty() && player != null) ItemHandlerHelper.giveItemToPlayer(player, remainder);
+        MethodHandle mh = Reflect.methodHandle(be.getClass(), "addItemToCook", ItemStack.class, Player.class);
+        Object val = Reflect.callWithArgs(mh, be, input, player);
+        return val instanceof ItemStack stack ? stack : input;
     }
 }

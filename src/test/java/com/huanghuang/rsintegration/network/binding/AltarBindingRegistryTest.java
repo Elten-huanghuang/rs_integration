@@ -8,6 +8,7 @@ import com.huanghuang.rsintegration.api.RegistrationOptions;
 import com.huanghuang.rsintegration.api.machine.MachineBinding;
 import com.huanghuang.rsintegration.api.machine.MachineIntegration;
 import com.huanghuang.rsintegration.crafting.external.ExternalMachineBindingIndex;
+import com.huanghuang.rsintegration.crafting.external.ExternalIntegrationRuntime;
 import com.huanghuang.rsintegration.mods.dungeonsdelight.DungeonsDelightRSModule;
 import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraft.core.BlockPos;
@@ -102,6 +103,7 @@ class AltarBindingRegistryTest {
 
     @Test
     void legacyArsBindingCanServeExternalRecipeByBlockAndProcess() {
+        ExternalIntegrationRuntime.registerBindingHook();
         ResourceLocation process =
                 new ResourceLocation(
                         "rsi_api_smoke", "ars_nouveau/imbuement");

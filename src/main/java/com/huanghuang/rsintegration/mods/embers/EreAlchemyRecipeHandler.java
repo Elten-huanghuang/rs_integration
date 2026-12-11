@@ -1,12 +1,10 @@
 package com.huanghuang.rsintegration.mods.embers;
 
-import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
-
-import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
-import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.recipe.AbstractRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
+import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.level.ServerLevel;
@@ -25,17 +23,9 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
         registerRecipePrefixes(EreAlchemyRecipeHandler.class, "com.rekindled.embers.");
     }
 
-    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) {
-        return supportsIntermediateProjection(recipe);
-    }
-
-    @Override
-    public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_ALCHEMY); }
-
-    @Override
-    public int claimPriority() {
-        return CLAIM_PRIORITY_MOD_FAMILY;
-    }
+    @Override public boolean usesFrozenTerminalPrefix(Recipe<?> recipe) { return supportsIntermediateProjection(recipe); }
+    @Override public ModType modType() { return ModType.byId(ModIds.ID_EMBERS_ALCHEMY); }
+    @Override public int claimPriority() { return CLAIM_PRIORITY_MOD_FAMILY; }
 
     @Override
     public boolean supportsIntermediateProjection(Recipe<?> recipe) {
@@ -46,61 +36,30 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
 
     @Override
     public ItemStack getResultItem(Recipe<?> recipe, RegistryAccess access) {
-        // AlchemyRecipe has a public final 'output' ItemStack field.
-        // Some other Embers recipe classes (e.g. stamping) may have an
-        // 'output' field of type Either<ItemStack, Ingredient> — guard it.
-        return Reflect.getField(recipe, "output")
-                .filter(o -> o instanceof ItemStack)
-                .map(o -> (ItemStack) o)
-                .filter(s -> !s.isEmpty())
-                .map(ItemStack::copy)
-                .orElse(ItemStack.EMPTY);
+        // Guard against Embers recipes whose 'output' field is Either<ItemStack, Ingredient>.
+        Object out = Reflect.read(Reflect.getterHandle(recipe.getClass(), "output"), recipe);
+        return out instanceof ItemStack s && !s.isEmpty() ? s.copy() : ItemStack.EMPTY;
     }
 
     @Nullable
     @Override
-    @SuppressWarnings("unchecked")
     public List<IngredientSpec> getIngredients(Recipe<?> recipe) {
+        Class<?> cls = recipe.getClass();
         List<IngredientSpec> specs = new ArrayList<>();
-
-        // The alchemy tablet is a real consumed/reserved machine input. The
-        // execution delegate extracts it into the tablet inventory, so it must
-        // also be present in the recipe tree and material bill. Raw aspect
-        // entries are alternatives; getPlanningIngredients resolves the exact
-        // catalysts using the player's world and the alchemy mode.
-        Reflect.findField(recipe.getClass(), "tablet").ifPresent(f -> {
-            if (!Ingredient.class.isAssignableFrom(f.getType())) return;
-            f.setAccessible(true);
-            try {
-                Ingredient tablet = (Ingredient) f.get(recipe);
-                if (tablet != null && !tablet.isEmpty()) {
-                    specs.add(new IngredientSpec(tablet, 1));
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-        });
-
-        // The exact aspect for each pedestal is seed-dependent and is resolved
-        // at plan time. Keep the shared recipe index limited to stable inputs.
-        Reflect.findField(recipe.getClass(), "inputs").ifPresent(f -> {
-            if (!List.class.isAssignableFrom(f.getType())) return;
-            f.setAccessible(true);
-            try {
-                List<Ingredient> inputs = (List<Ingredient>) f.get(recipe);
-                if (inputs != null) {
-                    for (Ingredient ing : inputs) {
-                        if (ing != null && !ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
-                    }
-                }
-            } catch (Exception e) { RsiCore.LOGGER.debug("[RSI] Reflection probe failed", e); }
-        });
-
+        if (Reflect.read(Reflect.getterHandle(cls, "tablet"), recipe) instanceof Ingredient tablet && !tablet.isEmpty()) {
+            specs.add(new IngredientSpec(tablet, 1));
+        }
+        if (Reflect.read(Reflect.getterHandle(cls, "inputs"), recipe) instanceof List<?> inputs) {
+            for (Object o : inputs) {
+                if (o instanceof Ingredient ing && !ing.isEmpty()) specs.add(new IngredientSpec(ing, 1));
+            }
+        }
         return specs.isEmpty() ? null : specs;
     }
 
     @Override
     public List<IngredientSpec> getPlanningIngredients(
-            Recipe<?> recipe, @Nullable ServerPlayer player,
-            @Nullable List<IngredientSpec> ingredients) {
+            Recipe<?> recipe, @Nullable ServerPlayer player, @Nullable List<IngredientSpec> ingredients) {
         return getPlanningIngredients(recipe, player, ingredients, false);
     }
 
@@ -122,10 +81,11 @@ public final class EreAlchemyRecipeHandler extends AbstractRecipeHandler {
             KnownCodeSavedData savedData = KnownCodeSavedData.get(level);
             savedData.setWorldSeed(level.getSeed());
             int[] code = savedData.getCode(recipe.getId().toString());
-            List<Ingredient> aspects = (List<Ingredient>) Reflect.getField(recipe, "aspects")
-                    .filter(List.class::isInstance).orElse(List.of());
-            List<?> inputs = (List<?>) Reflect.getField(recipe, "inputs")
-                    .filter(List.class::isInstance).orElse(List.of());
+            Class<?> cls = recipe.getClass();
+            List<Ingredient> aspects = Reflect.read(Reflect.getterHandle(cls, "aspects"), recipe) instanceof List<?> l
+                    ? (List<Ingredient>) l : List.of();
+            List<?> inputs = Reflect.read(Reflect.getterHandle(cls, "inputs"), recipe) instanceof List<?> l
+                    ? l : List.of();
             if (code == null || code.length != inputs.size()) return ingredients;
             for (int index : code) {
                 if (index < 0 || index >= aspects.size()) return ingredients;

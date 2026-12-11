@@ -1,109 +1,50 @@
 package com.huanghuang.rsintegration.mods.avaritia;
-import com.huanghuang.rsintegration.crafting.batch.BatchDelegateRegistry;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.crafting.batch.GenericBatchDelegate;
-import com.huanghuang.rsintegration.util.ModIds;
 import com.huanghuang.rsintegration.mods.IModIntegration;
-import com.huanghuang.rsintegration.network.binding.BindingEventHandler;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
+import com.huanghuang.rsintegration.util.ModIds;
 import net.minecraftforge.common.ForgeConfigSpec;
-import net.minecraftforge.fml.DistExecutor;
 
 import java.util.List;
-import java.util.function.Supplier;
+
+import static com.huanghuang.rsintegration.mods.common.ModBootstrapSupport.*;
 
 public final class AvaritiaRSModule implements IModIntegration {
-
     public static final AvaritiaRSModule INSTANCE = new AvaritiaRSModule();
     private AvaritiaRSModule() {}
 
-    @Override
-    public ForgeConfigSpec.BooleanValue configFlag() { return RSIntegrationConfig.ENABLE_AVARITIA; }
-
-    @Override
-    public String modId() { return "avaritia"; }
+    @Override public ForgeConfigSpec.BooleanValue configFlag() { return RSIntegrationConfig.ENABLE_AVARITIA; }
+    @Override public String modId() { return "avaritia"; }
 
     @Override
     public void registerModType() {
-        // Crafting tables — real IItemHandler insertion + assemble
-        BatchDelegateRegistry.register(ModIds.ID_AVARITIA_CRAFTING,
-                new String[]{
-                        "committee.nova.mods.avaritia.common.crafting.recipe.ShapedTableCraftingRecipe",
-                        "committee.nova.mods.avaritia.common.crafting.recipe.ShapelessTableCraftingRecipe",
-                        "committee.nova.mods.avaritia.common.crafting.recipe.ShapedExtremeCraftingRecipe",
-                        "committee.nova.mods.avaritia.common.crafting.recipe.ShapelessExtremeCraftingRecipe"
-                },
-                new String[]{"compressed_crafting_table", "double_compressed_crafting_table",
+        String rp = "committee.nova.mods.avaritia.common.crafting.recipe.";
+        typeJei(ModIds.ID_AVARITIA_CRAFTING,
+                s(rp + "ShapedTableCraftingRecipe", rp + "ShapelessTableCraftingRecipe",
+                        rp + "ShapedExtremeCraftingRecipe", rp + "ShapelessExtremeCraftingRecipe"),
+                s("compressed_crafting_table", "double_compressed_crafting_table",
                         "end_crafting_table", "nether_crafting_table",
-                        "sculk_crafting_table", "extreme_crafting_table"},
-                new String[]{ModIds.ID_AVARITIA_CRAFTING},
-                CraftingTableBatchDelegate::new);
-
-        // Smithing table — virtual (no BlockEntity)
-        BatchDelegateRegistry.register(ModIds.ID_AVARITIA_SMITHING,
-                new String[]{
-                        "committee.nova.mods.avaritia.common.crafting.recipe.ExtremeSmithingRecipe"
-                },
-                new String[]{"extreme_smithing_table"},
-                new String[]{ModIds.ID_AVARITIA_SMITHING},
-                GenericBatchDelegate::new);
-
-        // GUI-only machines — no recipes, no delegate
-        BatchDelegateRegistry.register("avaritia_gui",
-                new String[0], new String[0], new String[0], null);
-        ModType.configureJei(ModIds.ID_AVARITIA_CRAFTING,
-                null,
-                new String[][]{{"committee.nova.mods.avaritia.common.crafting.recipe.", ModIds.ID_AVARITIA_CRAFTING}});
-        ModType.configureJei(ModIds.ID_AVARITIA_SMITHING,
-                null,
-                new String[][]{{"committee.nova.mods.avaritia.common.crafting.recipe.ExtremeSmithingRecipe", ModIds.ID_AVARITIA_SMITHING}});
+                        "sculk_crafting_table", "extreme_crafting_table"),
+                CraftingTableBatchDelegate::new, null, pairs(rp, ModIds.ID_AVARITIA_CRAFTING));
+        typeJei(ModIds.ID_AVARITIA_SMITHING, s(rp + "ExtremeSmithingRecipe"),
+                s("extreme_smithing_table"), GenericBatchDelegate::new,
+                null, pairs(rp + "ExtremeSmithingRecipe", ModIds.ID_AVARITIA_SMITHING));
+        type("avaritia_gui", s(), s(), s(), null);
     }
 
     @Override
     public void registerBindingTargets() {
-        // ── Crafting tables ──
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                "avaritia", ModType.byId(ModIds.ID_AVARITIA_CRAFTING),
-                RSIntegrationConfig.ENABLE_AVARITIA,
-                List.of(
-                        "committee.nova.mods.avaritia.common.block.craft.CompressedCraftTableBlock",
-                        "committee.nova.mods.avaritia.common.block.craft.DoubleCompressedCraftTableBlock",
-                        "committee.nova.mods.avaritia.common.block.craft.TierCraftTableBlock",
-                        "committee.nova.mods.avaritia.common.block.extreme.ExtremeCraftingTableBlock"
-                ),
-                ModIds.ID_AVARITIA_CRAFTING));
-
-        // ── Extreme Smithing Table ──
-        BindingEventHandler.registerTarget(new BindingEventHandler.MachineBindingTarget(
-                "avaritia", ModType.byId(ModIds.ID_AVARITIA_SMITHING),
-                RSIntegrationConfig.ENABLE_AVARITIA,
-                List.of("committee.nova.mods.avaritia.common.block.extreme.ExtremeSmithingTableBlock"),
-                // Re-Avaritia keeps this registry ID stable across releases,
-                // while forks/recompiled builds may expose a different block
-                // implementation class.  Match the concrete ID as well so
-                // the bindable target remains compatible with those builds.
-                List.of("avaritia:extreme_smithing_table"),
-                ModIds.ID_AVARITIA_SMITHING, true));
-
-        // GUI-only storage, collectors, and anvils do not execute recipes and are
-        // intentionally not exposed as bindable crafting machines.
+        var flag = RSIntegrationConfig.ENABLE_AVARITIA;
+        String bp = "committee.nova.mods.avaritia.common.block.";
+        bind("avaritia", ModIds.ID_AVARITIA_CRAFTING, flag,
+                List.of(bp + "craft.CompressedCraftTableBlock", bp + "craft.DoubleCompressedCraftTableBlock",
+                        bp + "craft.TierCraftTableBlock", bp + "extreme.ExtremeCraftingTableBlock"),
+                ModIds.ID_AVARITIA_CRAFTING, true);
+        bindIds("avaritia", ModIds.ID_AVARITIA_SMITHING, flag,
+                List.of(bp + "extreme.ExtremeSmithingTableBlock"),
+                List.of("avaritia:extreme_smithing_table"), ModIds.ID_AVARITIA_SMITHING, true);
     }
 
-    @Override
-    public void registerRecipeHandler() {
-        ModRecipeHandlers.register(new AvaritiaRecipeHandler());
-    }
-
-    @Override
-    public void registerNetworkPackets() {}
-
-    @Override
-    public void initCommon() {}
-
-    @Override
-    public Supplier<DistExecutor.SafeRunnable> clientInitSupplier() {
-        return () -> () -> {};
-    }
+    @Override public void registerRecipeHandler() { registerHandler(new AvaritiaRecipeHandler()); }
 }

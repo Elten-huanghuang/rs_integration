@@ -1,33 +1,29 @@
 package com.huanghuang.rsintegration.mods.youkaishomecoming.steamer;
 
-import com.huanghuang.rsintegration.crafting.graph.MaterialAccess;
-import com.huanghuang.rsintegration.crafting.endpoint.resolver.CraftEndpointSelection;
-import com.huanghuang.rsintegration.util.ServerLevelLookup;
-import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
-import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
-import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
-import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.CraftChatNotifier;
 import com.huanghuang.rsintegration.crafting.ExtractionLedger;
-import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
-import com.huanghuang.rsintegration.crafting.batch.AbstractBatchDelegate;
 import com.huanghuang.rsintegration.crafting.batch.BatchConcurrencyCapabilities;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferContract;
 import com.huanghuang.rsintegration.crafting.batch.InputBufferPlan;
+import com.huanghuang.rsintegration.crafting.batch.MaterialPlan;
+import com.huanghuang.rsintegration.crafting.batch.OperationOutputSource;
 import com.huanghuang.rsintegration.crafting.batch.OutputContract;
 import com.huanghuang.rsintegration.crafting.batch.ParallelBatchSizing;
 import com.huanghuang.rsintegration.crafting.consumption.DemandRole;
+import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
+import com.huanghuang.rsintegration.mods.common.BufferedSlotMachineDelegate;
+import com.huanghuang.rsintegration.mods.common.MachineWaterSupply;
 import com.huanghuang.rsintegration.mods.youkaishomecoming.common.YoukaiRegistryIds;
+import com.huanghuang.rsintegration.recipe.ModRecipeHandlers;
 import com.huanghuang.rsintegration.reflection.probes.YHKReflection;
+import com.huanghuang.rsintegration.util.Reflect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -37,159 +33,72 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import org.jetbrains.annotations.NotNull;
-import net.minecraft.world.entity.player.Player;
+
 import javax.annotation.Nullable;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Batch delegate for Youkais Homecoming Steamer. */
-public final class SteamerBatchDelegate extends AbstractBatchDelegate {
+/** Batch delegate for Youkais Homecoming Steamer (backed by {@link BufferedSlotMachineDelegate} + MethodHandles). */
+public final class SteamerBatchDelegate extends BufferedSlotMachineDelegate {
+    private static final String OUTPUT_PORT_ID = "youkaishomecoming:steamer:output";
+    private record OwnedRack(BlockEntity owner, Object rack) {}
+    private record OwnedItem(BlockEntity owner, Object data) {}
 
-    private ServerPlayer player;
-    private ServerLevel myLevel;
-    private ResourceKey<Level> myDim;
-    private BlockPos myPos;
     private BlockPos potBasePos;
     private String machineNamespace;
-    private AbstractCookingRecipe recipe;
-    private boolean craftDone;
-    /** 本次操作铺进蒸笼的份数；1 表示走原生单份路径。 */
-    private int plannedOperations = 1;
-    /** 已按批次铺进蒸笼格的原料，失败清理时按指纹摘回，避免留成"残渣"。 */
+    private AbstractCookingRecipe cookingRecipe;
     private final List<ItemStack> placedInputs = new ArrayList<>();
-
-    // Reflection cache
-    private static volatile Field racksField;
-    private static volatile Method tryAddItemMethod;
-    private static volatile Method tryTakeItemMethod;
-    private static volatile Method mayExtractMethod;
-    private static volatile Field stackField;
-    private static volatile Method rackSetStackMethod;
-    private static volatile Method setChangedMethod;
-    private static volatile Method isHeatedMethod;
-    private static volatile Field waterPropertyField;
-    private static volatile boolean reflectionProbed;
 
     @Override
     public boolean validateAndInit(ServerPlayer player, ResourceLocation recipeId,
                                    @Nullable ResourceLocation dim, BlockPos pos) {
-        ServerLevel level = ServerLevelLookup.resolveLevel(player.server, dim, player);
-        if (level == null) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.dim_not_found"));
-            return false;
-        }
-        this.myLevel = level;
-        this.myDim = level.dimension();
-        this.myPos = pos;
-        this.player = player;
+        if (!initBaseContext(player, recipeId, dim, pos, r -> r instanceof AbstractCookingRecipe)) return false;
         ResourceLocation machineId = blockIdAt(pos);
         this.machineNamespace = YoukaiRegistryIds.isSupportedNamespace(machineId.getNamespace())
-                ? machineId.getNamespace()
-                : recipeId.getNamespace();
-
-        Recipe<?> found = level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (!(found instanceof AbstractCookingRecipe)) {
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.recipe_not_found", recipeId.toString()));
-            return false;
-        }
-        this.recipe = (AbstractCookingRecipe) found;
-        this.craftDone = false;
-        // 绑定指向蒸笼或盖子时，操作租约也必须落在同一座蒸锅的锅底。
+                ? machineId.getNamespace() : recipeId.getNamespace();
+        this.cookingRecipe = (AbstractCookingRecipe) recipe;
+        this.placedInputs.clear();
         findPotBase();
         return true;
     }
 
-    @Override
-    public MaterialPlan materialPlan() {
-        return MaterialPlan.graphSlots(recipeSlots());
+    @Override protected List<IngredientSpec> recipeSlots() {
+        if (cookingRecipe == null || cookingRecipe.getIngredients().isEmpty()) return null;
+        Ingredient ing = cookingRecipe.getIngredients().get(0);
+        return ing.isEmpty() ? null : List.of(new IngredientSpec(ing, 1));
     }
 
-    List<IngredientSpec> recipeSlots() {
-        Ingredient ing = recipe.getIngredients().get(0);
-        if (ing.isEmpty()) return null;
-        return List.of(new IngredientSpec(ing, 1));
-    }
-
-    // -- 批量契约 --
-    // 蒸锅的"多份"落在蒸笼格上：每格一份、各自累计蒸制进度，装满后整批一起等。
-    // 注意：GraphConcurrencyEligibility 把蒸锅登记为 WORLD_CAPTURE_TYPES，但
-    // GraphConcurrencyPolicy.intersectCapabilities 里运行时声明（下面的 machineSlot）
-    // 只要不是 AMBIGUOUS/ENTITY 就会胜出，所以并发行为实际由本方法决定。
-    // 蒸笼格里的成品由 canCollectResultWithoutWorldCapture() 权威收取，因此本委托不再
-    // 声明 getExpectedOutput()：非空 expected 会被图派发当成「必须世界捕获」，
-    // 与 machineSlot 声明冲突，节点会以 START_REJECTED（机器拒绝启动此配方）失败。
-
-    @Override
-    public BatchConcurrencyCapabilities concurrencyCapabilities() {
-        // 食材由共享账本预留、成品留在蒸笼格里，失败清理可在机器离线下完成。
-        return BatchConcurrencyCapabilities.machineSlot();
-    }
-
-    @Override
-    public int prepareFlatBatch(int remainingOperations) {
-        if (!supportsInputBuffer()) return Math.max(0, Math.min(1, remainingOperations));
-        plannedOperations = Math.max(1, inputBufferPlan(remainingOperations).operations());
-        return plannedOperations;
-    }
-
-    @Override
-    public void prepareGraphBatch(int executions) {
-        plannedOperations = Math.max(1, executions);
-    }
+    @Override public BatchConcurrencyCapabilities concurrencyCapabilities() { return BatchConcurrencyCapabilities.machineSlot(); }
+    @Override protected int inputBufferLimit() { return localOperationLimit(); }
 
     @Override
     public int preferredParallelBatchSize(int totalOperations, int workerCount) {
         int operations = Math.max(1, totalOperations);
         int capacity = Math.max(1, inputBufferPlan(operations).operations());
-        // prepared 阶段蒸笼尚未加载区块，这里只能从契约里取上界；
-        // 真正的格子数在铺料时再核验，放不下就整体回滚。
         return ParallelBatchSizing.boundedEvenShare(operations, operations, capacity);
     }
 
-    @Override
-    public int flatBatchOperationLimit(int configuredLimit) {
-        if (!supportsInputBuffer()) return Math.max(1, configuredLimit);
-        return Math.max(Math.max(1, configuredLimit), localOperationLimit());
-    }
-
-    @Override
-    public boolean expandsFlatBatchOperationLimit() {
-        return supportsInputBuffer();
-    }
-
-    /** 本机按蒸笼格数与单份蒸制耗时折算出的最大并行份数。 */
     private int localOperationLimit() {
-        return SteamerBatchConfig.bufferedOperationCapacity(
-                rackLayers(), processTime(), SteamerBatchConfig.inputBufferLimit());
+        return SteamerBatchConfig.bufferedOperationCapacity(rackLayers(), processTime(), SteamerBatchConfig.inputBufferLimit());
     }
 
     @Override
     public boolean supportsInputBuffer() {
-        if (!SteamerBatchConfig.inputBufferEnabled() || recipe == null
+        if (!SteamerBatchConfig.inputBufferEnabled() || cookingRecipe == null
                 || myLevel == null || myPos == null || !myLevel.hasChunkAt(myPos)) return false;
-        IngredientSpec spec = recipeSlots().get(0);
-        if (spec == null || spec.isEmpty() || spec.count() != 1
-                || spec.role() != DemandRole.CONSUMED
-                || hasCraftingRemainder(spec)) {
-            // 有材料返还（工具/容器）的配方会破坏"每格一份"的前置假设，退回逐次路径。
-            return false;
-        }
-        if (findPotBase() == null) return false;
-        // 蒸笼没装好、没盖盖子、没水没热源都不适合铺满。
-        return hasRackStructure() && localOperationLimit() > 0;
+        List<IngredientSpec> slots = recipeSlots();
+        if (slots == null || slots.isEmpty()) return false;
+        IngredientSpec spec = slots.get(0);
+        if (spec == null || spec.isEmpty() || spec.count() != 1 || spec.role() != DemandRole.CONSUMED
+                || hasCraftingRemainder(spec)) return false;
+        return findPotBase() != null && hasRackStructure() && localOperationLimit() > 0;
     }
 
     private static boolean hasCraftingRemainder(IngredientSpec spec) {
-        if (spec == null || spec.ingredient() == null) return true;
         ItemStack[] candidates = spec.ingredient().getItems();
         if (candidates.length == 0) return true;
-        for (ItemStack candidate : candidates) {
-            if (candidate == null || candidate.isEmpty() || candidate.hasCraftingRemainingItem()) {
-                return true;
-            }
-        }
+        for (ItemStack c : candidates) if (c == null || c.isEmpty() || c.hasCraftingRemainingItem()) return true;
         return false;
     }
 
@@ -197,79 +106,45 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
     public InputBufferContract inputBufferContract() {
         if (!supportsInputBuffer()) return InputBufferContract.none();
         BlockEntity be = myLevel.getBlockEntity(potPos());
-        if (be == null || !isSteamerBE(be)) return InputBufferContract.none();
-        if (structureRacks(be).isEmpty()) return InputBufferContract.none();
-
-        ItemStack prototype = ingredientPrototype();
-        if (prototype.isEmpty()) return InputBufferContract.none();
+        if (be == null || !isSteamerBE(be) || structureRacks(be).isEmpty()) return InputBufferContract.none();
+        ItemStack proto = ingredientProto();
         int operations = localOperationLimit();
-        if (operations <= 0) return InputBufferContract.none();
-
-        // 整锅只蒸同一种食材，因此只声明"一条物料"。
-        // 执行链的预留是按物料条目逐条发放的：若为每个蒸笼格都声明一条，
-        // 一次批量会要求 N 份材料、却只拿得到一份，纽带就断在这里。
-        // 真正的"每格一份"由 startBufferedOperation 铺料时自行切分，契约只声明总容量。
-        int slots = SteamerBatchConfig.slotCapacity(rackLayers());
-        int capacity = Math.min(slots,
-                SteamerBatchConfig.effectiveSlotCapacity(prototype.getMaxStackSize()));
-        if (capacity <= 0) return InputBufferContract.none();
-        MaterialPlan.Entry material = materialPlan().entries().get(0);
-        List<InputBufferContract.InputSlot> inputs = List.of(
-                new InputBufferContract.InputSlot(
-                        material.id(), material.inputSlot(), prototype, material.spec().count(), capacity,
-                        material.spec().consumption()));
-
+        if (proto.isEmpty() || operations <= 0) return InputBufferContract.none();
+        int capacity = Math.min(SteamerBatchConfig.slotCapacity(rackLayers()),
+                SteamerBatchConfig.effectiveSlotCapacity(proto.getMaxStackSize()));
         ItemStack output = getRecipeResult();
-        if (output.isEmpty()) return InputBufferContract.none();
-        // 输出端口来源必须与 outputContract() 一致：产物留在蒸笼格里，由 collectResult 读取，
-        // 既不是世界掉落也不是机器槽位，两处都声明为 VIRTUAL。
-        return new InputBufferContract(operations, inputs,
-                List.of(new OutputContract.Port(outputPortId(), null, output,
-                        Math.max(1, output.getCount()),
+        if (capacity <= 0 || output.isEmpty()) return InputBufferContract.none();
+        MaterialPlan.Entry material = materialPlan().entries().get(0);
+        return new InputBufferContract(operations,
+                List.of(new InputBufferContract.InputSlot(material.id(), material.inputSlot(), proto,
+                        material.spec().count(), capacity, material.spec().consumption())),
+                List.of(new OutputContract.Port(OUTPUT_PORT_ID, null, output, Math.max(1, output.getCount()),
                         OutputContract.Kind.PRIMARY, OutputContract.Source.VIRTUAL)));
     }
 
     @Override
     public List<IngredientSpec> getFlatBatchRequiredMaterials(int executions) {
-        // 与契约保持同一声明口径：物料条目只有一条，整批材料的份数按份数放大。
         if (executions <= 0) return null;
         List<IngredientSpec> base = recipeSlots();
-        if (base == null || base.isEmpty()) return null;
-        Ingredient ing = base.get(0).ingredient();
-        if (ing == null || ing.isEmpty()) return null;
-        return List.of(new IngredientSpec(ing, executions, base.get(0).consumption()));
+        if (base == null || base.isEmpty() || base.get(0).ingredient().isEmpty()) return null;
+        return List.of(new IngredientSpec(base.get(0).ingredient(), executions, base.get(0).consumption()));
     }
 
     @Override
-    public InputBufferPlan inputBufferPlan(int requestedOperations) {
-        return inputBufferContract().plan(requestedOperations);
-    }
-
-    @Override
-    public boolean startBufferedOperation(@NotNull ServerPlayer player,
-                                           @NotNull InputBufferPlan plan,
+    public boolean startBufferedOperation(@NotNull ServerPlayer player, @NotNull InputBufferPlan plan,
                                            @NotNull ExtractionLedger sharedLedger) {
-        if (!supportsInputBuffer() || plan == null || !plan.enabled()) return false;
-        // 全锅只蒸同一种食材，所以契约只声明一条物料的多个物理格；
-        // 变量化必须同时满足"每格一份"和"格数够"。
-        if (plan.inputs().size() != 1 || plan.outputs().size() != 1) return false;
+        if (!supportsInputBuffer() || plan == null || !plan.enabled()
+                || plan.inputs().size() != 1 || plan.outputs().size() != 1) return false;
         InputBufferPlan.InputSlot input = plan.inputs().get(0);
         long required = plan.operations();
-        if (input.consumption().reusableWithinWorkerBatch()
-                || required > Integer.MAX_VALUE
+        if (input.consumption().reusableWithinWorkerBatch() || required > Integer.MAX_VALUE
                 || input.stack().getCount() != (int) required
-                || !recipe.getIngredients().get(0).test(input.stack())) {
-            return false;
-        }
+                || !cookingRecipe.getIngredients().get(0).test(input.stack())) return false;
         InputBufferPlan expected = inputBufferPlan(plan.operations());
         if (!expected.enabled() || expected.operations() != plan.operations()) return false;
-
         plannedOperations = plan.operations();
-        // 铺料时把同一格堆叠切成 N 个单份 ItemStack，按下标逐个占格。
         List<ItemStack> perSlot = new ArrayList<>(plan.operations());
-        for (int i = 0; i < plan.operations(); i++) {
-            perSlot.add(input.stack().copyWithCount(1));
-        }
+        for (int i = 0; i < plan.operations(); i++) perSlot.add(input.stack().copyWithCount(1));
         return startPreparedOperation(player, perSlot, sharedLedger);
     }
 
@@ -277,346 +152,191 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
     public OutputContract outputContract() {
         if (!supportsInputBuffer()) return OutputContract.none();
         ItemStack output = getRecipeResult();
-        if (output.isEmpty()) return OutputContract.none();
-        // 蒸笼格的产物由 collectResult 读取，并非世界掉落，因此这里声明为虚拟端口。
-        return new OutputContract(List.of(new OutputContract.Port(outputPortId(), null, output,
-                Math.max(1, output.getCount()),
-                OutputContract.Kind.PRIMARY, OutputContract.Source.VIRTUAL)));
+        return output.isEmpty() ? OutputContract.none()
+                : new OutputContract(List.of(new OutputContract.Port(OUTPUT_PORT_ID, null, output,
+                        Math.max(1, output.getCount()), OutputContract.Kind.PRIMARY, OutputContract.Source.VIRTUAL)));
     }
-
-    /** 批量结算用的输出端口标识。 */
-    protected String outputPortId() {
-        return "youkaishomecoming:steamer:output";
-    }
-
-
-
 
     @Override
     public boolean startSingleOperation(ServerPlayer player) {
-        List<IngredientSpec> specs = recipeSlots();
-        if (specs == null || specs.isEmpty()) return false;
-
-        List<ItemStack> materials = new ArrayList<>();
-        try (ExtractionLedger ledger = materialAccess().newLedger()) {
-            if (storageEndpoint() == null) setStorageEndpoint(CraftEndpointSelection.resolveEndpointForCraft(player, myDim, myPos).orElse(null));
-            if (storageEndpoint() == null && !hasStorageAccess()) return false;
-            ledger.setStorageEndpoint(storageEndpoint());
-
-            for (IngredientSpec spec : specs) {
-                if (spec.isEmpty()) continue;
-                ItemStack reserved = MaterialAccess.ensureMaterialAvailable(
-                        player, myDim, myPos, spec.ingredient(), spec.count(), ledger);
-                if (reserved.isEmpty()) {
-                    return false;
-                }
-                materials.add(reserved.copy());
-            }
-
-            if (!ledger.commitToEndpoint(storageEndpoint(), player)) return false;
-
-            this.usingSharedLedger = false;
-            if (!startPreparedOperation(player, materials, ledger)) {
-                for (ItemStack mat : materials) {
-                    if (!mat.isEmpty())
-                        insertIntoStorage(player, mat, false);
-                }
-                return false;
-            }
-            return true;
-        }
+        return runSingleWithPrivateLedger(player, recipeSlots(),
+                (p, materials) -> startPreparedOperation(p, materials, null));
     }
 
     @Override
     public boolean startPreparedOperation(ServerPlayer player, List<ItemStack> materials,
-                                         ExtractionLedger sharedLedger) {
+                                         @Nullable ExtractionLedger sharedLedger) {
         this.player = player;
-        if (sharedLedger.storageEndpoint() != null) setStorageEndpoint(sharedLedger.storageEndpoint());
-        // usingSharedLedger already set by caller — don't overwrite
+        if (sharedLedger != null && sharedLedger.storageEndpoint() != null) {
+            setStorageEndpoint(sharedLedger.storageEndpoint());
+        }
         this.craftDone = false;
-        // 单份路径下这里会被 upper 调用方/Fabric 默认值覆盖为 1；
-        // 批量路径由 startBufferedOperation 预先置成整批份数，这里不能重置。
         if (!usingSharedLedger) plannedOperations = 1;
-
         if (materials.isEmpty()) return false;
+        if (myLevel == null || myPos == null) {
+            RsiCore.LOGGER.debug("缺少蒸笼所在维度或坐标，无法检查热源：{}", myPos);
+            return false;
+        }
 
-        forceChunkLoad(true);
+        forceMachineChunk(myLevel, myPos, true);
         if (!myLevel.hasChunkAt(myPos)) return false;
-
-        // 锅底与上方蒸笼可各有方块实体，绑定位置统一归一到锅底。
         BlockEntity be = findPotBase();
-        if (be == null) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] Pot base not found at myPos={}", myPos);
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.generic.error.machine_not_found"));
-            forceChunkLoad(false);
-            return false;
-        }
-
-        probeReflection();
-
-        if (!isHeated(be)) {
-            RsiCore.LOGGER.debug("[RSI-Steamer] Not heated at {}", potPos());
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.no_heat"));
-            forceChunkLoad(false);
-            return false;
-        }
-
+        if (be == null) return failWithError(player, "rsi.generic.error.machine_not_found");
+        if (!isHeatedAt(be, potPos())) return failWithError(player, "rsi.youkaishomecoming.no_heat");
         if (!hasWater() && !MachineWaterSupply.fillProperty(materialAccess(), "youkaishomecoming_steamer", 1000,
                 storageEndpoint(), player, () -> setWaterProperty(myLevel.getBlockState(potPos()), true))) {
-            forceChunkLoad(false);
+            forceMachineChunk(myLevel, myPos, false);
             return false;
         }
-
-        // Verify racks exist and are valid
         List<OwnedRack> racks = structureRacks(be);
-        if (racks.isEmpty()) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] No racks at potBase={}", potBasePos);
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.rack_invalid"));
-            forceChunkLoad(false);
-            return false;
-        }
+        if (racks.isEmpty()) return failWithError(player, "rsi.youkaishomecoming.rack_invalid");
+        if (!hasLid(be)) return failWithError(player, "rsi.youkaishomecoming.lid_missing");
 
-        // Verify lid is present
-        if (!hasLid(be)) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] Lid not found above potBase={}", potBasePos);
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.lid_missing"));
-            forceChunkLoad(false);
-            return false;
-        }
-
-        // Try to add each material to racks until every portion has a slot.
-        // 单份路径下 materials 只有一个元素，行为与旧实现完全一致；
-        // 批量路径下每个元素都是一份独立食材，各占一个蒸笼格。
         List<ItemStack> placed = new ArrayList<>(materials.size());
         boolean inserted = true;
         for (ItemStack portion : materials) {
             if (portion.isEmpty()) continue;
-            if (tryAddItemToAnyRack(racks, portion.copyWithCount(1))) {
-                placed.add(portion.copyWithCount(1));
-                placedInputs.add(portion.copyWithCount(1));
-                continue;
+            ItemStack single = portion.copyWithCount(1);
+            if (tryAddItemToAnyRack(racks, single)) {
+                placed.add(single);
+                placedInputs.add(single);
+            } else {
+                inserted = false;
+                break;
             }
-            inserted = false;
-            break;
         }
-
         if (!inserted) {
-            RsiCore.LOGGER.debug("[RSI-Steamer] Racks full at {}", potBasePos);
-            CraftChatNotifier.sendError(player, Component.translatable("rsi.youkaishomecoming.steamer_full"));
-            // 已铺进去的部分必须摘回来，否则会留成锅里的"残渣"。
             detachRecoveredInputs(be, placed);
-            forceChunkLoad(false);
-            return false;
+            return failWithError(player, "rsi.youkaishomecoming.steamer_full");
         }
-
         be.setChanged();
         return true;
     }
 
-    /** 依次尝试每个蒸笼格，第一个装得下这份食材的格胜出。 */
-    private boolean tryAddItemToAnyRack(List<OwnedRack> racks, ItemStack portion) {
-        for (OwnedRack rack : racks) {
-            if (tryAddItemToRack(rack.rack(), rack.owner(), portion)) return true;
-        }
+    private boolean failWithError(ServerPlayer player, String key) {
+        CraftChatNotifier.sendError(player, Component.translatable(key));
+        forceMachineChunk(myLevel, myPos, false);
         return false;
     }
 
-    /**
-     * 铺料中途失败时，把本次已放进去的食材从蒸笼格里摘掉，绝不留成残渣。
-     * 只摘与本次 {@code placed} 指纹一致、且 {@code mayExtract()} 为真的格子：
-     * 正在蒸的食材不属于本次失败回滚范围，动它会与原生进度对不上。
-     */
+    private boolean tryAddItemToAnyRack(List<OwnedRack> racks, ItemStack portion) {
+        for (OwnedRack rack : racks) if (tryAddItemToRack(rack.rack(), rack.owner(), portion)) return true;
+        return false;
+    }
+
     private void detachRecoveredInputs(BlockEntity be, List<ItemStack> placed) {
         List<OwnedRack> racks = structureRacks(be);
-        if (!racks.isEmpty()) {
-            for (ItemStack expected : placed) {
-                if (expected.isEmpty()) continue;
-                rackSearch:
-                for (OwnedRack rack : racks) {
-                    Object[] items = getRackItems(rack.rack());
-                    if (items == null) continue;
-                    for (Object itemData : items) {
-                        if (itemData == null) continue;
-                        ItemStack visible = getStack(itemData);
-                        if (visible.isEmpty() || !ItemStack.isSameItemSameTags(visible, expected)) continue;
-                        if (!mayExtract(itemData)) continue;
-                        setStack(itemData, rack.owner(), ItemStack.EMPTY);
-                        markItemDirty(itemData);
-                        rack.owner().setChanged();
-                        break rackSearch;
-                    }
+        for (ItemStack expected : placed) {
+            if (expected.isEmpty()) continue;
+            search:
+            for (OwnedRack rack : racks) {
+                Object[] items = getRackItems(rack.rack());
+                if (items == null) continue;
+                for (Object itemData : items) {
+                    if (itemData == null || !mayExtract(itemData)) continue;
+                    if (!sameNonEmpty(getStack(itemData), expected)) continue;
+                    clearRackItem(itemData, rack.owner());
+                    break search;
                 }
             }
         }
-        // 这些材料由共享账本退款，不在这里直接退还，避免同一份退两遍。
         placedInputs.clear();
         be.setChanged();
     }
 
     @Override
     protected boolean isMachineCraftFinished(ServerLevel level, BlockEntity be) {
-        if (!isSteamerBE(be)) return false;
-        return getReadyItemData(be).size() >= Math.max(1, plannedOperations);
+        return isSteamerBE(be) && getReadyItemData(be).size() >= Math.max(1, plannedOperations);
     }
 
-    /**
-     * 收集所有已蒸熟、可取的格子。
-     * <p>
-     * 原生的 {@code mayExtract()} 只有在食材"已经变成成品"时才为真，
-     * 因此这里取到的都是熟食，不会把生食材当成品交出去。
-     */
     private List<OwnedItem> getReadyItemData(BlockEntity be) {
         List<OwnedItem> ready = new ArrayList<>();
         for (OwnedRack rack : structureRacks(be)) {
             Object[] items = getRackItems(rack.rack());
             if (items == null) continue;
-            for (Object itemData : items) {
-                if (itemData == null) continue;
-                if (mayExtract(itemData)) ready.add(new OwnedItem(rack.owner(), itemData));
-            }
+            for (Object itemData : items) if (itemData != null && mayExtract(itemData)) ready.add(new OwnedItem(rack.owner(), itemData));
         }
         return ready;
     }
 
     @Override public OperationOutputSource outputSource() {
-        return player -> OperationOutputSource.Handoff.physical(takeResults(player), outputContract());
+        return player -> OperationOutputSource.Handoff.physical(takeResults(), outputContract());
     }
 
-    private List<ItemStack> takeResults(ServerPlayer player) {
-        BlockEntity be = myLevel.getBlockEntity(potBasePos != null ? potBasePos : myPos);
+    private List<ItemStack> takeResults() {
+        BlockEntity be = myLevel.getBlockEntity(potPos());
         if (be == null || !isSteamerBE(be)) return List.of();
-
         List<ItemStack> results = new ArrayList<>();
         for (OwnedItem item : getReadyItemData(be)) {
             ItemStack s = getStack(item.data());
             if (s.isEmpty()) continue;
-            setStack(item.data(), item.owner(), ItemStack.EMPTY);
-            markItemDirty(item.data());
-            item.owner().setChanged();
+            clearRackItem(item.data(), item.owner());
             results.add(s.copy());
         }
-        if (!results.isEmpty()) {
-            be.setChanged();
-        }
-        // 无论取到几份都算本次操作已收尾；取不到时交给链的缺产物路径，
-        // 不在这里凭空补一份 recipe.getResultItem()——那会在产物已被磁铁吸走时刷物。
+        if (!results.isEmpty()) be.setChanged();
         craftDone = true;
         return List.copyOf(results);
     }
 
-    @Override
-    public boolean canCollectResultWithoutWorldCapture() {
-        return true;
-    }
+    @Override public boolean canCollectResultWithoutWorldCapture() { return true; }
 
     @Override
     protected void clearMachineState(BlockEntity be, ServerPlayer player) {
         this.player = player == null ? this.player : player;
-        recordFailureRecoveredInputs(recoverUnconsumedInputs());
-        forceChunkLoad(false);
-        craftDone = false;
-        plannedOperations = 1;
-        potBasePos = null;
-        placedInputs.clear();
+        recordFailureRecoveredInputs(extractRackItemsMatching(ingredientProto()));
+        resetEndState(false);
     }
 
     @Override
     public void cleanup(@NotNull ServerPlayer player) {
-        forceChunkLoad(false);
-        // 收尾清空蒸笼格：成品已由产物来源逐格取出并交接，
-        // 留在这里的要么是已被账本结算（不再退款）的材质，要么是原生自己放的料。
-        // 一律清掉、不再退还，否则会与账本的退款/虚拟产物重复结算。
-        clearRackSlots();
+        extractRackItemsMatching(ItemStack.EMPTY);
+        resetEndState(true);
+    }
+
+    private void resetEndState(boolean clearEndpoint) {
+        forceMachineChunk(myLevel, myPos, false);
         craftDone = false;
         plannedOperations = 1;
-        setStorageEndpoint(null);
         potBasePos = null;
         placedInputs.clear();
+        if (clearEndpoint) setStorageEndpoint(null);
     }
 
-    /**
-     * 失败清理：只摘回"还是原料形态"的那部分。
-     * <p>
-     * 这些正是共享账本为本次操作预留的材料，把它们如实上报后由账本统一退款；
-     * 已经蒸熟的那些不属于退款范围，留在这里由 {@link #cleanup} 清掉，
-     * 绝不在两处重复退还同一份材料。
-     *
-     * @return 本次确实收回的原料堆叠，供账本据此退款
-     */
-    private List<ItemStack> recoverUnconsumedInputs() {
-        List<ItemStack> recovered = new ArrayList<>();
-        BlockPos pos = potBasePos != null ? potBasePos : myPos;
-        if (!myLevel.hasChunkAt(pos)) return recovered;
+    private List<ItemStack> extractRackItemsMatching(ItemStack filter) {
+        List<ItemStack> extracted = new ArrayList<>();
+        BlockPos pos = potPos();
+        if (myLevel == null || pos == null || !myLevel.hasChunkAt(pos)) return extracted;
         BlockEntity be = myLevel.getBlockEntity(pos);
-        if (be == null || !isSteamerBE(be)) return recovered;
-
-        ItemStack raw = ingredientPrototype();
-        if (!raw.isEmpty()) {
-            for (OwnedRack rack : structureRacks(be)) {
-                Object[] items = getRackItems(rack.rack());
-                if (items == null) continue;
-                for (Object itemData : items) {
-                    if (itemData == null) continue;
-                    ItemStack s = getStack(itemData);
-                    if (s.isEmpty() || !mayExtract(itemData)) continue;
-                    if (!ItemStack.isSameItemSameTags(s, raw)) continue;
-                    setStack(itemData, rack.owner(), ItemStack.EMPTY);
-                    markItemDirty(itemData);
-                    rack.owner().setChanged();
-                    recovered.add(s.copy());
-                }
-            }
-            if (!recovered.isEmpty()) be.setChanged();
-        }
-        placedInputs.clear();
-        return recovered;
-    }
-
-    /** 清空蒸笼格里所有"可提取"的堆叠，不做退还（结算已由账本完成）。 */
-    private void clearRackSlots() {
-        BlockPos pos = potBasePos != null ? potBasePos : myPos;
-        if (!myLevel.hasChunkAt(pos)) return;
-        BlockEntity be = myLevel.getBlockEntity(pos);
-        if (be == null || !isSteamerBE(be)) return;
-        boolean cleared = false;
+        if (be == null || !isSteamerBE(be)) return extracted;
         for (OwnedRack rack : structureRacks(be)) {
             Object[] items = getRackItems(rack.rack());
             if (items == null) continue;
             for (Object itemData : items) {
-                if (itemData == null) continue;
+                if (itemData == null || !mayExtract(itemData)) continue;
                 ItemStack s = getStack(itemData);
-                if (s.isEmpty() || !mayExtract(itemData)) continue;
-                setStack(itemData, rack.owner(), ItemStack.EMPTY);
-                markItemDirty(itemData);
-                rack.owner().setChanged();
-                cleared = true;
+                if (s.isEmpty()) continue;
+                if (!filter.isEmpty() && !ItemStack.isSameItemSameTags(s, filter)) continue;
+                clearRackItem(itemData, rack.owner());
+                extracted.add(s.copy());
             }
         }
-        if (cleared) be.setChanged();
+        if (!extracted.isEmpty()) be.setChanged();
+        placedInputs.clear();
+        return extracted;
     }
 
-    @Override
-    public BlockPos getMachinePos() { return potBasePos != null ? potBasePos : myPos; }
-
-    // -- plan helpers --
+    @Override public BlockPos getMachinePos() { return potPos(); }
 
     public static List<Component> getPlanWarnings(ServerPlayer player, Recipe<?> recipe,
-                                                @Nullable ResourceLocation dim,
-                                                @Nullable BlockPos pos) {
-        List<Component> warnings = new ArrayList<>();
-        warnings.add(Component.translatable("rsi.youkaishomecoming.heat_warning"));
-        warnings.add(Component.translatable("rsi.youkaishomecoming.steamer_rack_warning"));
-        warnings.add(Component.translatable("rsi.youkaishomecoming.lid_warning"));
-        return warnings;
+                                                  @Nullable ResourceLocation dim, @Nullable BlockPos pos) {
+        return List.of(
+                Component.translatable("rsi.youkaishomecoming.heat_warning"),
+                Component.translatable("rsi.youkaishomecoming.steamer_rack_warning"),
+                Component.translatable("rsi.youkaishomecoming.lid_warning"));
     }
 
-    // -- multi-block structure --
+    // ── Multi-block structure ───────────────────────────────────
 
-    private record OwnedRack(BlockEntity owner, Object rack) {}
-
-    private record OwnedItem(BlockEntity owner, Object data) {}
-
-    /** 汇总锅底与连续上层方块中的蒸笼，同时保留原生槽位的所属实体。 */
     private List<OwnedRack> structureRacks(BlockEntity base) {
         List<OwnedRack> racks = new ArrayList<>();
         BlockPos pos = potPos();
@@ -627,53 +347,44 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
             if (owner == null || !isSteamerBE(owner)) break;
             List<?> localRacks = getRacks(owner);
             if (localRacks == null) break;
-            for (Object rack : localRacks) {
-                racks.add(new OwnedRack(owner, rack));
-            }
+            for (Object rack : localRacks) racks.add(new OwnedRack(owner, rack));
             pos = pos.above();
         }
         return racks;
     }
 
-    /** 层数来自原生槽位列表，不能按方块数量推算压缩堆叠中的蒸笼数量。 */
     private int rackLayers() {
         if (myLevel == null || potBasePos == null) return 0;
         BlockEntity base = myLevel.getBlockEntity(potBasePos);
         return base == null ? 0 : structureRacks(base).size();
     }
 
-    /** 蒸笼层数与盖子是否满足批量铺料的前置条件。 */
     private boolean hasRackStructure() {
         if (rackLayers() <= 0) return false;
         BlockEntity be = myLevel.getBlockEntity(potPos());
         return be != null && isSteamerBE(be) && hasLid(be);
     }
 
-    /** 单份蒸制耗时（tick），供批量份数折算；读取失败时回退到基准值。 */
     private int processTime() {
-        if (recipe == null) return SteamerBatchConfig.BASE_STEAM_TIME;
-        int time = recipe.getCookingTime();
+        int time = cookingRecipe == null ? 0 : cookingRecipe.getCookingTime();
         return time > 0 ? time : SteamerBatchConfig.BASE_STEAM_TIME;
     }
 
-    /** 本配方的产物（不含数量缩放）。 */
     private ItemStack getRecipeResult() {
-        if (recipe == null || myLevel == null) return ItemStack.EMPTY;
-        ItemStack out = ModRecipeHandlers.tryGetUncachedResultItem(recipe, myLevel.registryAccess());
+        if (cookingRecipe == null || myLevel == null) return ItemStack.EMPTY;
+        ItemStack out = ModRecipeHandlers.tryGetUncachedResultItem(cookingRecipe, myLevel.registryAccess());
         return out == null ? ItemStack.EMPTY : out;
     }
 
-    /** 本配方唯一输入的第一个可用样本，用于声明输入缓冲槽位原型。 */
-    private ItemStack ingredientPrototype() {
-        if (recipe == null || recipe.getIngredients().isEmpty()) return ItemStack.EMPTY;
-        for (ItemStack candidate : recipe.getIngredients().get(0).getItems()) {
-            if (candidate != null && !candidate.isEmpty()) return candidate.copyWithCount(1);
+    private ItemStack ingredientProto() {
+        if (cookingRecipe == null || cookingRecipe.getIngredients().isEmpty()) return ItemStack.EMPTY;
+        for (ItemStack c : cookingRecipe.getIngredients().get(0).getItems()) {
+            if (c != null && !c.isEmpty()) return c.copyWithCount(1);
         }
         return ItemStack.EMPTY;
     }
 
     private BlockEntity findPotBase() {
-        // 允许绑定最高一层之上的独立盖子，但不跨过结构间的空隙寻找其他蒸锅。
         BlockPos pos = myPos;
         for (int i = 0; i <= SteamerBatchConfig.MAX_STRUCTURE_BLOCKS; i++) {
             if (!myLevel.hasChunkAt(pos)) return null;
@@ -685,28 +396,21 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
                     return be;
                 }
             }
-            if (!matchesMachineBlock(key, "steamer_rack")
-                    && !matchesMachineBlock(key, "steamer_lid")) return null;
+            if (!matchesMachineBlock(key, "steamer_rack") && !matchesMachineBlock(key, "steamer_lid")) return null;
             pos = pos.below();
         }
         return null;
     }
 
     private boolean hasLid(BlockEntity be) {
-        List<?> racks = getRacks(be);
-        if (racks == null) return false;
-
-        // YHK stores a lid in CAPPED on compact stacks. Only a full-height
-        // stack places a separate steamer_lid block above the structure.
+        if (getRacks(be) == null) return false;
         List<SteamerStructurePolicy.Layer> layers = new ArrayList<>();
         BlockPos checkPos = potBasePos;
         for (int i = 0; i <= SteamerBatchConfig.MAX_STRUCTURE_BLOCKS; i++) {
             BlockState state = myLevel.getBlockState(checkPos);
             ResourceLocation key = blockIdAt(checkPos);
-            boolean structural = matchesMachineBlock(key, "steamer_pot")
-                    || matchesMachineBlock(key, "steamer_rack");
-            layers.add(new SteamerStructurePolicy.Layer(
-                    structural, matchesMachineBlock(key, "steamer_lid"),
+            boolean structural = matchesMachineBlock(key, "steamer_pot") || matchesMachineBlock(key, "steamer_rack");
+            layers.add(new SteamerStructurePolicy.Layer(structural, matchesMachineBlock(key, "steamer_lid"),
                     structural && isCapped(state)));
             if (!structural) break;
             checkPos = checkPos.above();
@@ -718,241 +422,78 @@ public final class SteamerBatchDelegate extends AbstractBatchDelegate {
         return id != null && machineNamespace.equals(id.getNamespace()) && path.equals(id.getPath());
     }
 
-    ResourceLocation blockIdAt(BlockPos pos) {
-        return BuiltInRegistries.BLOCK.getKey(myLevel.getBlockState(pos).getBlock());
-    }
+    ResourceLocation blockIdAt(BlockPos pos) { return BuiltInRegistries.BLOCK.getKey(myLevel.getBlockState(pos).getBlock()); }
 
     private static boolean isCapped(BlockState state) {
-        for (var property : state.getProperties()) {
-            if (property instanceof BooleanProperty booleanProperty
-                    && "capped".equalsIgnoreCase(property.getName())) {
-                return state.getValue(booleanProperty);
-            }
+        for (var p : state.getProperties()) {
+            if (p instanceof BooleanProperty bp && "capped".equalsIgnoreCase(p.getName())) return state.getValue(bp);
         }
         return false;
     }
 
-    // -- reflection --
-
-    private static void probeReflection() {
-        if (reflectionProbed) return;
-        reflectionProbed = true;
-        if (YHKReflection.steamerBEClass == null) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] YHKReflection steamer probe not ready");
-            return;
-        }
-        try {
-            racksField = YHKReflection.steamerBEClass.getField("racks");
-
-            // isHeated(Level, BlockPos) is from HeatableBlockEntity interface (default method)
-            isHeatedMethod = YHKReflection.steamerBEClass.getMethod("isHeated", Level.class, BlockPos.class);
-            if (isHeatedMethod != null) isHeatedMethod.setAccessible(true);
-
-            if (YHKReflection.rackDataClass != null) {
-                tryAddItemMethod = YHKReflection.rackDataClass.getMethod("tryAddItem", YHKReflection.steamerBEClass, Level.class, ItemStack.class);
-                tryAddItemMethod.setAccessible(true);
-                tryTakeItemMethod = findMethodInHierarchy(YHKReflection.rackDataClass, "tryTakeItem",
-                        YHKReflection.steamerBEClass, Level.class, Player.class,
-                        InteractionHand.class);
-                if (tryTakeItemMethod != null) tryTakeItemMethod.setAccessible(true);
-            }
-
-            if (YHKReflection.rackItemDataClass != null) {
-                mayExtractMethod = YHKReflection.rackItemDataClass.getMethod("mayExtract");
-                stackField = YHKReflection.rackItemDataClass.getField("stack");
-                rackSetStackMethod = YHKReflection.rackItemDataClass.getMethod("setStack", YHKReflection.steamerBEClass, ItemStack.class);
-                rackSetStackMethod.setAccessible(true);
-                setChangedMethod = YHKReflection.rackItemDataClass.getMethod("setChanged");
-            }
-
-            if (YHKReflection.steamerPotBlockClass != null) {
-                try {
-                    // Try WATER (old YHK SteamerPotBlock) then WATERLOGGED (new YHK BasePotBlock)
-                    try {
-                        waterPropertyField = YHKReflection.steamerPotBlockClass.getDeclaredField("WATER");
-                    } catch (NoSuchFieldException e) {
-                        waterPropertyField = YHKReflection.steamerPotBlockClass.getDeclaredField("WATERLOGGED");
-                    }
-                    waterPropertyField.setAccessible(true);
-                } catch (Exception e) {
-                    RsiCore.LOGGER.warn("[RSI-Steamer] Water property probe failed", e);
-                }
-            }
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] Reflection probe failed", e);
-        }
-    }
+    // ── MethodHandle-backed YHK steamer accessors ───────────────
 
     private static boolean isSteamerBE(BlockEntity be) {
-        probeReflection();
-        if (YHKReflection.steamerBEClass != null && YHKReflection.steamerBEClass.isAssignableFrom(be.getClass())) return true;
-        Class<?> clazz = be.getClass();
-        while (clazz != null) {
-            if (YHKReflection.steamerBEClass != null && YHKReflection.steamerBEClass.getName().equals(clazz.getName())) return true;
-            clazz = clazz.getSuperclass();
+        if (YHKReflection.steamerBEClass == null) return false;
+        if (YHKReflection.steamerBEClass.isAssignableFrom(be.getClass())) return true;
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            if (YHKReflection.steamerBEClass.getName().equals(c.getName())) return true;
         }
         return false;
     }
 
-    private static Method findMethodInHierarchy(Class<?> clazz, String name, Class<?>... paramTypes) {
-        Class<?> current = clazz;
-        while (current != null && current != Object.class) {
-            try {
-                return current.getDeclaredMethod(name, paramTypes);
-            } catch (NoSuchMethodException e) {
-                current = current.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    // -- rack operations --
-
-    private static List<?> getRacks(BlockEntity be) {
-        if (racksField != null) {
-            try {
-                return (List<?>) racksField.get(be);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read racks field", e);
-            }
-        }
-        return null;
+    @Nullable private static List<?> getRacks(BlockEntity be) {
+        return Reflect.read(Reflect.getterHandle(be.getClass(), "racks"), be);
     }
 
     private boolean tryAddItemToRack(Object rack, BlockEntity be, ItemStack stack) {
-        if (tryAddItemMethod != null) {
-            try {
-                return (boolean) tryAddItemMethod.invoke(rack, be, myLevel, stack);
-            } catch (Exception e) {
-                RsiCore.LOGGER.error("[RSI-Steamer] Failed to add item to rack", e);
-            }
-        }
-        return false;
+        if (rack == null || YHKReflection.steamerBEClass == null) return false;
+        MethodHandle mh = Reflect.methodHandle(rack.getClass(), "tryAddItem",
+                YHKReflection.steamerBEClass, Level.class, ItemStack.class);
+        return Boolean.TRUE.equals(Reflect.callWithArgs(mh, rack, be, myLevel, stack));
     }
 
-    private static Object[] getRackItems(Object rack) {
-        if (rack == null) return null;
-        try {
-            Field listField = rack.getClass().getField("list");
-            return (Object[]) listField.get(rack);
-        } catch (Exception e) {
-            RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read rack items list", e);
+    @Nullable private static Object[] getRackItems(Object rack) {
+        return rack == null ? null : Reflect.read(Reflect.getterHandle(rack.getClass(), "list"), rack);
+    }
+
+    private static boolean mayExtract(Object itemData) { return callBooleanMethod(itemData, "mayExtract"); }
+
+    private static ItemStack getStack(Object itemData) {
+        ItemStack s = Reflect.read(Reflect.getterHandle(itemData.getClass(), "stack"), itemData);
+        return s != null ? s : ItemStack.EMPTY;
+    }
+
+    private static void clearRackItem(Object itemData, BlockEntity owner) {
+        MethodHandle setStack = YHKReflection.steamerBEClass == null ? null
+                : Reflect.methodHandle(itemData.getClass(), "setStack", YHKReflection.steamerBEClass, ItemStack.class);
+        if (setStack != null) Reflect.callWithArgs(setStack, itemData, owner, ItemStack.EMPTY);
+        else Reflect.write(Reflect.setterHandle(itemData.getClass(), "stack"), itemData, ItemStack.EMPTY);
+        Reflect.call(Reflect.methodHandle(itemData.getClass(), "setChanged"), itemData);
+        owner.setChanged();
+    }
+
+    private BlockPos potPos() { return potBasePos != null ? potBasePos : myPos; }
+
+    @Nullable
+    private static BooleanProperty waterProp(BlockState state) {
+        for (var p : state.getProperties()) {
+            if (p instanceof BooleanProperty bp
+                    && (p.getName().equalsIgnoreCase("water") || p.getName().equalsIgnoreCase("waterlogged"))) {
+                return bp;
+            }
         }
         return null;
     }
 
-    private static boolean mayExtract(Object itemData) {
-        if (mayExtractMethod != null) {
-            try {
-                return (boolean) mayExtractMethod.invoke(itemData);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to check mayExtract", e);
-            }
-        }
-        return false;
-    }
-
-    private static ItemStack getStack(Object itemData) {
-        if (stackField != null) {
-            try {
-                return (ItemStack) stackField.get(itemData);
-            } catch (Exception e) {
-                RsiCore.LOGGER.error("[RSI-Steamer] Failed to read rack stack -- item may be lost", e);
-            }
-        }
-        return ItemStack.EMPTY;
-    }
-
-    private static void setStack(Object itemData, BlockEntity be, ItemStack stack) {
-        if (rackSetStackMethod != null) {
-            try {
-                rackSetStackMethod.invoke(itemData, be, stack);
-                return;
-            } catch (Exception e) {
-                RsiCore.LOGGER.error("[RSI-Steamer] Failed to set rack stack (method)", e);
-            }
-        }
-        // Fallback: direct field set
-        if (stackField != null) {
-            try {
-                stackField.set(itemData, stack);
-            } catch (Exception e) {
-                RsiCore.LOGGER.error("[RSI-Steamer] Failed to set rack stack (field)", e);
-            }
-        }
-    }
-
-    private static void markItemDirty(Object itemData) {
-        if (setChangedMethod != null) {
-            try {
-                setChangedMethod.invoke(itemData);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to mark item dirty", e);
-            }
-        }
-    }
-
-    // -- heat / water --
-
-    private BlockPos potPos() {
-        return potBasePos != null ? potBasePos : myPos;
-    }
-
-    private boolean isHeated(BlockEntity be) {
-        if (isHeatedMethod == null) return true; // can't check, assume heated
-        try {
-            return (boolean) isHeatedMethod.invoke(be, myLevel, potPos());
-        } catch (Exception e) {
-            RsiCore.LOGGER.debug("[RSI-Steamer] isHeated invoke failed", e);
-        }
-        return true; // can't check, assume heated so we don't block
-    }
-
     private boolean hasWater() {
-        var state = myLevel.getBlockState(potPos());
-        if (waterPropertyField != null) {
-            try {
-                Object prop = waterPropertyField.get(null);
-                if (prop instanceof BooleanProperty bp && state.hasProperty(bp))
-                    return state.getValue(bp);
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to read water property", e);
-            }
-        }
-        for (var prop : state.getProperties()) {
-            String name = prop.getName();
-            if ((name.equalsIgnoreCase("water") || name.equalsIgnoreCase("waterlogged"))
-                    && prop instanceof BooleanProperty bp)
-                return state.getValue(bp);
-        }
-        return true;
+        BlockState state = myLevel.getBlockState(potPos());
+        BooleanProperty bp = waterProp(state);
+        return bp == null || state.getValue(bp);
     }
 
     private boolean setWaterProperty(BlockState state, boolean value) {
-        BlockPos p = potPos();
-        if (waterPropertyField != null) {
-            try {
-                Object prop = waterPropertyField.get(null);
-                if (prop instanceof BooleanProperty bp && state.hasProperty(bp)) {
-                    return myLevel.setBlock(p, state.setValue(bp, value), 3);
-                }
-            } catch (Exception e) {
-                RsiCore.LOGGER.warn("[RSI-Steamer] Failed to set water property", e);
-            }
-        }
-        for (var prop : state.getProperties()) {
-            String name = prop.getName();
-            if ((name.equalsIgnoreCase("water") || name.equalsIgnoreCase("waterlogged"))
-                    && prop instanceof BooleanProperty bp) {
-                return myLevel.setBlock(p, state.setValue(bp, value), 3);
-            }
-        }
-        return false;
-    }
-
-    // -- cleanup --
-
-    private void forceChunkLoad(boolean load) {
-        forceMachineChunk(myLevel, myPos, load);
+        BooleanProperty bp = waterProp(state);
+        return bp != null && myLevel.setBlock(potPos(), state.setValue(bp, value), 3);
     }
 }

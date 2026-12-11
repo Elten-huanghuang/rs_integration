@@ -81,9 +81,15 @@ public final class ClientEventBootstrap {
         com.huanghuang.rsintegration.client.storage.StorageSearchClient.register();
         com.huanghuang.rsintegration.network.sync.client.ConfigSyncClientPacketHandler.register();
         com.huanghuang.rsintegration.feature.autoeat.client.AutoEatClientPacketHandler.register();
-        com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClientPacketHandler.register();
-        com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClientPacketHandler.register();
-        com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClientPacketHandler.register();
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.enchanting.EnchantingRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.enchanting.client.EnchantingRestockClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.reforging.ReforgingRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.reforging.client.ReforgingRestockClient::accept);
+        com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
+                com.huanghuang.rsintegration.feature.villager.VillagerRestockResultPacket.class,
+                com.huanghuang.rsintegration.feature.villager.client.VillagerRestockClient::accept);
         com.huanghuang.rsintegration.network.packet.ClientPacketBridge.bind(
                 com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemorySyncPacket.class,
                 com.huanghuang.rsintegration.feature.anvilmemory.AnvilMemoryClient::accept);

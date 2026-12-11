@@ -930,9 +930,13 @@ public final class ExtractionLedger implements AutoCloseable {
         if (limit <= 0 || ingredient.isEmpty()) return 0;
         if (materialAccount != null) {
             if (!canUseAccount(player, endpoint)) return 0;
-            long available = materialAccount.available(player).entrySet().stream()
-                    .filter(entry -> IngredientMatcher.test(ingredient, entry.getKey().toStack()))
-                    .mapToLong(Map.Entry::getValue).reduce(0L, ExtractionLedger::saturatedAdd);
+            long available = 0L;
+            for (var entry : materialAccount.available(player).entrySet()) {
+                if (IngredientMatcher.test(ingredient, entry.getKey().toStack())) {
+                    available = saturatedAdd(available, entry.getValue());
+                    if (available >= limit) break;
+                }
+            }
             int count = (int) Math.min(limit, available);
             return reserveAccount(ingredient, null, count, player, endpoint).getCount();
         }

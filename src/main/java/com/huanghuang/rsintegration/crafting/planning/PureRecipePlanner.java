@@ -235,6 +235,10 @@ public final class PureRecipePlanner {
         IngredientRef provenMissing = null;
         try {
             if (sources.isEmpty()) {
+                search.terminalReverse = TerminalReverseRecipePolicy.forOrder(graph, normalizedRoots, activeRootOutputs);
+                if (search.terminalReverse != null) {
+                    search.compilationCache.restrictProducers(search.terminalReverse::rejects);
+                }
                 search.initialPreparation = search.compilationCache.prepare(search.stock,
                         normalizedRoots, activeRootOutputs, maxSteps, maxSearchStates, search::checkAggregationBudget);
             } else {
@@ -260,7 +264,9 @@ public final class PureRecipePlanner {
                 search.sawMissingInputFailure = true;
                 status = Status.UNRESOLVABLE;
             } else {
-                status = search.solve(pending, normalizedRoots) ? Status.SUCCESS
+                boolean solved = search.solve(pending, normalizedRoots);
+                status = solved ? Status.SUCCESS
+                        : search.provenShortage != null ? Status.UNRESOLVABLE
                         : search.preferredCuts > 0 ? Status.SEARCH_LIMIT
                         : search.stepLimitReached ? Status.STEP_LIMIT : Status.UNRESOLVABLE;
             }
@@ -271,10 +277,9 @@ public final class PureRecipePlanner {
         }
         IngredientRef unresolved = search.deepestFailure != null
                 ? search.deepestFailure : (roots.isEmpty() ? null : roots.get(0));
-        List<IngredientRef> missing = status == Status.SUCCESS || unresolved == null
-                || status != Status.UNRESOLVABLE
-                        && (search.preferredCuts > 0 || !sources.isEmpty()
-                            || roots.stream().anyMatch(root -> root.slotBinding() != null))
+        List<IngredientRef> missing = unresolved == null
+                || status != Status.UNRESOLVABLE && (status != Status.TIME_LIMIT || search.preferredCuts > 0
+                        || !sources.isEmpty() || roots.stream().anyMatch(root -> root.slotBinding() != null))
                 ? List.of() : List.of(unresolved);
         List<PlannedStep> resultSteps = switch (status) {
             case SUCCESS -> search.steps;
@@ -874,6 +879,8 @@ public final class PureRecipePlanner {
                     (material, amount) -> remaining.merge(material, amount, Math::addExact)));
             return remaining;
         }
+        private final Map<List<IngredientRef>, List<IngredientRef>> normalizedInputByList =
+                new IdentityHashMap<>();
         private final Map<InputListIdentity, List<IngredientRef>> normalizedInputCache =
                 new HashMap<>();
         private static final long FAMILY_COST_UNKNOWN = Long.MAX_VALUE / 4L;
@@ -883,6 +890,9 @@ public final class PureRecipePlanner {
         private SearchFrame preferredBranch;
         private int preferredCuts;
         private IngredientRef deepestFailure;
+        private IngredientRef provenShortage;
+        private TerminalReverseRecipePolicy terminalReverse;
+        private boolean splitProofChecked;
         private int bestFailureDepth = -1;
         private int bestFailureStepCount = -1;
         private List<PlannedStep> bestFailureSteps = List.of();
@@ -987,7 +997,8 @@ public final class PureRecipePlanner {
                     frame.rollback();
                     indexPending(frame.rest);
                     checkPreferredBudget();
-                    pending = frame.next();
+                    pending = frame.next(roots);
+                    if (provenShortage != null) return false;
                     checkPreferredBudget();
                     if (pending == null) {
                         if (frame.key != null && frame.preferredCutMark == preferredCuts
@@ -1000,8 +1011,7 @@ public final class PureRecipePlanner {
                             var missing = PureSupplyProof.findQuantityShortage(graph, initialStock, roots,
                                     Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget);
                             if (missing != null) {
-                                deepestFailure = missing;
-                                sawMissingInputFailure = true;
+                                recordProvenShortage(missing);
                                 return false;
                             }
                         }
@@ -1017,6 +1027,22 @@ public final class PureRecipePlanner {
                     pending = null;
                 }
             }
+        }
+
+        private void recordProvenShortage(IngredientRef missing) {
+            provenShortage = missing;
+            deepestFailure = missing;
+            sawMissingInputFailure = true;
+        }
+
+        private boolean proveSplitShortage(List<IngredientRef> roots) {
+            if (splitProofChecked || sourceBudget != null) return false;
+            splitProofChecked = true;
+            var missing = PureSupplyProof.findSplitShortage(graph, initialStock, roots,
+                    Math.min(maxSearchStates, limits.diagnosticMaxOperations()), this::checkBudget, terminalReverse);
+            if (missing == null) return false;
+            recordProvenShortage(missing);
+            return true;
         }
 
         @Nullable
@@ -1180,7 +1206,7 @@ public final class PureRecipePlanner {
                 return rest;
             }
 
-            private PersistentTaskQueue<Task> next() {
+            private PersistentTaskQueue<Task> next(List<IngredientRef> roots) {
                 if (task instanceof CompleteRecipeTask completed) return complete(completed);
                 DemandTask demand = (DemandTask) task;
                 IngredientRef ingredient = demand.ingredient();
@@ -1288,6 +1314,7 @@ public final class PureRecipePlanner {
                                 candidateCursor++;
                                 continue;
                             }
+                            if (proveSplitShortage(roots)) return null;
                             scheduledBatches = nextPartialBatch(candidate, batches);
                             if (scheduledBatches <= 0L) {
                                 candidateCursor++;
@@ -2422,7 +2449,8 @@ public final class PureRecipePlanner {
             RecipeNode direct = null;
             for (RecipeNode candidate : bucket) {
                 checkBudget();
-                if (preferences.excludes(candidate.recipeId())) continue;
+                if (preferences.excludes(candidate.recipeId())
+                        || terminalReverse != null && terminalReverse.rejects(candidate, this::checkBudget)) continue;
                 var inputs = candidate.inputs();
                 // 只用物品族索引证明零覆盖；有其他 NBT 变体也视为未知，交回完整排序。
                 if (inputs.size() != 1 || inputs.get(0).alternatives().size() != 1) return null;
@@ -2439,22 +2467,36 @@ public final class PureRecipePlanner {
                                                            boolean pruneUnseeded,
                                                            NbtMatchMode mode, long needed,
                                                            @Nullable PersistentTaskQueue<Task> rest) {
-            List<RecipeNode> candidates = candidates(wanted, mode).stream()
-                    .filter(candidate -> !preferences.excludes(candidate.recipeId()))
-                    .toList();
+            List<RecipeNode> rawCandidates = candidates(wanted, mode);
+            List<RecipeNode> candidates;
+            if (preferences.excludedRecipes().isEmpty()) {
+                candidates = rawCandidates;
+            } else {
+                candidates = new ArrayList<>(rawCandidates.size());
+                for (int i = 0, n = rawCandidates.size(); i < n; i++) {
+                    RecipeNode candidate = rawCandidates.get(i);
+                    if (!preferences.excludes(candidate.recipeId())) candidates.add(candidate);
+                }
+            }
             // 大候选集共享有界局部探测，避免首个分支先支付整图分析成本。
             boolean useReachability = pruneUnseeded
                     && candidates.size() >= REACHABILITY_PRECHECK_MIN_CANDIDATES;
             // 优先按对象身份缓存共享 IngredientRef，避免宽候选集反复对 32 替代项列表做 hashCode/equals。
             Map<IngredientRef, Long> counts = useReachability ? new IdentityHashMap<>() : null;
-            List<RecipeNode> ordered = new ArrayList<>();
+            List<RecipeNode> ordered = new ArrayList<>(candidates.size());
             Set<RecipeNode> partial = null;
-            for (RecipeNode candidate : candidates) {
+            Set<MaterialRef> localProbeVisited = null;
+            int[] localProbeNodes = null;
+            for (int i = 0, n = candidates.size(); i < n; i++) {
+                RecipeNode candidate = candidates.get(i);
                 if (counts != null) checkBudget();
                 if (!pruneUnseeded || isForcedCandidate(wanted, candidate)
-                        || hasAllInputsInStock(candidate, counts)
-                        || (useReachability ? reachability().canReach(candidate)
-                                : hasLocalSeedPath(candidate, new HashSet<>(), new int[] { limits.seedProbeMaxNodes() }))) {
+                        || hasAllInputsInStock(candidate, counts)) {
+                    ordered.add(candidate);
+                } else if (useReachability ? reachability().canReach(candidate)
+                        : hasLocalSeedPathReusable(candidate,
+                                localProbeVisited != null ? localProbeVisited : (localProbeVisited = new HashSet<>()),
+                                localProbeNodes != null ? localProbeNodes : (localProbeNodes = new int[1]))) {
                     ordered.add(candidate);
                 } else if (hasAnyInputInStock(candidate)) {
                     // 保留旧排序的次级候选及登记顺序，不再逐条扫描已选中的配方。
@@ -2464,42 +2506,61 @@ public final class PureRecipePlanner {
             }
             if (partial != null) ordered.addAll(partial);
             if (ordered.size() < 2) return preferForcedCandidate(wanted, ordered);
-            List<CandidateScore> scores = new ArrayList<>(ordered.size());
+            int size = ordered.size();
+            CandidateScore[] scores = new CandidateScore[size];
             boolean rankWholeOrder = wholeOrderStockRanking && needed > 0L && rest != null;
             // 同批候选往往共用相同输入组；先按对象身份再按值缓存依赖深度，避免宽候选反复计算。
-            Map<IngredientRef, Integer> sortInputDepthCache = ordered.size() >= 8 ? new IdentityHashMap<>() : null;
-            for (RecipeNode candidate : ordered) {
+            Map<IngredientRef, Integer> sortInputDepthCache = size >= 8 ? new IdentityHashMap<>() : null;
+            // 仅当本轮已实际构建 reachability 时才比较其深度；否则所有候选深度恒为 UNREACHABLE_DEPTH，避免无谓扫描库存。
+            SeededReachability activeReachability = useReachability ? reachability : null;
+            Set<MaterialRef> scratchVisiting = new HashSet<>();
+            for (int i = 0; i < size; i++) {
+                RecipeNode candidate = ordered.get(i);
                 boolean stocked = rankWholeOrder && coversWholeOrder(candidate, needed, rest);
-                scores.add(new CandidateScore(candidate, counts, stocked, sortInputDepthCache));
+                int rDepth = activeReachability != null ? activeReachability.depth(candidate) : 0;
+                scores[i] = new CandidateScore(candidate, counts, stocked, rDepth, sortInputDepthCache, scratchVisiting);
             }
-            Comparator<CandidateScore> coverage = Comparator
-                    .comparingDouble((CandidateScore score) -> score.coverage).reversed();
-            if (rankWholeOrder) {
-                coverage = Comparator.comparing((CandidateScore score) -> !score.wholeOrderStocked)
-                        .thenComparing(coverage);
-            }
-            Comparator<CandidateScore> dependencyCost = Comparator
-                    .comparingInt(CandidateScore::dependencyCost)
-                    .thenComparing(Comparator.comparingLong(
-                            (CandidateScore score) -> score.candidate.outputCount()).reversed());
-            Comparator<CandidateScore> structuralCost = Comparator
-                    .comparingInt((CandidateScore score) -> distinctInputGroups(score.candidate))
-                    .thenComparingInt(CandidateScore::alternativeCount);
-            // 评分仅在此次排序内复用；昂贵的依赖评分仍按需执行，不提前扩大遍历范围。
-            scores.sort(useReachability
-                    ? coverage.thenComparingInt(score -> reachability().depth(score.candidate))
-                            .thenComparing(dependencyCost)
-                            .thenComparing(structuralCost)
-                            .thenComparing(CandidateScore::recipeId)
-                    : coverage.thenComparing(dependencyCost)
-                            .thenComparing(structuralCost)
-                            .thenComparing(CandidateScore::recipeId));
-            for (int i = 0; i < scores.size(); i++) ordered.set(i, scores.get(i).candidate);
+            java.util.Arrays.sort(scores, (a, b) -> {
+                if (rankWholeOrder && a.wholeOrderStocked != b.wholeOrderStocked) {
+                    return a.wholeOrderStocked ? -1 : 1;
+                }
+                int cmp = Double.compare(b.coverage, a.coverage);
+                if (cmp != 0) return cmp;
+                if (activeReachability != null) {
+                    cmp = Integer.compare(a.reachabilityDepth, b.reachabilityDepth);
+                    if (cmp != 0) return cmp;
+                }
+                cmp = Integer.compare(a.dependencyCost(), b.dependencyCost());
+                if (cmp != 0) return cmp;
+                cmp = Long.compare(b.candidate.outputCount(), a.candidate.outputCount());
+                if (cmp != 0) return cmp;
+                cmp = Integer.compare(a.distinctInputGroups(), b.distinctInputGroups());
+                if (cmp != 0) return cmp;
+                cmp = Integer.compare(a.alternativeCount(), b.alternativeCount());
+                if (cmp != 0) return cmp;
+                return a.recipeId().compareTo(b.recipeId());
+            });
+            for (int i = 0; i < size; i++) ordered.set(i, scores[i].candidate);
             var preferred = preferForcedCandidate(wanted, ordered);
-            if (preferred.size() > 1 && preferred.stream().anyMatch(node -> RecoveryRoutePolicy.classify(node) != RecoveryRoutePolicy.NORMAL)) {
-                preferred.sort(Comparator.comparing(RecoveryRoutePolicy::classify));
+            if (preferred.size() > 1) {
+                boolean hasSpecial = false;
+                for (int i = 0, n = preferred.size(); i < n; i++) {
+                    if (RecoveryRoutePolicy.classify(preferred.get(i)) != RecoveryRoutePolicy.NORMAL) {
+                        hasSpecial = true;
+                        break;
+                    }
+                }
+                if (hasSpecial) {
+                    preferred.sort(Comparator.comparing(RecoveryRoutePolicy::classify));
+                }
             }
             return preferred;
+        }
+
+        private boolean hasLocalSeedPathReusable(RecipeNode candidate, Set<MaterialRef> visiting, int[] nodes) {
+            visiting.clear();
+            nodes[0] = limits.seedProbeMaxNodes();
+            return hasLocalSeedPath(candidate, visiting, nodes);
         }
 
         /** 只给独立、精确的现货槽提档；没有提档不是缺料证明。 */
@@ -2530,24 +2591,38 @@ public final class PureRecipePlanner {
             private final RecipeNode candidate;
             private final double coverage;
             private final boolean wholeOrderStocked;
+            private final int reachabilityDepth;
             @Nullable
             private final Map<IngredientRef, Integer> inputDepthCache;
+            private final Set<MaterialRef> scratchVisiting;
             private int dependencyCost = -1;
+            private int distinctGroups = -1;
             private int alternativeCount = -1;
             private String recipeId;
 
             private CandidateScore(RecipeNode candidate, @Nullable Map<IngredientRef, Long> counts,
-                                   boolean wholeOrderStocked,
-                                   @Nullable Map<IngredientRef, Integer> inputDepthCache) {
+                                   boolean wholeOrderStocked, int reachabilityDepth,
+                                   @Nullable Map<IngredientRef, Integer> inputDepthCache,
+                                   Set<MaterialRef> scratchVisiting) {
                 this.candidate = candidate;
-                coverage = inputStockCoverage(candidate, counts);
+                this.coverage = inputStockCoverage(candidate, counts);
                 this.wholeOrderStocked = wholeOrderStocked;
+                this.reachabilityDepth = reachabilityDepth;
                 this.inputDepthCache = inputDepthCache;
+                this.scratchVisiting = scratchVisiting;
             }
 
             private int dependencyCost() {
-                if (dependencyCost < 0) dependencyCost = dependencyDepth(candidate, new HashSet<>(), inputDepthCache);
+                if (dependencyCost < 0) {
+                    scratchVisiting.clear();
+                    dependencyCost = dependencyDepth(candidate, scratchVisiting, inputDepthCache);
+                }
                 return dependencyCost;
+            }
+
+            private int distinctInputGroups() {
+                if (distinctGroups < 0) distinctGroups = PureRecipePlanner.Search.this.distinctInputGroups(candidate);
+                return distinctGroups;
             }
 
             private int alternativeCount() {
@@ -2638,7 +2713,12 @@ public final class PureRecipePlanner {
         }
 
         private boolean hasAllInputsInStock(RecipeNode candidate, @Nullable Map<IngredientRef, Long> counts) {
-            return candidate.inputs().stream().allMatch(input -> rankingStock(input, counts) >= input.count());
+            List<IngredientRef> inputs = candidate.inputs();
+            for (int i = 0, n = inputs.size(); i < n; i++) {
+                IngredientRef input = inputs.get(i);
+                if (rankingStock(input, counts) < input.count()) return false;
+            }
+            return true;
         }
 
         /**
@@ -2651,6 +2731,7 @@ public final class PureRecipePlanner {
             List<RecipeNode> forward = new ArrayList<>(candidates.size());
             List<RecipeNode> reverse = new ArrayList<>(0);
             for (RecipeNode candidate : candidates) {
+                if (terminalReverse != null && terminalReverse.rejects(candidate, this::checkBudget)) continue;
                 CandidateCycleRelation relation = cycleRelation(candidate, resolving);
                 if (isZeroGainResolvingCycle(candidate, relation.ancestorInputs())) continue;
                 (relation.consumesOnlyAncestor() ? reverse : forward).add(candidate);
@@ -2709,18 +2790,29 @@ public final class PureRecipePlanner {
         private List<IngredientRef> normalizedInputs(RecipeNode recipe) {
             List<IngredientRef> raw = recipe.inputs();
             if (raw.size() < 2) return raw;
+            List<IngredientRef> fast = normalizedInputByList.get(raw);
+            if (fast != null) return fast;
             InputListIdentity key = new InputListIdentity(raw);
             List<IngredientRef> cached = normalizedInputCache.get(key);
-            if (cached != null) return cached;
+            if (cached != null) {
+                normalizedInputByList.put(raw, cached);
+                return cached;
+            }
             List<IngredientRef> merged = PureDemandNormalizer.mergeEquivalent(raw);
             normalizedInputCache.put(key, merged);
+            normalizedInputByList.put(raw, merged);
             return merged;
         }
 
         private boolean hasAnyInputInStock(RecipeNode candidate) {
-            return candidate.inputs().stream().anyMatch(input ->
-                    input.alternatives().stream().anyMatch(material ->
-                            stock.getOrDefault(material, 0L) > 0L));
+            List<IngredientRef> inputs = candidate.inputs();
+            for (int i = 0, n = inputs.size(); i < n; i++) {
+                List<MaterialRef> alts = inputs.get(i).alternatives();
+                for (int j = 0, m = alts.size(); j < m; j++) {
+                    if (stock.getOrDefault(alts.get(j), 0L) > 0L) return true;
+                }
+            }
+            return false;
         }
 
         /** 只检查少数候选的局部依赖，不读取整张请求图。 */
@@ -3316,6 +3408,8 @@ public final class PureRecipePlanner {
         private final Set<MaterialRef> visiting = new HashSet<>();
         private final Map<List<MaterialRef>, PartialFamilyCost> familyCosts = new HashMap<>();
         private final Map<CandidateLookup, List<RecipeNode>> candidateCache = new HashMap<>();
+        private final Map<List<IngredientRef>, List<IngredientRef>> normalizedInputByList =
+                new IdentityHashMap<>();
         private final Map<InputListIdentity, List<IngredientRef>> normalizedInputCache =
                 new HashMap<>();
         private final Runnable budgetCheck;
@@ -3717,11 +3811,17 @@ public final class PureRecipePlanner {
         private List<IngredientRef> normalizedInputs(RecipeNode recipe) {
             List<IngredientRef> raw = recipe.inputs();
             if (raw.size() < 2) return raw;
+            List<IngredientRef> fast = normalizedInputByList.get(raw);
+            if (fast != null) return fast;
             InputListIdentity key = new InputListIdentity(raw);
             List<IngredientRef> cached = normalizedInputCache.get(key);
-            if (cached != null) return cached;
+            if (cached != null) {
+                normalizedInputByList.put(raw, cached);
+                return cached;
+            }
             List<IngredientRef> merged = PureDemandNormalizer.mergeEquivalent(raw);
             normalizedInputCache.put(key, merged);
+            normalizedInputByList.put(raw, merged);
             return merged;
         }
 
@@ -3907,8 +4007,12 @@ public final class PureRecipePlanner {
         private static final int UNREACHABLE_DEPTH = Integer.MAX_VALUE;
         private static final int QUERY_WORK = 64;
         private final ImmutableRecipeGraph graph;
+        private final Map<MaterialRef, Long> available;
+        @Nullable
+        private final StockViews.FrozenStockMap frozenAvailable;
         private final Runnable requestCheck;
-        private final Map<ResourceLocation, List<MaterialRef>> seeds = new HashMap<>();
+        @Nullable
+        private Map<ResourceLocation, List<MaterialRef>> seeds;
         private final Map<RecipeNode, Integer> recipeDepth = new IdentityHashMap<>();
         private final Set<RecipeNode> visiting = Collections.newSetFromMap(new IdentityHashMap<>());
         private Propagation propagation;
@@ -3916,20 +4020,38 @@ public final class PureRecipePlanner {
         SeededReachability(ImmutableRecipeGraph graph, Map<MaterialRef, Long> available,
                            Runnable budgetCheck) {
             this.graph = graph;
+            this.available = available;
+            this.frozenAvailable = available instanceof StockViews.FrozenStockMap frozen ? frozen : null;
             this.requestCheck = budgetCheck;
+            if (this.frozenAvailable == null) {
+                ensureSeeds();
+            }
+        }
+
+        private Map<ResourceLocation, List<MaterialRef>> ensureSeeds() {
+            if (seeds != null) return seeds;
             long started = System.nanoTime();
             long count = 0;
+            Map<ResourceLocation, List<MaterialRef>> built = new HashMap<>();
             try {
                 for (Map.Entry<MaterialRef, Long> entry : available.entrySet()) {
-                    budgetCheck.run();
+                    requestCheck.run();
                     if (entry.getValue() == null || entry.getValue() <= 0) continue;
-                    seeds.computeIfAbsent(entry.getKey().itemId(), ignored -> new ArrayList<>()).add(entry.getKey());
+                    built.computeIfAbsent(entry.getKey().itemId(), ignored -> new ArrayList<>(1)).add(entry.getKey());
                     count++;
                 }
             } finally {
                 PlanningLookupCache.recordReachability(available.size(), count, 0, 0, 0, 0,
                         System.nanoTime() - started);
             }
+            seeds = built;
+            return built;
+        }
+
+        private List<MaterialRef> seedsForItem(ResourceLocation itemId) {
+            if (seeds != null) return seeds.getOrDefault(itemId, List.of());
+            if (frozenAvailable != null) return frozenAvailable.variantsByItem(itemId);
+            return List.of();
         }
 
         boolean canReach(RecipeNode recipe) {
@@ -3962,7 +4084,7 @@ public final class PureRecipePlanner {
         /** 静态端口已随图索引发布；库存、端口满足状态及传播游标仅属于本次请求。 */
         private final class Propagation {
             private final RecipeProducerIndex index;
-            private final Iterator<List<MaterialRef>> seedGroups = seeds.values().iterator();
+            private final Iterator<List<MaterialRef>> seedGroups;
             private Iterator<MaterialRef> pendingSeeds = Collections.emptyIterator();
             private final Iterator<RecipeNode> free;
             private final ArrayDeque<MaterialRef> queue = new ArrayDeque<>();
@@ -3978,6 +4100,7 @@ public final class PureRecipePlanner {
             private int alternative;
 
             private Propagation(Runnable budgetCheck) {
+                this.seedGroups = ensureSeeds().values().iterator();
                 index = PlanningLookupCache.producerIndex(graph, budgetCheck);
                 free = index.inputFree().iterator();
             }
@@ -4120,22 +4243,28 @@ public final class PureRecipePlanner {
 
             private int ingredient(IngredientRef input, int level) {
                 boolean unknown = false;
-                for (int i = 0; i < input.alternatives().size(); i++) {
-                    MaterialRef alternative = input.alternatives().get(i);
+                List<MaterialRef> alts = input.alternatives();
+                for (int i = 0, n = alts.size(); i < n; i++) {
+                    MaterialRef alternative = alts.get(i);
                     tick();
-                    for (MaterialRef seed : seeds.getOrDefault(alternative.itemId(), List.of())) {
+                    List<MaterialRef> itemSeeds = seedsForItem(alternative.itemId());
+                    for (int s = 0, sn = itemSeeds.size(); s < sn; s++) {
                         tick();
-                        if (ImmutableRecipeGraphProjector.matchesAlternative(seed, alternative, input.modeAt(i))) return 0;
+                        if (ImmutableRecipeGraphProjector.matchesAlternative(itemSeeds.get(s), alternative, input.modeAt(i))) return 0;
                     }
                     if (alternative.runtimeNbt() || alternative.constrainedNbt()) unknown = true;
                 }
                 RecipeProducerIndex index = PlanningLookupCache.producerIndex(graph, requestCheck);
-                for (int i = 0; i < input.alternatives().size(); i++) {
-                    MaterialRef alternative = input.alternatives().get(i);
+                for (int i = 0, n = alts.size(); i < n; i++) {
+                    MaterialRef alternative = alts.get(i);
                     tick();
-                    for (List<RecipeNode> producers : List.of(index.producers(alternative.itemId()),
-                            index.coProductProducers(alternative.itemId()))) {
-                        for (RecipeNode producer : producers) {
+                    NbtMatchMode mode = input.modeAt(i);
+                    for (int pass = 0; pass < 2; pass++) {
+                        List<RecipeNode> producers = pass == 0
+                                ? index.producers(alternative.itemId())
+                                : index.coProductProducers(alternative.itemId());
+                        for (int p = 0, pn = producers.size(); p < pn; p++) {
+                            RecipeNode producer = producers.get(p);
                             tick();
                             boolean matches = false;
                             for (MaterialRef output : producer.guaranteedOutputs().keySet()) {
@@ -4144,7 +4273,7 @@ public final class PureRecipePlanner {
                                         || !output.itemId().equals(alternative.itemId())) continue;
                                 if (output.runtimeNbt() || output.constrainedNbt()
                                         || "smithing".equals(producer.modTypeId())) unknown = true;
-                                if (ImmutableRecipeGraphProjector.matchesAlternative(output, alternative, input.modeAt(i))) matches = true;
+                                if (ImmutableRecipeGraphProjector.matchesAlternative(output, alternative, mode)) matches = true;
                             }
                             if (!matches) continue;
                             int result = recipe(producer, level + 1);

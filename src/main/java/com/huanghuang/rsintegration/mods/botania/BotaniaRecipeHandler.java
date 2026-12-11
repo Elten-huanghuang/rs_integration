@@ -1,11 +1,12 @@
 package com.huanghuang.rsintegration.mods.botania;
 
-import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.consumption.IngredientSpec;
-import com.huanghuang.rsintegration.recipe.ModRecipeHandler;
+import com.huanghuang.rsintegration.mods.common.SimpleModRecipeHandler;
+import com.huanghuang.rsintegration.registry.ModType;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -24,18 +25,16 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Strongly typed extraction for Botania 448 recipe APIs. */
-public final class BotaniaRecipeHandler implements ModRecipeHandler {
+public final class BotaniaRecipeHandler extends SimpleModRecipeHandler {
     public enum Kind { MANA_POOL, APOTHECARY, RUNIC_ALTAR, BREWERY, ELVEN_TRADE, TERRA_PLATE, PURE_DAISY }
 
+    private static final ResourceLocation VIAL_ID = new ResourceLocation("botania", "vial");
     private final Kind kind;
-    private final String modTypeId;
 
     public BotaniaRecipeHandler(Kind kind, String modTypeId) {
+        super(ModType.byId(modTypeId));
         this.kind = kind;
-        this.modTypeId = modTypeId;
     }
-
-    @Override public @Nonnull ModType modType() { return ModType.byId(modTypeId); }
 
     @Override public boolean canHandle(@Nonnull Recipe<?> recipe) {
         return switch (kind) {
@@ -51,18 +50,16 @@ public final class BotaniaRecipeHandler implements ModRecipeHandler {
 
     @Override public @Nonnull ItemStack getResultItem(@Nonnull Recipe<?> recipe, @Nonnull RegistryAccess access) {
         if (recipe instanceof ManaInfusionRecipe r) return r.getResultItem(access).copy();
-        if (recipe instanceof ElvenTradeRecipe r) return copyFirst(r.getOutputs());
+        if (recipe instanceof ElvenTradeRecipe r) {
+            List<ItemStack> outputs = r.getOutputs();
+            return outputs.isEmpty() ? ItemStack.EMPTY : outputs.get(0).copy();
+        }
         if (recipe instanceof BotanicalBreweryRecipe r) {
-            var vial = BuiltInRegistries.ITEM.get(new ResourceLocation("botania", "vial"));
-            ItemStack output = r.getOutput(new ItemStack(vial));
+            ItemStack output = r.getOutput(new ItemStack(vial()));
             return output == null ? ItemStack.EMPTY : output.copy();
         }
         if (recipe instanceof PureDaisyRecipe r) return new ItemStack(r.getOutputState().getBlock());
         return recipe.getResultItem(access).copy();
-    }
-
-    private static ItemStack copyFirst(List<ItemStack> stacks) {
-        return stacks.isEmpty() ? ItemStack.EMPTY : stacks.get(0).copy();
     }
 
     @Override public @Nullable List<IngredientSpec> getIngredients(Recipe<?> recipe) {
@@ -81,17 +78,17 @@ public final class BotaniaRecipeHandler implements ModRecipeHandler {
         } else if (recipe instanceof RunicAltarRecipe r && !r.getReagent().isEmpty()) {
             result.add(new IngredientSpec(r.getReagent(), 1));
         } else if (recipe instanceof BotanicalBreweryRecipe) {
-            var vial = BuiltInRegistries.ITEM.get(new ResourceLocation("botania", "vial"));
-            result.add(0, new IngredientSpec(Ingredient.of(vial), 1));
+            result.add(0, new IngredientSpec(Ingredient.of(vial()), 1));
         }
         return result.isEmpty() ? null : result;
     }
 
-    @Override public @Nonnull List<ItemStack> getSecondaryOutputs(@Nonnull Recipe<?> recipe,
-                                                                   @Nonnull RegistryAccess access) {
+    @Override public @Nonnull List<ItemStack> getSecondaryOutputs(@Nonnull Recipe<?> recipe, @Nonnull RegistryAccess access) {
         if (!(recipe instanceof ElvenTradeRecipe r)) return List.of();
         List<ItemStack> outputs = r.getOutputs();
-        if (outputs.size() <= 1) return List.of();
-        return outputs.subList(1, outputs.size()).stream().map(ItemStack::copy).toList();
+        return outputs.size() <= 1 ? List.of()
+                : outputs.subList(1, outputs.size()).stream().map(ItemStack::copy).toList();
     }
+
+    private static Item vial() { return BuiltInRegistries.ITEM.get(VIAL_ID); }
 }
