@@ -70,6 +70,7 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         public UnifiedDiskCore core;
         public Manifest manifest;
         public String error;
+        private boolean recoveredCheckpoint;
         private UnifiedDiskFailure failure;
         private UnifiedDiskSummary summary;
         Entry(UUID id) { this.id = id; }
@@ -156,7 +157,8 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
     private synchronized boolean backingUp() { return activeBackups > 0; }
 
     private boolean needsSave(Entry entry) {
-        return entry.core != null && (entry.core.dirty() || !entry.manifest.limits().equals(entry.core.limits));
+        return entry.core != null && (entry.recoveredCheckpoint || entry.core.dirty()
+                || !entry.manifest.limits().equals(entry.core.limits));
     }
 
     public List<UUID> savedDiskIds() throws IOException {
@@ -232,13 +234,16 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         if (identityError != null) { entry.error = identityError; entry.failure = identityFailure; return entry; }
         if (entry.core != null || entry.error != null) return entry;
         try {
-            entry.manifest = files.manifest(id);
-            UnifiedDiskCore loaded = files.load(worldId, id,
+            var checkpoint = files.loadCheckpoint(worldId, id,
                     RSStorageConfig.diskLimit(RSStorageConfig.DISK_ITEM_ENTRIES),
                     RSStorageConfig.diskLimit(RSStorageConfig.DISK_FLUID_ENTRIES));
+            entry.manifest = checkpoint.manifest();
+            entry.recoveredCheckpoint = checkpoint.recovered();
+            UnifiedDiskCore loaded = checkpoint.core();
             if (!entry.manifest.limits().equals(loaded.limits) && !backingUp()) {
                 // 先原子提交容量描述，再对外开放扩容库存；复用原页，不复制库存。
-                entry.manifest = files.save(Snapshot.freeze(loaded), entry.manifest).manifest();
+                entry.manifest = files.save(Snapshot.freeze(loaded), entry.manifest, entry.recoveredCheckpoint).manifest();
+                entry.recoveredCheckpoint = false;
             }
             entry.core = loaded;
             logDuplicateRepairs(id, loaded);
@@ -251,6 +256,11 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
                         loaded.fluids.quarantinedIds().stream().limit(16).toList());
             }
         } catch (Exception e) {
+            if (entry.manifest == null) {
+                // 清单可能仍可读；保留盘主身份供故障通知使用。
+                try { entry.manifest = files.manifest(id); }
+                catch (IOException ignored) { }
+            }
             entry.error = e.getMessage();
             entry.failure = UnifiedDiskFailure.from(e);
             entry.summary = null;
@@ -335,8 +345,9 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
     private void schedule(Entry entry) {
         Snapshot snapshot = Snapshot.freeze(entry.core);
         Manifest previous = entry.manifest;
+        boolean recovered = entry.recoveredCheckpoint;
         pending = new Pending(entry, snapshot, CompletableFuture.supplyAsync(() -> {
-            try { return files.save(snapshot, previous); }
+            try { return files.save(snapshot, previous, recovered); }
             catch (IOException e) { throw new IllegalStateException(e); }
         }, writer));
     }
@@ -347,6 +358,7 @@ public final class UnifiedDiskManager implements UnifiedDiskHost {
         try {
             Saved saved = completed.result.join();
             completed.entry.manifest = saved.manifest();
+            completed.entry.recoveredCheckpoint = false;
             completed.entry.core.items.acknowledge(completed.snapshot.items());
             completed.entry.core.fluids.acknowledge(completed.snapshot.fluids());
             completed.entry.core.acknowledgeMagic(completed.snapshot.coreMagic());
