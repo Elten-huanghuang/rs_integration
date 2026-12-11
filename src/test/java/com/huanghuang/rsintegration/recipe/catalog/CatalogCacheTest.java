@@ -32,6 +32,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CatalogCacheTest extends BootstrapTest {
     @Test
+    void catalogsUseTheModDirectoryEvenWhenAnOldCacheExists(@TempDir Path gameDirectory) throws Exception {
+        Path legacy = Files.createDirectories(gameDirectory.resolve("rsi").resolve("cache"));
+        Path oldCache = Files.write(legacy.resolve("recipe-catalog.bin"), new byte[]{1});
+
+        Path cache = CatalogCacheFile.directory(gameDirectory);
+
+        assertEquals(gameDirectory.resolve("rs_integration").resolve("cache"), cache);
+        assertFalse(Files.exists(cache));
+        assertArrayEquals(new byte[]{1}, Files.readAllBytes(oldCache));
+    }
+
+    @Test
     void keepsOnlyTheLatestFileAndRejectsCorruptionAndOldGeneration(@TempDir Path folder) throws Exception {
         Path file = folder.resolve("catalog.bin");
         byte[] key = new byte[32];

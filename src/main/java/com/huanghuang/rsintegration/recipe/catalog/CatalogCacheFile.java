@@ -1,5 +1,6 @@
 package com.huanghuang.rsintegration.recipe.catalog;
 
+import com.huanghuang.rsintegration.core.RsiCore;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -58,7 +59,12 @@ public final class CatalogCacheFile {
     }
 
     public static Path directory() {
-        return FMLPaths.GAMEDIR.get().resolve("rsi").resolve("cache");
+        return directory(FMLPaths.GAMEDIR.get());
+    }
+
+    static Path directory(Path gameDirectory) {
+        // 旧 rsi/cache 中仅有可重建数据，切换目录后按需重建。
+        return gameDirectory.resolve(RsiCore.MOD_ID).resolve("cache");
     }
 
     public <T> CompletableFuture<T> submit(Callable<T> work) {
