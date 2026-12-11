@@ -1620,15 +1620,19 @@ RSI 优先提取网络实物。确认同一变体缺货后，先从网络暂收�
 
 ### 18.8 容器批量转移预处理
 
-注册类为 `com.huanghuang.rsintegration.api.RSIContainerTransferProcessors`。首次可用的开发构建以
-RSI `1.6.3` 为基线，正式发布版本待定。编译和运行都需要包含该注册类的 RSI 构建。
+注册类为 `com.huanghuang.rsintegration.api.RSIContainerTransferProcessors`。
+扩展编译时使用该构建，客户端和服务端须安装协议匹配的 RSI。
 以下类型均嵌套在注册类中。
 
 ```java
 public static boolean register(ResourceLocation id, Processor processor);
 
 public enum Target { REFINED_STORAGE, BEYOND_DIMENSIONS, SOPHISTICATED_BACKPACK }
-public record Context(ServerPlayer player, Target target) {}
+public enum Modifier { SHIFT, CONTROL, ALT, SUPER, SPACE }
+public record Context(ServerPlayer player, Target target, Set<Modifier> modifiers) {
+    public Context(ServerPlayer player, Target target) { this(player, target, Set.of()); }
+    public Context { modifiers = Set.copyOf(modifiers); }
+}
 
 @FunctionalInterface
 public interface Processor {
@@ -1647,8 +1651,16 @@ public enum CommitResult { CONSUMED, DECLINED, INDETERMINATE }
 G 选定的目标、存入权限、源槽取出权限和原有过滤规则。目标已满仍可触发消费。两个回调
 都在服务端主线程同步执行，菜单、源槽和目标库存均由 RSI 管理。
 
+这里的 F 指玩家当前绑定的批量转移键。`context.modifiers()` 返回触发按键事件时的不可变集合，
+同一批次的所有槽共享该快照。单按 F 或使用旧的双参数构造方法时集合为空。同时按住多个修饰键
+会保留全部标志。空格作为同时按住的键采集。如果批量转移键本身绑定为空格，单按空格触发转移时
+集合中不包含 `SPACE`。三个目标都使用相同语义。
+处理器可以用 `context.modifiers().contains(Modifier.SPACE)` 匹配含空格的任意组合，
+用 `context.modifiers().equals(Set.of(Modifier.SPACE, Modifier.SHIFT))` 精确匹配空格和 Shift。
+组合的含义和优先级由各处理器决定。
+
 1. 对每个合格的槽，按 `ResourceLocation` 自然顺序调用 `prepare`。每个处理器都收到保留
-   NBT 和 Forge 能力数据的独立副本。`prepare` 只读，返回 `Optional.empty()` 即跳过。
+   NBT 和 Forge 能力数据的独立副本。`prepare` 只读，返回 `Optional.empty()` 会将当前槽交给下一处理器。
    准备异常或数量超出 `1..offered.getCount()` 时记录问题并继续询问。首个有效计划只用于当前槽。
 2. RSI 复核菜单、源槽、精确物品身份和数量，扣除计划份额，再核对取出的实物和槽内余量。
    扣除不符时只返还确实取出的份额并跳过该槽。扣除成功后调用一次 `commit`，参数是已扣实物的副本。

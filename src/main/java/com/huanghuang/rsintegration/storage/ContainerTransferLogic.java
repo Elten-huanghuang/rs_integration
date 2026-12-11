@@ -3,6 +3,7 @@ package com.huanghuang.rsintegration.storage;
 import com.huanghuang.rsintegration.RSIntegrationMod;
 import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.CommitResult;
 import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Context;
+import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Modifier;
 import com.huanghuang.rsintegration.api.RSIContainerTransferProcessors.Target;
 import com.huanghuang.rsintegration.crafting.endpoint.CraftStorageEndpoints;
 import com.huanghuang.rsintegration.network.RSIntegrationNetwork;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -71,6 +73,11 @@ public final class ContainerTransferLogic {
     // 0 = RS Network, 1 = Backpack, 2 = Beyond Dimensions
     public static void transferAll(
             ServerPlayer player, AbstractContainerMenu menu, byte mode) {
+        transferAll(player, menu, mode, Set.of());
+    }
+
+    public static void transferAll(
+            ServerPlayer player, AbstractContainerMenu menu, byte mode, Set<Modifier> modifiers) {
         if (isEnderChestMenu(menu)) return;
         String menuClassName = menu.getClass().getName();
         // BD 手持物品的配置槽和菜品配方书的材料槽只保存模板，不能作为库存转移。
@@ -80,15 +87,16 @@ public final class ContainerTransferLogic {
             return;
         }
         if (mode == 1) {
-            transferToBackpack(player, menu);
+            transferToBackpack(player, menu, modifiers);
         } else if (mode == 0) {
-            transferToRS(player, menu);
+            transferToRS(player, menu, modifiers);
         } else if (mode == 2) {
-            transferToBeyondDimensions(player, menu);
+            transferToBeyondDimensions(player, menu, modifiers);
         }
     }
 
-    private static void transferToBeyondDimensions(ServerPlayer player, AbstractContainerMenu menu) {
+    private static void transferToBeyondDimensions(ServerPlayer player, AbstractContainerMenu menu,
+                                                   Set<Modifier> modifiers) {
         if (isBeyondDimensionsSelfStorageMenu(menu.getClass().getName())) {
             RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.self_network_blocked");
             return;
@@ -101,13 +109,13 @@ public final class ContainerTransferLogic {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
         }
-        transferSlots(player, menu, Target.BEYOND_DIMENSIONS,
+        transferSlots(player, menu, Target.BEYOND_DIMENSIONS, modifiers,
                 stack -> !isBoundToBeyondDimensionsNetwork(stack, session),
                 () -> session.hasPermission(player, StoragePermission.INSERT),
                 input -> session.insert(player, input, false).remainder().orElse(input));
     }
 
-    private static void transferToRS(ServerPlayer player, AbstractContainerMenu menu) {
+    private static void transferToRS(ServerPlayer player, AbstractContainerMenu menu, Set<Modifier> modifiers) {
         if (!ModList.get().isLoaded(ModIds.REFINED_STORAGE)) {
             RsiChatNotifier.sendError(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.no_network");
             return;
@@ -139,7 +147,7 @@ public final class ContainerTransferLogic {
             }
         }
 
-        transferSlots(player, menu, Target.REFINED_STORAGE,
+        transferSlots(player, menu, Target.REFINED_STORAGE, modifiers,
                 stack -> canTransferToRS(stack, depositUpgrades),
                 () -> canInsertIntoRS(network, player),
                 input -> TrackedNetworkInsertion.insert(network, player, input));
@@ -164,7 +172,7 @@ public final class ContainerTransferLogic {
         return true;
     }
 
-    private static void transferToBackpack(ServerPlayer player, AbstractContainerMenu menu) {
+    private static void transferToBackpack(ServerPlayer player, AbstractContainerMenu menu, Set<Modifier> modifiers) {
         if (isBackpackMenu(menu)) {
             RsiChatNotifier.sendWarn(player, RsiChatNotifier.Channel.STORAGE, "rsi.transfer.backpack_self");
             return;
@@ -176,7 +184,7 @@ public final class ContainerTransferLogic {
             return;
         }
 
-        transferSlots(player, menu, Target.SOPHISTICATED_BACKPACK, stack -> true,
+        transferSlots(player, menu, Target.SOPHISTICATED_BACKPACK, modifiers, stack -> true,
                 () -> findBackpack(player) == backpackHandler, input -> {
                     ItemStack remaining = input;
                     for (int i = 0; i < backpackHandler.getSlots() && !remaining.isEmpty(); i++) {
@@ -187,11 +195,11 @@ public final class ContainerTransferLogic {
     }
 
     private static void transferSlots(ServerPlayer player, AbstractContainerMenu menu, Target target,
-                                      Predicate<ItemStack> acceptsSource, BooleanSupplier canInsert,
+                                      Set<Modifier> modifiers, Predicate<ItemStack> acceptsSource, BooleanSupplier canInsert,
                                       UnaryOperator<ItemStack> insert) {
         var processors = ContainerTransferProcessing.processors();
         boolean backpack = target == Target.SOPHISTICATED_BACKPACK;
-        Context context = new Context(player, target);
+        Context context = new Context(player, target, modifiers);
         boolean hasCrafting = hasCraftingContainer(menu);
         long totalInserted = 0;
         long totalConsumed = 0;

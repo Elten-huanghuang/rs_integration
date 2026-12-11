@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Optional;
+import java.util.Set;
 
 /** 服务端 F 键容器批量转移的预处理入口。 */
 public final class RSIContainerTransferProcessors {
@@ -18,7 +19,18 @@ public final class RSIContainerTransferProcessors {
 
     public enum Target { REFINED_STORAGE, BEYOND_DIMENSIONS, SOPHISTICATED_BACKPACK }
 
-    public record Context(ServerPlayer player, Target target) {}
+    public enum Modifier { SHIFT, CONTROL, ALT, SUPER, SPACE }
+
+    /** modifiers 是触发本次转移时按住的修饰键，整个批次共享这份不可变快照。 */
+    public record Context(ServerPlayer player, Target target, Set<Modifier> modifiers) {
+        public Context {
+            modifiers = Set.copyOf(modifiers);
+        }
+
+        public Context(ServerPlayer player, Target target) {
+            this(player, target, Set.of());
+        }
+    }
 
     @FunctionalInterface
     public interface Processor {
