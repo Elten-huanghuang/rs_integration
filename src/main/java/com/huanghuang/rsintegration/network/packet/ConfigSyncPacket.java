@@ -6,6 +6,7 @@ import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.config.RSStorageConfig;
+import com.huanghuang.rsintegration.config.ServerConfigSnapshot;
 import java.util.Optional;
 import net.minecraftforge.network.NetworkDirection;
 
@@ -15,7 +16,7 @@ import java.util.function.Supplier;
  * Server→Client: synchronizes server-authoritative config values to the client.
  * Sent on PlayerLoggedInEvent. Values override client-local config in memory only.
  */
-public class ConfigSyncPacket implements com.huanghuang.rsintegration.config.ClientSyncedConfig.Snapshot {
+public class ConfigSyncPacket implements ServerConfigSnapshot {
     @Override public boolean enableMachineGuiTabs() { return enableMachineGuiTabs; }
     @Override public int machineTabThreshold() { return machineTabThreshold; }
     @Override public boolean requireBoundMachineForVirtualStation() { return requireBoundMachineForVirtualStation; }

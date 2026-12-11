@@ -90,7 +90,7 @@ public final class BatchDelegateRegistry {
                 Class<? extends IBatchDelegate> clazz =
                         (Class<? extends IBatchDelegate>) Class.forName(className);
                 return clazz.getDeclaredConstructor().newInstance();
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 RsiCore.LOGGER.error("[RSI] Failed to load delegate class '{}'", className, e);
                 return null;
             }

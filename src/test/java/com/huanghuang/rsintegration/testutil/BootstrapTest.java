@@ -2,6 +2,7 @@ package com.huanghuang.rsintegration.testutil;
 
 import com.huanghuang.rsintegration.registry.ModType;
 import com.huanghuang.rsintegration.crafting.CraftPlanningRevision;
+import com.huanghuang.rsintegration.crafting.catalog.RecipeIndex;
 import com.huanghuang.rsintegration.recipe.model.RecipeCatalogEntry;
 import com.huanghuang.rsintegration.recipe.catalog.VirtualRecipeCatalogs;
 import net.minecraft.SharedConstants;
@@ -75,6 +76,7 @@ public abstract class BootstrapTest {
             // 完成引导，当前测试不使用 Forge 网络通道。
         }
         initializeForgeCapabilities();
+        VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(
                 new com.huanghuang.rsintegration.mods.vanilla.VanillaMachineRecipeHandler());
         com.huanghuang.rsintegration.recipe.ModRecipeHandlers.registerIfAbsent(

@@ -9,26 +9,6 @@ import net.minecraftforge.api.distmarker.OnlyIn;
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientSyncedConfig {
-    /** 服务端同步配置的只读快照接口，供网络包实现而不产生 config -> network 反向依赖。 */
-    public interface Snapshot {
-        boolean enableMachineGuiTabs();
-        int machineTabThreshold();
-        boolean requireBoundMachineForVirtualStation();
-        boolean enableAutoEat();
-        boolean enableJei();
-        boolean enableJeiNetworkOverlay();
-        boolean enableJeiCraftingShortageOverlay();
-        boolean enableJeiMarquee();
-        boolean enableJeiBookmarkMarquee();
-        boolean enableGridSwipeExtract();
-        boolean enableApotheosis();
-        boolean enableDistantWorlds();
-        boolean enableEmbersAlchemySeedMode();
-        boolean enableFtbQuestCheckmarkButton();
-        boolean enableFtbQuestStorageScanButton();
-        int repeatCountMax();
-    }
-
     private static boolean synced;
     public static boolean ENABLE_MACHINE_GUI_TABS = true;
     public static int MACHINE_TAB_THRESHOLD = 5;
@@ -49,7 +29,7 @@ public final class ClientSyncedConfig {
 
     private ClientSyncedConfig() {}
 
-    public static void apply(Snapshot packet) {
+    public static void apply(ServerConfigSnapshot packet) {
         synced = true;
         ENABLE_MACHINE_GUI_TABS = packet.enableMachineGuiTabs();
         MACHINE_TAB_THRESHOLD = packet.machineTabThreshold();

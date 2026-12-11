@@ -4,6 +4,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.ApiStatus;
 
 import javax.annotation.Nullable;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -88,7 +89,7 @@ public final class ApiServiceRegistry {
     }
 
     public static Map<Object, Object> machineGuiOpeners() {
-        return MACHINE_GUI_OPENERS;
+        return Collections.unmodifiableMap(MACHINE_GUI_OPENERS);
     }
 
     public static boolean registerMachineGuiOpener(Object type, Object opener) {

@@ -23,7 +23,9 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -40,10 +42,12 @@ public final class VirtualRecipeCatalogs {
     @Nullable private volatile Published published;
     private volatile long epoch;
 
-    private static volatile java.util.function.BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> catalogProjector = (e, out) -> null;
+    @Nullable
+    private static volatile BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> catalogProjector;
 
-    public static void registerCatalogProjector(java.util.function.BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> projector) {
-        if (projector != null) catalogProjector = projector;
+    /** 在启动装配阶段显式安装；未安装时构建虚拟目录会立即失败，避免静默丢失图节点。 */
+    public static void registerCatalogProjector(BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> projector) {
+        catalogProjector = Objects.requireNonNull(projector, "catalogProjector");
     }
 
     public record Capture(Level level, Map<Item, List<RecipeCatalogEntry>> knownIndex,
@@ -51,7 +55,11 @@ public final class VirtualRecipeCatalogs {
                           Map<MaterialRef, List<RecipeNode>> projected, BooleanSupplier current) {
         public void addDeterministicEntry(RecipeCatalogEntry entry, ItemStack output) {
             if (output.isEmpty()) return;
-            RecipeNode node = catalogProjector.apply(entry, output);
+            BiFunction<RecipeCatalogEntry, ItemStack, RecipeNode> projector = catalogProjector;
+            if (projector == null) {
+                throw new IllegalStateException("VirtualRecipeCatalogs catalog projector is not installed");
+            }
+            RecipeNode node = projector.apply(entry, output);
             entries.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>()).add(entry);
             if (node != null) projected.computeIfAbsent(node.output(), ignored -> new ArrayList<>()).add(node);
         }

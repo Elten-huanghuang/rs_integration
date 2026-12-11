@@ -522,6 +522,7 @@ public final class RSIntegrationMod {
     }
 
     private void onCommonSetup(final FMLCommonSetupEvent event) {
+        VirtualRecipeCatalogs.registerCatalogProjector(RecipeIndex::projectCatalogRecipe);
         event.enqueueWork(() -> CraftingHelper.register(new UnifiedDiskEnabledCondition.Serializer()));
         com.huanghuang.rsintegration.mods.ironsspellbooks.InkBottleFluidHandler.register();
         com.huanghuang.rsintegration.mods.ironsspellbooks.AlchemistBottleSupport.register();
