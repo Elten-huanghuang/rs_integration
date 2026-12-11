@@ -1,9 +1,9 @@
 package com.huanghuang.rsintegration.mods.rs;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
 
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.huanghuang.rsintegration.core.RsiCore;
 import com.huanghuang.rsintegration.util.PinyinUtil;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
 import com.refinedmods.refinedstorage.screen.grid.GridScreen;
 import com.refinedmods.refinedstorage.screen.grid.stack.IGridStack;
 import com.refinedmods.refinedstorage.screen.grid.view.IGridView;
@@ -48,33 +48,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Incremental search index for Refined Storage's special grid filters.
- * Filter predicates only read completed data; tooltip and pinyin generation
- * never run from a full-grid filtering pass.
+ * Incremental search engine for Refined Storage grid filters (#tooltip, $tag, @mod).
+ * Zero-idle background executors, per-mode lane state, progressive match streaming,
+ * and gzip disk tooltip caching.
  */
 @OnlyIn(Dist.CLIENT)
 public final class RSGridSearchCache {
-    private static final int[] MODES = {
-            GridSearchQuery.TOOLTIP, GridSearchQuery.TAG, GridSearchQuery.MOD
-    };
-    private static final int PREWARM_MODES =
-            GridSearchQuery.TOOLTIP | GridSearchQuery.TAG | GridSearchQuery.MOD;
+    private static final int[] MODES = { GridSearchQuery.TOOLTIP, GridSearchQuery.TAG, GridSearchQuery.MOD };
+    private static final int PREWARM_MODES = GridSearchQuery.TOOLTIP | GridSearchQuery.TAG | GridSearchQuery.MOD;
 
     private static final class Entry {
-        private int readyMask;
-        private String tooltipSeed;
-        private String tooltip;
-        private String tags;
-        private String mod;
-        private String stableKey;
-        private boolean diskLookupCounted;
-
-        private boolean isReady(int mode) {
-            return (readyMask & mode) != 0;
-        }
-
-        @Nullable
-        private String value(int mode) {
+        int readyMask;
+        String tooltipSeed, tooltip, tags, mod, stableKey;
+        boolean diskLookupCounted;
+        boolean isReady(int mode) { return (readyMask & mode) != 0; }
+        @Nullable String value(int mode) {
             return switch (mode) {
                 case GridSearchQuery.TOOLTIP -> tooltip;
                 case GridSearchQuery.TAG -> tags;
@@ -82,329 +70,234 @@ public final class RSGridSearchCache {
                 default -> null;
             };
         }
+    }
 
+    /** Encapsulates per-search-mode queues, candidate texts, versions, and stats. */
+    private static final class ModeLane {
+        final int mode;
+        final ArrayDeque<UUID> pending = new ArrayDeque<>();
+        final Set<UUID> queued = new HashSet<>();
+        final Map<String, String> texts = new LinkedHashMap<>();
+        SubstringCandidateIndex index = new SubstringCandidateIndex();
+        long textVersion, publishedVersion, indexVersion, rebuildDueNanos;
+        boolean buildInFlight;
+        long builds, buildNanos, buildMaxNanos, candidateIndexBuilds;
+        int candidateIndexEntries;
+
+        ModeLane(int mode) { this.mode = mode; }
+
+        void clearQueue() { pending.clear(); queued.clear(); }
+
+        void resetCandidateIndex() {
+            buildInFlight = false; rebuildDueNanos = 0L; candidateIndexEntries = 0;
+            index = new SubstringCandidateIndex();
+            texts.clear();
+            textVersion = 0L; publishedVersion = 0L;
+        }
+
+        void resetMetrics() { builds = 0L; buildNanos = 0L; buildMaxNanos = 0L; candidateIndexBuilds = 0L; }
+
+        void recordBuild(long elapsed) {
+            builds++; buildNanos += elapsed; buildMaxNanos = Math.max(buildMaxNanos, elapsed);
+        }
+
+        long avgMicros() { return builds == 0 ? 0 : buildNanos / builds / 1_000L; }
+        boolean isIndexReady() { return publishedVersion == textVersion; }
+        boolean isDue(long now) { return publishedVersion != textVersion && (rebuildDueNanos == 0L || now >= rebuildDueNanos); }
+    }
+
+    private static final class Metrics {
+        long matchBuilds, matchNanos, matchMaxNanos;
+        long candidateLookups, candidateTotal, candidateMax;
+        long candidateIndexBuilds, candidateIndexNanos, candidateIndexMaxNanos, candidateCopyNanos, candidateCopyMaxNanos;
+        long snapshotSyncs, transientEmptySnapshots, deferredEmptySnapshots;
+        int oldStableKeys, newStableKeys, retainedStableKeys, removedStableKeys, addedStableKeys, fallbackUuidKeys;
+        long directScans, invertedScans, prefixScans;
+        long tooltipCaptures, tooltipCaptureNanos, tooltipCaptureMaxNanos;
+        long partialRefreshes, firstResultCount, firstResultNanos, firstResultMaxNanos;
+        long diskHits, diskMisses, diskLoadNanos, diskSaveNanos, diskLoadedEntries, diskSavedEntries;
+        long jeiSeedBuilds, jeiSeedNanos, jeiSeedMatches;
+        long prewarmBuilds, prewarmNanos, prewarmHits;
+        boolean currentQueryRendered;
     }
 
     private record MatchResult(Set<UUID> ids, long indexVersion, boolean complete) {}
-
     private record TooltipTicket(long generation, long taskId) {}
-
-    private record TooltipCompletion(
-            UUID id, String stableKey, long generation, long taskId,
-            String text, long buildNanos) {}
-
-    private record PrewarmTooltipCompletion(
-            String stableKey, long generation, String text, long buildNanos) {}
-
+    private record TooltipCompletion(UUID id, String stableKey, long generation, long taskId, String text, long buildNanos) {}
+    private record PrewarmCompletion(String stableKey, long generation, String text, long buildNanos) {}
     private record ModCompletion(long session, String key, String text, long buildNanos) {}
-
-    private record CandidateIndexCompletion(
-            long session, int mode, SubstringCandidateIndex index, long version,
-            int entries, long copyNanos, long buildNanos,
-            @Nullable RuntimeException failure) {}
-
-    private record DiskLoadCompletion(String context, GridSearchDiskStore.LoadResult result,
-                                      long elapsedNanos) {}
-
-    private record DiskSaveCompletion(String context, int entries, long elapsedNanos,
-                                      IOException failure) {}
-
+    private record CandidateIndexCompletion(long session, int mode, SubstringCandidateIndex index, long version,
+                                            int entries, long copyNanos, long buildNanos, @Nullable RuntimeException failure) {}
+    private record DiskLoadCompletion(String context, GridSearchDiskStore.LoadResult result, long elapsedNanos) {}
+    private record DiskSaveCompletion(String context, int entries, long elapsedNanos, IOException failure) {}
     private enum DiskState { UNINITIALIZED, LOADING, READY, DISABLED }
 
     private static final class MatchJob {
-        private final List<GridSearchQuery.Term> terms;
-        private int termIndex;
-        private GridSearchQuery.Term currentTerm;
-        private List<UUID> candidates = List.of();
-        private int candidateIndex;
-        private Set<UUID> matches = Set.of();
-        private long startedNanos;
-        private long sourceVersion;
-        private String candidateSource = "none";
-        private SolCarrotSearchStatus.Query solCarrotQuery =
-                SolCarrotSearchStatus.Query.NONE;
-
-        private MatchJob(List<GridSearchQuery.Term> terms) {
-            this.terms = terms;
-        }
-
-        private boolean isComplete() {
-            return termIndex >= terms.size() && currentTerm == null;
-        }
+        final List<GridSearchQuery.Term> terms;
+        int termIndex, candidateIndex;
+        GridSearchQuery.Term currentTerm;
+        List<UUID> candidates = List.of();
+        Set<UUID> matches = Set.of();
+        long startedNanos, sourceVersion;
+        String candidateSource = "none";
+        SolCarrotSearchStatus.Query solCarrotQuery = SolCarrotSearchStatus.Query.NONE;
+        MatchJob(List<GridSearchQuery.Term> terms) { this.terms = terms; }
+        boolean isComplete() { return termIndex >= terms.size() && currentTerm == null; }
     }
 
+    private static final ModeLane[] LANES = {
+            new ModeLane(GridSearchQuery.TOOLTIP), new ModeLane(GridSearchQuery.TAG), new ModeLane(GridSearchQuery.MOD)
+    };
     private static final Map<UUID, Entry> CACHE = new HashMap<>();
-    private static final LinkedHashMap<String, String> STABLE_TOOLTIP_CACHE =
-            new LinkedHashMap<>(4_096, 0.75F, true);
+    private static final LinkedHashMap<String, String> STABLE_TOOLTIP_CACHE = new LinkedHashMap<>(4_096, 0.75F, true);
     private static final Map<String, String> STABLE_TAG_CACHE = new HashMap<>();
     private static final Map<String, String> MOD_TEXT_CACHE = new HashMap<>();
     private static final Map<UUID, IGridStack> PRESENT_STACKS = new LinkedHashMap<>();
-    private static final StableCandidateBindings CANDIDATE_BINDINGS =
-            new StableCandidateBindings();
-    private static final TransientEmptySnapshotGuard EMPTY_SNAPSHOT_GUARD =
-            new TransientEmptySnapshotGuard();
-    private static final List<ArrayDeque<UUID>> PENDING = List.of(
-            new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>());
-    private static final List<Set<UUID>> QUEUED = List.of(
-            new HashSet<>(), new HashSet<>(), new HashSet<>());
-    private static final LinkedHashMap<GridSearchQuery.Term, MatchResult> MATCH_CACHE =
-            new LinkedHashMap<>(32, 0.75F, true);
+    private static final StableCandidateBindings CANDIDATE_BINDINGS = new StableCandidateBindings();
+    private static final TransientEmptySnapshotGuard EMPTY_SNAPSHOT_GUARD = new TransientEmptySnapshotGuard();
+    private static final LinkedHashMap<GridSearchQuery.Term, MatchResult> MATCH_CACHE = new LinkedHashMap<>(32, 0.75F, true);
     private static final Set<GridSearchQuery.Term> JEI_SEEDED_TERMS = new HashSet<>();
-    private static final List<Map<String, String>> CANDIDATE_TEXTS = List.of(
-            new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
-    private static final long[] CANDIDATE_TEXT_VERSIONS = new long[MODES.length];
-    private static final long[] CANDIDATE_PUBLISHED_VERSIONS = new long[MODES.length];
-    private static final SubstringCandidateIndex[] CANDIDATE_INDEXES = {
-            new SubstringCandidateIndex(),
-            new SubstringCandidateIndex(),
-            new SubstringCandidateIndex()
-    };
     private static final Map<UUID, TooltipTicket> IN_FLIGHT_TOOLTIPS = new HashMap<>();
-    private static final ConcurrentLinkedQueue<TooltipCompletion> TOOLTIP_COMPLETIONS =
-            new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<TooltipCompletion> TOOLTIP_COMPLETIONS = new ConcurrentLinkedQueue<>();
     private static final Set<String> PREWARM_TOOLTIPS_IN_FLIGHT = new HashSet<>();
-    private static final ConcurrentLinkedQueue<PrewarmTooltipCompletion>
-            PREWARM_TOOLTIP_COMPLETIONS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<PrewarmCompletion> PREWARM_COMPLETIONS = new ConcurrentLinkedQueue<>();
     private static final Map<String, List<UUID>> MOD_WAITERS = new HashMap<>();
-    private static final ConcurrentLinkedQueue<ModCompletion> MOD_COMPLETIONS =
-            new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<DiskLoadCompletion> DISK_LOAD_COMPLETIONS =
-            new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<DiskSaveCompletion> DISK_SAVE_COMPLETIONS =
-            new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<CandidateIndexCompletion>
-            CANDIDATE_INDEX_COMPLETIONS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<ModCompletion> MOD_COMPLETIONS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<DiskLoadCompletion> DISK_LOAD_COMPLETIONS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<DiskSaveCompletion> DISK_SAVE_COMPLETIONS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<CandidateIndexCompletion> CANDIDATE_INDEX_COMPLETIONS = new ConcurrentLinkedQueue<>();
+
     private static final AtomicInteger TOOLTIP_WORKER_IDS = new AtomicInteger();
-    private static final ThreadPoolExecutor TOOLTIP_EXECUTOR = new ThreadPoolExecutor(
-            RSIntegrationConfig.DEFAULT_GRID_SEARCH_PINYIN_WORKERS,
-            RSIntegrationConfig.DEFAULT_GRID_SEARCH_PINYIN_WORKERS,
-            30L, TimeUnit.SECONDS,
-            new LinkedBlockingQueue<>(),
-            runnable -> {
-                Thread thread = new Thread(runnable,
-                        "RSI-Grid-Pinyin-" + TOOLTIP_WORKER_IDS.incrementAndGet());
-                thread.setDaemon(true);
-                return thread;
-            });
-    private static final ThreadPoolExecutor DISK_EXECUTOR = new ThreadPoolExecutor(
-            1, 1, 30L, TimeUnit.SECONDS,
-            new LinkedBlockingQueue<>(2),
-            runnable -> {
-                Thread thread = new Thread(runnable, "RSI-Grid-Search-Disk");
-                thread.setDaemon(true);
-                return thread;
-            });
-    private static final ThreadPoolExecutor CANDIDATE_INDEX_EXECUTOR = new ThreadPoolExecutor(
-            1, 1, 30L, TimeUnit.SECONDS,
-            new LinkedBlockingQueue<>(1),
-            runnable -> {
-                Thread thread = new Thread(runnable, "RSI-Grid-Candidate-Index");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private static final ThreadPoolExecutor TOOLTIP_EXECUTOR = zeroIdlePool(
+            RSIntegrationConfig.DEFAULT_GRID_SEARCH_PINYIN_WORKERS, Integer.MAX_VALUE,
+            () -> "RSI-Grid-Pinyin-" + TOOLTIP_WORKER_IDS.incrementAndGet());
+    private static final ThreadPoolExecutor DISK_EXECUTOR = zeroIdlePool(1, 2, () -> "RSI-Grid-Search-Disk");
+    private static final ThreadPoolExecutor CANDIDATE_INDEX_EXECUTOR = zeroIdlePool(1, 1, () -> "RSI-Grid-Candidate-Index");
+    private static final ThreadLocal<StringBuilder> SHARED_BUILDER = ThreadLocal.withInitial(() -> new StringBuilder(512));
 
-    private static final long[] INDEX_BUILDS = new long[MODES.length];
-    private static final long[] INDEX_BUILD_NANOS = new long[MODES.length];
-    private static final long[] INDEX_BUILD_MAX_NANOS = new long[MODES.length];
-    private static final long[] INDEX_VERSIONS = new long[MODES.length];
-    private static long matchBuilds;
-    private static long matchNanos;
-    private static long matchMaxNanos;
-    private static long candidateLookups;
-    private static long candidateTotal;
-    private static long candidateMax;
-    private static long candidateIndexBuilds;
-    private static long candidateIndexNanos;
-    private static long candidateIndexMaxNanos;
-    private static long candidateIndexCopyNanos;
-    private static long candidateIndexCopyMaxNanos;
-    private static long candidateSnapshotSyncs;
-    private static long candidateTransientEmptySnapshots;
-    private static long candidateDeferredEmptySnapshots;
-    private static int lastOldStableKeys;
-    private static int lastNewStableKeys;
-    private static int lastRetainedStableKeys;
-    private static int lastRemovedStableKeys;
-    private static int lastAddedStableKeys;
-    private static int lastFallbackUuidKeys;
-    private static final long[] CANDIDATE_INDEX_MODE_BUILDS = new long[MODES.length];
-    private static final int[] CANDIDATE_INDEX_ENTRIES = new int[MODES.length];
-    private static long directCandidateScans;
-    private static long invertedCandidateScans;
-    private static long prefixCandidateScans;
-    private static long tooltipCaptures;
-    private static long tooltipCaptureNanos;
-    private static long tooltipCaptureMaxNanos;
-    private static long publishedMatchRevision;
-    private static long renderedMatchRevision;
-    private static long lastPartialRefreshNanos;
-    private static long partialRefreshes;
-    private static long firstResultCount;
-    private static long firstResultNanos;
-    private static long firstResultMaxNanos;
-    private static long diskHits;
-    private static long diskMisses;
-    private static long diskLoadNanos;
-    private static long diskSaveNanos;
-    private static long diskLoadedEntries;
-    private static long diskSavedEntries;
-    private static long jeiSeedBuilds;
-    private static long jeiSeedNanos;
-    private static long jeiSeedMatches;
-    private static long prewarmTooltipBuilds;
-    private static long prewarmTooltipNanos;
-    private static long prewarmTooltipHits;
-    private static boolean currentQueryRendered;
-
-    private static GridScreen currentScreen;
-    private static IGridView currentView;
-    private static GridScreen deferredEmptyScreen;
-    private static IGridView deferredEmptyView;
-    private static int requestedModes = PREWARM_MODES;
-    private static int queueCursor;
-    private static long tooltipGeneration;
-    private static long nextTooltipTaskId;
-    private static long sessionGeneration;
-    private static long candidateIndexSession;
-    private static final long[] CANDIDATE_INDEX_DUE_NANOS = new long[MODES.length];
-    private static final boolean[] CANDIDATE_INDEX_BUILD_IN_FLIGHT =
-            new boolean[MODES.length];
+    private static Metrics metrics = new Metrics();
+    private static long publishedMatchRevision, renderedMatchRevision, lastPartialRefreshNanos;
+    private static GridScreen currentScreen, deferredEmptyScreen;
+    private static IGridView currentView, deferredEmptyView;
+    private static int requestedModes = PREWARM_MODES, queueCursor;
+    private static long tooltipGeneration, nextTooltipTaskId, sessionGeneration, candidateIndexSession;
     private static long observedSolCarrotRevision = Long.MIN_VALUE;
     private static boolean lastAdvancedTooltipState;
-    private static String lastLanguage = "";
-    private static String modFingerprint;
-    private static String diskContext;
+    private static String lastLanguage = "", modFingerprint, diskContext;
     private static DiskState diskState = DiskState.UNINITIALIZED;
-    private static boolean diskDirty;
-    private static boolean diskSaveInFlight;
+    private static boolean diskDirty, diskSaveInFlight;
     private static long diskSaveDueNanos;
 
     private static List<ItemStack> prewarmStacks = List.of();
-    private static int prewarmCursor;
-    private static int prewarmTotal;
+    private static int prewarmCursor, prewarmTotal;
     private static long prewarmGeneration;
     private static String prewarmContext;
-    private static boolean prewarmInitialized;
-    private static boolean prewarmCatalogueEnabled;
-    private static boolean prewarmEnumerated;
-    private static boolean cataloguePrewarmCompletionLogged;
-    private static boolean gridIndexCompletionLogged;
-
+    private static boolean prewarmInitialized, prewarmCatalogueEnabled, prewarmEnumerated;
+    private static boolean cataloguePrewarmCompletionLogged, gridIndexCompletionLogged;
     private static String deferredQueryText;
     private static GridSearchQuery deferredQuery;
     private static long deferredQueryChangedNanos;
     private static MatchJob matchJob;
 
-    private static final ThreadLocal<StringBuilder> SHARED_BUILDER =
-            ThreadLocal.withInitial(() -> new StringBuilder(512));
-
     private RSGridSearchCache() {}
 
-    @SubscribeEvent
-    public static void onClientDisconnect(ClientPlayerNetworkEvent.LoggingOut event) {
-        invalidateAll();
+    private static ThreadPoolExecutor zeroIdlePool(int threads, int queueCap, java.util.function.Supplier<String> nameFn) {
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(
+                threads, threads, 30L, TimeUnit.SECONDS,
+                queueCap == Integer.MAX_VALUE ? new LinkedBlockingQueue<>() : new LinkedBlockingQueue<>(queueCap),
+                r -> { Thread t = new Thread(r, nameFn.get()); t.setDaemon(true); return t; });
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
     }
+
+    private static ModeLane lane(int mode) {
+        return switch (mode) {
+            case GridSearchQuery.TOOLTIP -> LANES[0];
+            case GridSearchQuery.TAG -> LANES[1];
+            case GridSearchQuery.MOD -> LANES[2];
+            default -> throw new IllegalArgumentException("Unknown grid search mode: " + mode);
+        };
+    }
+
+    // ── Public Event & RS Mixin Entrypoints ─────────────────────
+
+    @SubscribeEvent
+    public static void onClientDisconnect(ClientPlayerNetworkEvent.LoggingOut event) { invalidateAll(); }
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        ensureDiskCache(minecraft);
+        Minecraft mc = Minecraft.getInstance();
+        ensureDiskCache(mc);
         drainDiskCompletions();
         drainCandidateIndexCompletions();
         maybeScheduleDiskSave(false);
-        if (minecraft.player == null || minecraft.level == null) return;
+        if (mc.player == null || mc.level == null) return;
 
-        applyDeferredEmptyReset(minecraft);
-
-        refreshTooltipState(minecraft);
-        refreshSolCarrotState(minecraft);
+        applyDeferredEmptyReset(mc);
+        refreshTooltipState(mc);
+        refreshSolCarrotState(mc);
         configureTooltipExecutor();
         drainTooltipCompletions();
-        drainPrewarmTooltipCompletions();
+        drainPrewarmCompletions();
         drainModCompletions();
         maybeScheduleCandidateIndexBuild();
 
-        boolean gridOpen = minecraft.screen instanceof GridScreen;
+        boolean gridOpen = mc.screen instanceof GridScreen;
         boolean active = gridOpen && deferredQuery != null;
-        long budgetMicros = active
+        long budgetNanos = (active
                 ? RSIntegrationConfig.GRID_SEARCH_ACTIVE_BUDGET_MICROS.get()
-                : RSIntegrationConfig.GRID_SEARCH_IDLE_BUDGET_MICROS.get();
-        long tickStartedNanos = System.nanoTime();
-        long budgetNanos = budgetMicros * 1_000L;
-        long deadlineNanos = tickStartedNanos + budgetNanos;
+                : RSIntegrationConfig.GRID_SEARCH_IDLE_BUDGET_MICROS.get()) * 1_000L;
+        long tickStart = System.nanoTime();
+        long deadline = tickStart + budgetNanos;
 
         if (!gridOpen) {
             detachView();
-            long prewarmDeadline = hasPendingIndexWork()
-                    ? tickStartedNanos + budgetNanos / 2L : deadlineNanos;
-            processGlobalPrewarm(minecraft, prewarmDeadline);
-            processPending(idlePreferredModes(), deadlineNanos);
+            processGlobalPrewarm(mc, hasPendingIndexWork() ? tickStart + budgetNanos / 2L : deadline);
+            processPending(idlePreferredModes(), deadline);
             maybeLogPrewarmCompletion();
             return;
         }
 
-        GridScreen screen = (GridScreen) minecraft.screen;
+        GridScreen screen = (GridScreen) mc.screen;
         bindView(screen, screen.getView());
-
         int preferredModes = active ? deferredQuery.requiredModes() : idlePreferredModes();
-        long matchDeadline = tickStartedNanos + budgetNanos * 2L / 3L;
         if (active && debounceElapsed()) {
             trySeedFromSynchronizedJei(deferredQueryText, deferredQuery);
             ensureMatchJob(deferredQuery);
-            processMatchJob(matchDeadline);
+            processMatchJob(tickStart + budgetNanos * 2L / 3L);
         }
-        processPending(preferredModes, deadlineNanos);
-        if (!active && System.nanoTime() < deadlineNanos) {
-            processGlobalPrewarm(minecraft, deadlineNanos);
-        }
+        processPending(preferredModes, deadline);
+        if (!active && System.nanoTime() < deadline) processGlobalPrewarm(mc, deadline);
         maybeLogPrewarmCompletion();
 
-        if (deferredQuery != null && isQueryConverged(deferredQuery)
-                && publishedMatchRevision == renderedMatchRevision) {
+        if (deferredQuery != null && isQueryConverged(deferredQuery) && publishedMatchRevision == renderedMatchRevision) {
             clearDeferredRequest();
         }
-
-        if (deferredQuery != null && hasPublishedResults(deferredQuery)
-                && shouldRefreshPartialResults()) {
+        if (deferredQuery != null && hasPublishedResults(deferredQuery) && shouldRefreshPartialResults()) {
             String expectedQuery = deferredQueryText;
             IGridView view = currentView;
-            if (view != null && currentScreen != null
-                    && expectedQuery.equals(currentScreen.getSearchFieldText())) {
+            if (view != null && currentScreen != null && expectedQuery.equals(currentScreen.getSearchFieldText())) {
                 renderedMatchRevision = publishedMatchRevision;
                 lastPartialRefreshNanos = System.nanoTime();
-                long sortStarted = System.nanoTime();
                 view.forceSort();
-                long sortMicros = (System.nanoTime() - sortStarted) / 1_000L;
-                RsiCore.LOGGER.debug(
-                        "[RSI Grid Search] query={} sort={}us {}",
-                        expectedQuery, sortMicros, metricsSnapshot());
             } else {
                 clearDeferredRequest();
             }
         }
     }
 
-    /**
-     * Called before RS performs a full filter and sort. Returns false until the
-     * first result set is available; later partial sets remain visible while the
-     * index continues to fill in.
-     */
     public static boolean beforeForceSort(GridScreen screen, IGridView view) {
         bindView(screen, view);
         String queryText = screen.getSearchFieldText();
         GridSearchQuery query = GridSearchQuery.parse(queryText);
-        if (query.requiredModes() == 0) {
-            clearDeferredRequest();
-            return true;
-        }
-
+        if (query.requiredModes() == 0) { clearDeferredRequest(); return true; }
         requestModes(query.requiredModes());
         if (!queryText.equals(deferredQueryText)) {
             deferredQueryChangedNanos = System.nanoTime();
             matchJob = null;
             renderedMatchRevision = publishedMatchRevision;
-            currentQueryRendered = false;
+            metrics.currentQueryRendered = false;
         }
         deferredQueryText = queryText;
         deferredQuery = query;
@@ -418,50 +311,35 @@ public final class RSGridSearchCache {
         return false;
     }
 
-    /** Refreshes the current stack snapshot after GridViewImpl.setStacks. */
     public static void onGridReset(GridScreen screen, IGridView view) {
-        currentScreen = screen;
-        currentView = view;
+        currentScreen = screen; currentView = view;
         if (deferTransientEmptyReset(screen, view)) return;
         clearDeferredEmptyReset();
         synchronizePresentStacks(view);
         scheduleCurrentQuery();
     }
 
-    /** Applies an RS grid add/remove delta without rescanning the whole grid. */
     public static void onGridDelta(GridScreen screen, IGridView view, IGridStack changed) {
         bindView(screen, view);
         UUID id = changed.getId();
         IGridStack actual = view.get(id);
         if (deferredEmptyView == view && actual != null) {
-            clearDeferredEmptyReset();
-            synchronizePresentStacks(view);
-            scheduleCurrentQuery();
-            return;
+            clearDeferredEmptyReset(); synchronizePresentStacks(view); scheduleCurrentQuery(); return;
         }
         boolean wasPresent = PRESENT_STACKS.containsKey(id);
-
         if (actual == null) {
             if (wasPresent) {
-                PRESENT_STACKS.remove(id);
-                CACHE.remove(id);
-                removeCandidateKeyMapping(id, true);
-                removeQueued(id);
-                invalidateMatches();
-                scheduleCurrentQuery();
+                PRESENT_STACKS.remove(id); CACHE.remove(id);
+                removeCandidateKeyMapping(id, true); removeQueued(id);
+                invalidateMatches(); scheduleCurrentQuery();
             }
             return;
         }
-
         PRESENT_STACKS.put(id, actual);
-        String previousKey = CANDIDATE_BINDINGS.key(id);
-        String actualKey = candidateKey(actual);
-        boolean identityChanged = wasPresent && !actualKey.equals(previousKey);
+        String prevKey = CANDIDATE_BINDINGS.key(id), actualKey = candidateKey(actual);
+        boolean identityChanged = wasPresent && !actualKey.equals(prevKey);
         if (!wasPresent || identityChanged) {
-            if (identityChanged) {
-                removeCandidateKeyMapping(id, true);
-                CACHE.remove(id);
-            }
+            if (identityChanged) { removeCandidateKeyMapping(id, true); CACHE.remove(id); }
             addCandidateKeyMapping(id, actualKey);
             invalidateMatches();
             enqueueMissing(actual, requestedModes);
@@ -469,136 +347,75 @@ public final class RSGridSearchCache {
         }
     }
 
-    public static boolean matchesTooltip(UUID id, String query) {
-        return matches(GridSearchQuery.TOOLTIP, id, query);
-    }
-
-    public static boolean matchesTags(UUID id, String query) {
-        return matches(GridSearchQuery.TAG, id, query);
-    }
-
-    public static boolean matchesMod(UUID id, String query) {
-        return matches(GridSearchQuery.MOD, id, query);
-    }
+    public static boolean matchesTooltip(UUID id, String query) { return matches(GridSearchQuery.TOOLTIP, id, query); }
+    public static boolean matchesTags(UUID id, String query) { return matches(GridSearchQuery.TAG, id, query); }
+    public static boolean matchesMod(UUID id, String query) { return matches(GridSearchQuery.MOD, id, query); }
 
     private static boolean matches(int mode, UUID id, String query) {
         if (query == null || query.isEmpty()) return true;
-        MatchResult result = MATCH_CACHE.get(new GridSearchQuery.Term(
-                mode, query.toLowerCase(Locale.ROOT)));
-        return result != null && result.ids().contains(id);
+        MatchResult res = MATCH_CACHE.get(new GridSearchQuery.Term(mode, query.toLowerCase(Locale.ROOT)));
+        return res != null && res.ids().contains(id);
     }
+
+    public static void onJeiRuntimeAvailable() { resetGlobalPrewarm(); }
+    public static void onJeiRuntimeUnavailable() { resetGlobalPrewarm(); }
 
     public static void invalidateAll() {
         maybeScheduleDiskSave(true);
-        CACHE.clear();
-        MOD_TEXT_CACHE.clear();
-        MOD_WAITERS.clear();
-        MOD_COMPLETIONS.clear();
-        PRESENT_STACKS.clear();
-        CANDIDATE_BINDINGS.clear();
+        CACHE.clear(); MOD_TEXT_CACHE.clear(); MOD_WAITERS.clear(); MOD_COMPLETIONS.clear();
+        PRESENT_STACKS.clear(); CANDIDATE_BINDINGS.clear(); MATCH_CACHE.clear();
         clearDeferredEmptyReset();
-        clearQueues();
-        MATCH_CACHE.clear();
+        for (ModeLane l : LANES) { l.clearQueue(); l.indexVersion = 0L; l.resetMetrics(); }
         resetCandidateIndex();
-        currentScreen = null;
-        currentView = null;
-        requestedModes = PREWARM_MODES;
-        tooltipGeneration++;
-        sessionGeneration++;
-        IN_FLIGHT_TOOLTIPS.clear();
-        TOOLTIP_COMPLETIONS.clear();
-        TOOLTIP_EXECUTOR.getQueue().clear();
-        resetGlobalPrewarm();
-        clearDeferredRequest();
-        resetMetrics();
-        for (int index = 0; index < INDEX_VERSIONS.length; index++) {
-            INDEX_VERSIONS[index] = 0L;
-        }
-        publishedMatchRevision = 0L;
-        renderedMatchRevision = 0L;
-        lastPartialRefreshNanos = 0L;
-        SolCarrotSearchStatus.clear();
-        observedSolCarrotRevision = Long.MIN_VALUE;
+        currentScreen = null; currentView = null; requestedModes = PREWARM_MODES;
+        tooltipGeneration++; sessionGeneration++;
+        IN_FLIGHT_TOOLTIPS.clear(); TOOLTIP_COMPLETIONS.clear(); TOOLTIP_EXECUTOR.getQueue().clear();
+        resetGlobalPrewarm(); clearDeferredRequest();
+        metrics = new Metrics();
+        publishedMatchRevision = 0L; renderedMatchRevision = 0L; lastPartialRefreshNanos = 0L;
+        SolCarrotSearchStatus.clear(); observedSolCarrotRevision = Long.MIN_VALUE;
     }
 
     public static String metricsSnapshot() {
+        Metrics m = metrics;
         return "entries=" + PRESENT_STACKS.size()
-                + " ready=" + readyCount(GridSearchQuery.TOOLTIP)
-                + "/" + readyCount(GridSearchQuery.TAG)
-                + "/" + readyCount(GridSearchQuery.MOD)
-                + " pending=" + PENDING.get(0).size()
-                + "/" + PENDING.get(1).size()
-                + "/" + PENDING.get(2).size()
-                + " indexAvg=" + averageMicros(0)
-                + "/" + averageMicros(1)
-                + "/" + averageMicros(2) + "us"
-                + " indexMax=" + INDEX_BUILD_MAX_NANOS[0] / 1_000L
-                + "/" + INDEX_BUILD_MAX_NANOS[1] / 1_000L
-                + "/" + INDEX_BUILD_MAX_NANOS[2] / 1_000L + "us"
-                + " tooltipCaptureAvg=" + (tooltipCaptures == 0
-                ? 0 : tooltipCaptureNanos / tooltipCaptures / 1_000L)
-                + "us tooltipCaptureMax=" + tooltipCaptureMaxNanos / 1_000L + "us"
-                + " matchAvg=" + (matchBuilds == 0 ? 0 : matchNanos / matchBuilds / 1_000L)
-                + "us matchMax=" + matchMaxNanos / 1_000L
-                + "us candidates=" + candidateLookups + "/"
-                + (candidateLookups == 0 ? 0 : candidateTotal / candidateLookups)
-                + "/" + candidateMax
-                + " candidateIndex=" + candidateIndexBuilds + "/"
-                + (candidateIndexBuilds == 0 ? 0
-                : candidateIndexNanos / candidateIndexBuilds / 1_000L) + "/"
-                + candidateIndexMaxNanos / 1_000L + "us"
-                + " copy=" + (candidateIndexBuilds == 0 ? 0
-                : candidateIndexCopyNanos / candidateIndexBuilds / 1_000L) + "/"
-                + candidateIndexCopyMaxNanos / 1_000L + "us"
-                + " modeBuilds=" + CANDIDATE_INDEX_MODE_BUILDS[0]
-                + "," + CANDIDATE_INDEX_MODE_BUILDS[1]
-                + "," + CANDIDATE_INDEX_MODE_BUILDS[2]
-                + " entries=" + CANDIDATE_INDEX_ENTRIES[0]
-                + "," + CANDIDATE_INDEX_ENTRIES[1]
-                + "," + CANDIDATE_INDEX_ENTRIES[2]
-                + " inflight=" + CANDIDATE_INDEX_BUILD_IN_FLIGHT[0]
-                + "," + CANDIDATE_INDEX_BUILD_IN_FLIGHT[1]
-                + "," + CANDIDATE_INDEX_BUILD_IN_FLIGHT[2]
-                + " queue=" + CANDIDATE_INDEX_EXECUTOR.getQueue().size()
-                + "/" + CANDIDATE_INDEX_COMPLETIONS.size()
-                + " versions=" + CANDIDATE_PUBLISHED_VERSIONS[0]
-                + "," + CANDIDATE_PUBLISHED_VERSIONS[1]
-                + "," + CANDIDATE_PUBLISHED_VERSIONS[2]
-                + "/" + CANDIDATE_TEXT_VERSIONS[0]
-                + "," + CANDIDATE_TEXT_VERSIONS[1]
-                + "," + CANDIDATE_TEXT_VERSIONS[2]
-                + " candidatePath=" + invertedCandidateScans + "/"
-                + directCandidateScans + "/" + prefixCandidateScans
-                + " stableOverlap=" + lastOldStableKeys + "/"
-                + lastNewStableKeys + "/" + lastRetainedStableKeys + "/"
-                + lastRemovedStableKeys + "/" + lastAddedStableKeys
-                + " fallbackUuid=" + lastFallbackUuidKeys
-                + " snapshotSyncs=" + candidateSnapshotSyncs
-                + " emptyAfterPopulated=" + candidateTransientEmptySnapshots
-                + " emptyDeferred=" + candidateDeferredEmptySnapshots
-                + " partialRefreshes=" + partialRefreshes
-                + " firstResultAvg=" + (firstResultCount == 0
-                ? 0 : firstResultNanos / firstResultCount / 1_000L)
-                + "us firstResultMax=" + firstResultMaxNanos / 1_000L
-                + "us disk=" + diskState.name().toLowerCase(Locale.ROOT)
-                + " hits=" + diskHits + " misses=" + diskMisses
-                + " entries=" + STABLE_TOOLTIP_CACHE.size()
-                + " load=" + diskLoadedEntries + "/" + diskLoadNanos / 1_000L + "us"
-                + " save=" + diskSavedEntries + "/" + diskSaveNanos / 1_000L + "us"
-                + " jeiSeed=" + jeiSeedBuilds + "/" + jeiSeedMatches
-                + "/" + jeiSeedNanos / 1_000L + "us"
-                + " prewarm=" + prewarmCursor + "/" + prewarmTotal
-                + " inflight=" + PREWARM_TOOLTIPS_IN_FLIGHT.size()
-                + " hits=" + prewarmTooltipHits
-                + " builds=" + prewarmTooltipBuilds
-                + "/" + prewarmTooltipNanos / 1_000L + "us"
-                + " syncBuilds=0";
+                + " ready=" + readyCount(GridSearchQuery.TOOLTIP) + "/" + readyCount(GridSearchQuery.TAG) + "/" + readyCount(GridSearchQuery.MOD)
+                + " pending=" + LANES[0].pending.size() + "/" + LANES[1].pending.size() + "/" + LANES[2].pending.size()
+                + " indexAvg=" + LANES[0].avgMicros() + "/" + LANES[1].avgMicros() + "/" + LANES[2].avgMicros() + "us"
+                + " indexMax=" + LANES[0].buildMaxNanos / 1_000L + "/" + LANES[1].buildMaxNanos / 1_000L + "/" + LANES[2].buildMaxNanos / 1_000L + "us"
+                + " tooltipCaptureAvg=" + (m.tooltipCaptures == 0 ? 0 : m.tooltipCaptureNanos / m.tooltipCaptures / 1_000L)
+                + "us tooltipCaptureMax=" + m.tooltipCaptureMaxNanos / 1_000L + "us"
+                + " matchAvg=" + (m.matchBuilds == 0 ? 0 : m.matchNanos / m.matchBuilds / 1_000L)
+                + "us matchMax=" + m.matchMaxNanos / 1_000L + "us"
+                + " candidates=" + m.candidateLookups + "/" + (m.candidateLookups == 0 ? 0 : m.candidateTotal / m.candidateLookups) + "/" + m.candidateMax
+                + " candidateIndex=" + m.candidateIndexBuilds + "/" + (m.candidateIndexBuilds == 0 ? 0 : m.candidateIndexNanos / m.candidateIndexBuilds / 1_000L) + "/" + m.candidateIndexMaxNanos / 1_000L + "us"
+                + " copy=" + (m.candidateIndexBuilds == 0 ? 0 : m.candidateCopyNanos / m.candidateIndexBuilds / 1_000L) + "/" + m.candidateCopyMaxNanos / 1_000L + "us"
+                + " modeBuilds=" + LANES[0].candidateIndexBuilds + "," + LANES[1].candidateIndexBuilds + "," + LANES[2].candidateIndexBuilds
+                + " entries=" + LANES[0].candidateIndexEntries + "," + LANES[1].candidateIndexEntries + "," + LANES[2].candidateIndexEntries
+                + " inflight=" + LANES[0].buildInFlight + "," + LANES[1].buildInFlight + "," + LANES[2].buildInFlight
+                + " queue=" + CANDIDATE_INDEX_EXECUTOR.getQueue().size() + "/" + CANDIDATE_INDEX_COMPLETIONS.size()
+                + " versions=" + LANES[0].publishedVersion + "," + LANES[1].publishedVersion + "," + LANES[2].publishedVersion
+                + "/" + LANES[0].textVersion + "," + LANES[1].textVersion + "," + LANES[2].textVersion
+                + " candidatePath=" + m.invertedScans + "/" + m.directScans + "/" + m.prefixScans
+                + " stableOverlap=" + m.oldStableKeys + "/" + m.newStableKeys + "/" + m.retainedStableKeys + "/" + m.removedStableKeys + "/" + m.addedStableKeys
+                + " fallbackUuid=" + m.fallbackUuidKeys + " snapshotSyncs=" + m.snapshotSyncs
+                + " emptyAfterPopulated=" + m.transientEmptySnapshots + " emptyDeferred=" + m.deferredEmptySnapshots
+                + " partialRefreshes=" + m.partialRefreshes
+                + " firstResultAvg=" + (m.firstResultCount == 0 ? 0 : m.firstResultNanos / m.firstResultCount / 1_000L)
+                + "us firstResultMax=" + m.firstResultMaxNanos / 1_000L + "us"
+                + " disk=" + diskState.name().toLowerCase(Locale.ROOT) + " hits=" + m.diskHits + " misses=" + m.diskMisses
+                + " entries=" + STABLE_TOOLTIP_CACHE.size() + " load=" + m.diskLoadedEntries + "/" + m.diskLoadNanos / 1_000L + "us"
+                + " save=" + m.diskSavedEntries + "/" + m.diskSaveNanos / 1_000L + "us"
+                + " jeiSeed=" + m.jeiSeedBuilds + "/" + m.jeiSeedMatches + "/" + m.jeiSeedNanos / 1_000L + "us"
+                + " prewarm=" + prewarmCursor + "/" + prewarmTotal + " inflight=" + PREWARM_TOOLTIPS_IN_FLIGHT.size()
+                + " hits=" + m.prewarmHits + " builds=" + m.prewarmBuilds + "/" + m.prewarmNanos / 1_000L + "us syncBuilds=0";
     }
+
+    // ── Grid Snapshot & Indexing Pipeline ───────────────────────
 
     private static void bindView(GridScreen screen, IGridView view) {
         if (screen == currentScreen && view == currentView) return;
-        currentScreen = screen;
-        currentView = view;
+        currentScreen = screen; currentView = view;
         if (deferTransientEmptyReset(screen, view)) return;
         clearDeferredEmptyReset();
         synchronizePresentStacks(view);
@@ -606,578 +423,350 @@ public final class RSGridSearchCache {
 
     private static void synchronizePresentStacks(IGridView view) {
         PRESENT_STACKS.clear();
-        Map<UUID, String> replacementBindings = new HashMap<>();
-        int fallbackUuidKeys = 0;
+        Map<UUID, String> bindings = new HashMap<>();
+        int fallbackUuids = 0;
         for (IGridStack stack : view.getAllStacks()) {
             PRESENT_STACKS.put(stack.getId(), stack);
             String stableKey = stableStackKey(stack);
-            if (stableKey == null) fallbackUuidKeys++;
-            replacementBindings.put(stack.getId(), stableKey != null
-                    ? stableKey : "grid|" + stack.getId());
+            if (stableKey == null) fallbackUuids++;
+            bindings.put(stack.getId(), stableKey != null ? stableKey : "grid|" + stack.getId());
         }
-        StableCandidateBindings.Replacement replacement =
-                CANDIDATE_BINDINGS.replace(replacementBindings);
-        for (String removedKey : replacement.removedKeys()) {
-            removeCandidateTexts(removedKey);
-        }
-        candidateSnapshotSyncs++;
-        if (replacement.oldKeys() > 0 && replacement.newKeys() == 0) {
-            candidateTransientEmptySnapshots++;
-        }
-        lastOldStableKeys = replacement.oldKeys();
-        lastNewStableKeys = replacement.newKeys();
-        lastRetainedStableKeys = replacement.retainedKeys();
-        lastRemovedStableKeys = replacement.removedKeys().size();
-        lastAddedStableKeys = replacement.addedKeys().size();
-        lastFallbackUuidKeys = fallbackUuidKeys;
-        RsiCore.LOGGER.debug(
-                "[RSI Grid Search] grid snapshot overlap: old={} new={} retained={} removed={} added={} fallbackUuid={} stacks={}",
-                lastOldStableKeys, lastNewStableKeys, lastRetainedStableKeys,
-                lastRemovedStableKeys, lastAddedStableKeys, lastFallbackUuidKeys,
-                PRESENT_STACKS.size());
-        if (lastOldStableKeys > 0 && lastNewStableKeys > 0
-                && lastRetainedStableKeys == 0) {
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] disjoint stable-key samples: old={} new={}",
-                    sampleStableKeys(replacement.removedKeys()),
-                    sampleStableKeys(replacement.addedKeys()));
-        }
+        var rep = CANDIDATE_BINDINGS.replace(bindings);
+        for (String removed : rep.removedKeys()) removeCandidateTexts(removed);
+        metrics.snapshotSyncs++;
+        if (rep.oldKeys() > 0 && rep.newKeys() == 0) metrics.transientEmptySnapshots++;
+        metrics.oldStableKeys = rep.oldKeys(); metrics.newStableKeys = rep.newKeys();
+        metrics.retainedStableKeys = rep.retainedKeys(); metrics.removedStableKeys = rep.removedKeys().size();
+        metrics.addedStableKeys = rep.addedKeys().size(); metrics.fallbackUuidKeys = fallbackUuids;
         CACHE.keySet().retainAll(PRESENT_STACKS.keySet());
-        clearQueues();
+        for (ModeLane l : LANES) l.clearQueue();
         invalidateMatches();
-        for (IGridStack stack : PRESENT_STACKS.values()) {
-            enqueueMissing(stack, requestedModes);
-        }
+        for (IGridStack stack : PRESENT_STACKS.values()) enqueueMissing(stack, requestedModes);
     }
 
     private static void detachView() {
         if (currentView == null && currentScreen == null) return;
         clearDeferredEmptyReset();
-        currentView = null;
-        currentScreen = null;
+        currentView = null; currentScreen = null;
         clearDeferredRequest();
     }
 
-    private static void applyDeferredEmptyReset(Minecraft minecraft) {
+    private static void applyDeferredEmptyReset(Minecraft mc) {
         if (deferredEmptyView == null) return;
-        if (!(minecraft.screen instanceof GridScreen screen)
-                || screen != deferredEmptyScreen
-                || screen.getView() != deferredEmptyView) {
-            clearDeferredEmptyReset();
-            return;
+        if (!(mc.screen instanceof GridScreen s) || s != deferredEmptyScreen || s.getView() != deferredEmptyView) {
+            clearDeferredEmptyReset(); return;
         }
-        if (!deferredEmptyView.getAllStacks().isEmpty()) {
-            IGridView readyView = deferredEmptyView;
+        if (!deferredEmptyView.getAllStacks().isEmpty() || !shouldRetainEmptySnapshot(deferredEmptyView)) {
+            IGridView view = deferredEmptyView;
             clearDeferredEmptyReset();
-            synchronizePresentStacks(readyView);
+            synchronizePresentStacks(view);
             scheduleCurrentQuery();
-            return;
         }
-        if (shouldRetainEmptySnapshot(deferredEmptyView)) return;
-        IGridView emptyView = deferredEmptyView;
-        clearDeferredEmptyReset();
-        synchronizePresentStacks(emptyView);
-        scheduleCurrentQuery();
     }
 
     private static boolean deferTransientEmptyReset(GridScreen screen, IGridView view) {
         if (!shouldRetainEmptySnapshot(view)) return false;
-        boolean newlyDeferred = deferredEmptyView != view;
-        deferredEmptyScreen = screen;
-        deferredEmptyView = view;
-        if (newlyDeferred) {
-            candidateDeferredEmptySnapshots++;
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] deferred transient empty grid snapshot: retainedStacks={} grace={}ms",
-                    PRESENT_STACKS.size(),
-                    RSIntegrationConfig.GRID_SEARCH_EMPTY_SNAPSHOT_GRACE_MS.get());
-        }
+        if (deferredEmptyView != view) metrics.deferredEmptySnapshots++;
+        deferredEmptyScreen = screen; deferredEmptyView = view;
         return true;
     }
 
     private static boolean shouldRetainEmptySnapshot(IGridView view) {
-        long graceNanos = RSIntegrationConfig.GRID_SEARCH_EMPTY_SNAPSHOT_GRACE_MS.get()
-                * 1_000_000L;
-        return EMPTY_SNAPSHOT_GUARD.shouldRetain(
-                view, view.getAllStacks().isEmpty(), !PRESENT_STACKS.isEmpty(),
-                System.nanoTime(), graceNanos);
+        return EMPTY_SNAPSHOT_GUARD.shouldRetain(view, view.getAllStacks().isEmpty(), !PRESENT_STACKS.isEmpty(),
+                System.nanoTime(), RSIntegrationConfig.GRID_SEARCH_EMPTY_SNAPSHOT_GRACE_MS.get() * 1_000_000L);
     }
 
     private static void clearDeferredEmptyReset() {
-        deferredEmptyScreen = null;
-        deferredEmptyView = null;
-        EMPTY_SNAPSHOT_GUARD.reset();
+        deferredEmptyScreen = null; deferredEmptyView = null; EMPTY_SNAPSHOT_GUARD.reset();
     }
 
-    private static void refreshTooltipState(Minecraft minecraft) {
-        boolean advanced = minecraft.options.advancedItemTooltips;
-        String language = minecraft.getLanguageManager().getSelected();
-        if (advanced == lastAdvancedTooltipState
-                && language.equals(lastLanguage)) {
-            return;
-        }
-
-        lastAdvancedTooltipState = advanced;
-        lastLanguage = language;
+    private static void refreshTooltipState(Minecraft mc) {
+        boolean adv = mc.options.advancedItemTooltips;
+        String lang = mc.getLanguageManager().getSelected();
+        if (adv == lastAdvancedTooltipState && lang.equals(lastLanguage)) return;
+        lastAdvancedTooltipState = adv; lastLanguage = lang;
         invalidateMode(GridSearchQuery.TOOLTIP);
         scheduleCurrentQuery();
     }
 
-    private static void refreshSolCarrotState(Minecraft minecraft) {
-        SolCarrotSearchStatus.refresh(minecraft.player);
-        long revision = SolCarrotSearchStatus.revision();
-        if (revision == observedSolCarrotRevision) return;
-        observedSolCarrotRevision = revision;
-        MATCH_CACHE.entrySet().removeIf(entry -> isSolCarrotTerm(entry.getKey()));
-        if (matchJob != null && matchJob.terms.stream().anyMatch(
-                RSGridSearchCache::isSolCarrotTerm)) {
-            matchJob = null;
-        }
+    private static void refreshSolCarrotState(Minecraft mc) {
+        SolCarrotSearchStatus.refresh(mc.player);
+        long rev = SolCarrotSearchStatus.revision();
+        if (rev == observedSolCarrotRevision) return;
+        observedSolCarrotRevision = rev;
+        MATCH_CACHE.entrySet().removeIf(e -> isSolCarrotTerm(e.getKey()));
+        if (matchJob != null && matchJob.terms.stream().anyMatch(RSGridSearchCache::isSolCarrotTerm)) matchJob = null;
         publishedMatchRevision++;
         scheduleCurrentQuery();
     }
 
     private static void invalidateMode(int mode) {
-        int index = modeIndex(mode);
-        PENDING.get(index).clear();
-        QUEUED.get(index).clear();
-        for (Entry entry : CACHE.values()) {
-            entry.readyMask &= ~mode;
-            if (mode == GridSearchQuery.TOOLTIP) {
-                entry.tooltipSeed = null;
-                entry.tooltip = null;
-                entry.diskLookupCounted = false;
-            }
-            if (mode == GridSearchQuery.TAG) entry.tags = null;
-            if (mode == GridSearchQuery.MOD) entry.mod = null;
+        ModeLane l = lane(mode);
+        l.clearQueue();
+        for (Entry e : CACHE.values()) {
+            e.readyMask &= ~mode;
+            if (mode == GridSearchQuery.TOOLTIP) { e.tooltipSeed = null; e.tooltip = null; e.diskLookupCounted = false; }
+            else if (mode == GridSearchQuery.TAG) e.tags = null;
+            else if (mode == GridSearchQuery.MOD) e.mod = null;
         }
-        if (mode == GridSearchQuery.TOOLTIP) {
-            tooltipGeneration++;
-            IN_FLIGHT_TOOLTIPS.clear();
-            TOOLTIP_COMPLETIONS.clear();
-        }
-        MATCH_CACHE.entrySet().removeIf(entry -> entry.getKey().mode() == mode);
-        JEI_SEEDED_TERMS.removeIf(term -> term.mode() == mode);
-        clearCandidateMode(mode);
-        if (matchJob != null && matchJob.terms.stream().anyMatch(term -> term.mode() == mode)) {
-            matchJob = null;
-        }
-        if ((requestedModes & mode) != 0) {
-            for (IGridStack stack : PRESENT_STACKS.values()) enqueueMissing(stack, mode);
-        }
+        if (mode == GridSearchQuery.TOOLTIP) { tooltipGeneration++; IN_FLIGHT_TOOLTIPS.clear(); TOOLTIP_COMPLETIONS.clear(); }
+        MATCH_CACHE.entrySet().removeIf(e -> e.getKey().mode() == mode);
+        JEI_SEEDED_TERMS.removeIf(t -> t.mode() == mode);
+        if (!l.texts.isEmpty() || !l.isIndexReady()) { l.texts.clear(); markLaneDirty(l); }
+        if (matchJob != null && matchJob.terms.stream().anyMatch(t -> t.mode() == mode)) matchJob = null;
+        if ((requestedModes & mode) != 0) for (IGridStack s : PRESENT_STACKS.values()) enqueueMissing(s, mode);
     }
 
     private static void requestModes(int modes) {
         int added = modes & ~requestedModes;
         requestedModes |= modes;
-        if (added == 0) return;
-        for (IGridStack stack : PRESENT_STACKS.values()) enqueueMissing(stack, added);
+        if (added != 0) for (IGridStack s : PRESENT_STACKS.values()) enqueueMissing(s, added);
     }
 
     private static void enqueueMissing(IGridStack stack, int modes) {
         if (modes == 0) return;
-        if (CANDIDATE_BINDINGS.key(stack.getId()) == null) {
-            addCandidateKeyMapping(stack.getId(), candidateKey(stack));
-        }
-        Entry entry = CACHE.computeIfAbsent(stack.getId(), ignored -> new Entry());
+        UUID id = stack.getId();
+        if (CANDIDATE_BINDINGS.key(id) == null) addCandidateKeyMapping(id, candidateKey(stack));
+        Entry entry = CACHE.computeIfAbsent(id, ignored -> new Entry());
         if (entry.stableKey == null) entry.stableKey = stableStackKey(stack);
-        if ((modes & GridSearchQuery.TOOLTIP) != 0 && entry.tooltipSeed == null) {
-            entry.tooltipSeed = normalize(stack.getName());
-            String candidateKey = CANDIDATE_BINDINGS.key(stack.getId());
-            if (candidateKey != null && !CANDIDATE_TEXTS
-                    .get(modeIndex(GridSearchQuery.TOOLTIP)).containsKey(candidateKey)) {
-                updateCandidateText(stack.getId(), GridSearchQuery.TOOLTIP, entry.tooltipSeed);
-            }
-        }
         if ((modes & GridSearchQuery.TOOLTIP) != 0) {
-            hydrateTooltipFromDisk(stack.getId(), entry);
-        }
-        if ((modes & GridSearchQuery.TAG) != 0 && !entry.isReady(GridSearchQuery.TAG)
-                && entry.stableKey != null) {
-            String cachedTags = STABLE_TAG_CACHE.get(entry.stableKey);
-            if (cachedTags != null) {
-                entry.tags = cachedTags;
-                markReady(stack.getId(), entry, GridSearchQuery.TAG);
+            if (entry.tooltipSeed == null) {
+                entry.tooltipSeed = normalize(stack.getName());
+                String key = CANDIDATE_BINDINGS.key(id);
+                if (key != null && !LANES[0].texts.containsKey(key)) updateCandidateText(id, GridSearchQuery.TOOLTIP, entry.tooltipSeed);
             }
+            hydrateTooltipFromDisk(id, entry);
+        }
+        if ((modes & GridSearchQuery.TAG) != 0 && !entry.isReady(GridSearchQuery.TAG) && entry.stableKey != null) {
+            String cached = STABLE_TAG_CACHE.get(entry.stableKey);
+            if (cached != null) { entry.tags = cached; markReady(id, entry, GridSearchQuery.TAG); }
         }
         if ((modes & GridSearchQuery.MOD) != 0 && !entry.isReady(GridSearchQuery.MOD)) {
-            String cachedMod = MOD_TEXT_CACHE.get(modKey(stack.getModId(), stack.getModName()));
-            if (cachedMod != null) {
-                entry.mod = cachedMod;
-                markReady(stack.getId(), entry, GridSearchQuery.MOD);
-            }
+            String cached = MOD_TEXT_CACHE.get(modKey(stack.getModId(), stack.getModName()));
+            if (cached != null) { entry.mod = cached; markReady(id, entry, GridSearchQuery.MOD); }
         }
-        for (int mode : MODES) {
-            if ((modes & mode) == 0 || entry.isReady(mode)) continue;
-            int index = modeIndex(mode);
-            if (QUEUED.get(index).add(stack.getId())) {
-                PENDING.get(index).offer(stack.getId());
-            }
+        for (ModeLane l : LANES) {
+            if ((modes & l.mode) != 0 && !entry.isReady(l.mode) && l.queued.add(id)) l.pending.offer(id);
         }
     }
 
-    private static void processPending(int preferredModes, long deadlineNanos) {
-        boolean processedAny = false;
-        while (!processedAny || System.nanoTime() < deadlineNanos) {
-            int mode = nextPendingMode(preferredModes);
-            if (mode == 0) return;
-            int index = modeIndex(mode);
-            UUID id = PENDING.get(index).poll();
+    private static void processPending(int preferredModes, long deadline) {
+        boolean any = false;
+        while (!any || System.nanoTime() < deadline) {
+            ModeLane l = nextPendingLane(preferredModes);
+            if (l == null) return;
+            UUID id = l.pending.poll();
             if (id == null) continue;
-            QUEUED.get(index).remove(id);
-
+            l.queued.remove(id);
             IGridStack stack = PRESENT_STACKS.get(id);
             Entry entry = CACHE.get(id);
-            if (stack != null && entry != null && !entry.isReady(mode)) {
-                if (mode == GridSearchQuery.TOOLTIP) {
-                    submitTooltipBuild(id, stack);
-                } else if (mode == GridSearchQuery.MOD) {
-                    submitModBuild(id, entry, stack);
-                } else {
-                    long started = System.nanoTime();
-                    build(id, entry, stack, mode);
-                    recordIndexBuild(index, System.nanoTime() - started);
+            if (stack != null && entry != null && !entry.isReady(l.mode)) {
+                if (l.mode == GridSearchQuery.TOOLTIP) submitTooltipBuild(id, stack);
+                else if (l.mode == GridSearchQuery.MOD) submitModBuild(id, entry, stack);
+                else {
+                    long start = System.nanoTime();
+                    entry.tags = buildTags(stack);
+                    markReady(id, entry, l.mode);
+                    l.recordBuild(System.nanoTime() - start);
                 }
             }
-            processedAny = true;
-            if (System.nanoTime() >= deadlineNanos) return;
+            any = true;
+            if (System.nanoTime() >= deadline) return;
         }
     }
 
-    private static int nextPendingMode(int preferredModes) {
-        for (int offset = 0; offset < MODES.length; offset++) {
-            int index = (queueCursor + offset) % MODES.length;
-            int mode = MODES[index];
-            if (mode == GridSearchQuery.TOOLTIP && diskState == DiskState.LOADING) continue;
-            if ((preferredModes & mode) != 0 && !PENDING.get(index).isEmpty()) {
-                queueCursor = (index + 1) % MODES.length;
-                return mode;
+    @Nullable private static ModeLane nextPendingLane(int preferredModes) {
+        for (int off = 0; off < LANES.length; off++) {
+            int idx = (queueCursor + off) % LANES.length;
+            ModeLane l = LANES[idx];
+            if (l.mode == GridSearchQuery.TOOLTIP && diskState == DiskState.LOADING) continue;
+            if ((preferredModes & l.mode) != 0 && !l.pending.isEmpty()) {
+                queueCursor = (idx + 1) % LANES.length;
+                return l;
             }
         }
-        return 0;
+        return null;
     }
 
     private static int idlePreferredModes() {
-        if (!PENDING.get(modeIndex(GridSearchQuery.MOD)).isEmpty()) {
-            return GridSearchQuery.MOD;
-        }
-        if (!PENDING.get(modeIndex(GridSearchQuery.TAG)).isEmpty()) {
-            return GridSearchQuery.TAG;
-        }
+        if (!LANES[2].pending.isEmpty()) return GridSearchQuery.MOD;
+        if (!LANES[1].pending.isEmpty()) return GridSearchQuery.TAG;
         return GridSearchQuery.TOOLTIP;
     }
 
     private static boolean hasPendingIndexWork() {
-        for (ArrayDeque<UUID> queue : PENDING) {
-            if (!queue.isEmpty()) return true;
-        }
+        for (ModeLane l : LANES) if (!l.pending.isEmpty()) return true;
         return false;
-    }
-
-    private static void build(UUID id, Entry entry, IGridStack stack, int mode) {
-        switch (mode) {
-            case GridSearchQuery.TAG -> entry.tags = buildTags(stack);
-            default -> throw new IllegalArgumentException("Unknown grid search mode: " + mode);
-        }
-        markReady(id, entry, mode);
     }
 
     private static void submitTooltipBuild(UUID id, IGridStack stack) {
         if (IN_FLIGHT_TOOLTIPS.containsKey(id)) return;
         Entry entry = CACHE.get(id);
-        if (entry != null) {
-            hydrateTooltipFromDisk(id, entry);
-            if (entry.isReady(GridSearchQuery.TOOLTIP)) return;
-        }
-        long generation = tooltipGeneration;
-        long taskId = ++nextTooltipTaskId;
-        long captureStarted = System.nanoTime();
+        if (entry != null) { hydrateTooltipFromDisk(id, entry); if (entry.isReady(GridSearchQuery.TOOLTIP)) return; }
+        long gen = tooltipGeneration, taskId = ++nextTooltipTaskId, capStart = System.nanoTime();
         List<String> lines = captureTooltipLines(stack);
-        long captureElapsed = System.nanoTime() - captureStarted;
-        tooltipCaptures++;
-        tooltipCaptureNanos += captureElapsed;
-        tooltipCaptureMaxNanos = Math.max(tooltipCaptureMaxNanos, captureElapsed);
-        IN_FLIGHT_TOOLTIPS.put(id, new TooltipTicket(generation, taskId));
+        long capElapsed = System.nanoTime() - capStart;
+        metrics.tooltipCaptures++; metrics.tooltipCaptureNanos += capElapsed;
+        metrics.tooltipCaptureMaxNanos = Math.max(metrics.tooltipCaptureMaxNanos, capElapsed);
+        IN_FLIGHT_TOOLTIPS.put(id, new TooltipTicket(gen, taskId));
         String stableKey = entry == null ? null : entry.stableKey;
         try {
             TOOLTIP_EXECUTOR.execute(() -> {
-                long started = System.nanoTime();
-                String text = buildTooltipText(lines);
-                TOOLTIP_COMPLETIONS.offer(new TooltipCompletion(
-                        id, stableKey, generation, taskId, text, System.nanoTime() - started));
+                long s = System.nanoTime();
+                TOOLTIP_COMPLETIONS.offer(new TooltipCompletion(id, stableKey, gen, taskId, buildTooltipText(lines), System.nanoTime() - s));
             });
         } catch (RejectedExecutionException ignored) {
-            IN_FLIGHT_TOOLTIPS.remove(id);
-            enqueueMissing(stack, GridSearchQuery.TOOLTIP);
+            IN_FLIGHT_TOOLTIPS.remove(id); enqueueMissing(stack, GridSearchQuery.TOOLTIP);
         }
     }
 
     private static void drainTooltipCompletions() {
-        TooltipCompletion completion;
-        while ((completion = TOOLTIP_COMPLETIONS.poll()) != null) {
-            TooltipTicket ticket = IN_FLIGHT_TOOLTIPS.get(completion.id());
-            if (ticket == null
-                    || ticket.generation() != completion.generation()
-                    || ticket.taskId() != completion.taskId()
-                    || completion.generation() != tooltipGeneration) {
-                continue;
-            }
-            IN_FLIGHT_TOOLTIPS.remove(completion.id());
-            rememberStableTooltip(completion.stableKey(), completion.text());
-            Entry entry = CACHE.get(completion.id());
-            if (entry == null || !PRESENT_STACKS.containsKey(completion.id())) continue;
-            entry.tooltip = completion.text();
-            markReady(completion.id(), entry, GridSearchQuery.TOOLTIP);
-            recordIndexBuild(modeIndex(GridSearchQuery.TOOLTIP), completion.buildNanos());
+        TooltipCompletion c;
+        while ((c = TOOLTIP_COMPLETIONS.poll()) != null) {
+            TooltipTicket t = IN_FLIGHT_TOOLTIPS.get(c.id());
+            if (t == null || t.generation() != c.generation() || t.taskId() != c.taskId() || c.generation() != tooltipGeneration) continue;
+            IN_FLIGHT_TOOLTIPS.remove(c.id());
+            rememberStableTooltip(c.stableKey(), c.text());
+            Entry e = CACHE.get(c.id());
+            if (e == null || !PRESENT_STACKS.containsKey(c.id())) continue;
+            e.tooltip = c.text();
+            markReady(c.id(), e, GridSearchQuery.TOOLTIP);
+            LANES[0].recordBuild(c.buildNanos());
         }
     }
 
     private static void submitModBuild(UUID id, Entry entry, IGridStack stack) {
-        String modId = stack.getModId();
-        String modName = stack.getModName();
-        String key = modKey(modId, modName);
+        String modId = stack.getModId(), modName = stack.getModName(), key = modKey(modId, modName);
         String cached = MOD_TEXT_CACHE.get(key);
-        if (cached != null) {
-            entry.mod = cached;
-            markReady(id, entry, GridSearchQuery.MOD);
-            return;
-        }
-
+        if (cached != null) { entry.mod = cached; markReady(id, entry, GridSearchQuery.MOD); return; }
         List<UUID> waiters = MOD_WAITERS.get(key);
-        if (waiters != null) {
-            waiters.add(id);
-            return;
-        }
-
-        List<UUID> firstWaiter = new ArrayList<>();
-        firstWaiter.add(id);
-        MOD_WAITERS.put(key, firstWaiter);
+        if (waiters != null) { waiters.add(id); return; }
+        List<UUID> first = new ArrayList<>(); first.add(id);
+        MOD_WAITERS.put(key, first);
         long session = sessionGeneration;
         try {
             TOOLTIP_EXECUTOR.execute(() -> {
-                long started = System.nanoTime();
-                String text = buildModText(modId, modName);
-                MOD_COMPLETIONS.offer(new ModCompletion(
-                        session, key, text, System.nanoTime() - started));
+                long s = System.nanoTime();
+                MOD_COMPLETIONS.offer(new ModCompletion(session, key, buildModText(modId, modName), System.nanoTime() - s));
             });
         } catch (RejectedExecutionException ignored) {
-            MOD_WAITERS.remove(key);
-            enqueueMissing(stack, GridSearchQuery.MOD);
+            MOD_WAITERS.remove(key); enqueueMissing(stack, GridSearchQuery.MOD);
         }
     }
 
     private static void drainModCompletions() {
-        ModCompletion completion;
-        while ((completion = MOD_COMPLETIONS.poll()) != null) {
-            if (completion.session() != sessionGeneration) continue;
-            List<UUID> waiters = MOD_WAITERS.remove(completion.key());
+        ModCompletion c;
+        while ((c = MOD_COMPLETIONS.poll()) != null) {
+            if (c.session() != sessionGeneration) continue;
+            List<UUID> waiters = MOD_WAITERS.remove(c.key());
             if (waiters == null) continue;
-            MOD_TEXT_CACHE.put(completion.key(), completion.text());
+            MOD_TEXT_CACHE.put(c.key(), c.text());
             for (UUID id : waiters) {
-                Entry entry = CACHE.get(id);
-                if (entry == null || !PRESENT_STACKS.containsKey(id)) continue;
-                entry.mod = completion.text();
-                markReady(id, entry, GridSearchQuery.MOD);
+                Entry e = CACHE.get(id);
+                if (e != null && PRESENT_STACKS.containsKey(id)) { e.mod = c.text(); markReady(id, e, GridSearchQuery.MOD); }
             }
-            recordIndexBuild(modeIndex(GridSearchQuery.MOD), completion.buildNanos());
+            LANES[2].recordBuild(c.buildNanos());
         }
     }
 
     private static void configureTooltipExecutor() {
         int workers = RSIntegrationConfig.GRID_SEARCH_PINYIN_WORKERS.get();
-        int currentMaximum = TOOLTIP_EXECUTOR.getMaximumPoolSize();
-        if (workers > currentMaximum) {
-            TOOLTIP_EXECUTOR.setMaximumPoolSize(workers);
-            TOOLTIP_EXECUTOR.setCorePoolSize(workers);
-        } else if (workers < currentMaximum) {
-            TOOLTIP_EXECUTOR.setCorePoolSize(workers);
-            TOOLTIP_EXECUTOR.setMaximumPoolSize(workers);
-        }
+        int cur = TOOLTIP_EXECUTOR.getMaximumPoolSize();
+        if (workers > cur) { TOOLTIP_EXECUTOR.setMaximumPoolSize(workers); TOOLTIP_EXECUTOR.setCorePoolSize(workers); }
+        else if (workers < cur) { TOOLTIP_EXECUTOR.setCorePoolSize(workers); TOOLTIP_EXECUTOR.setMaximumPoolSize(workers); }
     }
 
-    public static void onJeiRuntimeAvailable() {
-        resetGlobalPrewarm();
-    }
+    // ── Global Prewarm ──────────────────────────────────────────
 
-    public static void onJeiRuntimeUnavailable() {
-        resetGlobalPrewarm();
-    }
-
-    private static void ensureGlobalPrewarm(Minecraft minecraft) {
+    private static void ensureGlobalPrewarm(Minecraft mc) {
         if (diskState != DiskState.READY && diskState != DiskState.DISABLED) return;
         var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null || diskContext == null) return;
-        boolean catalogueEnabled = RSIntegrationConfig.GRID_SEARCH_JEI_CATALOGUE_PREWARM.get();
-        if (prewarmInitialized && diskContext.equals(prewarmContext)
-                && prewarmCatalogueEnabled == catalogueEnabled) return;
-
+        boolean catEnabled = RSIntegrationConfig.GRID_SEARCH_JEI_CATALOGUE_PREWARM.get();
+        if (prewarmInitialized && diskContext.equals(prewarmContext) && prewarmCatalogueEnabled == catEnabled) return;
         resetGlobalPrewarm();
-        prewarmContext = diskContext;
-        prewarmCatalogueEnabled = catalogueEnabled;
-        if (!catalogueEnabled) {
-            // 网格内物品由独立队列补全，不必提前触发整个 JEI 目录的 tooltip 事件。
-            prewarmInitialized = true;
-            prewarmEnumerated = true;
-            prewarmModTexts();
-            return;
-        }
-        try {
-            prewarmStacks = List.copyOf(runtime.getIngredientManager().getAllItemStacks());
-        } catch (RuntimeException exception) {
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] JEI item catalogue is not ready for prewarm", exception);
-            return;
-        }
-        prewarmTotal = prewarmStacks.size();
-        prewarmInitialized = true;
+        prewarmContext = diskContext; prewarmCatalogueEnabled = catEnabled;
+        if (!catEnabled) { prewarmInitialized = true; prewarmEnumerated = true; prewarmModTexts(); return; }
+        try { prewarmStacks = List.copyOf(runtime.getIngredientManager().getAllItemStacks()); }
+        catch (RuntimeException e) { return; }
+        prewarmTotal = prewarmStacks.size(); prewarmInitialized = true;
         prewarmModTexts();
         if (prewarmTotal == 0) prewarmEnumerated = true;
     }
 
-    private static void processGlobalPrewarm(Minecraft minecraft, long deadlineNanos) {
-        ensureGlobalPrewarm(minecraft);
+    private static void processGlobalPrewarm(Minecraft mc, long deadline) {
+        ensureGlobalPrewarm(mc);
         if (!prewarmInitialized || prewarmEnumerated) return;
-
-        boolean processedAny = false;
-        while (prewarmCursor < prewarmTotal
-                && (!processedAny || System.nanoTime() < deadlineNanos)) {
+        boolean any = false;
+        while (prewarmCursor < prewarmTotal && (!any || System.nanoTime() < deadline)) {
             ItemStack stack = prewarmStacks.get(prewarmCursor);
-            String stableKey = stableIngredientKey(stack);
-            if (stableKey == null) {
-                prewarmCursor++;
-                processedAny = true;
-                continue;
-            }
-
-            if (!STABLE_TAG_CACHE.containsKey(stableKey)) {
-                String tags = buildJeiTags(stack);
-                if (tags != null) STABLE_TAG_CACHE.put(stableKey, tags);
-            }
-
-            if (STABLE_TOOLTIP_CACHE.containsKey(stableKey)) {
-                prewarmTooltipHits++;
-                prewarmCursor++;
-                processedAny = true;
-                continue;
-            }
-            if (PREWARM_TOOLTIPS_IN_FLIGHT.contains(stableKey)) {
-                prewarmCursor++;
-                processedAny = true;
-                continue;
-            }
-
-            int maximumInFlight = Math.max(16,
-                    RSIntegrationConfig.GRID_SEARCH_PINYIN_WORKERS.get() * 8);
-            if (PREWARM_TOOLTIPS_IN_FLIGHT.size() >= maximumInFlight) return;
-
+            String key = stableIngredientKey(stack);
+            if (key == null || PREWARM_TOOLTIPS_IN_FLIGHT.contains(key)) { prewarmCursor++; any = true; continue; }
+            if (!STABLE_TAG_CACHE.containsKey(key)) { String tags = buildJeiTags(stack); if (tags != null) STABLE_TAG_CACHE.put(key, tags); }
+            if (STABLE_TOOLTIP_CACHE.containsKey(key)) { metrics.prewarmHits++; prewarmCursor++; any = true; continue; }
+            if (PREWARM_TOOLTIPS_IN_FLIGHT.size() >= Math.max(16, RSIntegrationConfig.GRID_SEARCH_PINYIN_WORKERS.get() * 8)) return;
             List<String> lines = captureTooltipLines(stack);
-            long generation = prewarmGeneration;
-            PREWARM_TOOLTIPS_IN_FLIGHT.add(stableKey);
-            prewarmCursor++;
-            processedAny = true;
+            long gen = prewarmGeneration;
+            PREWARM_TOOLTIPS_IN_FLIGHT.add(key);
+            prewarmCursor++; any = true;
             try {
                 TOOLTIP_EXECUTOR.execute(() -> {
-                    long started = System.nanoTime();
-                    String text = buildTooltipText(lines);
-                    PREWARM_TOOLTIP_COMPLETIONS.offer(new PrewarmTooltipCompletion(
-                            stableKey, generation, text, System.nanoTime() - started));
+                    long s = System.nanoTime();
+                    PREWARM_COMPLETIONS.offer(new PrewarmCompletion(key, gen, buildTooltipText(lines), System.nanoTime() - s));
                 });
-            } catch (RejectedExecutionException ignored) {
-                PREWARM_TOOLTIPS_IN_FLIGHT.remove(stableKey);
-            }
-
-            if (System.nanoTime() >= deadlineNanos) return;
+            } catch (RejectedExecutionException ignored) { PREWARM_TOOLTIPS_IN_FLIGHT.remove(key); }
+            if (System.nanoTime() >= deadline) return;
         }
-
-        if (prewarmCursor >= prewarmTotal) {
-            prewarmEnumerated = true;
-            prewarmStacks = List.of();
-        }
+        if (prewarmCursor >= prewarmTotal) { prewarmEnumerated = true; prewarmStacks = List.of(); }
     }
 
-    private static void drainPrewarmTooltipCompletions() {
-        PrewarmTooltipCompletion completion;
-        while ((completion = PREWARM_TOOLTIP_COMPLETIONS.poll()) != null) {
-            if (completion.generation() != prewarmGeneration) continue;
-            PREWARM_TOOLTIPS_IN_FLIGHT.remove(completion.stableKey());
-            rememberStableTooltip(completion.stableKey(), completion.text());
-            prewarmTooltipBuilds++;
-            prewarmTooltipNanos += completion.buildNanos();
+    private static void drainPrewarmCompletions() {
+        PrewarmCompletion c;
+        while ((c = PREWARM_COMPLETIONS.poll()) != null) {
+            if (c.generation() != prewarmGeneration) continue;
+            PREWARM_TOOLTIPS_IN_FLIGHT.remove(c.stableKey());
+            rememberStableTooltip(c.stableKey(), c.text());
+            metrics.prewarmBuilds++; metrics.prewarmNanos += c.buildNanos();
         }
     }
 
     private static void prewarmModTexts() {
         long session = sessionGeneration;
         for (var mod : ModList.get().getMods()) {
-            String modId = mod.getModId();
-            String modName = mod.getDisplayName();
-            String key = modKey(modId, modName);
+            String key = modKey(mod.getModId(), mod.getDisplayName());
             if (MOD_TEXT_CACHE.containsKey(key) || MOD_WAITERS.containsKey(key)) continue;
             MOD_WAITERS.put(key, new ArrayList<>());
             try {
                 TOOLTIP_EXECUTOR.execute(() -> {
-                    long started = System.nanoTime();
-                    String text = buildModText(modId, modName);
-                    MOD_COMPLETIONS.offer(new ModCompletion(
-                            session, key, text, System.nanoTime() - started));
+                    long s = System.nanoTime();
+                    MOD_COMPLETIONS.offer(new ModCompletion(session, key, buildModText(mod.getModId(), mod.getDisplayName()), System.nanoTime() - s));
                 });
-            } catch (RejectedExecutionException ignored) {
-                MOD_WAITERS.remove(key);
-            }
+            } catch (RejectedExecutionException ignored) { MOD_WAITERS.remove(key); }
         }
     }
 
     private static void maybeLogPrewarmCompletion() {
-        boolean catalogueReady = prewarmEnumerated
-                && PREWARM_TOOLTIPS_IN_FLIGHT.isEmpty()
-                && PREWARM_TOOLTIP_COMPLETIONS.isEmpty()
-                && MOD_WAITERS.isEmpty();
-        if (catalogueReady && !cataloguePrewarmCompletionLogged) {
+        if (!cataloguePrewarmCompletionLogged && prewarmEnumerated && PREWARM_TOOLTIPS_IN_FLIGHT.isEmpty()
+                && PREWARM_COMPLETIONS.isEmpty() && MOD_WAITERS.isEmpty()) {
             cataloguePrewarmCompletionLogged = true;
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] JEI catalogue prewarm complete: items={} hits={} builds={} build={}us",
-                    prewarmTotal, prewarmTooltipHits, prewarmTooltipBuilds,
-                    prewarmTooltipNanos / 1_000L);
         }
-
-        boolean gridIndexReady = currentView != null
-                && !PRESENT_STACKS.isEmpty()
-                && isSearchDataReady(PREWARM_MODES)
-                && isCandidateIndexSettled(PREWARM_MODES);
-        if (gridIndexReady && !gridIndexCompletionLogged) {
+        if (!gridIndexCompletionLogged && currentView != null && !PRESENT_STACKS.isEmpty()
+                && isSearchDataReady(PREWARM_MODES) && isCandidateIndexSettled(PREWARM_MODES)) {
             gridIndexCompletionLogged = true;
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] RS grid index ready: {}",
-                    metricsSnapshot());
+            RsiCore.LOGGER.debug("[RSI Grid Search] RS grid index ready: {}", metricsSnapshot());
         }
     }
 
     private static void resetGlobalPrewarm() {
-        sessionGeneration++;
-        MOD_TEXT_CACHE.clear();
-        MOD_WAITERS.clear();
-        MOD_COMPLETIONS.clear();
-        prewarmGeneration++;
-        prewarmStacks = List.of();
-        prewarmCursor = 0;
-        prewarmTotal = 0;
-        prewarmContext = null;
-        prewarmInitialized = false;
-        prewarmEnumerated = false;
-        cataloguePrewarmCompletionLogged = false;
-        prewarmTooltipBuilds = 0;
-        prewarmTooltipNanos = 0;
-        prewarmTooltipHits = 0;
-        PREWARM_TOOLTIPS_IN_FLIGHT.clear();
-        PREWARM_TOOLTIP_COMPLETIONS.clear();
-        STABLE_TAG_CACHE.clear();
+        sessionGeneration++; prewarmGeneration++;
+        MOD_TEXT_CACHE.clear(); MOD_WAITERS.clear(); MOD_COMPLETIONS.clear();
+        prewarmStacks = List.of(); prewarmCursor = 0; prewarmTotal = 0; prewarmContext = null;
+        prewarmInitialized = false; prewarmEnumerated = false; cataloguePrewarmCompletionLogged = false;
+        metrics.prewarmBuilds = 0; metrics.prewarmNanos = 0; metrics.prewarmHits = 0;
+        PREWARM_TOOLTIPS_IN_FLIGHT.clear(); PREWARM_COMPLETIONS.clear(); STABLE_TAG_CACHE.clear();
     }
 
-    private static void recordIndexBuild(int index, long elapsed) {
-        INDEX_BUILDS[index]++;
-        INDEX_BUILD_NANOS[index] += elapsed;
-        INDEX_BUILD_MAX_NANOS[index] = Math.max(INDEX_BUILD_MAX_NANOS[index], elapsed);
-    }
+    // ── Matching & Progressive Candidate Index ──────────────────
 
     private static void markReady(UUID id, Entry entry, int mode) {
         if (entry.isReady(mode)) return;
@@ -1188,1058 +777,584 @@ public final class RSGridSearchCache {
 
     private static boolean isSearchDataReady(int modes) {
         for (UUID id : PRESENT_STACKS.keySet()) {
-            Entry entry = CACHE.get(id);
-            if (entry == null || (entry.readyMask & modes) != modes) return false;
+            Entry e = CACHE.get(id);
+            if (e == null || (e.readyMask & modes) != modes) return false;
         }
         return true;
     }
 
     private static boolean isCandidateIndexReady(int modes) {
-        for (int mode : MODES) {
-            int index = modeIndex(mode);
-            if ((modes & mode) != 0
-                    && CANDIDATE_PUBLISHED_VERSIONS[index]
-                    != CANDIDATE_TEXT_VERSIONS[index]) {
-                return false;
-            }
-        }
+        for (ModeLane l : LANES) if ((modes & l.mode) != 0 && !l.isIndexReady()) return false;
         return true;
     }
 
     private static boolean isCandidateIndexSettled(int modes) {
-        if (!isCandidateIndexReady(modes) || !CANDIDATE_INDEX_COMPLETIONS.isEmpty()) {
-            return false;
-        }
-        for (int index = 0; index < MODES.length; index++) {
-            if ((modes & MODES[index]) != 0
-                    && CANDIDATE_INDEX_BUILD_IN_FLIGHT[index]) {
-                return false;
-            }
-        }
+        if (!isCandidateIndexReady(modes) || !CANDIDATE_INDEX_COMPLETIONS.isEmpty()) return false;
+        for (ModeLane l : LANES) if ((modes & l.mode) != 0 && l.buildInFlight) return false;
         return true;
     }
 
     private static boolean hasPublishedResults(GridSearchQuery query) {
-        for (GridSearchQuery.Term term : query.terms()) {
-            if (!term.text().isEmpty() && !MATCH_CACHE.containsKey(term)) return false;
-        }
+        for (GridSearchQuery.Term t : query.terms()) if (!t.text().isEmpty() && !MATCH_CACHE.containsKey(t)) return false;
         return true;
     }
 
     private static boolean isQueryConverged(GridSearchQuery query) {
-        for (GridSearchQuery.Term term : query.terms()) {
-            if (term.text().isEmpty()) continue;
-            if (!isSolCarrotTerm(term) && !isSearchDataReady(term.mode())) return false;
-            MatchResult result = MATCH_CACHE.get(term);
-            if (result == null || !result.complete()
-                    || result.indexVersion() != versionForTerm(term)) return false;
+        for (GridSearchQuery.Term t : query.terms()) {
+            if (t.text().isEmpty()) continue;
+            if (!isSolCarrotTerm(t) && !isSearchDataReady(t.mode())) return false;
+            MatchResult r = MATCH_CACHE.get(t);
+            if (r == null || !r.complete() || r.indexVersion() != versionForTerm(t)) return false;
         }
         return true;
     }
 
     private static boolean shouldRefreshPartialResults() {
         if (publishedMatchRevision == renderedMatchRevision) return false;
-        long minimumNanos = RSIntegrationConfig.GRID_SEARCH_PARTIAL_REFRESH_MS.get()
-                * 1_000_000L;
-        return lastPartialRefreshNanos == 0L
-                || System.nanoTime() - lastPartialRefreshNanos >= minimumNanos;
+        long min = RSIntegrationConfig.GRID_SEARCH_PARTIAL_REFRESH_MS.get() * 1_000_000L;
+        return lastPartialRefreshNanos == 0L || System.nanoTime() - lastPartialRefreshNanos >= min;
     }
 
     private static void recordRenderedResults() {
-        partialRefreshes++;
-        if (currentQueryRendered) return;
-        currentQueryRendered = true;
+        metrics.partialRefreshes++;
+        if (metrics.currentQueryRendered) return;
+        metrics.currentQueryRendered = true;
         long elapsed = Math.max(0L, System.nanoTime() - deferredQueryChangedNanos);
-        firstResultCount++;
-        firstResultNanos += elapsed;
-        firstResultMaxNanos = Math.max(firstResultMaxNanos, elapsed);
+        metrics.firstResultCount++; metrics.firstResultNanos += elapsed;
+        metrics.firstResultMaxNanos = Math.max(metrics.firstResultMaxNanos, elapsed);
     }
 
     private static boolean debounceElapsed() {
-        long debounceNanos = RSIntegrationConfig.GRID_SEARCH_DEBOUNCE_MS.get() * 1_000_000L;
-        return System.nanoTime() - deferredQueryChangedNanos >= debounceNanos;
+        return System.nanoTime() - deferredQueryChangedNanos >= RSIntegrationConfig.GRID_SEARCH_DEBOUNCE_MS.get() * 1_000_000L;
     }
 
     private static void ensureMatchJob(GridSearchQuery query) {
         List<GridSearchQuery.Term> missing = new ArrayList<>();
-        for (GridSearchQuery.Term term : query.terms()) {
-            if (term.text().isEmpty()) continue;
-            MatchResult result = MATCH_CACHE.get(term);
-            if (result == null || !result.complete()
-                    || result.indexVersion() != versionForTerm(term)) {
-                missing.add(term);
-            }
+        for (GridSearchQuery.Term t : query.terms()) {
+            if (t.text().isEmpty()) continue;
+            MatchResult r = MATCH_CACHE.get(t);
+            if (r == null || !r.complete() || r.indexVersion() != versionForTerm(t)) missing.add(t);
         }
-        if (missing.isEmpty()) {
-            matchJob = null;
-            return;
-        }
-        if (matchJob == null || !matchJob.terms.equals(missing)) {
-            matchJob = new MatchJob(missing);
-        }
+        if (missing.isEmpty()) { matchJob = null; return; }
+        if (matchJob == null || !matchJob.terms.equals(missing)) matchJob = new MatchJob(missing);
     }
 
-    private static void processMatchJob(long deadlineNanos) {
+    private static void processMatchJob(long deadline) {
         if (matchJob == null) return;
-        boolean processedAny = false;
-        while (!processedAny || System.nanoTime() < deadlineNanos) {
+        boolean any = false;
+        while (!any || System.nanoTime() < deadline) {
             if (matchJob.currentTerm == null) {
-                if (matchJob.termIndex >= matchJob.terms.size()) {
-                    matchJob = null;
-                    return;
-                }
+                if (matchJob.termIndex >= matchJob.terms.size()) { matchJob = null; return; }
                 beginCurrentTerm(matchJob);
             }
-
             if (matchJob.candidateIndex >= matchJob.candidates.size()) {
                 completeCurrentTerm(matchJob);
-                if (matchJob.isComplete()) {
-                    matchJob = null;
-                    return;
-                }
+                if (matchJob.isComplete()) { matchJob = null; return; }
                 continue;
             }
-
             UUID id = matchJob.candidates.get(matchJob.candidateIndex++);
-            Entry entry = CACHE.get(id);
             boolean matched;
             if (matchJob.solCarrotQuery != SolCarrotSearchStatus.Query.NONE) {
-                IGridStack stack = PRESENT_STACKS.get(id);
-                matched = stack != null && SolCarrotSearchStatus.matches(
-                        matchJob.solCarrotQuery, stack.getIngredient());
+                IGridStack s = PRESENT_STACKS.get(id);
+                matched = s != null && SolCarrotSearchStatus.matches(matchJob.solCarrotQuery, s.getIngredient());
             } else {
-                String indexed = valueForMatch(entry, matchJob.currentTerm.mode());
+                String indexed = valueForMatch(CACHE.get(id), matchJob.currentTerm.mode());
                 matched = indexed != null && indexed.contains(matchJob.currentTerm.text());
             }
-            if (matched) {
-                matchJob.matches.add(id);
-            }
-            processedAny = true;
-            if (System.nanoTime() >= deadlineNanos) {
-                publishCurrentTerm(matchJob, false);
-                return;
-            }
+            if (matched) matchJob.matches.add(id);
+            any = true;
+            if (System.nanoTime() >= deadline) { publishCurrentTerm(matchJob, false); return; }
         }
     }
 
     private static void beginCurrentTerm(MatchJob job) {
         GridSearchQuery.Term term = job.terms.get(job.termIndex);
-        SolCarrotSearchStatus.Query solCarrotQuery = solCarrotQuery(term);
-        long currentVersion = versionForTerm(term);
-
-        if (solCarrotQuery != SolCarrotSearchStatus.Query.NONE) {
-            job.currentTerm = term;
-            job.candidates = List.copyOf(PRESENT_STACKS.keySet());
-            job.candidateIndex = 0;
-            job.matches = new HashSet<>();
-            job.startedNanos = System.nanoTime();
-            job.sourceVersion = currentVersion;
-            job.candidateSource = "sol_carrot";
-            job.solCarrotQuery = solCarrotQuery;
-            return;
+        SolCarrotSearchStatus.Query scq = solCarrotQuery(term);
+        long ver = versionForTerm(term);
+        job.currentTerm = term; job.candidateIndex = 0; job.matches = new HashSet<>();
+        job.startedNanos = System.nanoTime(); job.sourceVersion = ver; job.solCarrotQuery = scq;
+        if (scq != SolCarrotSearchStatus.Query.NONE) {
+            job.candidates = List.copyOf(PRESENT_STACKS.keySet()); job.candidateSource = "sol_carrot"; return;
         }
-
         MatchResult bestPrefix = null;
-        int bestLength = -1;
-        for (Map.Entry<GridSearchQuery.Term, MatchResult> cached : MATCH_CACHE.entrySet()) {
-            GridSearchQuery.Term cachedTerm = cached.getKey();
-            if (cachedTerm.mode() == term.mode()
-                    && cached.getValue().indexVersion() == currentVersion
-                    && cached.getValue().complete()
-                    && term.text().startsWith(cachedTerm.text())
-                    && cachedTerm.text().length() > bestLength) {
-                bestPrefix = cached.getValue();
-                bestLength = cachedTerm.text().length();
+        int bestLen = -1;
+        for (var e : MATCH_CACHE.entrySet()) {
+            GridSearchQuery.Term ct = e.getKey();
+            if (ct.mode() == term.mode() && e.getValue().indexVersion() == ver && e.getValue().complete()
+                    && term.text().startsWith(ct.text()) && ct.text().length() > bestLen) {
+                bestPrefix = e.getValue(); bestLen = ct.text().length();
             }
         }
-
-        int candidateModeIndex = modeIndex(term.mode());
-        List<String> indexedKeys = CANDIDATE_INDEXES[candidateModeIndex]
-                .candidates(term.mode(), term.text());
-        candidateLookups++;
-        candidateTotal += indexedKeys.size();
-        candidateMax = Math.max(candidateMax, indexedKeys.size());
-        List<UUID> candidates;
-        String candidateSource;
+        ModeLane l = lane(term.mode());
+        List<String> keys = l.index.candidates(term.mode(), term.text());
+        metrics.candidateLookups++; metrics.candidateTotal += keys.size();
+        metrics.candidateMax = Math.max(metrics.candidateMax, keys.size());
         if (bestPrefix != null) {
-            Set<UUID> prefixIds = bestPrefix.ids();
-            candidates = readyCandidates(term.mode(), prefixIds);
-            candidateSource = "prefix";
-            prefixCandidateScans++;
+            job.candidates = readyCandidates(term.mode(), bestPrefix.ids());
+            job.candidateSource = "prefix"; metrics.prefixScans++;
         } else {
-            boolean indexReady = isCandidateIndexReady(term.mode());
-            int searchableEntries = indexReady
-                    ? CANDIDATE_TEXTS.get(candidateModeIndex).size()
-                    : matchableCount(term.mode());
-            boolean useIndex = SubstringCandidateIndex.shouldUseIndex(
-                    indexReady, indexedKeys.size(), searchableEntries,
-                    RSIntegrationConfig.GRID_SEARCH_CANDIDATE_INDEX_MAX_PERCENT.get());
-            if (useIndex) {
-                candidates = readyCandidatesForKeys(term.mode(), indexedKeys);
-                candidateSource = "inverted";
-                invertedCandidateScans++;
+            boolean ready = l.isIndexReady();
+            int searchable = ready ? l.texts.size() : matchableCount(term.mode());
+            if (SubstringCandidateIndex.shouldUseIndex(ready, keys.size(), searchable,
+                    RSIntegrationConfig.GRID_SEARCH_CANDIDATE_INDEX_MAX_PERCENT.get())) {
+                List<UUID> ids = new ArrayList<>();
+                for (String k : keys) CANDIDATE_BINDINGS.appendIds(k, ids);
+                job.candidates = readyCandidates(term.mode(), ids);
+                job.candidateSource = "inverted"; metrics.invertedScans++;
             } else {
-                candidates = readyCandidates(term.mode(), PRESENT_STACKS.keySet());
-                candidateSource = indexReady ? "direct_dense" : "direct_warming";
-                directCandidateScans++;
+                job.candidates = readyCandidates(term.mode(), PRESENT_STACKS.keySet());
+                job.candidateSource = ready ? "direct_dense" : "direct_warming"; metrics.directScans++;
             }
         }
-        job.currentTerm = term;
-        job.candidates = candidates;
-        job.candidateIndex = 0;
-        job.matches = new HashSet<>();
-        job.startedNanos = System.nanoTime();
-        job.sourceVersion = currentVersion;
-        job.candidateSource = candidateSource;
-        job.solCarrotQuery = SolCarrotSearchStatus.Query.NONE;
     }
 
     private static void completeCurrentTerm(MatchJob job) {
         long elapsed = System.nanoTime() - job.startedNanos;
-        matchBuilds++;
-        matchNanos += elapsed;
-        matchMaxNanos = Math.max(matchMaxNanos, elapsed);
+        metrics.matchBuilds++; metrics.matchNanos += elapsed;
+        metrics.matchMaxNanos = Math.max(metrics.matchMaxNanos, elapsed);
         publishCurrentTerm(job, true);
-        RsiCore.debug(
-                "[RSI Grid Search] term mode={} text={} path={} candidates={} matches={} version={}",
-                job.currentTerm.mode(), job.currentTerm.text(), job.candidateSource,
-                job.candidates.size(), job.matches.size(), job.sourceVersion);
-        job.termIndex++;
-        job.currentTerm = null;
-        job.candidates = List.of();
-        job.matches = Set.of();
-        job.candidateSource = "none";
-        job.solCarrotQuery = SolCarrotSearchStatus.Query.NONE;
+        job.termIndex++; job.currentTerm = null; job.candidates = List.of(); job.matches = Set.of();
+        job.candidateSource = "none"; job.solCarrotQuery = SolCarrotSearchStatus.Query.NONE;
     }
 
     private static void publishCurrentTerm(MatchJob job, boolean complete) {
-        MatchResult previous = MATCH_CACHE.get(job.currentTerm);
-        Set<UUID> publishedIds = ProgressiveSearchResults.merge(
-                previous == null ? null : previous.ids(),
-                previous == null ? Long.MIN_VALUE : previous.indexVersion(),
-                job.matches, job.sourceVersion, complete);
-        if (!complete && previous != null && !previous.complete()
-                && previous.indexVersion() == job.sourceVersion
-                && previous.ids().equals(publishedIds)) {
-            return;
-        }
-        MatchResult published = new MatchResult(
-                publishedIds, job.sourceVersion, complete);
-        MATCH_CACHE.put(job.currentTerm, published);
+        MatchResult prev = MATCH_CACHE.get(job.currentTerm);
+        Set<UUID> merged = ProgressiveSearchResults.merge(prev == null ? null : prev.ids(),
+                prev == null ? Long.MIN_VALUE : prev.indexVersion(), job.matches, job.sourceVersion, complete);
+        if (!complete && prev != null && !prev.complete() && prev.indexVersion() == job.sourceVersion && prev.ids().equals(merged)) return;
+        MATCH_CACHE.put(job.currentTerm, new MatchResult(merged, job.sourceVersion, complete));
         trimMatchCache();
-        if (previous == null || !previous.ids().equals(published.ids())) {
-            publishedMatchRevision++;
-        }
+        if (prev == null || !prev.ids().equals(merged)) publishedMatchRevision++;
     }
 
     private static List<UUID> readyCandidates(int mode, Iterable<UUID> candidates) {
         List<UUID> ready = new ArrayList<>();
         for (UUID id : candidates) {
-            Entry entry = CACHE.get(id);
-            if (entry != null && (entry.isReady(mode)
-                    || mode == GridSearchQuery.TOOLTIP && entry.tooltipSeed != null)) {
-                ready.add(id);
-            }
+            Entry e = CACHE.get(id);
+            if (e != null && (e.isReady(mode) || (mode == GridSearchQuery.TOOLTIP && e.tooltipSeed != null))) ready.add(id);
         }
         return ready;
     }
 
-    private static List<UUID> readyCandidatesForKeys(
-            int mode, Iterable<String> candidateKeys) {
-        List<UUID> candidates = new ArrayList<>();
-        for (String candidateKey : candidateKeys) {
-            CANDIDATE_BINDINGS.appendIds(candidateKey, candidates);
-        }
-        return readyCandidates(mode, candidates);
-    }
-
     private static int matchableCount(int mode) {
-        int count = 0;
+        int c = 0;
         for (UUID id : PRESENT_STACKS.keySet()) {
-            Entry entry = CACHE.get(id);
-            if (entry != null && (entry.isReady(mode)
-                    || mode == GridSearchQuery.TOOLTIP && entry.tooltipSeed != null)) {
-                count++;
-            }
+            Entry e = CACHE.get(id);
+            if (e != null && (e.isReady(mode) || (mode == GridSearchQuery.TOOLTIP && e.tooltipSeed != null))) c++;
         }
-        return count;
+        return c;
     }
 
-    private static long indexVersion(int mode) {
-        return INDEX_VERSIONS[modeIndex(mode)];
+    private static long versionForTerm(GridSearchQuery.Term t) {
+        return isSolCarrotTerm(t) ? SolCarrotSearchStatus.revision() : lane(t.mode()).indexVersion;
     }
 
-    private static long versionForTerm(GridSearchQuery.Term term) {
-        return isSolCarrotTerm(term)
-                ? SolCarrotSearchStatus.revision() : indexVersion(term.mode());
+    private static boolean isSolCarrotTerm(GridSearchQuery.Term t) { return solCarrotQuery(t) != SolCarrotSearchStatus.Query.NONE; }
+    private static SolCarrotSearchStatus.Query solCarrotQuery(GridSearchQuery.Term t) {
+        return t.mode() == GridSearchQuery.TOOLTIP ? SolCarrotSearchStatus.classify(t.text()) : SolCarrotSearchStatus.Query.NONE;
     }
 
-    private static boolean isSolCarrotTerm(GridSearchQuery.Term term) {
-        return solCarrotQuery(term) != SolCarrotSearchStatus.Query.NONE;
-    }
-
-    private static SolCarrotSearchStatus.Query solCarrotQuery(GridSearchQuery.Term term) {
-        return term.mode() == GridSearchQuery.TOOLTIP
-                ? SolCarrotSearchStatus.classify(term.text())
-                : SolCarrotSearchStatus.Query.NONE;
-    }
-
-    @Nullable
-    private static String valueForMatch(@Nullable Entry entry, int mode) {
-        if (entry == null) return null;
-        String value = entry.value(mode);
-        if (value != null || mode != GridSearchQuery.TOOLTIP) return value;
-        return entry.tooltipSeed;
+    @Nullable private static String valueForMatch(@Nullable Entry e, int mode) {
+        if (e == null) return null;
+        String v = e.value(mode);
+        return (v != null || mode != GridSearchQuery.TOOLTIP) ? v : e.tooltipSeed;
     }
 
     private static void trimMatchCache() {
-        int maximum = RSIntegrationConfig.GRID_SEARCH_QUERY_CACHE_ENTRIES.get();
-        while (MATCH_CACHE.size() > maximum) {
+        int max = RSIntegrationConfig.GRID_SEARCH_QUERY_CACHE_ENTRIES.get();
+        while (MATCH_CACHE.size() > max) {
             GridSearchQuery.Term eldest = MATCH_CACHE.keySet().iterator().next();
-            MATCH_CACHE.remove(eldest);
-            JEI_SEEDED_TERMS.remove(eldest);
+            MATCH_CACHE.remove(eldest); JEI_SEEDED_TERMS.remove(eldest);
         }
     }
 
-    private static void scheduleCurrentQuery() {
-        if (currentScreen == null) return;
-        String queryText = currentScreen.getSearchFieldText();
-        GridSearchQuery query = GridSearchQuery.parse(queryText);
-        if (query.requiredModes() == 0) return;
-        requestModes(query.requiredModes());
-        if (!queryText.equals(deferredQueryText)) {
-            deferredQueryChangedNanos = System.nanoTime();
-            currentQueryRendered = false;
-        }
-        deferredQueryText = queryText;
-        deferredQuery = query;
-        matchJob = null;
-    }
+    private static void scheduleCurrentQuery() { updateQueryState(true); }
+    private static void wakeCurrentQueryAfterIndexUpdate() { updateQueryState(false); }
 
-    /** Keep the current candidate scan alive while a newer index version is published. */
-    private static void wakeCurrentQueryAfterIndexUpdate() {
+    private static void updateQueryState(boolean forceResetJob) {
         if (currentScreen == null) return;
-        String queryText = currentScreen.getSearchFieldText();
-        GridSearchQuery query = GridSearchQuery.parse(queryText);
+        String text = currentScreen.getSearchFieldText();
+        GridSearchQuery query = GridSearchQuery.parse(text);
         if (query.requiredModes() == 0) return;
         requestModes(query.requiredModes());
-        if (deferredQueryText != null && !queryText.equals(deferredQueryText)) {
+        if (forceResetJob ? !text.equals(deferredQueryText) : (deferredQueryText != null && !text.equals(deferredQueryText))) {
             deferredQueryChangedNanos = System.nanoTime();
-            currentQueryRendered = false;
+            metrics.currentQueryRendered = false;
+            matchJob = null;
+        } else if (forceResetJob) {
             matchJob = null;
         }
-        deferredQueryText = queryText;
-        deferredQuery = query;
+        deferredQueryText = text; deferredQuery = query;
     }
 
-    private static void clearDeferredRequest() {
-        deferredQueryText = null;
-        deferredQuery = null;
-        matchJob = null;
-    }
-
-    private static void invalidateMatches() {
-        MATCH_CACHE.clear();
-        matchJob = null;
-    }
+    private static void clearDeferredRequest() { deferredQueryText = null; deferredQuery = null; matchJob = null; }
+    private static void invalidateMatches() { MATCH_CACHE.clear(); matchJob = null; }
 
     private static void updateCandidateText(UUID id, int mode, String text) {
-        String candidateKey = CANDIDATE_BINDINGS.key(id);
-        if (candidateKey == null) return;
-        int index = modeIndex(mode);
-        String previous = CANDIDATE_TEXTS.get(index).put(candidateKey, text);
-        if (text.equals(previous)) return;
-        markCandidateIndexDirty(index);
+        String key = CANDIDATE_BINDINGS.key(id);
+        if (key == null) return;
+        ModeLane l = lane(mode);
+        if (!text.equals(l.texts.put(key, text))) markLaneDirty(l);
     }
 
-    private static void removeCandidateTexts(String candidateKey) {
-        for (int index = 0; index < MODES.length; index++) {
-            if (CANDIDATE_TEXTS.get(index).remove(candidateKey) != null) {
-                markCandidateIndexDirty(index);
-            }
-        }
+    private static void removeCandidateTexts(String key) {
+        for (ModeLane l : LANES) if (l.texts.remove(key) != null) markLaneDirty(l);
     }
 
-    private static void addCandidateKeyMapping(UUID id, String candidateKey) {
-        String orphanedKey = CANDIDATE_BINDINGS.put(id, candidateKey);
-        if (orphanedKey != null) removeCandidateTexts(orphanedKey);
+    private static void addCandidateKeyMapping(UUID id, String key) {
+        String orphaned = CANDIDATE_BINDINGS.put(id, key);
+        if (orphaned != null) removeCandidateTexts(orphaned);
     }
 
-    private static void removeCandidateKeyMapping(UUID id, boolean removeTextsWhenOrphaned) {
-        String orphanedKey = CANDIDATE_BINDINGS.remove(id);
-        if (removeTextsWhenOrphaned && orphanedKey != null) {
-            removeCandidateTexts(orphanedKey);
-        }
+    private static void removeCandidateKeyMapping(UUID id, boolean removeOrphan) {
+        String orphaned = CANDIDATE_BINDINGS.remove(id);
+        if (removeOrphan && orphaned != null) removeCandidateTexts(orphaned);
     }
 
-    private static void clearCandidateMode(int mode) {
-        int index = modeIndex(mode);
-        if (CANDIDATE_TEXTS.get(index).isEmpty()
-                && CANDIDATE_PUBLISHED_VERSIONS[index]
-                == CANDIDATE_TEXT_VERSIONS[index]) {
-            return;
-        }
-        CANDIDATE_TEXTS.get(index).clear();
-        markCandidateIndexDirty(index);
-    }
-
-    private static void markCandidateIndexDirty(int index) {
-        CANDIDATE_TEXT_VERSIONS[index]++;
-        // Use a trailing-edge debounce: a bulk tooltip refresh should publish
-        // one index after the queue goes quiet, rather than rebuilding once per
-        // batch while the same snapshot is still arriving.
-        CANDIDATE_INDEX_DUE_NANOS[index] = System.nanoTime()
-                + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get()
-                * 1_000_000L;
+    private static void markLaneDirty(ModeLane l) {
+        l.textVersion++;
+        l.rebuildDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get() * 1_000_000L;
         gridIndexCompletionLogged = false;
     }
 
     private static void resetCandidateIndex() {
-        candidateIndexSession++;
-        gridIndexCompletionLogged = false;
-        CANDIDATE_INDEX_COMPLETIONS.clear();
-        CANDIDATE_INDEX_EXECUTOR.getQueue().clear();
-        JEI_SEEDED_TERMS.clear();
-        for (int index = 0; index < MODES.length; index++) {
-            CANDIDATE_INDEX_BUILD_IN_FLIGHT[index] = false;
-            CANDIDATE_INDEX_DUE_NANOS[index] = 0L;
-            CANDIDATE_INDEX_ENTRIES[index] = 0;
-            CANDIDATE_INDEXES[index] = new SubstringCandidateIndex();
-            CANDIDATE_TEXTS.get(index).clear();
-            CANDIDATE_TEXT_VERSIONS[index] = 0L;
-            CANDIDATE_PUBLISHED_VERSIONS[index] = 0L;
-        }
+        candidateIndexSession++; gridIndexCompletionLogged = false;
+        CANDIDATE_INDEX_COMPLETIONS.clear(); CANDIDATE_INDEX_EXECUTOR.getQueue().clear(); JEI_SEEDED_TERMS.clear();
+        for (ModeLane l : LANES) l.resetCandidateIndex();
     }
 
     private static void maybeScheduleCandidateIndexBuild() {
-        if (hasCandidateIndexBuildInFlight() || isCandidateIndexReady(PREWARM_MODES)) return;
+        for (ModeLane l : LANES) if (l.buildInFlight) return;
+        if (isCandidateIndexReady(PREWARM_MODES)) return;
         long now = System.nanoTime();
-        int index = nextCandidateIndexMode(now);
-        if (index < 0) return;
-
-        long copyStarted = now;
-        Map<String, String> snapshot = new LinkedHashMap<>(CANDIDATE_TEXTS.get(index));
-        long copyNanos = System.nanoTime() - copyStarted;
-        long session = candidateIndexSession;
-        int mode = MODES[index];
-        long version = CANDIDATE_TEXT_VERSIONS[index];
-        CANDIDATE_INDEX_BUILD_IN_FLIGHT[index] = true;
-        CANDIDATE_INDEX_DUE_NANOS[index] = 0L;
+        ModeLane chosen = nextCandidateIndexLane(now);
+        if (chosen == null) return;
+        Map<String, String> snap = new LinkedHashMap<>(chosen.texts);
+        long copyNanos = System.nanoTime() - now, session = candidateIndexSession, ver = chosen.textVersion;
+        int mode = chosen.mode;
+        chosen.buildInFlight = true; chosen.rebuildDueNanos = 0L;
         try {
             CANDIDATE_INDEX_EXECUTOR.execute(() -> {
-                long started = System.nanoTime();
-                SubstringCandidateIndex built = null;
-                RuntimeException failure = null;
-                try {
-                    built = SubstringCandidateIndex.build(mode, snapshot);
-                } catch (RuntimeException exception) {
-                    failure = exception;
-                }
-                CANDIDATE_INDEX_COMPLETIONS.offer(new CandidateIndexCompletion(
-                        session, mode, built, version, snapshot.size(), copyNanos,
-                        System.nanoTime() - started, failure));
+                long s = System.nanoTime();
+                SubstringCandidateIndex built = null; RuntimeException fail = null;
+                try { built = SubstringCandidateIndex.build(mode, snap); } catch (RuntimeException e) { fail = e; }
+                CANDIDATE_INDEX_COMPLETIONS.offer(new CandidateIndexCompletion(session, mode, built, ver, snap.size(), copyNanos, System.nanoTime() - s, fail));
             });
-        } catch (RejectedExecutionException exception) {
-            CANDIDATE_INDEX_BUILD_IN_FLIGHT[index] = false;
-            CANDIDATE_INDEX_DUE_NANOS[index] = System.nanoTime()
-                    + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get()
-                    * 1_000_000L;
+        } catch (RejectedExecutionException e) {
+            chosen.buildInFlight = false;
+            chosen.rebuildDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get() * 1_000_000L;
         }
     }
 
-    private static int nextCandidateIndexMode(long now) {
-        boolean[] considered = new boolean[MODES.length];
-        boolean preferredModeDirty = false;
+    @Nullable private static ModeLane nextCandidateIndexLane(long now) {
+        boolean[] seen = new boolean[LANES.length];
+        boolean prefDirty = false;
         if (deferredQuery != null) {
-            for (GridSearchQuery.Term term : deferredQuery.terms()) {
-                int index = modeIndex(term.mode());
-                considered[index] = true;
-                preferredModeDirty |= CANDIDATE_PUBLISHED_VERSIONS[index]
-                        != CANDIDATE_TEXT_VERSIONS[index];
-                if (isCandidateIndexModeDue(index, now)) return index;
+            for (GridSearchQuery.Term t : deferredQuery.terms()) {
+                ModeLane l = lane(t.mode());
+                int i = l.mode == GridSearchQuery.TOOLTIP ? 0 : l.mode == GridSearchQuery.TAG ? 1 : 2;
+                seen[i] = true;
+                prefDirty |= !l.isIndexReady();
+                if (l.isDue(now)) return l;
             }
         }
-        if (preferredModeDirty) return -1;
-        for (int index = 0; index < MODES.length; index++) {
-            if (!considered[index] && isCandidateIndexModeDue(index, now)) return index;
-        }
-        return -1;
-    }
-
-    private static boolean isCandidateIndexModeDue(int index, long now) {
-        if (CANDIDATE_PUBLISHED_VERSIONS[index]
-                == CANDIDATE_TEXT_VERSIONS[index]) {
-            return false;
-        }
-        long dueNanos = CANDIDATE_INDEX_DUE_NANOS[index];
-        return dueNanos == 0L || now >= dueNanos;
-    }
-
-    private static boolean hasCandidateIndexBuildInFlight() {
-        for (boolean inFlight : CANDIDATE_INDEX_BUILD_IN_FLIGHT) {
-            if (inFlight) return true;
-        }
-        return false;
+        if (prefDirty) return null;
+        for (int i = 0; i < LANES.length; i++) if (!seen[i] && LANES[i].isDue(now)) return LANES[i];
+        return null;
     }
 
     private static void drainCandidateIndexCompletions() {
-        CandidateIndexCompletion completion;
-        while ((completion = CANDIDATE_INDEX_COMPLETIONS.poll()) != null) {
-            if (completion.session() != candidateIndexSession) continue;
-            int index = modeIndex(completion.mode());
-            CANDIDATE_INDEX_BUILD_IN_FLIGHT[index] = false;
-            candidateIndexCopyNanos += completion.copyNanos();
-            candidateIndexCopyMaxNanos = Math.max(
-                    candidateIndexCopyMaxNanos, completion.copyNanos());
-            if (completion.failure() != null || completion.index() == null) {
-                CANDIDATE_INDEX_DUE_NANOS[index] = System.nanoTime()
-                        + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get()
-                        * 1_000_000L;
-                RsiCore.LOGGER.warn(
-                        "[RSI Grid Search] Failed to build candidate index for mode {}",
-                        completion.mode(), completion.failure());
+        CandidateIndexCompletion c;
+        while ((c = CANDIDATE_INDEX_COMPLETIONS.poll()) != null) {
+            if (c.session() != candidateIndexSession) continue;
+            ModeLane l = lane(c.mode());
+            l.buildInFlight = false;
+            metrics.candidateCopyNanos += c.copyNanos();
+            metrics.candidateCopyMaxNanos = Math.max(metrics.candidateCopyMaxNanos, c.copyNanos());
+            if (c.failure() != null || c.index() == null) {
+                l.rebuildDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get() * 1_000_000L;
                 continue;
             }
-
-            CANDIDATE_INDEXES[index] = completion.index();
-            CANDIDATE_INDEX_ENTRIES[index] = completion.entries();
-            CANDIDATE_INDEX_MODE_BUILDS[index]++;
-            candidateIndexBuilds++;
-            candidateIndexNanos += completion.buildNanos();
-            candidateIndexMaxNanos = Math.max(
-                    candidateIndexMaxNanos, completion.buildNanos());
-            boolean changed = CANDIDATE_PUBLISHED_VERSIONS[index]
-                    != completion.version();
-            if (changed) {
-                CANDIDATE_PUBLISHED_VERSIONS[index] = completion.version();
-                INDEX_VERSIONS[index]++;
-            }
-            if (CANDIDATE_PUBLISHED_VERSIONS[index]
-                    != CANDIDATE_TEXT_VERSIONS[index]
-                    && CANDIDATE_INDEX_DUE_NANOS[index] == 0L) {
-                CANDIDATE_INDEX_DUE_NANOS[index] = System.nanoTime()
-                        + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get()
-                        * 1_000_000L;
+            l.index = c.index(); l.candidateIndexEntries = c.entries(); l.candidateIndexBuilds++;
+            metrics.candidateIndexBuilds++; metrics.candidateIndexNanos += c.buildNanos();
+            metrics.candidateIndexMaxNanos = Math.max(metrics.candidateIndexMaxNanos, c.buildNanos());
+            boolean changed = l.publishedVersion != c.version();
+            if (changed) { l.publishedVersion = c.version(); l.indexVersion++; }
+            if (!l.isIndexReady() && l.rebuildDueNanos == 0L) {
+                l.rebuildDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_CANDIDATE_REBUILD_DELAY_MS.get() * 1_000_000L;
             }
             if (changed) {
-                invalidateCurrentMatchJobForMode(completion.mode());
+                int cm = c.mode();
+                if (matchJob != null && matchJob.terms.stream().anyMatch(t -> t.mode() == cm)) matchJob = null;
+                if (deferredQuery != null && deferredQuery.terms().stream().anyMatch(t -> t.mode() == cm)) wakeCurrentQueryAfterIndexUpdate();
             }
         }
-    }
-
-    private static void invalidateCurrentMatchJobForMode(int mode) {
-        if (matchJob != null && matchJob.terms.stream()
-                .anyMatch(term -> term.mode() == mode)) {
-            matchJob = null;
-        }
-        if (deferredQuery != null && deferredQuery.terms().stream()
-                .anyMatch(term -> term.mode() == mode)) {
-            wakeCurrentQueryAfterIndexUpdate();
-        }
-    }
-
-    private static void clearQueues() {
-        for (ArrayDeque<UUID> queue : PENDING) queue.clear();
-        for (Set<UUID> queued : QUEUED) queued.clear();
     }
 
     private static void removeQueued(UUID id) {
         IN_FLIGHT_TOOLTIPS.remove(id);
-        for (int index = 0; index < MODES.length; index++) {
-            if (QUEUED.get(index).remove(id)) PENDING.get(index).remove(id);
-        }
-    }
-
-    private static int modeIndex(int mode) {
-        return switch (mode) {
-            case GridSearchQuery.TOOLTIP -> 0;
-            case GridSearchQuery.TAG -> 1;
-            case GridSearchQuery.MOD -> 2;
-            default -> throw new IllegalArgumentException("Unknown grid search mode: " + mode);
-        };
+        for (ModeLane l : LANES) if (l.queued.remove(id)) l.pending.remove(id);
     }
 
     private static int readyCount(int mode) {
-        int count = 0;
-        for (UUID id : PRESENT_STACKS.keySet()) {
-            Entry entry = CACHE.get(id);
-            if (entry != null && entry.isReady(mode)) count++;
-        }
-        return count;
-    }
-
-    private static long averageMicros(int index) {
-        return INDEX_BUILDS[index] == 0
-                ? 0 : INDEX_BUILD_NANOS[index] / INDEX_BUILDS[index] / 1_000L;
-    }
-
-    private static void resetMetrics() {
-        for (int index = 0; index < MODES.length; index++) {
-            INDEX_BUILDS[index] = 0;
-            INDEX_BUILD_NANOS[index] = 0;
-            INDEX_BUILD_MAX_NANOS[index] = 0;
-        }
-        matchBuilds = 0;
-        matchNanos = 0;
-        matchMaxNanos = 0;
-        candidateLookups = 0;
-        candidateTotal = 0;
-        candidateMax = 0;
-        candidateIndexBuilds = 0;
-        candidateIndexNanos = 0;
-        candidateIndexMaxNanos = 0;
-        candidateIndexCopyNanos = 0;
-        candidateIndexCopyMaxNanos = 0;
-        candidateSnapshotSyncs = 0;
-        candidateTransientEmptySnapshots = 0;
-        candidateDeferredEmptySnapshots = 0;
-        lastOldStableKeys = 0;
-        lastNewStableKeys = 0;
-        lastRetainedStableKeys = 0;
-        lastRemovedStableKeys = 0;
-        lastAddedStableKeys = 0;
-        lastFallbackUuidKeys = 0;
-        for (int index = 0; index < MODES.length; index++) {
-            CANDIDATE_INDEX_MODE_BUILDS[index] = 0L;
-        }
-        directCandidateScans = 0;
-        invertedCandidateScans = 0;
-        prefixCandidateScans = 0;
-        tooltipCaptures = 0;
-        tooltipCaptureNanos = 0;
-        tooltipCaptureMaxNanos = 0;
-        partialRefreshes = 0;
-        firstResultCount = 0;
-        firstResultNanos = 0;
-        firstResultMaxNanos = 0;
-        diskHits = 0;
-        diskMisses = 0;
-        jeiSeedBuilds = 0;
-        jeiSeedNanos = 0;
-        jeiSeedMatches = 0;
-        prewarmTooltipBuilds = 0;
-        prewarmTooltipNanos = 0;
-        prewarmTooltipHits = 0;
-        currentQueryRendered = false;
+        int c = 0;
+        for (UUID id : PRESENT_STACKS.keySet()) { Entry e = CACHE.get(id); if (e != null && e.isReady(mode)) c++; }
+        return c;
     }
 
     private static void trySeedFromSynchronizedJei(String queryText, GridSearchQuery query) {
         if (query.terms().size() != 1) return;
         GridSearchQuery.Term term = query.terms().get(0);
-        if (term.mode() != GridSearchQuery.TOOLTIP) return;
-        if (isSolCarrotTerm(term)) return;
-        String normalizedQuery = queryText.trim().toLowerCase(Locale.ROOT);
-        if (!normalizedQuery.equals("#" + term.text()) || MATCH_CACHE.containsKey(term)
-                || JEI_SEEDED_TERMS.contains(term)) return;
-
+        if (term.mode() != GridSearchQuery.TOOLTIP || isSolCarrotTerm(term)) return;
+        String norm = queryText.trim().toLowerCase(Locale.ROOT);
+        if (!norm.equals("#" + term.text()) || MATCH_CACHE.containsKey(term) || JEI_SEEDED_TERMS.contains(term)) return;
         var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return;
         var filter = runtime.getIngredientFilter();
-        if (!normalizedQuery.equals(filter.getFilterText().trim().toLowerCase(Locale.ROOT))) return;
+        if (!norm.equals(filter.getFilterText().trim().toLowerCase(Locale.ROOT))) return;
         JEI_SEEDED_TERMS.add(term);
 
-        long started = System.nanoTime();
-        Map<String, List<UUID>> idsByStableKey = new HashMap<>();
-        for (Map.Entry<UUID, Entry> cached : CACHE.entrySet()) {
-            String stableKey = cached.getValue().stableKey;
-            if (stableKey != null && PRESENT_STACKS.containsKey(cached.getKey())) {
-                idsByStableKey.computeIfAbsent(stableKey, ignored -> new ArrayList<>())
-                        .add(cached.getKey());
-            }
+        long start = System.nanoTime();
+        Map<String, List<UUID>> byKey = new HashMap<>();
+        for (var e : CACHE.entrySet()) {
+            String k = e.getValue().stableKey;
+            if (k != null && PRESENT_STACKS.containsKey(e.getKey())) byKey.computeIfAbsent(k, ignored -> new ArrayList<>()).add(e.getKey());
         }
-
-        Set<UUID> matches = new HashSet<>();
-        for (ItemStack stack : filter.getFilteredItemStacks()) {
-            String stableKey = stableIngredientKey(stack);
-            List<UUID> ids = stableKey == null ? null : idsByStableKey.get(stableKey);
-            if (ids != null) matches.addAll(ids);
+        Set<UUID> hits = new HashSet<>();
+        for (ItemStack s : filter.getFilteredItemStacks()) {
+            String k = stableIngredientKey(s);
+            List<UUID> ids = k == null ? null : byKey.get(k);
+            if (ids != null) hits.addAll(ids);
         }
-        long elapsed = System.nanoTime() - started;
-        // JEI can expose an intermediate filtered list while its own search is
-        // still settling. Show that list immediately, then let our index prove
-        // the complete result instead of treating the seed as authoritative.
-        MATCH_CACHE.put(term, new MatchResult(Set.copyOf(matches),
-                indexVersion(GridSearchQuery.TOOLTIP), false));
+        MATCH_CACHE.put(term, new MatchResult(Set.copyOf(hits), LANES[0].indexVersion, false));
         trimMatchCache();
         publishedMatchRevision++;
-        jeiSeedBuilds++;
-        jeiSeedMatches += matches.size();
-        jeiSeedNanos += elapsed;
+        metrics.jeiSeedBuilds++; metrics.jeiSeedMatches += hits.size(); metrics.jeiSeedNanos += System.nanoTime() - start;
     }
 
-    private static void ensureDiskCache(Minecraft minecraft) {
+    // ── Disk Cache ──────────────────────────────────────────────
+
+    private static void ensureDiskCache(Minecraft mc) {
+        String desired = diskContext(mc);
         if (!RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_ENABLED.get()) {
-            String desiredContext = diskContext(minecraft);
-            if (diskState != DiskState.DISABLED
-                    || !desiredContext.equals(diskContext)) {
-                if (diskState == DiskState.READY && diskDirty) {
-                    maybeScheduleDiskSave(true);
-                }
-                diskState = DiskState.DISABLED;
-                diskContext = desiredContext;
-                diskDirty = false;
-                STABLE_TOOLTIP_CACHE.clear();
-                resetGlobalPrewarm();
+            if (diskState != DiskState.DISABLED || !desired.equals(diskContext)) {
+                if (diskState == DiskState.READY && diskDirty) maybeScheduleDiskSave(true);
+                diskState = DiskState.DISABLED; diskContext = desired; diskDirty = false;
+                STABLE_TOOLTIP_CACHE.clear(); resetGlobalPrewarm();
             }
             return;
         }
-
-        String desiredContext = diskContext(minecraft);
-        if (desiredContext.equals(diskContext)
-                && diskState != DiskState.UNINITIALIZED
-                && diskState != DiskState.DISABLED) {
-            return;
-        }
-
+        if (desired.equals(diskContext) && diskState != DiskState.UNINITIALIZED && diskState != DiskState.DISABLED) return;
         if (diskState == DiskState.READY && diskDirty) maybeScheduleDiskSave(true);
-        diskContext = desiredContext;
-        diskState = DiskState.LOADING;
-        diskDirty = false;
-        STABLE_TOOLTIP_CACHE.clear();
-        resetGlobalPrewarm();
-        for (Entry entry : CACHE.values()) entry.diskLookupCounted = false;
-        Path path = diskPath(desiredContext);
-        Path legacyPath = legacyDiskPath(desiredContext);
+        diskContext = desired; diskState = DiskState.LOADING; diskDirty = false;
+        STABLE_TOOLTIP_CACHE.clear(); resetGlobalPrewarm();
+        for (Entry e : CACHE.values()) e.diskLookupCounted = false;
+        Path path = diskPath(desired), legacy = legacyDiskPath(desired);
         int maxEntries = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_ENTRIES.get();
-        long maxBytes = diskMaxBytes();
+        long maxBytes = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_MAX_MIB.get() * 1_048_576L;
         try {
             DISK_EXECUTOR.execute(() -> {
-                long started = System.nanoTime();
-                try {
-                    GridSearchDiskStore.migrate(legacyPath, path);
-                } catch (IOException exception) {
-                    RsiCore.LOGGER.debug(
-                            "[RSI Grid Search] Failed to migrate the legacy disk cache", exception);
-                }
-                GridSearchDiskStore.LoadResult result = GridSearchDiskStore.load(
-                        path, desiredContext, maxEntries, maxBytes);
-                DISK_LOAD_COMPLETIONS.offer(new DiskLoadCompletion(
-                        desiredContext, result, System.nanoTime() - started));
+                long s = System.nanoTime();
+                try { GridSearchDiskStore.migrate(legacy, path); } catch (IOException ignored) {}
+                DISK_LOAD_COMPLETIONS.offer(new DiskLoadCompletion(desired, GridSearchDiskStore.load(path, desired, maxEntries, maxBytes), System.nanoTime() - s));
             });
-        } catch (RejectedExecutionException exception) {
-            diskState = DiskState.READY;
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] Disk cache load queue is busy", exception);
-        }
+        } catch (RejectedExecutionException e) { diskState = DiskState.READY; }
     }
 
     private static void drainDiskCompletions() {
         DiskLoadCompletion load;
         while ((load = DISK_LOAD_COMPLETIONS.poll()) != null) {
             if (!load.context().equals(diskContext)) continue;
-            diskLoadNanos = load.elapsedNanos();
-            diskLoadedEntries = load.result().entries().size();
-            STABLE_TOOLTIP_CACHE.clear();
-            STABLE_TOOLTIP_CACHE.putAll(load.result().entries());
-            trimStableCache();
+            metrics.diskLoadNanos = load.elapsedNanos();
+            metrics.diskLoadedEntries = load.result().entries().size();
+            STABLE_TOOLTIP_CACHE.clear(); STABLE_TOOLTIP_CACHE.putAll(load.result().entries()); trimStableCache();
             diskState = DiskState.READY;
-            if (load.result().corrupt()) {
-                RsiCore.LOGGER.warn(
-                        "[RSI Grid Search] Ignored a damaged tooltip search cache");
-            }
-            for (Map.Entry<UUID, Entry> cachedEntry : CACHE.entrySet()) {
-                Entry entry = cachedEntry.getValue();
-                entry.diskLookupCounted = false;
-                hydrateTooltipFromDisk(cachedEntry.getKey(), entry);
-            }
+            for (var e : CACHE.entrySet()) { e.getValue().diskLookupCounted = false; hydrateTooltipFromDisk(e.getKey(), e.getValue()); }
             scheduleCurrentQuery();
-            RsiCore.LOGGER.debug(
-                    "[RSI Grid Search] Loaded {} stable tooltip entries in {}us (accepted={})",
-                    diskLoadedEntries, diskLoadNanos / 1_000L, load.result().accepted());
         }
-
         DiskSaveCompletion save;
         while ((save = DISK_SAVE_COMPLETIONS.poll()) != null) {
             diskSaveInFlight = false;
             if (!save.context().equals(diskContext)) continue;
-            diskSaveNanos = save.elapsedNanos();
-            diskSavedEntries = save.entries();
+            metrics.diskSaveNanos = save.elapsedNanos(); metrics.diskSavedEntries = save.entries();
             if (save.failure() != null) {
                 diskDirty = true;
-                diskSaveDueNanos = System.nanoTime()
-                        + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get()
-                        * 1_000_000L;
-                RsiCore.LOGGER.warn(
-                        "[RSI Grid Search] Failed to save tooltip search cache", save.failure());
+                diskSaveDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get() * 1_000_000L;
             }
         }
     }
 
     private static void hydrateTooltipFromDisk(UUID id, Entry entry) {
-        if (entry.isReady(GridSearchQuery.TOOLTIP)
-                || (diskState != DiskState.READY && diskState != DiskState.DISABLED)) {
-            return;
-        }
-        String cached = entry.stableKey == null
-                ? null : STABLE_TOOLTIP_CACHE.get(entry.stableKey);
-        if (cached == null) {
-            if (!entry.diskLookupCounted) {
-                entry.diskLookupCounted = true;
-                diskMisses++;
-            }
-            return;
-        }
-        if (!entry.diskLookupCounted) diskHits++;
-        entry.diskLookupCounted = true;
-        entry.tooltip = cached;
+        if (entry.isReady(GridSearchQuery.TOOLTIP) || (diskState != DiskState.READY && diskState != DiskState.DISABLED)) return;
+        String cached = entry.stableKey == null ? null : STABLE_TOOLTIP_CACHE.get(entry.stableKey);
+        if (cached == null) { if (!entry.diskLookupCounted) { entry.diskLookupCounted = true; metrics.diskMisses++; } return; }
+        if (!entry.diskLookupCounted) metrics.diskHits++;
+        entry.diskLookupCounted = true; entry.tooltip = cached;
         markReady(id, entry, GridSearchQuery.TOOLTIP);
     }
 
     private static void rememberStableTooltip(@Nullable String stableKey, String text) {
-        if (stableKey == null
-                || diskState != DiskState.READY && diskState != DiskState.DISABLED) return;
-        String previous = STABLE_TOOLTIP_CACHE.put(stableKey, text);
+        if (stableKey == null || (diskState != DiskState.READY && diskState != DiskState.DISABLED)) return;
+        String prev = STABLE_TOOLTIP_CACHE.put(stableKey, text);
         trimStableCache();
-        if (text.equals(previous) || diskState == DiskState.DISABLED) return;
+        if (text.equals(prev) || diskState == DiskState.DISABLED) return;
         diskDirty = true;
-        diskSaveDueNanos = System.nanoTime()
-                + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get()
-                * 1_000_000L;
+        diskSaveDueNanos = System.nanoTime() + RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_SAVE_DELAY_MS.get() * 1_000_000L;
     }
 
     private static void trimStableCache() {
-        int maximum = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_ENTRIES.get();
-        while (STABLE_TOOLTIP_CACHE.size() > maximum) {
-            STABLE_TOOLTIP_CACHE.remove(STABLE_TOOLTIP_CACHE.keySet().iterator().next());
-        }
+        int max = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_ENTRIES.get();
+        while (STABLE_TOOLTIP_CACHE.size() > max) STABLE_TOOLTIP_CACHE.remove(STABLE_TOOLTIP_CACHE.keySet().iterator().next());
     }
 
     private static void maybeScheduleDiskSave(boolean force) {
         if (diskState != DiskState.READY || !diskDirty || diskSaveInFlight) return;
         if (!force && System.nanoTime() < diskSaveDueNanos) return;
-
-        String context = diskContext;
-        Path path = diskPath(context);
-        Map<String, String> snapshot = new LinkedHashMap<>(STABLE_TOOLTIP_CACHE);
+        String ctx = diskContext; Path path = diskPath(ctx);
+        Map<String, String> snap = new LinkedHashMap<>(STABLE_TOOLTIP_CACHE);
         int maxEntries = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_ENTRIES.get();
-        long maxBytes = diskMaxBytes();
-        diskDirty = false;
-        diskSaveInFlight = true;
+        long maxBytes = RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_MAX_MIB.get() * 1_048_576L;
+        diskDirty = false; diskSaveInFlight = true;
         try {
             DISK_EXECUTOR.execute(() -> {
-                long started = System.nanoTime();
-                int entries = 0;
-                IOException failure = null;
-                try {
-                    entries = GridSearchDiskStore.save(
-                            path, context, snapshot, maxEntries, maxBytes);
-                } catch (IOException exception) {
-                    failure = exception;
-                }
-                DISK_SAVE_COMPLETIONS.offer(new DiskSaveCompletion(
-                        context, entries, System.nanoTime() - started, failure));
+                long s = System.nanoTime(); int count = 0; IOException fail = null;
+                try { count = GridSearchDiskStore.save(path, ctx, snap, maxEntries, maxBytes); } catch (IOException e) { fail = e; }
+                DISK_SAVE_COMPLETIONS.offer(new DiskSaveCompletion(ctx, count, System.nanoTime() - s, fail));
             });
-        } catch (RejectedExecutionException exception) {
-            diskSaveInFlight = false;
-            diskDirty = true;
+        } catch (RejectedExecutionException e) { diskSaveInFlight = false; diskDirty = true; }
+    }
+
+    // ── Text, Keys, Tooltip Capture & Pinyin ────────────────────
+
+    @Nullable private static String stableStackKey(IGridStack gs) { return stableIngredientKey(gs.getIngredient()); }
+    private static String candidateKey(IGridStack gs) { String k = stableStackKey(gs); return k != null ? k : "grid|" + gs.getId(); }
+
+    @Nullable private static String stableIngredientKey(Object ing) {
+        if (ing instanceof ItemStack s && !s.isEmpty()) {
+            ResourceLocation id = ForgeRegistries.ITEMS.getKey(s.getItem());
+            return id == null ? null : "item|" + id + "|" + (s.getTag() == null ? "-" : sha256(s.getTag().toString()));
         }
-    }
-
-    @Nullable
-    private static String stableStackKey(IGridStack gridStack) {
-        return stableIngredientKey(gridStack.getIngredient());
-    }
-
-    private static String candidateKey(IGridStack gridStack) {
-        String stableKey = stableStackKey(gridStack);
-        return stableKey != null ? stableKey : "grid|" + gridStack.getId();
-    }
-
-    private static List<String> sampleStableKeys(Set<String> keys) {
-        return keys.stream().sorted().limit(3).toList();
-    }
-
-    @Nullable
-    private static String stableIngredientKey(Object ingredient) {
-        if (ingredient instanceof ItemStack stack && !stack.isEmpty()) {
-            ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-            if (id == null) return null;
-            return "item|" + id + "|" + nbtDigest(stack.getTag());
-        }
-        if (ingredient instanceof FluidStack stack && !stack.isEmpty()) {
-            ResourceLocation id = ForgeRegistries.FLUIDS.getKey(stack.getFluid());
-            if (id == null) return null;
-            return "fluid|" + id + "|" + nbtDigest(stack.getTag());
+        if (ing instanceof FluidStack f && !f.isEmpty()) {
+            ResourceLocation id = ForgeRegistries.FLUIDS.getKey(f.getFluid());
+            return id == null ? null : "fluid|" + id + "|" + (f.getTag() == null ? "-" : sha256(f.getTag().toString()));
         }
         return null;
     }
 
-    private static String nbtDigest(@Nullable Object tag) {
-        return tag == null ? "-" : sha256(tag.toString());
-    }
-
-    private static String diskContext(Minecraft minecraft) {
+    private static String diskContext(Minecraft mc) {
         if (modFingerprint == null) {
-            String mods = ModList.get().getMods().stream()
-                    .map(info -> info.getModId() + "=" + info.getVersion())
-                    .sorted(Comparator.naturalOrder())
-                    .reduce("", (left, right) -> left + "\n" + right);
-            modFingerprint = sha256(mods);
+            StringBuilder sb = new StringBuilder();
+            ModList.get().getMods().stream().map(i -> i.getModId() + "=" + i.getVersion()).sorted(Comparator.naturalOrder())
+                    .forEach(line -> sb.append('\n').append(line));
+            modFingerprint = sha256(sb.toString());
         }
-        return "schema=" + GridSearchDiskStore.SCHEMA
-                + "|language=" + minecraft.getLanguageManager().getSelected()
-                + "|advanced=" + minecraft.options.advancedItemTooltips
-                + "|packs=" + sha256(String.join("\n", minecraft.options.resourcePacks))
-                + "|mods=" + modFingerprint;
+        return "schema=" + GridSearchDiskStore.SCHEMA + "|language=" + mc.getLanguageManager().getSelected()
+                + "|advanced=" + mc.options.advancedItemTooltips
+                + "|packs=" + sha256(String.join("\n", mc.options.resourcePacks)) + "|mods=" + modFingerprint;
     }
 
-    private static Path diskPath(String context) {
-        return FMLPaths.GAMEDIR.get()
-                .resolve("rs_integration")
-                .resolve("cache")
-                .resolve("grid_search")
-                .resolve(sha256(context).substring(0, 24) + ".bin.gz");
+    private static Path diskPath(String ctx) {
+        return FMLPaths.GAMEDIR.get().resolve("rs_integration").resolve("cache").resolve("grid_search").resolve(sha256(ctx).substring(0, 24) + ".bin.gz");
     }
 
-    private static Path legacyDiskPath(String context) {
-        return FMLPaths.CONFIGDIR.get()
-                .resolve("rs_integration")
-                .resolve("grid_search_cache")
-                .resolve(sha256(context).substring(0, 24) + ".bin.gz");
-    }
-
-    private static long diskMaxBytes() {
-        return RSIntegrationConfig.GRID_SEARCH_DISK_CACHE_MAX_MIB.get() * 1_048_576L;
+    private static Path legacyDiskPath(String ctx) {
+        return FMLPaths.CONFIGDIR.get().resolve("rs_integration").resolve("grid_search_cache").resolve(sha256(ctx).substring(0, 24) + ".bin.gz");
     }
 
     private static String sha256(String value) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
+        catch (NoSuchAlgorithmException e) { throw new IllegalStateException("SHA-256 unavailable", e); }
+    }
+
+    private static StringBuilder clearBuilder() { StringBuilder b = SHARED_BUILDER.get(); b.setLength(0); return b; }
+    private static String normalize(@Nullable String text) { return text == null ? "" : text.toLowerCase(Locale.ROOT); }
+    private static void appendNormalized(StringBuilder b, @Nullable String text) {
+        if (text != null && !text.isEmpty()) b.append(text.toLowerCase(Locale.ROOT)).append('\n');
+    }
+
+    private static void appendPinyinForms(StringBuilder b, String text) {
+        boolean hasHan = false;
+        for (int off = 0; off < text.length(); ) {
+            int cp = text.codePointAt(off);
+            if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN) { hasHan = true; break; }
+            off += Character.charCount(cp);
+        }
+        if (!hasHan) return;
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
-    }
-
-    private static StringBuilder clearBuilder() {
-        StringBuilder builder = SHARED_BUILDER.get();
-        builder.setLength(0);
-        return builder;
-    }
-
-    private static void appendNormalized(StringBuilder builder, String text) {
-        if (text == null || text.isEmpty()) return;
-        builder.append(text.toLowerCase(Locale.ROOT)).append('\n');
-    }
-
-    private static String normalize(String text) {
-        return text == null ? "" : text.toLowerCase(Locale.ROOT);
-    }
-
-    private static void appendWithPinyin(StringBuilder builder, String text) {
-        if (text == null || text.isEmpty()) return;
-        appendNormalized(builder, text);
-        appendPinyinForms(builder, text);
-    }
-
-    private static void appendPinyinForms(StringBuilder builder, String text) {
-        if (!containsHan(text)) return;
-        try {
-            String pinyin = PinyinUtil.toPinyin(text);
-            if (pinyin != null && !pinyin.isEmpty()
-                    && !pinyin.equalsIgnoreCase(text)) {
-                builder.append(pinyin.toLowerCase(Locale.ROOT)).append('\n');
-            }
-            String initials = PinyinUtil.toPinyinInitials(text);
-            if (initials != null && !initials.isEmpty()
-                    && !initials.equalsIgnoreCase(pinyin)) {
-                builder.append(initials.toLowerCase(Locale.ROOT)).append('\n');
-            }
-        } catch (Throwable ignored) {
-            // Keep the native search text when an optional pinyin provider fails.
-        }
-    }
-
-    private static boolean containsHan(String text) {
-        for (int offset = 0; offset < text.length();) {
-            int codePoint = text.codePointAt(offset);
-            if (Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) {
-                return true;
-            }
-            offset += Character.charCount(codePoint);
-        }
-        return false;
+            String py = PinyinUtil.toPinyin(text);
+            if (py != null && !py.isEmpty() && !py.equalsIgnoreCase(text)) b.append(py.toLowerCase(Locale.ROOT)).append('\n');
+            String init = PinyinUtil.toPinyinInitials(text);
+            if (init != null && !init.isEmpty() && !init.equalsIgnoreCase(py)) b.append(init.toLowerCase(Locale.ROOT)).append('\n');
+        } catch (Throwable ignored) {}
     }
 
     private static List<String> captureTooltipLines(IGridStack stack) {
         List<String> lines = new ArrayList<>();
-        boolean advanced = Minecraft.getInstance().options.advancedItemTooltips;
         try {
-            for (Component line : stack.getTooltip(advanced)) {
-                if (!SolCarrotSearchStatus.isDynamicTooltip(line)) lines.add(line.getString());
+            for (Component c : stack.getTooltip(Minecraft.getInstance().options.advancedItemTooltips)) {
+                if (!SolCarrotSearchStatus.isDynamicTooltip(c)) lines.add(c.getString());
             }
-        } catch (RuntimeException | LinkageError exception) {
-            lines.add(stack.getName());
-        }
-        var runtime = RecipeBrowserBridge.jeiRuntime();
-        if (runtime != null) {
-            var manager = runtime.getIngredientManager();
-            manager.createTypedIngredient(stack.getIngredient())
-                    .ifPresent(typed -> lines.addAll(manager.getIngredientAliases(typed)));
-        }
+        } catch (RuntimeException | LinkageError e) { lines.add(stack.getName()); }
+        appendJeiAliases(lines, stack.getIngredient());
         return List.copyOf(lines);
     }
 
     private static List<String> captureTooltipLines(ItemStack stack) {
         List<String> lines = new ArrayList<>();
-        Minecraft minecraft = Minecraft.getInstance();
-        TooltipFlag flag = minecraft.options.advancedItemTooltips
-                ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
+        Minecraft mc = Minecraft.getInstance();
+        TooltipFlag flag = mc.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
         try {
-            for (Component line : stack.getTooltipLines(minecraft.player, flag)) {
-                if (!SolCarrotSearchStatus.isDynamicTooltip(line)) lines.add(line.getString());
+            for (Component c : stack.getTooltipLines(mc.player, flag)) {
+                if (!SolCarrotSearchStatus.isDynamicTooltip(c)) lines.add(c.getString());
             }
-        } catch (RuntimeException | LinkageError exception) {
-            lines.add(stack.getHoverName().getString());
-        }
-        var runtime = RecipeBrowserBridge.jeiRuntime();
-        if (runtime != null) {
-            var manager = runtime.getIngredientManager();
-            manager.createTypedIngredient(stack)
-                    .ifPresent(typed -> lines.addAll(manager.getIngredientAliases(typed)));
-        }
+        } catch (RuntimeException | LinkageError e) { lines.add(stack.getHoverName().getString()); }
+        appendJeiAliases(lines, stack);
         return List.copyOf(lines);
     }
 
+    private static void appendJeiAliases(List<String> lines, Object ingredient) {
+        var runtime = RecipeBrowserBridge.jeiRuntime();
+        if (runtime == null) return;
+        var mgr = runtime.getIngredientManager();
+        mgr.createTypedIngredient(ingredient).ifPresent(typed -> lines.addAll(mgr.getIngredientAliases(typed)));
+    }
+
     private static String buildTooltipText(List<String> lines) {
-        StringBuilder builder = clearBuilder();
-        for (String line : lines) appendNormalized(builder, line);
-        appendPinyinForms(builder, builder.toString());
-        return builder.toString();
+        StringBuilder b = clearBuilder();
+        for (String line : lines) appendNormalized(b, line);
+        appendPinyinForms(b, b.toString());
+        return b.toString();
     }
 
     private static String buildTags(IGridStack stack) {
-        StringBuilder builder = clearBuilder();
-        for (String tag : stack.getTags()) appendNormalized(builder, tag);
-        return builder.toString();
+        StringBuilder b = clearBuilder();
+        for (String tag : stack.getTags()) appendNormalized(b, tag);
+        return b.toString();
     }
 
-    @Nullable
-    private static String buildJeiTags(ItemStack stack) {
+    @Nullable private static String buildJeiTags(ItemStack stack) {
         var runtime = RecipeBrowserBridge.jeiRuntime();
         if (runtime == null) return null;
-        StringBuilder builder = clearBuilder();
+        StringBuilder b = clearBuilder();
         try {
-            runtime.getIngredientManager().getIngredientHelper(stack)
-                    .getTagStream(stack)
-                    .forEach(tag -> appendNormalized(builder, tag.toString()));
-        } catch (RuntimeException ignored) {
-            // Dynamic JEI ingredients are indexed from the live RS stack later.
-            return null;
+            runtime.getIngredientManager().getIngredientHelper(stack).getTagStream(stack)
+                    .forEach(t -> appendNormalized(b, t.toString()));
+            return b.toString();
+        } catch (RuntimeException ignored) { return null; }
+    }
+
+    private static String modKey(@Nullable String modId, @Nullable String modName) {
+        return modId == null || modId.isEmpty() ? "<unknown>\n" + modName : modId;
+    }
+
+    private static String buildModText(String modId, @Nullable String modName) {
+        StringBuilder b = clearBuilder();
+        appendNormalized(b, modId);
+        if (modName != null) {
+            String compact = modName.replace(" ", "");
+            appendNormalized(b, compact);
+            appendPinyinForms(b, compact);
         }
-        return builder.toString();
-    }
-
-    private static String modKey(String modId, String modName) {
-        return modId == null || modId.isEmpty()
-                ? "<unknown>\n" + String.valueOf(modName) : modId;
-    }
-
-    private static String buildModText(String modId, String modName) {
-        StringBuilder builder = clearBuilder();
-        appendNormalized(builder, modId);
-        if (modName != null) appendWithPinyin(builder, modName.replace(" ", ""));
-        return builder.toString();
+        return b.toString();
     }
 }

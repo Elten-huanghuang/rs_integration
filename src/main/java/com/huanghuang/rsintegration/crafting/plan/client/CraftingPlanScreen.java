@@ -1,7 +1,51 @@
 package com.huanghuang.rsintegration.crafting.plan.client;
-import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
+
+import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
+import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
+import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
+import com.huanghuang.rsintegration.client.input.GuiNavStack;
+import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
+import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
+import com.huanghuang.rsintegration.client.ui.UiRect;
+import com.huanghuang.rsintegration.client.ui.UiScroll;
+import com.huanghuang.rsintegration.config.ClientSyncedConfig;
+import com.huanghuang.rsintegration.config.CraftingUiTheme;
+import com.huanghuang.rsintegration.config.PlanUiConfig;
+import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
+import com.huanghuang.rsintegration.config.RSIntegrationConfig;
+import com.huanghuang.rsintegration.core.RsiCore;
+import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
+import com.huanghuang.rsintegration.crafting.MaterialSourceSelection.Source;
+import com.huanghuang.rsintegration.crafting.OutputDestination;
+import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
+import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
+import com.huanghuang.rsintegration.crafting.model.IngredientKey;
+import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
+import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
+import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
+import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
+import com.huanghuang.rsintegration.crafting.plan.PlanStep;
+import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
+import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanPopovers.Kind;
+import com.huanghuang.rsintegration.crafting.plan.client.PlanResponseRequestState.Confirmation;
+import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
+import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
+import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
+import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
+import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
+import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
+import com.huanghuang.rsintegration.crafting.tree.PlanTreeRenderer;
+import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
+import com.huanghuang.rsintegration.crafting.tree.SelectedPath;
 import com.huanghuang.rsintegration.crafting.ui.ClientPlanningPreferences;
+import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
 import com.huanghuang.rsintegration.crafting.ui.CraftWorkspaceNavigation;
+import com.huanghuang.rsintegration.crafting.ui.CraftingPlanPreferences;
 import com.huanghuang.rsintegration.crafting.ui.PlanBackgroundClient;
 import com.huanghuang.rsintegration.crafting.ui.PlanFlatEditBox;
 import com.huanghuang.rsintegration.crafting.ui.PlanScreenHost;
@@ -10,63 +54,18 @@ import com.huanghuang.rsintegration.crafting.ui.PlanUiButton;
 import com.huanghuang.rsintegration.crafting.ui.PlanUiDraw;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceChrome;
 import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout;
+import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressOverlay;
 import com.huanghuang.rsintegration.crafting.ui.PlanningProgressTracker;
-
-import com.huanghuang.rsintegration.crafting.fluid.token.FluidTokenItem;
-import com.huanghuang.rsintegration.crafting.plan.IntegrationDiagnostic;
-import com.huanghuang.rsintegration.crafting.plan.MachineCandidateView;
-import com.huanghuang.rsintegration.crafting.plan.PlanInventoryUpdatePacket;
-import com.huanghuang.rsintegration.crafting.plan.PlanResponse;
-import com.huanghuang.rsintegration.crafting.plan.PlanStep;
-import com.huanghuang.rsintegration.crafting.plan.PreviewInventoryModel;
-import com.huanghuang.rsintegration.util.SharedText;
 import com.huanghuang.rsintegration.feature.ftbquests.QuestSubmissionRequestPacket;
-import com.huanghuang.rsintegration.crafting.plan.QuestSubmissionTargetIds;
-import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
-import com.huanghuang.rsintegration.client.recipe.RecipeBrowserBridge;
-import com.huanghuang.rsintegration.client.recipe.screen.JeiCraftingPlanContext;
-import com.huanghuang.rsintegration.network.packet.NetworkHandler;
-import com.huanghuang.rsintegration.crafting.ui.CraftClientChat;
-import com.huanghuang.rsintegration.crafting.planning.PlanningProgressSnapshot;
-import com.huanghuang.rsintegration.crafting.planning.PlanningRequestIds;
-import com.huanghuang.rsintegration.crafting.planning.PlanningPreferences;
-import com.huanghuang.rsintegration.crafting.MaterialSourceSelection;
-import com.huanghuang.rsintegration.crafting.MaterialSourceSelection.Source;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraftforge.fml.ModList;
-
-import com.huanghuang.rsintegration.core.RsiCore;
-import com.huanghuang.rsintegration.config.ClientSyncedConfig;
-import com.huanghuang.rsintegration.util.ModIds;
-import com.huanghuang.rsintegration.config.PlanUiConfig;
-import com.huanghuang.rsintegration.client.gui.CraftingThemeButton;
-import com.huanghuang.rsintegration.client.gui.style.CraftingGlassBackground;
-import com.huanghuang.rsintegration.client.gui.style.CraftingThemeDecoration;
-import com.huanghuang.rsintegration.config.CraftingUiTheme;
-import com.huanghuang.rsintegration.config.PlanUiConfig.Color;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanPopovers.Kind;
-import com.huanghuang.rsintegration.crafting.plan.client.PlanResponseRequestState.Confirmation;
-import com.huanghuang.rsintegration.crafting.ui.PlanWorkspaceLayout.Rect;
-import com.huanghuang.rsintegration.config.RSIntegrationConfig;
-import com.huanghuang.rsintegration.crafting.service.GenericCraftPacket;
-import com.huanghuang.rsintegration.crafting.service.PrepareIntermediateMaterialsPacket;
-import com.huanghuang.rsintegration.crafting.OutputDestination;
-import com.huanghuang.rsintegration.crafting.MachineSelectionMode;
-import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
-import com.huanghuang.rsintegration.storage.StorageReference;
-import com.huanghuang.rsintegration.crafting.model.IngredientKey;
-import com.huanghuang.rsintegration.crafting.tree.JeiSubtreeBuilder;
-import com.huanghuang.rsintegration.crafting.tree.PlanTreeLayout;
-import com.huanghuang.rsintegration.crafting.tree.PlanTreeModel;
-import com.huanghuang.rsintegration.crafting.tree.PlanTreeNode;
-import com.huanghuang.rsintegration.crafting.tree.PlanTreeRenderer;
-import com.huanghuang.rsintegration.crafting.tree.RecipePreviewRenderer;
-import com.huanghuang.rsintegration.crafting.tree.SelectedPath;
-import com.huanghuang.rsintegration.client.input.GuiNavStack;
 import com.huanghuang.rsintegration.feature.sidepanel.client.SidePanelJeiBridge;
 import com.huanghuang.rsintegration.network.machine.OpenBoundMachineGuiPacket;
+import com.huanghuang.rsintegration.network.packet.NetworkHandler;
+import com.huanghuang.rsintegration.recipe.viewer.LongTravailCrownRecipes;
+import com.huanghuang.rsintegration.storage.StorageNetworkDescriptor;
+import com.huanghuang.rsintegration.storage.StorageReference;
+import com.huanghuang.rsintegration.util.SharedText;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -74,15 +73,16 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
-import org.lwjgl.glfw.GLFW;
-import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.crafting.Recipe;
-import com.huanghuang.rsintegration.crafting.fluid.client.FluidTokenRenderer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.fml.ModList;
+import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 import java.nio.file.Path;
@@ -90,160 +90,95 @@ import java.util.*;
 
 @OnlyIn(Dist.CLIENT)
 public final class CraftingPlanScreen extends Screen {
-
-    private final PlanExtensionViewState planExtensions = new PlanExtensionViewState();
-    private boolean publishPlanExtensions = true;
-    private List<String> extensionSummaries = List.of();
-
-    private final PlanInventoryWatch inventoryWatch = new PlanInventoryWatch(
-            PlanningRequestIds::next, packet -> NetworkHandler.CHANNEL.sendToServer(packet));
-    private final Map<IngredientKey, List<PlanTreeNode>> inventoryNodes = new HashMap<>();
-
-    /** 材料包不进入 updatePlan：不重建树、控件或滚动位置。 */
-    public void updateInventory(PlanInventoryUpdatePacket packet) {
-        var inventoryState = inventoryWatch.accept(packet);
-        if (inventoryState == null) return;
-        if (inventoryState.status() == PreviewInventoryModel.Status.QUOTE_CHANGED
-                && externalRequest == null && !responseRequests.waitingForPreview()) {
-            inventoryWatch.close();
-            refreshPlan();
-            return;
-        }
-        this.plan = inventoryState.view();
-        for (IngredientKey key : inventoryState.changed()) {
-            PlanResponse.Availability value = plan.materials().get(key);
-            if (value == null) continue;
-            for (PlanTreeNode node : inventoryNodes.getOrDefault(key, List.of())) {
-                node.available = value.available();
-                node.needed = value.needed();
-                node.missingCount = value.missingCount();
-            }
-        }
-        JeiCraftingPlanContext.INSTANCE.updateMaterials(plan, inventoryState.changed());
-        if (detailsPanel != null) detailsPanel.updateInventory(plan);
-        if (materialTable != null) materialTable.update(plan, treeModel == null ? null : treeModel.root);
-        if (externalRequest == null && !publishPlanExtensions && !responseRequests.waitingForPreview()
-                && !inventoryState.changed().isEmpty()) {
-            planExtensions.update(plan, materialSources, true, minecraft);
-        }
-        updateConfirmButton();
+    public interface RequestHandler {
+        void request(boolean preview, long requestId, Map<String, String> forced,
+                     Map<String, ItemStack> locks, PlanningPreferences preferences);
     }
 
-    private static final Path PLAN_PREFS_PATH =
-            ClientPlanningPreferences.preferencesPath();
+    private record PendingCandidateSwitch(IngredientKey key, SelectedPath.BranchSnapshot previous,
+                                          CraftingPlanPreferences.Snapshot preferences) {}
 
-    private PlanResponse plan;
-    // 实时库存只更新展示，不改变服务端已发布预览的执行资格。
-    private PlanResponse executionPreview;
-    private int currentRepeat = 1;
+    private static final Path PLAN_PREFS_PATH = ClientPlanningPreferences.preferencesPath();
+    static { registerNavigation(); }
+
+    public static void registerNavigation() {
+        CraftWorkspaceNavigation.registerCraftingPlan((plan, reqId, ret) -> new CraftingPlanScreen(plan, reqId, null, ret));
+    }
+
+    @Nullable public static CraftingPlanScreen current() {
+        Screen s = Minecraft.getInstance().screen;
+        if (s instanceof CraftingPlanScreen p) return p;
+        return s instanceof PlanScreenHost h && h.rsi$planPage() instanceof CraftingPlanScreen p ? p : null;
+    }
+
+    private final PlanExtensionViewState planExtensions = new PlanExtensionViewState();
+    private final PlanInventoryWatch inventoryWatch = new PlanInventoryWatch(PlanningRequestIds::next, p -> NetworkHandler.CHANNEL.sendToServer(p));
+    private final Map<IngredientKey, List<PlanTreeNode>> inventoryNodes = new HashMap<>();
     private final PlanResponseRequestState responseRequests;
     private final PlanPreviewRefresh previewRefresh;
-    private int selectedMachineIndex = -1;
-    private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
-    @Nullable
-    private EditBox repeatCountBox;
-    private boolean updatingRepeatCountBox;
-    private long previewStartedAt;
-    @Nullable private Component previewFeedback;
-    private Color previewFeedbackColor = Color.MUTED;
-    @Nullable private Component toastMessage;
-    private Color toastColor = Color.ACCENT;
-    private long toastExpiresAt;
-    private int mouseX, mouseY;
-
-    private PlanTreeModel treeModel;
     private final SelectedPath selectedPath = new SelectedPath();
     private final PlanTreeLayout treeLayout = new PlanTreeLayout();
-    private PlanTreeRenderer treeRenderer;
     private final RecipePreviewRenderer recipePreview = new RecipePreviewRenderer();
-    private double treeZoom = 1.0;
-    private double treePanX, treePanY;
-    private boolean treeCameraInit;
+    private final PlanTreeRenderer treeRenderer;
     private final PlanTreeMouseGesture<PlanTreeNode> treeMouseGesture = new PlanTreeMouseGesture<>();
-    private int treeViewLeft, treeViewTop, treeViewRight, treeViewBottom;
-    private int treeContentTop;
-    private boolean onlyMissingTree;
-    private OutputDestination outputDestination;
-    private MaterialSourceSelection materialSources = CraftingPlanPreferences.load(PLAN_PREFS_PATH).materialSources();
+    private final PlanTreeMiniMap miniMap = new PlanTreeMiniMap();
+    private final Set<Integer> heldConfirmationKeys = new HashSet<>();
+    private final Map<String, ItemStack> materialLocks = new LinkedHashMap<>(), preferredMaterials = new LinkedHashMap<>();
+    private final Map<IngredientKey, PlanStep> candidateStepHistory = new LinkedHashMap<>();
+    private final UiScroll embersScroll = new UiScroll();
+    private final RequestHandler externalRequest;
+    private final Runnable returnToParent;
+
     private final PlanPopovers popovers = new PlanPopovers(new PlanPopovers.Actions(
             this::applyRepeatCountOffset, this::toggleMaterialSource, this::cycleStorageNetworkFromStrip,
-            this::onOpenMachine, (mode, index) -> {
-                machineSelectionMode = mode;
-                selectedMachineIndex = index;
-            }));
-    @Nullable
-    private StorageReference storageReference;
+            this::onOpenMachine, (mode, idx) -> { machineSelectionMode = mode; selectedMachineIndex = idx; }));
+
+    private PlanResponse plan, executionPreview;
+    private PlanTreeModel treeModel;
+    private int currentRepeat = 1, selectedMachineIndex = -1, mouseX, mouseY;
+    private MachineSelectionMode machineSelectionMode = MachineSelectionMode.AUTO;
+    private OutputDestination outputDestination;
+    private MaterialSourceSelection materialSources = CraftingPlanPreferences.load(PLAN_PREFS_PATH).materialSources();
+    @Nullable private StorageReference storageReference;
     private List<StorageNetworkDescriptor> storageNetworks = List.of();
-    /** Per-operation opt-in; strict terminal crafting remains the default. */
-    private boolean partialPreparation;
-    private final Set<Integer> heldConfirmationKeys = new HashSet<>();
-    @Nullable
-    private PlanUiButton confirmButton;
-    // 候选配方与主视图共用服务器分支选择，右侧面板只负责展示和导航。
+    private List<String> extensionSummaries = List.of();
+    private boolean publishPlanExtensions = true, updatingRepeatCountBox, treeCameraInit, onlyMissingTree, partialPreparation;
+    private boolean materialView = PlanUiConfig.lastViewMaterials(), embersDetailsOpen, embersInferMode, showEmbersModeToggle;
+    private long previewStartedAt, toastExpiresAt;
+    @Nullable private Component previewFeedback, toastMessage;
+    private Color toastColor = Color.ACCENT;
+
+    private double treeZoom = 1.0, treePanX, treePanY;
+    private int treeViewLeft, treeViewTop, treeViewRight, treeViewBottom, treeContentTop;
+    private int embersPedestalY, embersPedestalH, embersCardsH, embersModeY;
+    private UiRect embersCalcBtn = UiRect.EMPTY, embersInferBtn = UiRect.EMPTY;
+
+    @Nullable private EditBox repeatCountBox, workspaceSearch;
+    @Nullable private PlanUiButton confirmButton, cancelButton;
     private RecipeCandidatePanel recipeCandidatePanel;
     private PlanDetailsPanel detailsPanel;
     private PlanWorkspaceLayout workspace;
     private PlanWorkspaceChrome chrome;
     private CraftingThemeButton themeButton;
     private PlanMaterialTable materialTable;
-    private final PlanTreeMiniMap miniMap = new PlanTreeMiniMap();
-    private EditBox workspaceSearch;
     private PlanTreeSearchPanel treeSearch;
     private Rect workspaceSearchBounds;
-    private PlanUiButton cancelButton;
-    private boolean materialView = PlanUiConfig.lastViewMaterials(), embersDetailsOpen;
-    private int embersScroll;
-    @Nullable
-    private PendingCandidateSwitch pendingCandidateSwitch;
-    @Nullable
-    private PendingMaterialChoice pendingMaterialChoice;
-    private final Map<String, ItemStack> materialLocks = new LinkedHashMap<>();
-    /** 从偏好文件载入的软材料选择，只用于回显，不进入本次会话的硬锁。 */
-    private final Map<String, ItemStack> preferredMaterials = new LinkedHashMap<>();
-    /** NoRecipe 会把步骤变成叶子；保留最近步骤作为当场撤回的候选上下文。 */
-    private final Map<IngredientKey, PlanStep> candidateStepHistory = new LinkedHashMap<>();
-    private record PendingCandidateSwitch(IngredientKey key,
-                                          SelectedPath.BranchSnapshot previous,
-                                          CraftingPlanPreferences.Snapshot preferences) {}
-
-    private int embersPedestalY;
-    private int embersPedestalH;
-    private int embersCardsH;
-    private boolean embersInferMode;
-    private boolean showEmbersModeToggle;
-    private int embersModeY;
-    private int embersModeCalcX, embersModeCalcY, embersModeCalcW, embersModeCalcH;
-    private int embersModeInferX, embersModeInferY, embersModeInferW, embersModeInferH;
+    @Nullable private PendingCandidateSwitch pendingCandidateSwitch;
+    @Nullable private PendingMaterialChoice pendingMaterialChoice;
 
     private ItemStack hoveredItemForTooltip = ItemStack.EMPTY;
     private List<Component> hoveredStepWarnings = List.of();
-    @Nullable
-    private ResourceLocation hoveredRecipePreviewId;
-    @Nullable
-    private PlanTreeNode hoveredRecipePreviewNode;
+    @Nullable private ResourceLocation hoveredRecipePreviewId;
+    @Nullable private PlanTreeNode hoveredRecipePreviewNode;
     private int hoveredTooltipX, hoveredTooltipY;
     private long hoveredTooltipAvail, hoveredTooltipNeeded;
-    /** 当前悬停的是否为引用节点（成本已在树中别处展开）。 */
-    private boolean hoveredTooltipReference;
-    /** 当前悬停的是否为顶栏目标产物槽位。 */
-    private boolean hoveredTooltipIsRoot;
+    private boolean hoveredTooltipReference, hoveredTooltipIsRoot;
 
-    /** 外部终端复用计划树，同时保留自己的执行入口与父界面。 */
-    public interface RequestHandler {
-        void request(boolean preview, long requestId, Map<String, String> forced,
-                     Map<String, ItemStack> locks, PlanningPreferences preferences);
-    }
-
-    private final RequestHandler externalRequest;
-    private final Runnable returnToParent;
-
-    public CraftingPlanScreen(PlanResponse plan, long requestId,
-                              RequestHandler externalRequest, Runnable returnToParent) {
+    public CraftingPlanScreen(PlanResponse plan, long requestId, RequestHandler externalRequest, Runnable returnToParent) {
         super(plan.isQuestSubmission()
                 ? Component.translatable("rsi.ftb_quest.plan_title", plan.targetName())
                 : Component.translatable("rsi.plan.title", plan.targetResult().getHoverName().getString()));
-        this.plan = plan;
-        this.executionPreview = plan;
+        this.plan = this.executionPreview = plan;
         this.embersInferMode = plan.embersInferenceSelected();
         this.externalRequest = externalRequest;
         this.returnToParent = returnToParent;
@@ -251,11 +186,9 @@ public final class CraftingPlanScreen extends Screen {
         this.currentRepeat = clampRepeatCount(plan.repeatCount());
         this.previewRefresh = new PlanPreviewRefresh(responseRequests, currentRepeat);
         this.outputDestination = hasStorageBackend()
-                ? CraftingPlanPreferences.loadOutputDestination(PLAN_PREFS_PATH)
-                : OutputDestination.PLAYER_INVENTORY;
+                ? CraftingPlanPreferences.loadOutputDestination(PLAN_PREFS_PATH) : OutputDestination.PLAYER_INVENTORY;
         this.storageReference = plan.storageReference();
         this.storageNetworks = plan.storageNetworks();
-        // 规划统一展示递归树，选材、配方预览与材料账单放入同一侧栏。
         this.treeRenderer = new PlanTreeRenderer(Minecraft.getInstance().font);
         this.treeRenderer.setIconRenderer(recipePreview::drawCategoryIcon);
         this.treeRenderer.setWorkstationNameResolver(this::resolveTreeWorkstationName);
@@ -264,251 +197,177 @@ public final class CraftingPlanScreen extends Screen {
         JeiCraftingPlanContext.INSTANCE.activate(plan);
     }
 
-    protected CraftingPlanScreen(PlanResponse plan, long requestId) {
-        this(plan, requestId, null, null);
-    }
+    protected CraftingPlanScreen(PlanResponse plan, long requestId) { this(plan, requestId, null, null); }
 
-    static {
-        registerNavigation();
-    }
+    public String getRecipeId() { return plan.recipeId(); }
+    public long activeRequestId() { return responseRequests.activeRequestId(); }
 
-    public static void registerNavigation() {
-        CraftWorkspaceNavigation.registerCraftingPlan(
-                (plan, requestId, returnToParent) -> new CraftingPlanScreen(plan, requestId, null, returnToParent));
-    }
-
-    @Nullable
-    public static CraftingPlanScreen current() {
-        Screen screen = Minecraft.getInstance().screen;
-        if (screen instanceof CraftingPlanScreen plan) return plan;
-        return screen instanceof PlanScreenHost host && host.rsi$planPage() instanceof CraftingPlanScreen plan
-                ? plan : null;
-    }
-
-    public String getRecipeId() {
-        return plan.recipeId();
-    }
-
-    public long activeRequestId() {
-        return responseRequests.activeRequestId();
-    }
-
-    @Override
-    public void onClose() {
-        preserveLatestPreview();
-        inventoryWatch.close();
-        if (responseRequests.pending()) {
-            PlanBackgroundClient.detach(responseRequests.activeRequestId());
+    public void updateInventory(PlanInventoryUpdatePacket packet) {
+        var state = inventoryWatch.accept(packet);
+        if (state == null) return;
+        if (state.status() == PreviewInventoryModel.Status.QUOTE_CHANGED && externalRequest == null && !responseRequests.waitingForPreview()) {
+            inventoryWatch.close(); refreshPlan(); return;
         }
+        this.plan = state.view();
+        for (IngredientKey k : state.changed()) {
+            PlanResponse.Availability v = plan.materials().get(k);
+            if (v == null) continue;
+            for (PlanTreeNode n : inventoryNodes.getOrDefault(k, List.of())) {
+                n.available = v.available(); n.needed = v.needed(); n.missingCount = v.missingCount();
+            }
+        }
+        JeiCraftingPlanContext.INSTANCE.updateMaterials(plan, state.changed());
+        if (detailsPanel != null) detailsPanel.updateInventory(plan);
+        if (materialTable != null) materialTable.update(plan, treeModel == null ? null : treeModel.root);
+        if (externalRequest == null && !publishPlanExtensions && !responseRequests.waitingForPreview() && !state.changed().isEmpty()) {
+            planExtensions.update(plan, materialSources, true, minecraft);
+        }
+        updateConfirmButton();
+    }
+
+    @Override public void onClose() {
+        preserveLatestPreview(); inventoryWatch.close();
+        if (responseRequests.pending()) PlanBackgroundClient.detach(responseRequests.activeRequestId());
         closeScreen();
     }
 
     private void cancelPlan() {
         responseRequests.cancel(PlanBackgroundClient::cancelPlan);
-        previewRefresh.clear();
-        inventoryWatch.close();
-        JeiCraftingPlanContext.INSTANCE.clear();
-        closeScreen();
+        previewRefresh.clear(); inventoryWatch.close(); JeiCraftingPlanContext.INSTANCE.clear(); closeScreen();
     }
 
-    private void closeScreen() {
-        if (returnToParent != null) {
-            returnToParent.run();
-            return;
-        }
-        super.onClose();
-    }
+    private void closeScreen() { if (returnToParent != null) returnToParent.run(); else super.onClose(); }
 
-    @Override
-    public void removed() {
+    @Override public void removed() {
         preserveLatestPreview();
         if (responseRequests.pending()) PlanBackgroundClient.detach(responseRequests.activeRequestId());
-        inventoryWatch.close();
-        planExtensions.newPlan();
-        publishPlanExtensions = true;
-        treeMouseGesture.cancel();
+        inventoryWatch.close(); planExtensions.newPlan(); publishPlanExtensions = true; treeMouseGesture.cancel();
         super.removed();
     }
 
     private void preserveLatestPreview() {
         if (responseRequests.cancelled() || minecraft == null || minecraft.player == null) return;
         commitRepeatCountInput();
-        // 退出时不能丢失尚在防抖中的最终数量；发出一次后转后台保存结果。
         if (responseRequests.refreshScheduled()) refreshPlan();
     }
 
     public boolean acceptResponse(long requestId, PlanResponse newPlan) {
         if (!responseRequests.accept(requestId, newPlan.recipeId())) {
-            RsiCore.LOGGER.debug(
-                    "[RSI-PlanPkt] Dropping unrelated response: request={} recipe={} expectedRequest={} expectedRecipe={}",
-                    requestId, newPlan.recipeId(), responseRequests.activeRequestId(),
-                    responseRequests.expectedRecipeId());
+            RsiCore.LOGGER.debug("[RSI-PlanPkt] Dropping unrelated response: request={} recipe={} expectedRequest={} expectedRecipe={}",
+                    requestId, newPlan.recipeId(), responseRequests.activeRequestId(), responseRequests.expectedRecipeId());
             return false;
         }
-        // 新数量尚未发出时，旧请求的响应不能覆盖当前输入。
         if (responseRequests.refreshScheduled()) return true;
         if (newPlan.recipeId() == null || newPlan.recipeId().isEmpty()) {
-            List<Component> warnings = displayWarnings(newPlan);
-            if (!warnings.isEmpty()) {
-                CraftClientChat.sendError(warnings.get(0));
-            }
-            rollbackPendingCandidateSwitch();
-            reopenPendingCandidates(warnings);
-            updateConfirmButton();
-            return true;
+            List<Component> w = displayWarnings(newPlan);
+            if (!w.isEmpty()) CraftClientChat.sendError(w.get(0));
+            rollbackPendingCandidateSwitch(); reopenPendingCandidates(w); updateConfirmButton(); return true;
         }
-        // 预览失败且没有目标步骤时不要清空当前可用计划。压缩/分解配方很容易
-        // 形成 锭→块→锭 的闭环；若直接替换计划树，原节点会消失，玩家就无法
-        // 从候选面板切回上一条配方。
-        if (externalRequest == null && PlanPreviewDecision.keepCurrentPlan(
-                plan, newPlan, pendingCandidateSwitch != null || pendingMaterialChoice != null)) {
+        if (externalRequest == null && PlanPreviewDecision.keepCurrentPlan(plan, newPlan, pendingCandidateSwitch != null || pendingMaterialChoice != null)) {
             responseRequests.requireRetry();
-            List<Component> warnings = displayWarnings(newPlan);
-            CraftClientChat.sendError(warnings.isEmpty()
-                    ? Component.translatable("rsi.plan.status_fail")
-                    : warnings.get(0));
-            rollbackPendingCandidateSwitch();
-            reopenPendingCandidates(displayWarnings(newPlan));
-            updateConfirmButton();
-            return true;
+            List<Component> w = displayWarnings(newPlan);
+            CraftClientChat.sendError(w.isEmpty() ? Component.translatable("rsi.plan.status_fail") : w.get(0));
+            rollbackPendingCandidateSwitch(); reopenPendingCandidates(w); updateConfirmButton(); return true;
         }
         responseRequests.displayed();
         updatePlan(newPlan);
-        if (newPlan.canConfirmExecution()) {
-            previewFeedback = workspaceText("recalculated");
-            previewFeedbackColor = Color.READY;
-        }
+        if (newPlan.canConfirmExecution()) previewFeedback = workspaceText("recalculated");
         return true;
     }
 
     public void updatePlan(PlanResponse newPlan) {
-        inventoryWatch.close();
-        planExtensions.newPlan();
-        publishPlanExtensions = true;
-        MachineCandidateView previous = selectedMachineCandidate();
+        inventoryWatch.close(); planExtensions.newPlan(); publishPlanExtensions = true;
+        MachineCandidateView prev = selectedMachineCandidate();
         this.embersInferMode = newPlan.embersInferenceSelected();
-        this.plan = newPlan;
-        this.executionPreview = newPlan;
+        this.plan = this.executionPreview = newPlan;
         this.currentRepeat = clampRepeatCount(newPlan.repeatCount());
         previewRefresh.rememberCount(currentRepeat);
         JeiCraftingPlanContext.INSTANCE.activate(newPlan);
-        // 网络切换或断开时也必须清除旧引用。
         this.storageReference = newPlan.storageReference();
         this.storageNetworks = newPlan.storageNetworks();
-        if (previous != null) {
-            selectedMachineIndex = findMachineCandidate(previous.dimension(), previous.x(), previous.y(), previous.z());
-            if (selectedMachineIndex < 0) {
-                selectedMachineIndex = -1;
-                machineSelectionMode = MachineSelectionMode.AUTO;
-            }
+        if (prev != null) {
+            selectedMachineIndex = findMachineCandidate(prev.dimension(), prev.x(), prev.y(), prev.z());
+            if (selectedMachineIndex < 0) machineSelectionMode = MachineSelectionMode.AUTO;
         }
         commitPendingCandidateSwitch();
-        pendingCandidateSwitch = null;
-        pendingMaterialChoice = null;
-        loadStoredMaterialChoices();
-        rebuildTreeModel(false);
-        this.clearWidgets();
-        this.init();
+        pendingCandidateSwitch = null; pendingMaterialChoice = null;
+        loadStoredMaterialChoices(); rebuildTreeModel(false);
+        this.clearWidgets(); this.init();
     }
 
-    private int findMachineCandidate(String dimension, int x, int y, int z) {
-        List<MachineCandidateView> candidates = plan.machineCandidates();
-        for (int i = 0; i < candidates.size(); i++) {
-            MachineCandidateView candidate = candidates.get(i);
-            if (candidate.dimension().equals(dimension) && candidate.x() == x
-                    && candidate.y() == y && candidate.z() == z) return i;
+    private int findMachineCandidate(String dim, int x, int y, int z) {
+        var cands = plan.machineCandidates();
+        for (int i = 0; i < cands.size(); i++) {
+            var c = cands.get(i);
+            if (c.dimension().equals(dim) && c.x() == x && c.y() == y && c.z() == z) return i;
         }
         return -1;
     }
 
-    @Nullable
-    private MachineCandidateView selectedMachineCandidate() {
-        List<MachineCandidateView> candidates = plan == null ? List.of() : plan.machineCandidates();
-        return selectedMachineIndex >= 0 && selectedMachineIndex < candidates.size()
-                ? candidates.get(selectedMachineIndex) : null;
+    @Nullable private MachineCandidateView selectedMachineCandidate() {
+        var cands = plan == null ? List.<MachineCandidateView>of() : plan.machineCandidates();
+        return selectedMachineIndex >= 0 && selectedMachineIndex < cands.size() ? cands.get(selectedMachineIndex) : null;
     }
 
-    /** 重建树后按材料键恢复折叠状态和分支选择。 */
     private void rebuildTreeModel(boolean firstBuild) {
         Set<PlanTreeModel.CollapseKey> collapsed = new LinkedHashSet<>();
-        if (treeModel != null) {
-            PlanTreeModel.collectCollapsedNodes(treeModel.root, collapsed);
-        }
-
+        if (treeModel != null) PlanTreeModel.collectCollapsedNodes(treeModel.root, collapsed);
         treeModel = PlanTreeModel.from(plan);
         inventoryNodes.clear();
-        Deque<PlanTreeNode> inventoryQueue = new ArrayDeque<>();
-        inventoryQueue.add(treeModel.root);
-        while (!inventoryQueue.isEmpty()) {
-            PlanTreeNode node = inventoryQueue.removeFirst();
-            inventoryNodes.computeIfAbsent(node.key, ignored -> new ArrayList<>()).add(node);
-            if (node.step != null && !node.referenceOnly) {
-                candidateStepHistory.put(node.key, node.step);
-            }
-            inventoryQueue.addAll(node.children);
+        Deque<PlanTreeNode> q = new ArrayDeque<>(); q.add(treeModel.root);
+        while (!q.isEmpty()) {
+            PlanTreeNode n = q.removeFirst();
+            inventoryNodes.computeIfAbsent(n.key, k -> new ArrayList<>()).add(n);
+            if (n.step != null && !n.referenceOnly) candidateStepHistory.put(n.key, n.step);
+            q.addAll(n.children);
         }
         PlanTreeModel.applyCollapsedNodes(treeModel.root, collapsed);
         JeiSubtreeBuilder.enrichCarousels(treeModel.root, materialDisplayLocks());
         recipePreview.clear();
-
         selectedPath.bindTree(treeModel);
-        if (firstBuild) {
-            selectedPath.initDefaults();
-        }
+        if (firstBuild) selectedPath.initDefaults();
         treeLayout.markDirty();
-
         if (RSIntegrationConfig.DIAGNOSTIC_VERBOSE_LOGGING.get()) {
             StringBuilder sb = new StringBuilder("[PlanTree] recipe=").append(plan.recipeId())
                     .append(" previewRequest=").append(responseRequests.activeRequestId())
-                    .append(" rebuild firstBuild=").append(firstBuild)
-                    .append(" pendingBranches=").append(selectedPath.pendingBranches());
+                    .append(" rebuild firstBuild=").append(firstBuild).append(" pendingBranches=").append(selectedPath.pendingBranches());
             dumpTree(treeModel.root, sb);
             RsiCore.debug(sb.toString());
         }
     }
 
-    private void dumpTree(PlanTreeNode node, StringBuilder sb) {
-        sb.append('\n');
-        for (int i = 0; i < node.depth; i++) sb.append("  ");
-        sb.append("- ").append(node.displayStack.getHoverName().getString())
-                .append(" x").append(node.amount)
-                .append(node.step == null ? " [leaf]" : "")
-                .append(node.hasAlternatives() ? " [alt]" : "")
-                .append(node.cycle ? " [cycle]" : "")
-                .append(" (").append(node.available).append('/').append(node.needed).append(')');
-        for (PlanTreeNode child : node.children) dumpTree(child, sb);
+    private static void dumpTree(PlanTreeNode n, StringBuilder sb) {
+        sb.append('\n').append("  ".repeat(n.depth)).append("- ").append(n.displayStack.getHoverName().getString())
+                .append(" x").append(n.amount).append(n.step == null ? " [leaf]" : "").append(n.hasAlternatives() ? " [alt]" : "")
+                .append(n.cycle ? " [cycle]" : "").append(" (").append(n.available).append('/').append(n.needed).append(')');
+        for (PlanTreeNode c : n.children) dumpTree(c, sb);
     }
 
-    @Override
-    protected void init() {
+    @Override protected void init() {
         super.init();
         treeMouseGesture.cancel();
         Font font = minecraft.font;
         if (recipeCandidatePanel == null) {
-            recipeCandidatePanel = new RecipeCandidatePanel(font, recipePreview,
-                    this::selectTreeBranch, this::cancelStockOnly,
+            recipeCandidatePanel = new RecipeCandidatePanel(font, recipePreview, this::selectTreeBranch, this::cancelStockOnly,
                     this::forgetRecipePreference, this::recipeExclusionChanged, PLAN_PREFS_PATH,
-                    this::bookmarkAllMissingMaterials,
-                    () -> !MissingMaterialBookmarkList.bookmarkableItems(plan).isEmpty());
+                    this::bookmarkAllMissingMaterials, () -> !MissingMaterialBookmarkList.bookmarkableItems(plan).isEmpty());
         }
         if (detailsPanel == null) {
             detailsPanel = new PlanDetailsPanel(font, recipeCandidatePanel, recipePreview, this::candidateNodeFor,
-                    this::selectMaterial, node -> navigateToNode(node, true),
-                    (stack, count) -> bookmarkMissingMaterial(stack),
-                    this::bookmarkAllMissingMaterials, responseRequests::calculating,
-                    this::refreshPlan, this::openRecipeInJei, new PlanDetailsPanel.MachineControl() {
+                    this::selectMaterial, n -> navigateToNode(n, true), (s, c) -> bookmarkMissingMaterial(s),
+                    this::bookmarkAllMissingMaterials, responseRequests::calculating, this::refreshPlan, this::openRecipeInJei,
+                    new PlanDetailsPanel.MachineControl() {
                         @Override public MachineSelectionMode mode() { return machineSelectionMode; }
                         @Override public int selectedIndex() { return selectedMachineIndex; }
-                        @Override public void selectMode(MachineSelectionMode mode) {
-                            machineSelectionMode = mode;
-                            if (mode != MachineSelectionMode.AUTO && selectedMachineIndex < 0) {
-                                selectedMachineIndex = plan.machineCandidates().stream()
-                                        .filter(candidate -> candidate.state() == MachineCandidateView.State.READY)
-                                        .findFirst().map(candidate -> plan.machineCandidates().indexOf(candidate)).orElse(-1);
+                        @Override public void selectMode(MachineSelectionMode m) {
+                            machineSelectionMode = m;
+                            if (m != MachineSelectionMode.AUTO && selectedMachineIndex < 0) {
+                                var cs = plan.machineCandidates();
+                                for (int i = 0; i < cs.size(); i++) if (cs.get(i).state() == MachineCandidateView.State.READY) { selectedMachineIndex = i; break; }
                             }
                         }
-                        @Override public void selectCandidate(int index) {
-                            selectedMachineIndex = index;
+                        @Override public void selectCandidate(int i) {
+                            selectedMachineIndex = i;
                             if (machineSelectionMode == MachineSelectionMode.AUTO) machineSelectionMode = MachineSelectionMode.PREFERRED;
                         }
                         @Override public void openTarget() { onOpenMachine(); }
@@ -519,166 +378,106 @@ public final class CraftingPlanScreen extends Screen {
         detailsPanel.update(plan, executionPreview, treeModel.root, displayWarnings(plan));
         addWidget(recipeCandidatePanel.searchBox());
         addWidget(detailsPanel.searchBox());
-        int contentW = width - 40;
 
-        boolean hasEmbers = plan.embersCode() != null
-                && plan.embersAspectNames() != null
-                && plan.embersInputNames() != null;
-        boolean canInfer = plan.embersCanInfer();
-        if (hasEmbers && plan.embersCode().length > 0) {
-            int pedestalCount = plan.embersCode().length;
-            int cardsPerRow = Math.max(1, Math.min(pedestalCount, (contentW - 16) / 68));
-            embersCardsH = font.lineHeight + 18 + 48 * ((pedestalCount + cardsPerRow - 1) / cardsPerRow);
-        } else {
-            embersCardsH = 0;
-        }
-        int embersModeH = (showEmbersModeToggle = canInfer && embersCalcEnabled()) ? 28 : 0;
-        embersPedestalH = embersCardsH + embersModeH;
+        boolean hasEmb = plan.embersCode() != null && plan.embersAspectNames() != null && plan.embersInputNames() != null && plan.embersCode().length > 0;
+        embersCardsH = hasEmb ? font.lineHeight + 18 + 48 * ((plan.embersCode().length + Math.max(1, Math.min(plan.embersCode().length, (width - 56) / 68)) - 1) / Math.max(1, Math.min(plan.embersCode().length, (width - 56) / 68))) : 0;
+        showEmbersModeToggle = plan.embersCanInfer() && embersCalcEnabled();
+        embersPedestalH = embersCardsH + (showEmbersModeToggle ? 28 : 0);
 
         createRepeatCountInput(font);
-
         chrome = new PlanWorkspaceChrome(font);
-        PlanWorkspaceLayout initialLayout = PlanWorkspaceLayout.create(width, height, true, PlanUiConfig.panelWidth());
-        themeButton = addRenderableWidget(new CraftingThemeButton(
-                initialLayout.header().x() + 5,
-                initialLayout.header().y() + (initialLayout.header().height() - CraftingThemeButton.SIZE) / 2, true));
+        PlanWorkspaceLayout initL = PlanWorkspaceLayout.create(width, height, true, PlanUiConfig.panelWidth());
+        themeButton = addRenderableWidget(new CraftingThemeButton(initL.header().x() + 5, initL.header().y() + (initL.header().height() - CraftingThemeButton.SIZE) / 2, true));
         themeButton.setWheelViewport(width, height);
-        materialTable = new PlanMaterialTable(font, this::centerOnKey,
-                (stack, count) -> bookmarkMissingMaterial(stack),
-                this::bookmarkAllMissingMaterials);
+
+        materialTable = new PlanMaterialTable(font, this::centerOnKey, (s, c) -> bookmarkMissingMaterial(s), this::bookmarkAllMissingMaterials);
         materialTable.setRecipePreview(recipePreview);
-        materialTable.setInspectNode(node -> {
-            popovers.close();
-            detailsPanel.open(node);
-        });
+        materialTable.setInspectNode(n -> { popovers.close(); detailsPanel.open(n); });
         materialTable.update(plan, treeModel.root);
+
         String oldSearch = workspaceSearch == null ? "" : workspaceSearch.getValue();
         workspaceSearch = new PlanFlatEditBox(font, 0, 0, 100, 14, workspaceText("search"));
-        workspaceSearch.setBordered(false);
-        workspaceSearch.setHint(workspaceText("search"));
-        workspaceSearch.setMaxLength(100);
-        treeSearch = new PlanTreeSearchPanel(font, node -> navigateToNode(node, true));
+        workspaceSearch.setBordered(false); workspaceSearch.setHint(workspaceText("search")); workspaceSearch.setMaxLength(100);
+        treeSearch = new PlanTreeSearchPanel(font, n -> navigateToNode(n, true));
         treeSearch.update(treeModel.root);
-        workspaceSearch.setResponder(value -> {
-            materialTable.search(value);
-            treeSearch.search(value);
+        workspaceSearch.setResponder(v -> {
+            materialTable.search(v); treeSearch.search(v);
             if (materialView || embersDetailsOpen || !workspaceSearch.isFocused()) treeSearch.close();
         });
         workspaceSearch.setValue(oldSearch);
         addWidget(workspaceSearch);
-        confirmButton = addRenderableWidget(new PlanUiButton(0, 0, 150, 22,
-                Component.empty(), button -> onConfirm()).primary());
-        cancelButton = addRenderableWidget(new PlanUiButton(0, 0, 48, 22,
-                Component.translatable("rsi.plan.cancel"), button -> cancelPlan()));
-        cancelButton.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action(
-                "rsi.plan.cancel", "rsi.plan.tooltip.cancel_body")));
+
+        confirmButton = addRenderableWidget(new PlanUiButton(0, 0, 150, 22, Component.empty(), b -> onConfirm()).primary());
+        cancelButton = addRenderableWidget(new PlanUiButton(0, 0, 48, 22, Component.translatable("rsi.plan.cancel"), b -> cancelPlan()));
+        cancelButton.setTooltip(PlanTooltips.toWidgetTooltip(PlanTooltips.action("rsi.plan.cancel", "rsi.plan.tooltip.cancel_body")));
         updateConfirmButton();
         layoutWorkspace();
     }
 
-    private Component executionActionLabel(Confirmation confirmation, PlanConfirmationAction inventoryAction) {
-        if (confirmation == Confirmation.BLOCKED && plan.outcome().incomplete()) return workspaceText("draft_only");
-        if (confirmation == Confirmation.WAIT) {
-            return Component.translatable("rsi.plan.confirm_waiting");
-        }
-        if (confirmation == Confirmation.RECALCULATE && responseRequests.refreshRequired()) {
-            return Component.translatable("rsi.plan.recalculate");
-        }
+    // ── Confirmation & Repeat Input ─────────────────────────────
+
+    private Component executionActionLabel(Confirmation conf, PlanConfirmationAction invAct) {
+        if (conf == Confirmation.BLOCKED && plan.outcome().incomplete()) return workspaceText("draft_only");
+        if (conf == Confirmation.WAIT) return Component.translatable("rsi.plan.confirm_waiting");
+        if (conf == Confirmation.RECALCULATE && responseRequests.refreshRequired()) return Component.translatable("rsi.plan.recalculate");
         if (partialPreparation) return Component.translatable("rsi.plan.prepare.action");
-        if (inventoryAction.labelKey != null) return Component.translatable(inventoryAction.labelKey);
+        if (invAct.labelKey != null) return Component.translatable(invAct.labelKey);
         if (plan.isQuestSubmission()) return Component.translatable("rsi.ftb_quest.submit");
-        return Component.translatable(selectedPath.isDirty()
-                ? "rsi.plan.confirm_branches" : "rsi.plan.confirm");
+        return Component.translatable(selectedPath.isDirty() ? "rsi.plan.confirm_branches" : "rsi.plan.confirm");
     }
 
-    private PlanConfirmationAction inventoryConfirmationAction() {
-        return PlanConfirmationAction.forPlan(executionPreview,
-                inventoryWatch.status());
-    }
+    private PlanConfirmationAction inventoryConfirmationAction() { return PlanConfirmationAction.forPlan(executionPreview, inventoryWatch.status()); }
 
     private void updateConfirmButton() {
         if (confirmButton == null) return;
-        PlanConfirmationAction inventoryAction = inventoryConfirmationAction();
-        Confirmation confirmation = confirmation(inventoryAction);
-        confirmButton.setMessage(executionActionLabel(confirmation, inventoryAction));
-        confirmButton.active = confirmation == Confirmation.EXECUTE || confirmation == Confirmation.RECALCULATE;
-        confirmButton.tone(switch (confirmation) {
+        PlanConfirmationAction inv = inventoryConfirmationAction();
+        Confirmation conf = confirmation(inv);
+        confirmButton.setMessage(executionActionLabel(conf, inv));
+        confirmButton.active = conf == Confirmation.EXECUTE || conf == Confirmation.RECALCULATE;
+        confirmButton.tone(switch (conf) {
             case EXECUTE -> PlanUiButton.Tone.READY;
             case RECALCULATE -> PlanUiButton.Tone.AMBER;
             case WAIT, BLOCKED -> PlanUiButton.Tone.BLOCKED;
         });
-        if (externalRequest == null) {
-            confirmButton.setTooltip(buildConfirmButtonTooltip(confirmation));
-        } else {
-            confirmButton.setTooltip(null);
-        }
+        confirmButton.setTooltip(externalRequest == null ? buildConfirmButtonTooltip(conf) : null);
     }
 
-    @Nullable
-    private Tooltip buildConfirmButtonTooltip(Confirmation confirmation) {
-        ChatFormatting titleColor;
-        String bodyKey;
-        if (confirmation == Confirmation.BLOCKED) {
-            boolean draft = plan.outcome().incomplete();
-            titleColor = draft ? ChatFormatting.GOLD : ChatFormatting.RED;
-            bodyKey = draft ? "rsi.plan.confirm.tip.draft" : "rsi.plan.confirm.tip.blocked";
-        } else if (confirmation == Confirmation.WAIT) {
-            titleColor = ChatFormatting.GOLD;
-            bodyKey = "rsi.plan.confirm.tip.waiting";
-        } else if (confirmation == Confirmation.RECALCULATE) {
-            titleColor = ChatFormatting.GOLD;
-            bodyKey = "rsi.plan.confirm.tip.recalculate";
-        } else if (partialPreparation) {
-            titleColor = ChatFormatting.AQUA;
-            bodyKey = "rsi.plan.confirm.tip.prepare";
-        } else if (selectedPath.isDirty()) {
-            titleColor = ChatFormatting.AQUA;
-            bodyKey = "rsi.plan.confirm.tip.custom";
-        } else {
-            titleColor = ChatFormatting.GREEN;
-            bodyKey = "rsi.plan.confirm.tip.execute";
-        }
-        Component title = confirmButton.getMessage().copy().withStyle(titleColor);
-        Component body = PlanTooltips.body(bodyKey);
-        Component notice = (confirmation == Confirmation.EXECUTE && planUsesBoundMachine())
-                ? PlanTooltips.hint("rsi.plan.machine_clear_notice")
-                : null;
-        return PlanTooltips.toWidgetTooltip(PlanTooltips.of(title, body, notice));
+    private Tooltip buildConfirmButtonTooltip(Confirmation c) {
+        ChatFormatting col = c == Confirmation.BLOCKED ? (plan.outcome().incomplete() ? ChatFormatting.GOLD : ChatFormatting.RED)
+                : (c == Confirmation.WAIT || c == Confirmation.RECALCULATE) ? ChatFormatting.GOLD
+                : (partialPreparation || selectedPath.isDirty()) ? ChatFormatting.AQUA : ChatFormatting.GREEN;
+        String body = c == Confirmation.BLOCKED ? (plan.outcome().incomplete() ? "rsi.plan.confirm.tip.draft" : "rsi.plan.confirm.tip.blocked")
+                : c == Confirmation.WAIT ? "rsi.plan.confirm.tip.waiting"
+                : c == Confirmation.RECALCULATE ? "rsi.plan.confirm.tip.recalculate"
+                : partialPreparation ? "rsi.plan.confirm.tip.prepare"
+                : selectedPath.isDirty() ? "rsi.plan.confirm.tip.custom" : "rsi.plan.confirm.tip.execute";
+        Component notice = c == Confirmation.EXECUTE && planUsesBoundMachine() ? PlanTooltips.hint("rsi.plan.machine_clear_notice") : null;
+        return PlanTooltips.toWidgetTooltip(PlanTooltips.of(confirmButton.getMessage().copy().withStyle(col), PlanTooltips.body(body), notice));
     }
 
     private boolean planUsesBoundMachine() {
-        if (plan != null && !plan.machineCandidates().isEmpty()) return true;
-        return treeModel != null && hasBoundMachineStep(treeModel.root);
+        return (plan != null && !plan.machineCandidates().isEmpty()) || (treeModel != null && hasBoundMachineStep(treeModel.root));
     }
 
-    private static boolean hasBoundMachineStep(@Nullable PlanTreeNode node) {
-        if (node == null) return false;
-        if (node.step != null && node.step.modType() != null && !node.step.modType().isVirtual()) return true;
-        for (PlanTreeNode child : node.children) {
-            if (hasBoundMachineStep(child)) return true;
-        }
+    private static boolean hasBoundMachineStep(@Nullable PlanTreeNode n) {
+        if (n == null) return false;
+        if (n.step != null && n.step.modType() != null && !n.step.modType().isVirtual()) return true;
+        for (PlanTreeNode c : n.children) if (hasBoundMachineStep(c)) return true;
         return false;
     }
 
-    private Confirmation confirmation(PlanConfirmationAction inventoryAction) {
-        return responseRequests.confirmation(plan.outcome().incomplete(),
-                !partialPreparation && inventoryAction.replan,
+    private Confirmation confirmation(PlanConfirmationAction inv) {
+        return responseRequests.confirmation(plan.outcome().incomplete(), !partialPreparation && inv.replan,
                 partialPreparation || executionPreview.canConfirmExecution());
     }
 
     private void createRepeatCountInput(Font font) {
         if (externalRequest != null) return;
-        repeatCountBox = new PlanFlatEditBox(font, 0, 0,
-                40, 14, Component.translatable("rsi.plan.repeat_count"));
-        repeatCountBox.setBordered(false);
-        repeatCountBox.setTextColor(Color.MUTED.value());
-        repeatCountBox.setTextColorUneditable(Color.MUTED.value());
+        repeatCountBox = new PlanFlatEditBox(font, 0, 0, 40, 14, Component.translatable("rsi.plan.repeat_count"));
+        repeatCountBox.setBordered(false); repeatCountBox.setTextColor(Color.MUTED.value()); repeatCountBox.setTextColorUneditable(Color.MUTED.value());
         repeatCountBox.setMaxLength(Integer.toString(repeatCountLimit()).length());
-        repeatCountBox.setFilter(value -> value.isEmpty()
-                || value.chars().allMatch(Character::isDigit));
-        updatingRepeatCountBox = true;
-        repeatCountBox.setValue(Integer.toString(currentRepeat));
-        updatingRepeatCountBox = false;
+        repeatCountBox.setFilter(v -> v.isEmpty() || v.chars().allMatch(Character::isDigit));
+        updatingRepeatCountBox = true; repeatCountBox.setValue(Integer.toString(currentRepeat)); updatingRepeatCountBox = false;
         repeatCountBox.setResponder(this::onRepeatCountEdited);
         addWidget(repeatCountBox);
     }
@@ -688,113 +487,77 @@ public final class CraftingPlanScreen extends Screen {
         try {
             long parsed = Long.parseLong(value);
             if (parsed < 1L) return;
-            int normalized = clampRepeatCount(parsed);
-            boolean unchanged = normalized == currentRepeat;
-            setRepeatCount(normalized, parsed != normalized);
-            // 清空重打成相同数量时也顺延停顿计时，避免旧时间戳立即触发或丢失。
-            if (unchanged) previewRefresh.postponeInput();
-        } catch (NumberFormatException ignored) {
-            setRepeatCount(repeatCountLimit(), true);
-        }
+            int norm = clampRepeatCount(parsed);
+            boolean same = norm == currentRepeat;
+            setRepeatCount(norm, parsed != norm);
+            if (same) previewRefresh.postponeInput();
+        } catch (NumberFormatException ignored) { setRepeatCount(repeatCountLimit(), true); }
     }
 
     private void setRepeatCount(int count, boolean updateInput) {
-        int normalized = externalRequest == null ? clampRepeatCount(count) : 1;
-        boolean changed = normalized != currentRepeat;
-        currentRepeat = normalized;
-        if (updateInput && repeatCountBox != null
-                && !Integer.toString(normalized).equals(repeatCountBox.getValue())) {
-            updatingRepeatCountBox = true;
-            repeatCountBox.setValue(Integer.toString(normalized));
-            updatingRepeatCountBox = false;
+        int norm = externalRequest == null ? clampRepeatCount(count) : 1;
+        boolean changed = norm != currentRepeat;
+        currentRepeat = norm;
+        if (updateInput && repeatCountBox != null && !Integer.toString(norm).equals(repeatCountBox.getValue())) {
+            updatingRepeatCountBox = true; repeatCountBox.setValue(Integer.toString(norm)); updatingRepeatCountBox = false;
         }
-        if (changed && previewRefresh.countChanged(normalized)) schedulePlanRefresh();
+        if (changed && previewRefresh.countChanged(norm)) schedulePlanRefresh();
     }
 
-    private void applyRepeatCountOffset(int offset) {
-        setRepeatCount(clampRepeatCount(PlanQuantityControls.applyOffset(currentRepeat, offset)), true);
-    }
+    private void applyRepeatCountOffset(int offset) { setRepeatCount(clampRepeatCount(PlanQuantityControls.applyOffset(currentRepeat, offset)), true); }
 
     private void commitRepeatCountInput() {
         if (repeatCountBox == null) return;
-        long requested = currentRepeat;
-        try {
-            if (!repeatCountBox.getValue().isEmpty()) {
-                requested = Long.parseLong(repeatCountBox.getValue());
-            }
-        } catch (NumberFormatException ignored) {
-            requested = repeatCountLimit();
-        }
-        setRepeatCount(clampRepeatCount(requested), true);
+        long req = currentRepeat;
+        try { if (!repeatCountBox.getValue().isEmpty()) req = Long.parseLong(repeatCountBox.getValue()); }
+        catch (NumberFormatException ignored) { req = repeatCountLimit(); }
+        setRepeatCount(clampRepeatCount(req), true);
     }
 
     private void focusRepeatCountInput() {
         if (repeatCountBox == null) return;
-        setFocused(repeatCountBox);
-        repeatCountBox.setFocused(true);
-        repeatCountBox.setCursorPosition(repeatCountBox.getValue().length());
-        repeatCountBox.setHighlightPos(0);
+        setFocused(repeatCountBox); repeatCountBox.setFocused(true);
+        repeatCountBox.setCursorPosition(repeatCountBox.getValue().length()); repeatCountBox.setHighlightPos(0);
     }
 
-    private void unfocusRepeatCountInput() {
-        unfocusRepeatCountInput(false);
-    }
-
-    private void unfocusRepeatCountInput(boolean flushImmediately) {
+    private void unfocusRepeatCountInput() { unfocusRepeatCountInput(false); }
+    private void unfocusRepeatCountInput(boolean flush) {
         if (repeatCountBox == null || !repeatCountBox.isFocused()) return;
-        commitRepeatCountInput();
-        repeatCountBox.setFocused(false);
-        setFocused(null);
-        if (previewRefresh.inputCommitted(flushImmediately)) refreshPlan();
+        commitRepeatCountInput(); repeatCountBox.setFocused(false); setFocused(null);
+        if (previewRefresh.inputCommitted(flush)) refreshPlan();
     }
 
     private boolean isRepeatCountInputIncomplete() {
         if (repeatCountBox == null || !repeatCountBox.isFocused()) return false;
-        String value = repeatCountBox.getValue();
-        if (value.isEmpty()) return true;
-        try {
-            return Long.parseLong(value) < 1L;
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
+        String v = repeatCountBox.getValue();
+        if (v.isEmpty()) return true;
+        try { return Long.parseLong(v) < 1L; } catch (NumberFormatException ignored) { return false; }
     }
 
-    private void selectOutputDestination(OutputDestination destination) {
-        if (!hasStorageBackend()) {
-            outputDestination = OutputDestination.PLAYER_INVENTORY;
-            return;
-        }
-        OutputDestination selected = destination == null
-                ? OutputDestination.RS_NETWORK : destination;
-        if (selected == outputDestination) return;
-        outputDestination = selected;
-        if (!CraftingPlanPreferences.saveOutputDestination(PLAN_PREFS_PATH, selected)) {
-            RsiCore.LOGGER.debug("[RSI-Plan] Failed to save output destination preference");
-        }
+    // ── Execution & Network Dispatch ────────────────────────────
+
+    private void selectOutputDestination(OutputDestination dest) {
+        if (!hasStorageBackend()) { outputDestination = OutputDestination.PLAYER_INVENTORY; return; }
+        OutputDestination sel = dest == null ? OutputDestination.RS_NETWORK : dest;
+        if (sel == outputDestination) return;
+        outputDestination = sel;
+        if (!CraftingPlanPreferences.saveOutputDestination(PLAN_PREFS_PATH, sel)) RsiCore.LOGGER.debug("[RSI-Plan] Failed to save output destination preference");
     }
 
     private void toggleMaterialSource(Source source) {
         materialSources = materialSources.toggle(source);
         inventoryWatch.close();
-        if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) {
-            RsiCore.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
-        }
+        if (!CraftingPlanPreferences.saveMaterialSources(PLAN_PREFS_PATH, materialSources)) RsiCore.LOGGER.warn("[RSI-Plan] 无法保存原材料来源偏好");
         schedulePlanRefresh();
     }
 
     private void cycleStorageTarget() {
         if (storageNetworks.isEmpty()) return;
-        int current = -1;
+        int cur = -1;
         if (storageReference != null) {
-            for (int i = 0; i < storageNetworks.size(); i++) {
-                if (storageReference.equals(storageNetworks.get(i).reference())) {
-                    current = i;
-                    break;
-                }
-            }
+            for (int i = 0; i < storageNetworks.size(); i++) if (storageReference.equals(storageNetworks.get(i).reference())) { cur = i; break; }
         }
-        StorageNetworkDescriptor next = storageNetworks.get((current + 1) % storageNetworks.size());
-        storageReference = next.reference();
+        storageReference = storageNetworks.get((cur + 1) % storageNetworks.size()).reference();
         RsiCore.debug("[RSI-Plan] selected storage target {}", storageReference);
         previewRefresh.rememberCount(currentRepeat);
         schedulePlanRefresh();
@@ -803,756 +566,415 @@ public final class CraftingPlanScreen extends Screen {
     private void onConfirm() {
         if (plan.outcome().incomplete()) return;
         commitRepeatCountInput();
-        Confirmation confirmation = confirmation(inventoryConfirmationAction());
-        if (confirmation == Confirmation.RECALCULATE) {
-            refreshPlan();
-            return;
-        }
-        if (confirmation != Confirmation.EXECUTE) return;
+        Confirmation conf = confirmation(inventoryConfirmationAction());
+        if (conf == Confirmation.RECALCULATE) { refreshPlan(); return; }
+        if (conf != Confirmation.EXECUTE) return;
         String recipeId = plan.recipeId();
-        ResourceLocation targetId = ResourceLocation.tryParse(recipeId);
-        if (QuestSubmissionTargetIds
-                .isQuestSubmission(targetId)) {
-            NetworkHandler.CHANNEL.sendToServer(
-                    new QuestSubmissionRequestPacket(
-                            QuestSubmissionTargetIds.questId(targetId), false, currentRepeat));
-            onClose();
-            return;
+        ResourceLocation tid = ResourceLocation.tryParse(recipeId);
+        if (QuestSubmissionTargetIds.isQuestSubmission(tid)) {
+            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(QuestSubmissionTargetIds.questId(tid), false, currentRepeat));
+            onClose(); return;
         }
-        VirtualPlanTargetHooks.Handler virtualTarget = VirtualPlanTargetHooks.get(targetId);
-        if (virtualTarget != null && plan.executionDim() != null) {
-            ResourceLocation dimension = ResourceLocation.tryParse(plan.executionDim());
-            if (dimension != null) {
-                virtualTarget.execute().accept(dimension,
-                        new BlockPos(plan.executionPosX(), plan.executionPosY(),
-                                plan.executionPosZ()));
-            }
-            onClose();
-            return;
+        var vt = VirtualPlanTargetHooks.get(tid);
+        if (vt != null && plan.executionDim() != null) {
+            ResourceLocation dim = ResourceLocation.tryParse(plan.executionDim());
+            if (dim != null) vt.execute().accept(dim, new BlockPos(plan.executionPosX(), plan.executionPosY(), plan.executionPosZ()));
+            onClose(); return;
         }
-        if (recipeId != null && !recipeId.isEmpty()) {
-            Map<String, String> forced = exportForcedSelections();
-            sendCraftPacket(ResourceLocation.tryParse(recipeId), false, forced,
-                    clampRepeatCount(currentRepeat));
-        }
+        if (recipeId != null && !recipeId.isEmpty()) sendCraftPacket(tid, false, exportForcedSelections(), clampRepeatCount(currentRepeat));
         onClose();
     }
 
     private Map<String, String> exportForcedSelections() {
         Map<String, String> forced = new LinkedHashMap<>();
-        for (Map.Entry<IngredientKey, ResourceLocation> entry : selectedPath.exportSelections().entrySet()) {
-            ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(entry.getKey().stack(1));
-            if (preferenceKey == null) continue;
-            forced.put(preferenceKey.toString(),
-                    entry.getValue().toString());
-        }
+        selectedPath.exportSelections().forEach((k, v) -> {
+            ResourceLocation pk = PlanningPreferences.preferenceKey(k.stack(1));
+            if (pk != null) forced.put(pk.toString(), v.toString());
+        });
         return forced;
     }
 
-    static ItemStack executionTarget(ItemStack clickedOutput, ItemStack targetResult) {
-        if (clickedOutput != null && !clickedOutput.isEmpty()) return clickedOutput.copy();
-        return targetResult == null ? ItemStack.EMPTY : targetResult.copy();
+    static ItemStack executionTarget(ItemStack clicked, ItemStack target) {
+        return clicked != null && !clicked.isEmpty() ? clicked.copy() : target == null ? ItemStack.EMPTY : target.copy();
     }
 
-    private void sendCraftPacket(ResourceLocation rid, boolean preview,
-                                 Map<String, String> forced, int repeatCount) {
+    private void sendCraftPacket(ResourceLocation rid, boolean preview, Map<String, String> forced, int repeatCount) {
         if (rid == null) return;
         boolean inferMode = rid.toString().equals(plan.recipeId()) && showEmbersModeToggle && embersInferMode;
-        long requestId = preview && (QuestSubmissionTargetIds.isQuestSubmission(rid)
-                || VirtualPlanTargetHooks.isRegistered(rid))
+        long reqId = preview && (QuestSubmissionTargetIds.isQuestSubmission(rid) || VirtualPlanTargetHooks.isRegistered(rid))
                 ? 0L : PlanningRequestIds.next();
         if (preview) {
-            previewStartedAt = System.currentTimeMillis();
-            previewFeedback = null;
-            long previousRequest = responseRequests.activeRequestId();
-            long supersededRequestId = previewRefresh.beginPreview(requestId, rid.toString(), repeatCount);
+            previewStartedAt = System.currentTimeMillis(); previewFeedback = null;
+            long prev = responseRequests.activeRequestId(), sup = previewRefresh.beginPreview(reqId, rid.toString(), repeatCount);
             planExtensions.invalidate();
-            if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
-            PlanBackgroundClient.replaceRevision(previousRequest, requestId);
+            if (sup > 0L) PlanningProgressOverlay.cancel(sup);
+            PlanBackgroundClient.replaceRevision(prev, reqId);
             updateConfirmButton();
         }
-        if (externalRequest != null) {
-            externalRequest.request(preview, requestId, forced, Map.copyOf(materialLocks),
-                    requestPreferences());
-            return;
-        }
+        if (externalRequest != null) { externalRequest.request(preview, reqId, forced, Map.copyOf(materialLocks), requestPreferences()); return; }
         if (preview && QuestSubmissionTargetIds.isQuestSubmission(rid)) {
-            // FTB 预览不会返回普通规划 HUD 所等待的关联响应，因此这里不能启动它。
-            PlanningProgressTracker.responseReceived(requestId);
-            NetworkHandler.CHANNEL.sendToServer(
-                    new QuestSubmissionRequestPacket(
-                            QuestSubmissionTargetIds.questId(rid), true, repeatCount));
+            PlanningProgressTracker.responseReceived(reqId);
+            NetworkHandler.CHANNEL.sendToServer(new QuestSubmissionRequestPacket(QuestSubmissionTargetIds.questId(rid), true, repeatCount));
             return;
         }
-        ResourceLocation execDim = null;
-        BlockPos execPos = null;
-        if (plan.executionDim() != null && !plan.executionDim().isEmpty()) {
-            execDim = ResourceLocation.tryParse(plan.executionDim());
-            execPos = new BlockPos(
-                    plan.executionPosX(), plan.executionPosY(), plan.executionPosZ());
+        ResourceLocation execDim = plan.executionDim() != null && !plan.executionDim().isEmpty() ? ResourceLocation.tryParse(plan.executionDim()) : null;
+        BlockPos execPos = execDim != null ? new BlockPos(plan.executionPosX(), plan.executionPosY(), plan.executionPosZ()) : null;
+        var vpt = preview ? VirtualPlanTargetHooks.get(rid) : null;
+        if (vpt != null) {
+            PlanningProgressTracker.responseReceived(reqId);
+            if (execDim == null || execPos == null) { responseRequests.failPreview(reqId); updateConfirmButton(); return; }
+            vpt.refreshPreview().accept(execDim, execPos); return;
         }
-        VirtualPlanTargetHooks.Handler virtualPreviewTarget = preview ? VirtualPlanTargetHooks.get(rid) : null;
-        if (virtualPreviewTarget != null) {
-            // 虚拟目标刷新时由专用服务复用服务端保存的升级选择。
-            PlanningProgressTracker.responseReceived(requestId);
-            if (execDim == null || execPos == null) {
-                responseRequests.failPreview(requestId);
-                updateConfirmButton();
-                return;
-            }
-            virtualPreviewTarget.refreshPreview().accept(execDim, execPos);
-            return;
-        }
-        MachineCandidateView selected = selectedMachineCandidate();
+        MachineCandidateView sel = selectedMachineCandidate();
         if (machineSelectionMode != MachineSelectionMode.AUTO) {
-            execDim = selected == null ? null : ResourceLocation.tryParse(selected.dimension());
-            execPos = selected == null ? null
-                    : new BlockPos(selected.x(), selected.y(), selected.z());
+            execDim = sel == null ? null : ResourceLocation.tryParse(sel.dimension());
+            execPos = sel == null ? null : new BlockPos(sel.x(), sel.y(), sel.z());
         }
-        ItemStack requestTarget = executionTarget(plan.clickedOutput(), plan.targetResult());
-        if (LongTravailCrownRecipes.isRecipeId(rid)
-                && !rid.toString().equals(plan.recipeId())
-                && minecraft.level != null) {
-            Recipe<?> selectedRecipe = minecraft.level.getRecipeManager()
-                    .byKey(rid).orElse(null);
-            ItemStack selectedOutput = selectedRecipe == null ? ItemStack.EMPTY
-                    : selectedRecipe.getResultItem(minecraft.level.registryAccess());
-            requestTarget = LongTravailCrownRecipes.targetForSelectedRecipe(
-                    rid, selectedOutput, requestTarget);
+        ItemStack target = executionTarget(plan.clickedOutput(), plan.targetResult());
+        if (LongTravailCrownRecipes.isRecipeId(rid) && !rid.toString().equals(plan.recipeId()) && minecraft.level != null) {
+            Recipe<?> sr = minecraft.level.getRecipeManager().byKey(rid).orElse(null);
+            target = LongTravailCrownRecipes.targetForSelectedRecipe(rid, sr == null ? ItemStack.EMPTY : sr.getResultItem(minecraft.level.registryAccess()), target);
         }
-        GenericCraftPacket packet = new GenericCraftPacket(rid, preview, forced, execDim, execPos,
-                        repeatCount, inferMode, plan.baseItem(),
-                        requestTarget, requestId,
-                        outputDestination).withMachineSelectionMode(machineSelectionMode)
-                .withMaterialLocks(materialLocks)
-                .withPlanningPreferences(requestPreferences())
-                .withStorageReference(storageReference);
+        GenericCraftPacket pkt = new GenericCraftPacket(rid, preview, forced, execDim, execPos, repeatCount, inferMode,
+                plan.baseItem(), target, reqId, outputDestination)
+                .withMachineSelectionMode(machineSelectionMode).withMaterialLocks(materialLocks)
+                .withPlanningPreferences(requestPreferences()).withStorageReference(storageReference);
         if (!preview && !partialPreparation && !selectedPath.isDirty()) {
-            long previewId = responseRequests.activeRequestId();
-            packet.withConfirmedPreview(previewId);
-            PlanBackgroundClient.expectRequote(requestId, previewId);
-            if (minecraft.screen instanceof PlanScreenHost host) {
-                host.rsi$planSubmitted(previewId);
-            }
+            long pid = responseRequests.activeRequestId();
+            pkt.withConfirmedPreview(pid);
+            PlanBackgroundClient.expectRequote(reqId, pid);
+            if (minecraft.screen instanceof PlanScreenHost h) h.rsi$planSubmitted(pid);
         }
-        if (preview) {
-            PlanningProgressTracker.start(
-                    requestId, rid);
-        }
+        if (preview) PlanningProgressTracker.start(reqId, rid);
         if (!preview && partialPreparation) {
-            RsiCore.LOGGER.info(
-                    "[RSI-Preparation] sending dedicated request recipe={} repeat={} storage={}",
+            RsiCore.LOGGER.info("[RSI-Preparation] sending dedicated request recipe={} repeat={} storage={}",
                     rid, repeatCount, storageReference == null ? "default" : storageReference);
-            NetworkHandler.CHANNEL.sendToServer(
-                    new PrepareIntermediateMaterialsPacket(packet));
-        } else {
-            NetworkHandler.CHANNEL.sendToServer(packet);
-        }
+            NetworkHandler.CHANNEL.sendToServer(new PrepareIntermediateMaterialsPacket(pkt));
+        } else NetworkHandler.CHANNEL.sendToServer(pkt);
     }
 
     private PlanningPreferences requestPreferences() {
-        CraftingPlanPreferences.Snapshot stored = pendingCandidateSwitch == null
-                ? CraftingPlanPreferences.load(PLAN_PREFS_PATH) : pendingCandidateSwitch.preferences();
-        PlanningPreferences preferences = (pendingMaterialChoice == null ? stored : pendingMaterialChoice.preview(stored))
-                .toPlanningPreferences();
-        return new PlanningPreferences(preferences.recipeChoices(), preferences.ingredientChoices(),
-                preferences.excludedRecipes(), materialSources);
+        var stored = pendingCandidateSwitch == null ? CraftingPlanPreferences.load(PLAN_PREFS_PATH) : pendingCandidateSwitch.preferences();
+        var prefs = (pendingMaterialChoice == null ? stored : pendingMaterialChoice.preview(stored)).toPlanningPreferences();
+        return new PlanningPreferences(prefs.recipeChoices(), prefs.ingredientChoices(), prefs.excludedRecipes(), materialSources);
     }
 
-    private void openRecipeInJei(ResourceLocation recipeId) {
+    private void openRecipeInJei(ResourceLocation id) {
         if (minecraft.level == null) return;
-        var vanillaRecipe = minecraft.level.getRecipeManager().byKey(recipeId).orElse(null);
-        if (vanillaRecipe == null) return;
-        SidePanelJeiBridge.showJeiForItem(false,
-                vanillaRecipe.getResultItem(minecraft.level.registryAccess()));
+        minecraft.level.getRecipeManager().byKey(id).ifPresent(r -> SidePanelJeiBridge.showJeiForItem(false, r.getResultItem(minecraft.level.registryAccess())));
     }
 
     private void bookmarkMissingMaterial(ItemStack stack) {
-        RecipeBrowserBridge.FavoriteResult result = RecipeBrowserBridge.addFavorite(stack);
-        showBookmarkMessage(switch (result) {
-            case ADDED -> "rsi.plan.bookmark_added";
-            case EXISTS -> "rsi.plan.bookmark_exists";
-            case UNAVAILABLE -> "rsi.plan.bookmark_unavailable";
-        }, stack);
+        var res = RecipeBrowserBridge.addFavorite(stack);
+        String key = switch (res) { case ADDED -> "rsi.plan.bookmark_added"; case EXISTS -> "rsi.plan.bookmark_exists"; case UNAVAILABLE -> "rsi.plan.bookmark_unavailable"; };
+        showToast(Component.translatable(key, stack.getHoverName()), res == RecipeBrowserBridge.FavoriteResult.ADDED ? Color.READY : res == RecipeBrowserBridge.FavoriteResult.UNAVAILABLE ? Color.ERROR : Color.WARNING);
     }
 
     private void bookmarkAllMissingMaterials() {
-        List<ItemStack> missing = MissingMaterialBookmarkList.bookmarkableItems(plan);
-        int added = 0;
-        int existing = 0;
-        int unavailable = 0;
-        for (ItemStack stack : missing) {
-            switch (RecipeBrowserBridge.addFavorite(stack)) {
-                case ADDED -> added++;
-                case EXISTS -> existing++;
-                case UNAVAILABLE -> unavailable++;
-            }
+        int added = 0, existing = 0, unavail = 0;
+        for (ItemStack s : MissingMaterialBookmarkList.bookmarkableItems(plan)) {
+            switch (RecipeBrowserBridge.addFavorite(s)) { case ADDED -> added++; case EXISTS -> existing++; case UNAVAILABLE -> unavail++; }
         }
-        showBookmarkBatchMessage("rsi.plan.bookmark_all.result", added, existing, unavailable);
+        showToast(Component.translatable("rsi.plan.bookmark_all.result", added, existing, unavail), added > 0 ? Color.READY : Color.WARNING);
     }
 
-    private void showBookmarkMessage(String key, ItemStack stack) {
-        Component msg = Component.translatable(key, stack.getHoverName());
-        Color col = "rsi.plan.bookmark_added".equals(key) ? Color.READY
-                : "rsi.plan.bookmark_unavailable".equals(key) ? Color.ERROR : Color.WARNING;
-        showToast(msg, col);
-    }
-
-    private void showBookmarkBatchMessage(String key, Object... args) {
-        Component msg = Component.translatable(key, args);
-        boolean addedAny = args.length > 0 && args[0] instanceof Number n && n.intValue() > 0;
-        showToast(msg, addedAny ? Color.READY : Color.WARNING);
-    }
-
-    private void showToast(Component message, Color color) {
-        this.toastMessage = message;
-        this.toastColor = color;
-        this.toastExpiresAt = System.currentTimeMillis() + 3000L;
-    }
+    private void showToast(Component msg, Color col) { toastMessage = msg; toastColor = col; toastExpiresAt = System.currentTimeMillis() + 3000L; }
 
     private void renderToast(GuiGraphics g) {
         if (toastMessage == null) return;
-        long remain = toastExpiresAt - System.currentTimeMillis();
-        if (remain <= 0L) {
-            toastMessage = null;
-            return;
-        }
-        String prefix = toastColor == Color.ERROR ? "! " : "★ ";
-        String text = prefix + toastMessage.getString();
+        if (toastExpiresAt <= System.currentTimeMillis()) { toastMessage = null; return; }
         int maxW = Math.max(120, workspace.frame().width() - 32);
-        String visible = chrome.fit(text, maxW - 18);
-        int w = Math.min(maxW, font.width(visible) + 20);
-        int h = 22;
-        int x = workspace.frame().x() + (workspace.frame().width() - w) / 2;
-        int y = workspace.header().bottom() + 8;
-        g.flush();
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 1600);
+        String vis = chrome.fit((toastColor == Color.ERROR ? "! " : "★ ") + toastMessage.getString(), maxW - 18);
+        int w = Math.min(maxW, font.width(vis) + 20), h = 22, x = workspace.frame().x() + (workspace.frame().width() - w) / 2, y = workspace.header().bottom() + 8;
+        g.flush(); g.pose().pushPose(); g.pose().translate(0, 0, 1600);
         try {
             PlanUiDraw.dropShadow(g, x, y, w, h, 2);
             PlanUiDraw.card(g, x, y, w, h, Color.PANEL.value(), toastColor.value(), toastColor.value());
-            g.drawString(font, visible, x + (w - font.width(visible)) / 2,
-                    PlanUiDraw.textCenterY(font, y, h), Color.TEXT.value(), false);
-        } finally {
-            g.flush();
-            g.pose().popPose();
-        }
+            g.drawString(font, vis, x + (w - font.width(vis)) / 2, PlanUiDraw.textCenterY(font, y, h), Color.TEXT.value(), false);
+        } finally { g.flush(); g.pose().popPose(); }
     }
 
     private void onOpenMachine() {
-        MachineCandidateView selected = machineSelectionMode == MachineSelectionMode.AUTO ? null : selectedMachineCandidate();
-        String dimension = selected == null ? plan.executionDim() : selected.dimension();
-        ResourceLocation dim = dimension == null ? null : ResourceLocation.tryParse(dimension);
+        MachineCandidateView sel = machineSelectionMode == MachineSelectionMode.AUTO ? null : selectedMachineCandidate();
+        String dimStr = sel == null ? plan.executionDim() : sel.dimension();
+        ResourceLocation dim = dimStr == null ? null : ResourceLocation.tryParse(dimStr);
         if (dim == null) return;
-        BlockPos pos = selected == null ? new BlockPos(
-                plan.executionPosX(), plan.executionPosY(), plan.executionPosZ())
-                : new BlockPos(selected.x(), selected.y(), selected.z());
-        ResourceLocation recipeId = ResourceLocation.tryParse(plan.recipeId());
+        BlockPos pos = sel == null ? new BlockPos(plan.executionPosX(), plan.executionPosY(), plan.executionPosZ()) : new BlockPos(sel.x(), sel.y(), sel.z());
         GuiNavStack.pushCurrent();
-        NetworkHandler.CHANNEL.sendToServer(
-                new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), recipeId, plan.baseItem()));
+        NetworkHandler.CHANNEL.sendToServer(new OpenBoundMachineGuiPacket(dim, pos, plan.recipeId(), ResourceLocation.tryParse(plan.recipeId()), plan.baseItem()));
     }
 
     private void schedulePlanRefresh() {
-        boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
-        long supersededRequestId = previewRefresh.schedule(inputFocused);
-        if (supersededRequestId > 0L) PlanningProgressOverlay.cancel(supersededRequestId);
-        planExtensions.invalidate();
-        updateConfirmButton();
+        long sup = previewRefresh.schedule(repeatCountBox != null && repeatCountBox.isFocused());
+        if (sup > 0L) PlanningProgressOverlay.cancel(sup);
+        planExtensions.invalidate(); updateConfirmButton();
     }
 
     private void refreshPlan() {
         if (responseRequests.pending() && !responseRequests.refreshScheduled()) return;
-        String recipeId = pendingCandidateSwitch == null
-                ? plan.recipeId() : responseRequests.expectedRecipeId();
-        ResourceLocation id = ResourceLocation.tryParse(recipeId);
-        sendCraftPacket(id, true, exportForcedSelections(), currentRepeat);
+        String rid = pendingCandidateSwitch == null ? plan.recipeId() : responseRequests.expectedRecipeId();
+        sendCraftPacket(ResourceLocation.tryParse(rid), true, exportForcedSelections(), currentRepeat);
     }
 
-    @Override
-    public void tick() {
+    @Override public void tick() {
         super.tick();
-        inventoryWatch.tick(plan, responseRequests.activeRequestId(),
-                externalRequest == null && !responseRequests.waitingForPreview());
+        inventoryWatch.tick(plan, responseRequests.activeRequestId(), externalRequest == null && !responseRequests.waitingForPreview());
         if (repeatCountBox != null) repeatCountBox.tick();
         if (workspaceSearch != null) workspaceSearch.tick();
         if (detailsPanel != null) detailsPanel.tick();
-        boolean inputFocused = repeatCountBox != null && repeatCountBox.isFocused();
-        if (previewRefresh.tick(inputFocused, isRepeatCountInputIncomplete())) {
-            refreshPlan();
-        }
-        long requestId = responseRequests.activeRequestId();
-        PlanningProgressSnapshot progress = PlanningProgressTracker.get(requestId);
-        boolean endedWithoutResult = progress == null
-                ? !PlanningProgressTracker.acceptsResponse(requestId)
-                : progress.terminal() && progress.state() != PlanningProgressSnapshot.State.SUCCEEDED;
-        if (!responseRequests.refreshScheduled() && endedWithoutResult
-                && responseRequests.failPreview(requestId)) {
-            // 部分准入失败只回传进度终态，解除等待并让下次确认重新规划。
+        if (previewRefresh.tick(repeatCountBox != null && repeatCountBox.isFocused(), isRepeatCountInputIncomplete())) refreshPlan();
+        long reqId = responseRequests.activeRequestId();
+        PlanningProgressSnapshot prog = PlanningProgressTracker.get(reqId);
+        boolean ended = prog == null ? !PlanningProgressTracker.acceptsResponse(reqId)
+                : prog.terminal() && prog.state() != PlanningProgressSnapshot.State.SUCCEEDED;
+        if (!responseRequests.refreshScheduled() && ended && responseRequests.failPreview(reqId)) {
             rollbackPendingCandidateSwitch();
-            reopenPendingCandidates(progress == null ? List.of() : List.of(progress.detail()));
+            reopenPendingCandidates(prog == null ? List.of() : List.of(prog.detail()));
             updateConfirmButton();
         }
     }
 
-    @Override
-    public void render(GuiGraphics gfx, int mouseX, int mouseY, float partialTick) {
+    // ── Render Pipeline ─────────────────────────────────────────
+
+    private void clearHover() {
+        hoveredItemForTooltip = ItemStack.EMPTY; hoveredStepWarnings = List.of();
+        hoveredRecipePreviewId = null; hoveredRecipePreviewNode = null; hoveredTooltipIsRoot = false;
+    }
+
+    private void setTip(List<Component> lines) { hoveredStepWarnings = lines; hoveredTooltipX = mouseX; hoveredTooltipY = mouseY; }
+
+    @Override public void render(GuiGraphics g, int mx, int my, float pt) {
         if (publishPlanExtensions && !responseRequests.waitingForPreview()) {
             publishPlanExtensions = false;
             if (externalRequest == null) planExtensions.update(plan, materialSources, false, minecraft);
         }
         extensionSummaries = planExtensions.summaries();
-        // 全主题启用 2-pass 背景模糊（柔化主窗体背后 3D 场景，与玻璃/实色主题统一）
-        CraftingGlassBackground.renderBlur(gfx, partialTick);
-        int wheelMouseX = mouseX, wheelMouseY = mouseY;
-        if (themeButton != null && themeButton.isWheelOpen()) mouseX = mouseY = -10000;
-        this.mouseX = mouseX;
-        this.mouseY = mouseY;
-        hoveredItemForTooltip = ItemStack.EMPTY;
-        hoveredStepWarnings = List.of();
-        hoveredRecipePreviewId = null;
-        hoveredRecipePreviewNode = null;
-        hoveredTooltipIsRoot = false;
+        CraftingGlassBackground.renderBlur(g, pt);
+        int wheelMx = mx, wheelMy = my;
+        if (themeButton != null && themeButton.isWheelOpen()) mx = my = -10000;
+        this.mouseX = mx; this.mouseY = my;
+        clearHover();
 
         layoutWorkspace();
-        chrome.begin(gfx, workspace);
-        renderWorkspaceHeader(gfx);
-        renderExtensionSummary(gfx);
+        chrome.begin(g, workspace);
+        renderWorkspaceHeader(g);
+        renderExtensionSummary(g);
 
-        int bgMouseX = popovers.isOpen() ? Integer.MIN_VALUE : mouseX;
-        int bgMouseY = popovers.isOpen() ? Integer.MIN_VALUE : mouseY;
-        if (embersDetailsOpen) {
-            renderEmbersSheet(gfx);
-        } else if (materialView) {
+        int bgMx = popovers.isOpen() ? Integer.MIN_VALUE : mx, bgMy = popovers.isOpen() ? Integer.MIN_VALUE : my;
+        if (embersDetailsOpen) renderEmbersSheet(g);
+        else if (materialView) {
             materialTable.setSelectedNode(detailsPanel.selectedNode());
-            workspaceSearchBounds = materialTable.render(gfx, workspace.content(), workspaceSearch,
-                    bgMouseX, bgMouseY, partialTick, planExtensions);
+            workspaceSearchBounds = materialTable.render(g, workspace.content(), workspaceSearch, bgMx, bgMy, pt, planExtensions);
         } else {
-            Rect tree = workspace.tree();
-            renderTreeArea(gfx, tree.x(), tree.y(), tree.width(), tree.bottom(), bgMouseX, bgMouseY, partialTick);
+            Rect t = workspace.tree();
+            renderTreeArea(g, t.x(), t.y(), t.width(), t.bottom(), bgMx, bgMy, pt);
         }
 
-        // 右侧固定宽操作/详情栏始终常驻（严格双态：下单配置 / 节点详情）
-        detailsPanel.render(gfx, bgMouseX, bgMouseY);
-        renderWorkspaceFooter(gfx);
-
-        super.render(gfx, bgMouseX, bgMouseY, partialTick);
+        detailsPanel.render(g, bgMx, bgMy);
+        renderWorkspaceFooter(g);
+        super.render(g, bgMx, bgMy, pt);
 
         if (popovers.isOpen()) {
-            hoveredItemForTooltip = ItemStack.EMPTY;
-            hoveredStepWarnings = List.of();
-            hoveredRecipePreviewId = null;
-            hoveredRecipePreviewNode = null;
-            hoveredTooltipIsRoot = false;
-            hoveredStepWarnings = popovers.render(gfx, popoverView(), chrome, font, mouseX, mouseY,
-                    popovers.isOpen(Kind.SOURCES) ? currentDestinationLabel() : "");
-            hoveredTooltipX = mouseX;
-            hoveredTooltipY = mouseY;
+            clearHover();
+            setTip(popovers.render(g, popoverView(), chrome, font, mx, my, popovers.isOpen(Kind.SOURCES) ? currentDestinationLabel() : ""));
         }
-
         if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()) {
-            treeSearch.render(gfx, workspaceSearchBounds, workspace.tree(), mouseX, mouseY);
-            if (treeSearch.contains(mouseX, mouseY)) {
-                hoveredItemForTooltip = ItemStack.EMPTY;
-                hoveredStepWarnings = List.of();
-                hoveredRecipePreviewId = null;
-                hoveredRecipePreviewNode = null;
-            }
-        } else if (treeSearch != null) {
-            treeSearch.close();
-        }
+            treeSearch.render(g, workspaceSearchBounds, workspace.tree(), mx, my);
+            if (treeSearch.contains(mx, my)) clearHover();
+        } else if (treeSearch != null) treeSearch.close();
 
         if (!popovers.isOpen()) {
-            if (materialView && !embersDetailsOpen) materialTable.renderTooltip(gfx, mouseX, mouseY);
-            detailsPanel.renderTooltip(gfx, mouseX, mouseY);
+            if (materialView && !embersDetailsOpen) materialTable.renderTooltip(g, mx, my);
+            detailsPanel.renderTooltip(g, mx, my);
         }
-        renderDeferredTooltip(gfx, font);
-        renderToast(gfx);
-        if (themeButton != null) themeButton.renderWheel(gfx, font, width, height, wheelMouseX, wheelMouseY);
+        renderDeferredTooltip(g, font);
+        renderToast(g);
+        if (themeButton != null) themeButton.renderWheel(g, font, width, height, wheelMx, wheelMy);
     }
 
     private void layoutWorkspace() {
-        workspace = PlanWorkspaceLayout.create(width, height, true,
-                PlanUiConfig.panelWidth(), extensionSummaryRows() * (font.lineHeight + 2));
+        workspace = PlanWorkspaceLayout.create(width, height, true, PlanUiConfig.panelWidth(), extensionSummaryRows() * (font.lineHeight + 2));
         if (detailsPanel != null) detailsPanel.layout(workspace.inspectorBody(), workspace.compact());
         if (themeButton != null) {
-            Rect hdr = workspace.header();
-            Rect segWell = computeHeaderTabsWell(hdr, workspace.compact(), computeHeaderRightBoundary(hdr, workspace.compact()));
-            themeButton.setPosition(segWell.right() + 6, hdr.y() + (hdr.height() - CraftingThemeButton.SIZE) / 2);
+            Rect hdr = workspace.header(), seg = computeHeaderTabsWell(hdr, workspace.compact(), computeHeaderRightBoundary(hdr, workspace.compact()));
+            themeButton.setPosition(seg.right() + 6, hdr.y() + (hdr.height() - CraftingThemeButton.SIZE) / 2);
         }
         if (confirmButton != null) {
-            Rect r = workspace.confirm();
-            confirmButton.setPosition(r.x(), r.y());
-            confirmButton.setWidth(r.width());
-            confirmButton.setHeight(r.height());
-            r = workspace.cancel();
-            cancelButton.setPosition(r.x(), r.y());
-            cancelButton.setWidth(r.width());
-            cancelButton.setHeight(r.height());
+            setBounds(confirmButton, workspace.confirm());
+            setBounds(cancelButton, workspace.cancel());
         }
     }
 
-    private int extensionSummaryRows() {
-        return Math.min(height < 280 ? 1 : 2, extensionSummaries.size());
-    }
+    private static void setBounds(PlanUiButton btn, Rect r) { btn.setPosition(r.x(), r.y()); btn.setWidth(r.width()); btn.setHeight(r.height()); }
+    private int extensionSummaryRows() { return Math.min(height < 280 ? 1 : 2, extensionSummaries.size()); }
 
     private void renderExtensionSummary(GuiGraphics g) {
         Rect ext = workspace.extensionBar();
         if (ext.height() <= 0 || extensionSummaries.isEmpty()) return;
         PlanUiDraw.card(g, ext.x(), ext.y(), ext.width(), ext.height(),
-                PlanUiDraw.blend(Color.SURFACE.value(), Color.REFERENCE.value(), 0.14f),
-                PlanUiDraw.withAlpha(Color.REFERENCE.value(), 0x80), Color.REFERENCE.value());
-        int rowHeight = font.lineHeight + 2;
-        for (int i = 0; i < extensionSummaryRows(); i++) {
-            chrome.label(g, extensionSummaries.get(i), ext.x() + 7, ext.y() + 2 + i * rowHeight,
-                    ext.width() - 14, Color.TEXT);
-        }
-        if (ext.contains(mouseX, mouseY)) {
-            hoveredStepWarnings = extensionSummaries.stream().<Component>map(Component::literal).toList();
-            hoveredTooltipX = mouseX;
-            hoveredTooltipY = mouseY;
-        }
+                PlanUiDraw.blend(Color.SURFACE.value(), Color.REFERENCE.value(), 0.14f), PlanUiDraw.withAlpha(Color.REFERENCE.value(), 0x80), Color.REFERENCE.value());
+        for (int i = 0; i < extensionSummaryRows(); i++) chrome.label(g, extensionSummaries.get(i), ext.x() + 7, ext.y() + 2 + i * (font.lineHeight + 2), ext.width() - 14, Color.TEXT);
+        if (ext.contains(mouseX, mouseY)) setTip(extensionSummaries.stream().<Component>map(Component::literal).toList());
     }
 
     private int computeHeaderRightBoundary(Rect r, boolean compact) {
-        int pillH = compact ? 18 : 20;
-        int rightBoundary = r.right() - 5 - pillH - 5;
-        int condCount = detailsPanel == null ? 0 : detailsPanel.conditionCount();
-        int shortages = detailsPanel == null ? 0 : detailsPanel.shortageCount();
-        if (!compact || r.width() >= 500) {
-            int tipW = Math.max(50, font.width(workspaceText("pill_tips", condCount).getString()) + 20);
-            rightBoundary -= tipW + 4;
-        }
-        int missW = Math.max(52, font.width(workspaceText("pill_missing", shortages).getString()) + 20);
-        return rightBoundary - missW - 8;
+        int ph = compact ? 18 : 20, rb = r.right() - 10 - ph;
+        int conds = detailsPanel == null ? 0 : detailsPanel.conditionCount(), shorts = detailsPanel == null ? 0 : detailsPanel.shortageCount();
+        if (!compact || r.width() >= 500) rb -= Math.max(50, font.width(workspaceText("pill_tips", conds).getString()) + 20) + 4;
+        return rb - Math.max(52, font.width(workspaceText("pill_missing", shorts).getString()) + 20) - 8;
     }
 
     private Rect computeHeaderTabsWell(Rect r, boolean compact, int rightBoundary) {
-        boolean hasEmbers = embersPedestalH > 0;
-        String tMat = workspaceText("overview_tab").getString();
-        String tTree = workspaceText("tree").getString();
-        String tEmb = workspaceText("embers").getString();
-        int tabH = compact ? 18 : 20;
-        int wellH = tabH + 4;
-        int wellY = r.y() + (r.height() - wellH) / 2;
-        int wMat = Math.max(compact ? 46 : 58, font.width(tMat) + 14);
-        int wTree = Math.max(compact ? 40 : 50, font.width(tTree) + 14);
-        int wEmb = hasEmbers ? Math.max(36, font.width(tEmb) + 12) : 0;
-        int segW = 2 + wMat + 2 + wTree + (hasEmbers ? 2 + wEmb : 0) + 2;
-        int themeReserve = CraftingThemeButton.SIZE + 10;
-        int minLeftReserve = r.x() + (compact ? 112 : 168);
-        int maxSegX = rightBoundary - segW - themeReserve;
-        int segX = Math.max(minLeftReserve, Math.min(maxSegX, r.x() + (r.width() - segW) / 2));
-        return new Rect(segX, wellY, segW, wellH);
+        boolean hasEmb = embersPedestalH > 0;
+        int wM = Math.max(compact ? 46 : 58, font.width(workspaceText("overview_tab").getString()) + 14);
+        int wT = Math.max(compact ? 40 : 50, font.width(workspaceText("tree").getString()) + 14);
+        int wE = hasEmb ? Math.max(36, font.width(workspaceText("embers").getString()) + 12) : 0;
+        int wellH = (compact ? 18 : 20) + 4, segW = 6 + wM + wT + (hasEmb ? 2 + wE : 0);
+        int segX = Math.max(r.x() + (compact ? 112 : 168), Math.min(rightBoundary - segW - CraftingThemeButton.SIZE - 10, r.x() + (r.width() - segW) / 2));
+        return new Rect(segX, r.y() + (r.height() - wellH) / 2, segW, wellH);
     }
 
-    /** 单行顶栏：左（目标槽 + 产物名称 / 纯文本语义状态）| 中（物料总览/合成树分段器 + 右侧配色按钮）| 右（● 缺料 N + ● 提示 N + ×）。 */
     private void renderWorkspaceHeader(GuiGraphics g) {
         Rect r = workspace.header();
         boolean compact = workspace.compact();
-        int midY = r.y() + r.height() / 2;
-        int pillH = compact ? 18 : 20;
-        int pillY = midY - pillH / 2;
+        int midY = r.y() + r.height() / 2, ph = compact ? 18 : 20, py = midY - ph / 2;
 
-        // 1. 右侧：关闭按钮 + 提示胶囊 + 缺料胶囊
-        int closeSize = pillH;
-        Rect closeRect = new Rect(r.right() - 5 - closeSize, pillY, closeSize, closeSize);
-        chrome.button(g, closeRect, "×", false, true, mouseX, mouseY, this::onClose);
-        if (closeRect.contains(mouseX, mouseY)) {
-            hoveredStepWarnings = PlanTooltips.action("rsi.plan.tooltip.close_title",
-                    "rsi.plan.tooltip.close", "rsi.plan.tooltip.shortcut_esc");
-            hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-        }
+        Rect closeR = new Rect(r.right() - 5 - ph, py, ph, ph);
+        chrome.button(g, closeR, "×", false, true, mouseX, mouseY, this::onClose);
+        if (closeR.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.tooltip.close_title", "rsi.plan.tooltip.close", "rsi.plan.tooltip.shortcut_esc"));
 
-        int rightBoundary = closeRect.x() - 5;
-        int condCount = detailsPanel.conditionCount();
-        int shortages = detailsPanel.shortageCount();
-
+        int rb = closeR.x() - 5, conds = detailsPanel.conditionCount(), shorts = detailsPanel.shortageCount();
         if (!compact || r.width() >= 500) {
-            String tipLbl = workspaceText("pill_tips", condCount).getString();
-            int tipW = Math.max(50, font.width(tipLbl) + 20);
-            Rect tipRect = new Rect(rightBoundary - tipW, pillY, tipW, pillH);
-            Color tipDot = detailsPanel.hasErrorCondition() ? Color.ERROR
-                    : detailsPanel.hasWarningCondition() ? Color.WARNING
-                    : condCount > 0 ? Color.ACCENT : Color.MUTED;
-            chrome.pillButton(g, tipRect, tipLbl, tipDot, detailsPanel.actionableConditionCount() > 0, mouseX, mouseY, () -> {
-                popovers.close();
-                detailsPanel.showOrderConfigAndExpandTips();
-            });
-            if (tipRect.contains(mouseX, mouseY)) {
-                int errs = detailsPanel.errorConditionCount();
-                int warns = detailsPanel.warningConditionCount();
-                ChatFormatting titleCol = errs > 0 ? ChatFormatting.RED
-                        : warns > 0 ? ChatFormatting.GOLD : ChatFormatting.AQUA;
-                Component bodyLine;
-                if (errs > 0) {
-                    bodyLine = PlanTooltips.body(ChatFormatting.RED, "rsi.plan.tooltip.pill_tips_errors", errs);
-                } else if (warns > 0) {
-                    bodyLine = PlanTooltips.body(ChatFormatting.GOLD, "rsi.plan.tooltip.pill_tips_warnings", warns);
-                } else if (condCount > 0) {
-                    bodyLine = PlanTooltips.body("rsi.plan.tooltip.pill_tips_info", condCount);
-                } else {
-                    bodyLine = PlanTooltips.body("rsi.plan.workspace.no_conditions");
-                }
-                hoveredStepWarnings = PlanTooltips.of(
-                        PlanTooltips.title(titleCol, "rsi.plan.tooltip.pill_tips_title"),
-                        bodyLine,
-                        PlanTooltips.hint("rsi.plan.tooltip.pill_tips"));
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
+            String tl = workspaceText("pill_tips", conds).getString();
+            int tw = Math.max(50, font.width(tl) + 20);
+            Rect tr = new Rect(rb - tw, py, tw, ph);
+            Color td = detailsPanel.hasErrorCondition() ? Color.ERROR : detailsPanel.hasWarningCondition() ? Color.WARNING : conds > 0 ? Color.ACCENT : Color.MUTED;
+            chrome.pillButton(g, tr, tl, td, detailsPanel.actionableConditionCount() > 0, mouseX, mouseY, () -> { popovers.close(); detailsPanel.showOrderConfigAndExpandTips(); });
+            if (tr.contains(mouseX, mouseY)) {
+                int e = detailsPanel.errorConditionCount(), w = detailsPanel.warningConditionCount();
+                Component body = e > 0 ? PlanTooltips.body(ChatFormatting.RED, "rsi.plan.tooltip.pill_tips_errors", e)
+                        : w > 0 ? PlanTooltips.body(ChatFormatting.GOLD, "rsi.plan.tooltip.pill_tips_warnings", w)
+                        : conds > 0 ? PlanTooltips.body("rsi.plan.tooltip.pill_tips_info", conds) : PlanTooltips.body("rsi.plan.workspace.no_conditions");
+                setTip(PlanTooltips.of(PlanTooltips.title(e > 0 ? ChatFormatting.RED : w > 0 ? ChatFormatting.GOLD : ChatFormatting.AQUA, "rsi.plan.tooltip.pill_tips_title"),
+                        body, PlanTooltips.hint("rsi.plan.tooltip.pill_tips")));
             }
-            rightBoundary = tipRect.x() - 4;
+            rb = tr.x() - 4;
         }
 
-        String missLbl = workspaceText("pill_missing", shortages).getString();
-        int missW = Math.max(52, font.width(missLbl) + 20);
-        Rect missRect = new Rect(rightBoundary - missW, pillY, missW, pillH);
-        Color missDot = shortages > 0 ? Color.ERROR : Color.READY;
-        boolean missEmph = shortages > 0 || (!materialView && !embersDetailsOpen && onlyMissingTree);
-        chrome.pillButton(g, missRect, missLbl, missDot, missEmph, mouseX, mouseY, () -> {
+        String ml = workspaceText("pill_missing", shorts).getString();
+        int mw = Math.max(52, font.width(ml) + 20);
+        Rect mr = new Rect(rb - mw, py, mw, ph);
+        chrome.pillButton(g, mr, ml, shorts > 0 ? Color.ERROR : Color.READY, shorts > 0 || (!materialView && !embersDetailsOpen && onlyMissingTree), mouseX, mouseY, () -> {
             popovers.close();
-            if (embersDetailsOpen) {
-                switchView(true, false);
-                if (shortages > 0) materialTable.setFilter(PlanMaterialTable.Filter.MISSING);
-            } else if (materialView) {
-                materialTable.toggleMissingFilter();
-            } else {
-                toggleOnlyMissingTree();
-            }
+            if (embersDetailsOpen) { switchView(true, false); if (shorts > 0) materialTable.setFilter(PlanMaterialTable.Filter.MISSING); }
+            else if (materialView) materialTable.toggleMissingFilter();
+            else toggleOnlyMissingTree();
         });
-        if (missRect.contains(mouseX, mouseY)) {
-            if (shortages == 0) {
-                hoveredStepWarnings = PlanTooltips.of(
-                        PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.pill_missing_ok_title"),
-                        PlanTooltips.body("rsi.plan.tooltip.pill_missing_none"));
-            } else {
-                String descKey = (!materialView && !embersDetailsOpen)
-                        ? "rsi.plan.tooltip.pill_missing_desc_tree"
-                        : "rsi.plan.tooltip.pill_missing_desc_overview";
-                String hintKey = embersDetailsOpen
-                        ? "rsi.plan.tooltip.pill_missing_from_embers"
-                        : materialView
-                                ? "rsi.plan.tooltip.pill_missing_overview"
-                                : (onlyMissingTree
-                                        ? "rsi.plan.tooltip.pill_missing_tree_off"
-                                        : "rsi.plan.tooltip.pill_missing_tree_on");
-                hoveredStepWarnings = PlanTooltips.of(
-                        PlanTooltips.title(ChatFormatting.RED, "rsi.plan.workspace.shortage_status", shortages),
-                        PlanTooltips.body(descKey),
-                        PlanTooltips.hint(hintKey));
-            }
-            hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
+        if (mr.contains(mouseX, mouseY)) {
+            setTip(shorts == 0
+                    ? PlanTooltips.of(PlanTooltips.title(ChatFormatting.GREEN, "rsi.plan.tooltip.pill_missing_ok_title"), PlanTooltips.body("rsi.plan.tooltip.pill_missing_none"))
+                    : PlanTooltips.of(PlanTooltips.title(ChatFormatting.RED, "rsi.plan.workspace.shortage_status", shorts),
+                            PlanTooltips.body(!materialView && !embersDetailsOpen ? "rsi.plan.tooltip.pill_missing_desc_tree" : "rsi.plan.tooltip.pill_missing_desc_overview"),
+                            PlanTooltips.hint(embersDetailsOpen ? "rsi.plan.tooltip.pill_missing_from_embers" : materialView ? "rsi.plan.tooltip.pill_missing_overview"
+                                    : onlyMissingTree ? "rsi.plan.tooltip.pill_missing_tree_off" : "rsi.plan.tooltip.pill_missing_tree_on")));
         }
-        rightBoundary = missRect.x() - 8;
+        rb = mr.x() - 8;
 
-        // 2. 居中：对称 2px 内边距凹槽分段切换器（物料总览 | 合成树 | 条件炼金台）+ 右侧配色按钮
-        boolean hasEmbers = embersPedestalH > 0;
-        String tMat = workspaceText("overview_tab").getString();
-        String tTree = workspaceText("tree").getString();
-        String tEmb = workspaceText("embers").getString();
-        int wMat = Math.max(compact ? 46 : 58, font.width(tMat) + 14);
-        int wTree = Math.max(compact ? 40 : 50, font.width(tTree) + 14);
-        int wEmb = hasEmbers ? Math.max(36, font.width(tEmb) + 12) : 0;
-        Rect segWell = computeHeaderTabsWell(r, compact, rightBoundary);
-        int tabH = segWell.height() - 4;
-        int tabY = segWell.y() + 2;
-        PlanUiDraw.well(g, segWell.x(), segWell.y(), segWell.width(), segWell.height());
-        int tx = segWell.x() + 2;
-        Rect matTabRect = new Rect(tx, tabY, wMat, tabH);
-        chrome.segmentedTab(g, matTabRect, tMat, materialView && !embersDetailsOpen,
-                mouseX, mouseY, () -> selectMainView(true));
-        if (matTabRect.contains(mouseX, mouseY)) {
-            hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.overview_tab", "rsi.plan.tooltip.tab_overview");
-            hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
+        boolean hasEmb = embersPedestalH > 0;
+        String tM = workspaceText("overview_tab").getString(), tT = workspaceText("tree").getString(), tE = workspaceText("embers").getString();
+        int wM = Math.max(compact ? 46 : 58, font.width(tM) + 14), wT = Math.max(compact ? 40 : 50, font.width(tT) + 14), wE = hasEmb ? Math.max(36, font.width(tE) + 12) : 0;
+        Rect seg = computeHeaderTabsWell(r, compact, rb);
+        int tabH = seg.height() - 4, tabY = seg.y() + 2, tx = seg.x() + 2;
+        PlanUiDraw.well(g, seg.x(), seg.y(), seg.width(), seg.height());
+        Rect mTab = new Rect(tx, tabY, wM, tabH);
+        chrome.segmentedTab(g, mTab, tM, materialView && !embersDetailsOpen, mouseX, mouseY, () -> selectMainView(true));
+        if (mTab.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.overview_tab", "rsi.plan.tooltip.tab_overview"));
+        tx += wM + 2;
+        Rect tTab = new Rect(tx, tabY, wT, tabH);
+        chrome.segmentedTab(g, tTab, tT, !materialView && !embersDetailsOpen, mouseX, mouseY, () -> selectMainView(false));
+        if (tTab.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.tree", "rsi.plan.tooltip.tab_tree"));
+        if (hasEmb) {
+            Rect eTab = new Rect(tx + wT + 2, tabY, wE, tabH);
+            chrome.segmentedTab(g, eTab, tE, embersDetailsOpen, mouseX, mouseY, () -> switchView(false, true));
+            if (eTab.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.embers", "rsi.plan.tooltip.tab_embers"));
         }
-        tx += wMat + 2;
-        Rect treeTabRect = new Rect(tx, tabY, wTree, tabH);
-        chrome.segmentedTab(g, treeTabRect, tTree, !materialView && !embersDetailsOpen,
-                mouseX, mouseY, () -> selectMainView(false));
-        if (treeTabRect.contains(mouseX, mouseY)) {
-            hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.tree", "rsi.plan.tooltip.tab_tree");
-            hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-        }
-        if (hasEmbers) {
-            tx += wTree + 2;
-            Rect embTabRect = new Rect(tx, tabY, wEmb, tabH);
-            chrome.segmentedTab(g, embTabRect, tEmb, embersDetailsOpen,
-                    mouseX, mouseY, () -> switchView(false, true));
-            if (embTabRect.contains(mouseX, mouseY)) {
-                hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.embers", "rsi.plan.tooltip.tab_embers");
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-            }
-        }
-        if (themeButton != null) {
-            themeButton.setPosition(segWell.right() + 6, r.y() + (r.height() - CraftingThemeButton.SIZE) / 2);
+        if (themeButton != null) themeButton.setPosition(seg.right() + 6, r.y() + (r.height() - CraftingThemeButton.SIZE) / 2);
+
+        int slotSize = compact ? 20 : 24, slotX = r.x() + 6, slotY = midY - slotSize / 2, pad = (slotSize - 16) / 2;
+        Rect slotR = new Rect(slotX, slotY, slotSize, slotSize);
+        PlanUiDraw.slot(g, slotX, slotY, slotSize, slotSize, detailsPanel.selectedNode() == treeModel.root ? Color.ACCENT.value() : 0);
+        FluidTokenRenderer.render(g, plan.targetResult(), slotX + pad, slotY + pad);
+        chrome.registerHit(slotR, () -> { popovers.close(); detailsPanel.open(treeModel.root); }, null);
+        if (slotR.contains(mouseX, mouseY)) {
+            hoveredItemForTooltip = plan.targetResult(); hoveredTooltipAvail = treeModel.root.available;
+            hoveredTooltipNeeded = treeModel.root.amount; hoveredTooltipIsRoot = true; hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
         }
 
-        // 3. 左侧：深凹目标槽位 + 粗体产物名称 / 纯文字状态（无方块图标与背景底框）
-        int slotSize = compact ? 20 : 24;
-        int slotX = r.x() + 6;
-        int slotY = midY - slotSize / 2;
-        Rect targetSlotRect = new Rect(slotX, slotY, slotSize, slotSize);
-        PlanUiDraw.slot(g, slotX, slotY, slotSize, slotSize,
-                detailsPanel.selectedNode() == treeModel.root ? Color.ACCENT.value() : 0);
-        int iconPad = (slotSize - 16) / 2;
-        FluidTokenRenderer.render(g, plan.targetResult(), slotX + iconPad, slotY + iconPad);
-        chrome.registerHit(targetSlotRect, () -> {
-            popovers.close();
-            detailsPanel.open(treeModel.root);
-        }, null);
-        if (targetSlotRect.contains(mouseX, mouseY)) {
-            hoveredItemForTooltip = plan.targetResult();
-            hoveredTooltipAvail = treeModel.root.available;
-            hoveredTooltipNeeded = treeModel.root.amount;
-            hoveredTooltipIsRoot = true;
-            hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-        }
-
-        String statusText;
-        Color statusColor;
-        String statusDetail;
-        var inventoryStatus = inventoryWatch.status();
+        String stText, stDetail; Color stCol;
+        var invSt = inventoryWatch.status();
         if (responseRequests.pending() || responseRequests.refreshScheduled()) {
-            boolean waitingDebounce = responseRequests.refreshScheduled();
-            statusText = workspaceText(waitingDebounce ? "status_replan" : "status_recalc").getString();
-            statusColor = Color.WARNING;
-            PlanningProgressSnapshot progress = PlanningProgressTracker.get(responseRequests.activeRequestId());
-            if (waitingDebounce) {
-                statusDetail = workspaceText("recalculate_scheduled").getString();
-            } else {
-                String phase = progress == null ? I18n.get("rsi.planning.phase.accepting")
-                        : I18n.get(PlanningProgressOverlay.phaseKey(progress.phase()));
-                long elapsed = Math.max(progress == null ? 0L : progress.elapsedMillis(),
-                        System.currentTimeMillis() - previewStartedAt);
-                statusDetail = workspaceText("recalculating", phase, String.format(Locale.ROOT, "%.1f", elapsed / 1000.0)).getString();
-                // 仅在请求已真正发往服务端时显示滚动进度条，避免防抖等待期误导玩家。
-                int span = Math.max(1, r.width() / 5);
-                int offset = (int) ((System.currentTimeMillis() / 12L) % Math.max(1, r.width() - span));
-                g.fill(r.x() + offset, r.bottom() - 1, r.x() + offset + span, r.bottom(), Color.ACCENT.value());
+            boolean deb = responseRequests.refreshScheduled();
+            stText = workspaceText(deb ? "status_replan" : "status_recalc").getString(); stCol = Color.WARNING;
+            if (deb) stDetail = workspaceText("recalculate_scheduled").getString();
+            else {
+                var prog = PlanningProgressTracker.get(responseRequests.activeRequestId());
+                String phase = prog == null ? I18n.get("rsi.planning.phase.accepting") : I18n.get(PlanningProgressOverlay.phaseKey(prog.phase()));
+                long el = Math.max(prog == null ? 0L : prog.elapsedMillis(), System.currentTimeMillis() - previewStartedAt);
+                stDetail = workspaceText("recalculating", phase, String.format(Locale.ROOT, "%.1f", el / 1000.0)).getString();
+                int span = Math.max(1, r.width() / 5), off = (int) ((System.currentTimeMillis() / 12L) % Math.max(1, r.width() - span));
+                g.fill(r.x() + off, r.bottom() - 1, r.x() + off + span, r.bottom(), Color.ACCENT.value());
             }
-        } else if (plan.outcome().incomplete()) {
-            statusText = workspaceText("status_draft").getString();
-            statusColor = Color.WARNING;
-            statusDetail = workspaceText("calculation_incomplete").getString();
-        } else if (inventoryStatus == PreviewInventoryModel.Status.REPLAN
-                || inventoryStatus == PreviewInventoryModel.Status.EXPIRED) {
-            statusText = workspaceText("status_replan").getString();
-            statusColor = Color.WARNING;
-            statusDetail = I18n.get("rsi.plan.inventory." + inventoryStatus.name().toLowerCase(Locale.ROOT));
-        } else if (plan.executionBlocked()) {
-            statusText = workspaceText("status_blocked").getString();
-            statusColor = Color.ERROR;
-            statusDetail = I18n.get("rsi.plan.status_fail");
-        } else if (shortages > 0) {
-            statusText = workspaceText("status_missing_items", shortages).getString();
-            statusColor = Color.ERROR;
-            statusDetail = workspaceText("shortage_status", shortages).getString();
-        } else if (selectedPath.isDirty()) {
-            statusText = workspaceText("status_custom").getString();
-            statusColor = Color.ACCENT;
-            statusDetail = I18n.get("rsi.plan.status_custom");
-        } else {
-            statusText = workspaceText("status_ready").getString();
-            statusColor = Color.READY;
-            statusDetail = previewFeedback != null ? previewFeedback.getString() : I18n.get("rsi.plan.status_ok");
-        }
+        } else if (plan.outcome().incomplete()) { stText = workspaceText("status_draft").getString(); stCol = Color.WARNING; stDetail = workspaceText("calculation_incomplete").getString(); }
+        else if (invSt == PreviewInventoryModel.Status.REPLAN || invSt == PreviewInventoryModel.Status.EXPIRED) {
+            stText = workspaceText("status_replan").getString(); stCol = Color.WARNING; stDetail = I18n.get("rsi.plan.inventory." + invSt.name().toLowerCase(Locale.ROOT));
+        } else if (plan.executionBlocked()) { stText = workspaceText("status_blocked").getString(); stCol = Color.ERROR; stDetail = I18n.get("rsi.plan.status_fail"); }
+        else if (shorts > 0) { stText = workspaceText("status_missing_items", shorts).getString(); stCol = Color.ERROR; stDetail = workspaceText("shortage_status", shorts).getString(); }
+        else if (selectedPath.isDirty()) { stText = workspaceText("status_custom").getString(); stCol = Color.ACCENT; stDetail = I18n.get("rsi.plan.status_custom"); }
+        else { stText = workspaceText("status_ready").getString(); stCol = Color.READY; stDetail = previewFeedback != null ? previewFeedback.getString() : I18n.get("rsi.plan.status_ok"); }
 
-        int leftTextX = targetSlotRect.right() + 7;
-        int availLeftW = Math.max(20, segWell.x() - 8 - leftTextX);
-        String sep = " / ";
-        int sepW = font.width(sep);
-        int statusW = Math.min(font.width(statusText), Math.max(32, availLeftW / 2));
-        int titleMaxW = Math.max(24, availLeftW - sepW - statusW);
-        String targetName = plan.isQuestSubmission()
-                ? plan.targetName()
-                : plan.targetResult().getHoverName().getString();
-        String fittedTitle = chrome.fit(targetName, titleMaxW);
-        int titleY = PlanUiDraw.textCenterY(font, r.y(), r.height());
-        Component titleComp = Component.literal(fittedTitle).withStyle(ChatFormatting.BOLD);
-        g.drawString(font, titleComp, leftTextX, titleY, Color.TEXT.value(), false);
-
-        int sepX = leftTextX + font.width(titleComp);
-        int statusX = sepX + sepW;
-        int remainStatusW = segWell.x() - 8 - statusX;
-        if (remainStatusW >= 18) {
-            g.drawString(font, sep, sepX, titleY, Color.MUTED.value(), false);
-            String fittedStatus = chrome.fit(statusText, remainStatusW);
-            g.drawString(font, fittedStatus, statusX, titleY, statusColor.value(), false);
-            Rect statusHit = new Rect(statusX, r.y() + 4, font.width(fittedStatus), r.height() - 8);
-            if (statusHit.contains(mouseX, mouseY)) {
-                ChatFormatting titleCol = statusColor == Color.READY ? ChatFormatting.GREEN
-                        : statusColor == Color.ERROR ? ChatFormatting.RED
-                        : statusColor == Color.WARNING ? ChatFormatting.GOLD : ChatFormatting.AQUA;
-                Component subHint = plan.outcome().incomplete()
-                        ? PlanTooltips.body("rsi.plan.tooltip.draft_snapshot")
-                        : PlanTooltips.body("rsi.plan.workspace.live_inventory");
-                hoveredStepWarnings = PlanTooltips.of(
-                        PlanTooltips.titleText(titleCol, statusDetail),
-                        subHint);
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
+        int lx = slotR.right() + 7, availW = Math.max(20, seg.x() - 8 - lx), sepW = font.width(" / ");
+        int titleMaxW = Math.max(24, availW - sepW - Math.min(font.width(stText), Math.max(32, availW / 2)));
+        String name = plan.isQuestSubmission() ? plan.targetName() : plan.targetResult().getHoverName().getString();
+        Component titleComp = Component.literal(chrome.fit(name, titleMaxW)).withStyle(ChatFormatting.BOLD);
+        int ty = PlanUiDraw.textCenterY(font, r.y(), r.height());
+        g.drawString(font, titleComp, lx, ty, Color.TEXT.value(), false);
+        int sx = lx + font.width(titleComp) + sepW, remW = seg.x() - 8 - sx;
+        if (remW >= 18) {
+            g.drawString(font, " / ", lx + font.width(titleComp), ty, Color.MUTED.value(), false);
+            String fs = chrome.fit(stText, remW);
+            g.drawString(font, fs, sx, ty, stCol.value(), false);
+            if (new Rect(sx, r.y() + 4, font.width(fs), r.height() - 8).contains(mouseX, mouseY)) {
+                ChatFormatting cf = stCol == Color.READY ? ChatFormatting.GREEN : stCol == Color.ERROR ? ChatFormatting.RED : stCol == Color.WARNING ? ChatFormatting.GOLD : ChatFormatting.AQUA;
+                setTip(PlanTooltips.of(PlanTooltips.titleText(cf, stDetail),
+                        PlanTooltips.body(plan.outcome().incomplete() ? "rsi.plan.tooltip.draft_snapshot" : "rsi.plan.workspace.live_inventory")));
             }
         }
     }
 
     private PlanDetailsPanel.OrderControls buildOrderControls() {
-        boolean quest = plan.isQuestSubmission();
-        long maxCraft = estimateMaxCraftable();
-        String modeLbl = I18n.get(partialPreparation ? "rsi.plan.mode.prepare" : "rsi.plan.mode.strict");
-        String destLbl = currentDestinationLabel();
-        String srcSummary = summarizeSources();
-        String machMode = Component.translatable("rsi.machine_candidate."
-                + machineSelectionMode.name().toLowerCase(Locale.ROOT)).getString();
-        int readyMach = PlanPopovers.countReadyMachines(plan.machineCandidates());
-        int totalMach = plan.machineCandidates().size();
-        String machSummary = machMode + " " + readyMach + "/" + totalMach;
-        boolean canOpenGui = canOpenExecutionMachine();
+        int ready = PlanPopovers.countReadyMachines(plan.machineCandidates()), total = plan.machineCandidates().size();
+        String machMode = Component.translatable("rsi.machine_candidate." + machineSelectionMode.name().toLowerCase(Locale.ROOT)).getString();
         return new PlanDetailsPanel.OrderControls(
-                externalRequest == null,
-                currentRepeat,
-                maxCraft,
-                repeatCountBox,
-                () -> setRepeatCount(currentRepeat - 1, true),
-                () -> setRepeatCount(clampRepeatCount(currentRepeat + 1L), true),
-                this::applyRepeatCountOffset,
-                () -> {
-                    long m = estimateMaxCraftable();
-                    if (m > 0) setRepeatCount(clampRepeatCount(m), true);
-                },
-                this::focusRepeatCountInput,
-                () -> togglePopover(Kind.QUANTITY),
-                popovers.isOpen(Kind.QUANTITY),
-                externalRequest == null && !quest,
-                modeLbl,
-                partialPreparation,
-                this::togglePreparationMode,
-                destLbl,
-                !partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY,
-                this::toggleOutputDestination,
-                this::cycleStorageNetworkFromStrip,
-                storageNetworks.size() > 1,
-                externalRequest == null,
-                srcSummary,
-                popovers.isOpen(Kind.SOURCES),
-                () -> togglePopover(Kind.SOURCES),
-                machSummary,
-                readyMach,
-                totalMach,
-                popovers.isOpen(Kind.MACHINES),
-                canOpenGui,
-                () -> togglePopover(Kind.MACHINES),
-                this::onOpenMachine
-        );
+                externalRequest == null, currentRepeat, estimateMaxCraftable(), repeatCountBox,
+                () -> setRepeatCount(currentRepeat - 1, true), () -> setRepeatCount(clampRepeatCount(currentRepeat + 1L), true),
+                this::applyRepeatCountOffset, () -> { long m = estimateMaxCraftable(); if (m > 0) setRepeatCount(clampRepeatCount(m), true); },
+                this::focusRepeatCountInput, () -> togglePopover(Kind.QUANTITY), popovers.isOpen(Kind.QUANTITY),
+                externalRequest == null && !plan.isQuestSubmission(),
+                I18n.get(partialPreparation ? "rsi.plan.mode.prepare" : "rsi.plan.mode.strict"), partialPreparation, this::togglePreparationMode,
+                currentDestinationLabel(), !partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY,
+                this::toggleOutputDestination, this::cycleStorageNetworkFromStrip, storageNetworks.size() > 1,
+                externalRequest == null, summarizeSources(), popovers.isOpen(Kind.SOURCES), () -> togglePopover(Kind.SOURCES),
+                machMode + " " + ready + "/" + total, ready, total, popovers.isOpen(Kind.MACHINES),
+                canOpenExecutionMachine(), () -> togglePopover(Kind.MACHINES), this::onOpenMachine);
     }
 
     private String summarizeSources() {
-        int enabled = PlanPopovers.countEnabledSources(materialSources);
-        if (enabled == 0) return "0/3";
-        if (enabled == Source.values().length) {
-            return workspaceText("filter_all").getString() + " (" + enabled + "/3)";
-        }
+        int en = PlanPopovers.countEnabledSources(materialSources);
+        if (en == 0) return "0/3";
+        if (en == Source.values().length) return workspaceText("filter_all").getString() + " (" + en + "/3)";
         StringBuilder sb = new StringBuilder();
-        for (Source s : Source.values()) {
-            if (!materialSources.includes(s)) continue;
-            if (!sb.isEmpty()) sb.append("+");
+        for (Source s : Source.values()) if (materialSources.includes(s)) {
+            if (!sb.isEmpty()) sb.append('+');
             sb.append(I18n.get("rsi.plan.sources." + s.name().toLowerCase(Locale.ROOT)));
         }
         return sb.toString();
@@ -1560,20 +982,18 @@ public final class CraftingPlanScreen extends Screen {
 
     private long estimateMaxCraftable() {
         if (plan == null || plan.outcome().incomplete() || plan.executionBlocked() || currentRepeat <= 0) return 0L;
-        Map<IngredientKey, PlanResponse.Availability> mats = plan.materials();
+        var mats = plan.materials();
         if (mats == null || mats.isEmpty()) return repeatCountLimit();
-        long max = repeatCountLimit();
-        boolean sawDemand = false;
-        for (PlanResponse.Availability av : mats.values()) {
+        long max = repeatCountLimit(); boolean saw = false;
+        for (var av : mats.values()) {
             if (av.needed() <= 0L) continue;
-            sawDemand = true;
-            double perOne = (double) av.needed() / (double) currentRepeat;
+            saw = true;
+            double perOne = (double) av.needed() / currentRepeat;
             if (perOne <= 0.0) continue;
-            long canMake = (long) Math.floor(av.available() / perOne);
-            if (canMake < max) max = canMake;
+            max = Math.min(max, (long) Math.floor(av.available() / perOne));
             if (max <= 0L) return 0L;
         }
-        return sawDemand ? Math.max(0L, Math.min(max, repeatCountLimit())) : repeatCountLimit();
+        return saw ? Math.max(0L, Math.min(max, repeatCountLimit())) : repeatCountLimit();
     }
 
     private void togglePreparationMode() {
@@ -1581,132 +1001,154 @@ public final class CraftingPlanScreen extends Screen {
         if (partialPreparation) selectOutputDestination(OutputDestination.RS_NETWORK);
         updateConfirmButton();
     }
-
     private void toggleOutputDestination() {
-        if (partialPreparation) return;
-        selectOutputDestination(outputDestination == OutputDestination.RS_NETWORK
-                ? OutputDestination.PLAYER_INVENTORY : OutputDestination.RS_NETWORK);
+        if (!partialPreparation) selectOutputDestination(outputDestination == OutputDestination.RS_NETWORK ? OutputDestination.PLAYER_INVENTORY : OutputDestination.RS_NETWORK);
     }
-
     private void cycleStorageNetworkFromStrip() {
         if (partialPreparation || storageNetworks.isEmpty()) return;
-        if (outputDestination != OutputDestination.RS_NETWORK) {
-            selectOutputDestination(OutputDestination.RS_NETWORK);
-        } else {
-            cycleStorageTarget();
-        }
+        if (outputDestination != OutputDestination.RS_NETWORK) selectOutputDestination(OutputDestination.RS_NETWORK);
+        else cycleStorageTarget();
     }
 
     private String currentDestinationLabel() {
-        if (!partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY) {
-            return Component.translatable("rsi.plan.output.player").getString();
-        }
-        if (storageReference != null) {
-            for (StorageNetworkDescriptor network : storageNetworks) {
-                if (storageReference.equals(network.reference())) {
-                    return storageTargetLabel(network).getString();
-                }
-            }
-        }
+        if (!partialPreparation && outputDestination == OutputDestination.PLAYER_INVENTORY) return Component.translatable("rsi.plan.output.player").getString();
+        if (storageReference != null) for (var net : storageNetworks) if (storageReference.equals(net.reference())) return storageTargetLabel(net).getString();
         return SharedText.STORAGE_NETWORK.text().getString();
     }
 
-    private void selectMainView(boolean materials) {
-        switchView(materials, false);
-        PlanUiConfig.rememberView(materials);
-    }
-
-    private void switchView(boolean materials, boolean embers) {
-        materialView = materials;
-        embersDetailsOpen = embers;
-        popovers.close();
+    private void selectMainView(boolean mats) { switchView(mats, false); PlanUiConfig.rememberView(mats); }
+    private void switchView(boolean mats, boolean emb) {
+        materialView = mats; embersDetailsOpen = emb; popovers.close();
         if (workspaceSearch != null) workspaceSearch.setFocused(false);
         if (treeSearch != null) treeSearch.close();
     }
-
-    private void togglePopover(Kind target) {
-        popovers.toggle(target, workspaceSearch, treeSearch, this::unfocusRepeatCountInput);
-    }
-
+    private void togglePopover(Kind k) { popovers.toggle(k, workspaceSearch, treeSearch, this::unfocusRepeatCountInput); }
     private PlanPopovers.View popoverView() {
         return new PlanPopovers.View(workspace, popovers.anchor(detailsPanel), materialSources, storageNetworks.size() > 1,
-                plan.machineCandidates(), machineSelectionMode, selectedMachineIndex, responseRequests.calculating(),
-                canOpenExecutionMachine());
+                plan.machineCandidates(), machineSelectionMode, selectedMachineIndex, responseRequests.calculating(), canOpenExecutionMachine());
     }
+    private boolean canOpenExecutionMachine() { return plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating(); }
 
-    private boolean canOpenExecutionMachine() {
-        return plan.executionMachineSupportsGui() && plan.executionDim() != null && !responseRequests.calculating();
-    }
-
-    /** 右下固定执行区精简摘要行（左右边距与确认/取消按钮及右栏完全对齐）。 */
     private void renderWorkspaceFooter(GuiGraphics g) {
         Rect f = workspace.footer();
-        int padX = workspace.inspectorPadX();
-        int stripTop = f.y() + 1;
-        int stripH = Math.max(10, workspace.confirm().y() - stripTop);
-        int summaryY = PlanUiDraw.textCenterY(font, stripTop, stripH);
-        int stepCount = countCraftSteps(treeModel.root);
-        int totalMach = plan.machineCandidates().size();
-        String leftText = plan.outcome().incomplete()
-                ? workspaceText("settled_materials").getString()
-                : (totalMach > 0
-                        ? workspaceText("footer_steps_machines", stepCount, PlanPopovers.countReadyMachines(plan.machineCandidates()), totalMach).getString()
-                        : workspaceText("footer_steps", stepCount).getString());
-        int shortages = detailsPanel.shortageCount();
-        String rightText = responseRequests.refreshScheduled() ? workspaceText("status_replan").getString()
+        int px = workspace.inspectorPadX(), sy = PlanUiDraw.textCenterY(font, f.y() + 1, Math.max(10, workspace.confirm().y() - f.y() - 1));
+        int steps = countCraftSteps(treeModel.root), totM = plan.machineCandidates().size(), shorts = detailsPanel.shortageCount();
+        String lt = plan.outcome().incomplete() ? workspaceText("settled_materials").getString()
+                : totM > 0 ? workspaceText("footer_steps_machines", steps, PlanPopovers.countReadyMachines(plan.machineCandidates()), totM).getString()
+                : workspaceText("footer_steps", steps).getString();
+        String rt = responseRequests.refreshScheduled() ? workspaceText("status_replan").getString()
                 : responseRequests.pending() ? workspaceText("status_recalc").getString()
                 : plan.outcome().incomplete() ? workspaceText("status_draft").getString()
                 : partialPreparation ? I18n.get("rsi.plan.mode.prepare")
                 : plan.executionBlocked() ? workspaceText("status_blocked").getString()
-                : shortages > 0 ? workspaceText("status_missing", shortages).getString()
-                : workspaceText("status_ready").getString();
-        Color rightCol = responseRequests.calculating() || plan.outcome().incomplete() ? Color.WARNING
-                : partialPreparation ? Color.ACCENT
-                : (plan.executionBlocked() || shortages > 0) ? Color.ERROR : Color.READY;
-        int rw = Math.min(f.width() / 2, font.width(rightText) + 2);
-        chrome.label(g, leftText, f.x() + padX, summaryY, Math.max(10, f.width() - padX * 2 - rw - 4), Color.MUTED);
-        chrome.label(g, rightText, f.right() - padX - rw, summaryY, rw, rightCol);
+                : shorts > 0 ? workspaceText("status_missing", shorts).getString() : workspaceText("status_ready").getString();
+        Color rc = responseRequests.calculating() || plan.outcome().incomplete() ? Color.WARNING
+                : partialPreparation ? Color.ACCENT : (plan.executionBlocked() || shorts > 0) ? Color.ERROR : Color.READY;
+        int rw = Math.min(f.width() / 2, font.width(rt) + 2);
+        chrome.label(g, lt, f.x() + px, sy, Math.max(10, f.width() - px * 2 - rw - 4), Color.MUTED);
+        chrome.label(g, rt, f.right() - px - rw, sy, rw, rc);
     }
 
-    private static int countCraftSteps(PlanTreeNode node) {
-        int count = (node.step != null && !node.referenceOnly) ? 1 : 0;
-        for (PlanTreeNode child : node.children) count += countCraftSteps(child);
-        return count;
+    private static int countCraftSteps(PlanTreeNode n) {
+        int c = n.step != null && !n.referenceOnly ? 1 : 0;
+        for (PlanTreeNode ch : n.children) c += countCraftSteps(ch);
+        return c;
     }
 
-    // ── 浮动配置弹出层（柔暗遮罩 + 多层投影 + 就近锚定 + 指示三角） ────
+    // ── Embers Pedestal Sheet ───────────────────────────────────
+
+    private void renderEmbersSheet(GuiGraphics g) {
+        Rect r = workspace.content();
+        PlanUiDraw.well(g, r.x(), r.y(), r.width(), r.height());
+        if (plan.embersCode() != null && plan.embersCode().length > 0) {
+            int perRow = Math.max(1, Math.min(plan.embersCode().length, (r.width() - 28) / 68));
+            embersCardsH = font.lineHeight + 18 + 48 * ((plan.embersCode().length + perRow - 1) / perRow);
+            embersPedestalH = embersCardsH + (showEmbersModeToggle ? 28 : 0);
+        }
+        embersScroll.setExtent(embersPedestalH + 12, r.height());
+        embersPedestalY = r.y() + 6 - embersScroll.offset();
+        embersModeY = embersPedestalY + embersCardsH;
+        g.enableScissor(r.x() + 1, r.y() + 1, r.right() - 1, r.bottom() - 1);
+        try { renderEmbersPedestalArea(g, r.x() + 6, r.width() - 12); } finally { g.disableScissor(); }
+    }
+
+    private void renderEmbersPedestalArea(GuiGraphics g, int left, int cw) {
+        int top = embersPedestalY;
+        PlanUiDraw.roundedGradient(g, left, top, cw, embersPedestalH, 6f, Color.SURFACE.value(), Color.SURFACE.value());
+        g.fill(left + 1, top + 2, left + 4, top + embersPedestalH - 2, Color.ACCENT.value());
+        int[] code = plan.embersCode(); Component[] aspects = plan.embersAspectNames(), inputs = plan.embersInputNames();
+        boolean hasCards = code != null && aspects != null && inputs != null;
+        int y = top + 4;
+        if (hasCards) {
+            String hdr = Component.translatable("rsi.embers.pedestal_layout").getString();
+            if (!CraftingUiTheme.current().isGlass()) PlanUiDraw.textBackdrop(g, font, left + 10, y, hdr, Color.TEXT_BACKDROP.value());
+            g.drawString(font, hdr, left + 10, y, Color.ACCENT.value());
+            if (plan.embersCodeFromCache()) {
+                String cn = Component.translatable("rsi.embers.code_from_cache").getString();
+                g.drawString(font, cn, left + cw - font.width(cn) - 12, y, Color.ACCENT.value());
+            }
+            y += font.lineHeight + 6;
+            int cardW = 64, cardH = 44, gap = 4, perRow = Math.max(1, Math.min(code.length, (cw - 16) / (cardW + gap)));
+            int cx = left + 8 + (cw - 16 - perRow * (cardW + gap) + gap) / 2;
+            for (int i = 0; i < code.length; i++) {
+                int px = cx + (i % perRow) * (cardW + gap), py = y + (i / perRow) * (cardH + gap);
+                PlanUiDraw.rounded(g, px, py, cardW, cardH, 4f, Color.SURFACE.value());
+                String inName = chrome.fit(i < inputs.length ? inputs[i].getString() : "?", cardW - 8);
+                g.drawString(font, inName, px + (cardW - font.width(inName)) / 2, py + 2, Color.TEXT.value());
+                String aspName = chrome.fit(i < aspects.length ? aspects[i].getString() : "?", cardW - 8);
+                g.drawString(font, aspName, px + (cardW - font.width(aspName)) / 2, py + cardH - font.lineHeight - 2, Color.ACCENT.value());
+                g.fill(px + 6, py + cardH / 2 - 1, px + cardW - 6, py + cardH / 2, Color.HOVER_OVERLAY.value());
+                String num = String.valueOf(i + 1);
+                g.drawString(font, num, px + cardW - font.width(num) - 3, py + cardH - font.lineHeight - 1, Color.READY.value());
+            }
+            if (plan.embersSeed() != 0) {
+                String ss = Component.translatable("rsi.embers.seed_label", plan.embersSeed()).getString();
+                g.drawString(font, ss, left + cw - font.width(ss) - 12, top + embersCardsH - font.lineHeight - 4, Color.DISABLED.value());
+            }
+        }
+        if (showEmbersModeToggle) {
+            String mLbl = Component.translatable("rsi.embers.mode_label").getString();
+            String cLbl = Component.translatable("rsi.embers.mode_calc").getString();
+            String iLbl = Component.translatable("rsi.embers.mode_infer").getString();
+            int lw = font.width(mLbl), bw = Math.max(52, Math.max(font.width(cLbl), font.width(iLbl)) + 12), bh = 16, gap = 6;
+            int sx = left + (cw - (lw + 6 + bw * 2 + gap)) / 2, by = embersModeY + 6;
+            g.drawString(font, mLbl, sx, by + (bh - font.lineHeight) / 2, Color.ACCENT.value());
+            embersCalcBtn = new UiRect(sx + lw + 6, by, bw, bh);
+            embersInferBtn = new UiRect(embersCalcBtn.right() + gap, by, bw, bh);
+            drawEmbersModeBtn(g, embersCalcBtn, cLbl, !embersInferMode, "rsi.plan.tooltip.embers_calc_title", "rsi.plan.tooltip.embers_calc_body");
+            drawEmbersModeBtn(g, embersInferBtn, iLbl, embersInferMode, "rsi.plan.tooltip.embers_infer_title", "rsi.plan.tooltip.embers_infer_body");
+        }
+    }
+
+    private void drawEmbersModeBtn(GuiGraphics g, UiRect r, String lbl, boolean active, String tipT, String tipB) {
+        boolean hov = r.contains(mouseX, mouseY);
+        PlanUiDraw.rounded(g, r.x(), r.y(), r.w(), r.h(), 4f, (active || hov ? Color.HOVER : Color.SURFACE).value());
+        PlanUiDraw.rounded(g, r.x() + 1, r.y() + 1, r.w() - 2, r.h() - 2, 3f, Color.SURFACE.value());
+        g.drawString(font, lbl, r.x() + (r.w() - font.width(lbl)) / 2, r.y() + (r.h() - font.lineHeight) / 2, (active ? Color.TEXT : Color.READY).value());
+        if (hov) setTip(PlanTooltips.action(tipT, tipB));
+    }
+
+    // ── Recursive Tree Canvas & Camera ──────────────────────────
 
     private void updateTreeViewport() {
         Rect r = workspace.tree();
-        treeViewLeft = r.x(); treeViewRight = r.right(); treeViewTop = r.y();
-        treeContentTop = r.y() + 2; treeViewBottom = r.bottom();
+        treeViewLeft = r.x(); treeViewRight = r.right(); treeViewTop = r.y(); treeContentTop = r.y() + 2; treeViewBottom = r.bottom();
     }
 
-    private void zoomTree(double factor) {
-        double x = (treeViewLeft + treeViewRight) / 2.0, y = (treeContentTop + treeViewBottom) / 2.0;
-        applyTreeZoom(treeZoom * factor, x, y);
-    }
+    private void zoomTree(double factor) { applyTreeZoom(treeZoom * factor, (treeViewLeft + treeViewRight) / 2.0, (treeContentTop + treeViewBottom) / 2.0); }
 
-    private void applyTreeZoom(double targetZoom, double anchorX, double anchorY) {
-        double clamped = Math.max(0.25, Math.min(2.2, targetZoom));
-        boolean oldLod = treeLayout.isIconLod();
+    private void applyTreeZoom(double target, double ax, double ay) {
+        double clamped = Math.max(0.25, Math.min(2.2, target));
         boolean newLod = clamped < PlanTreeRenderer.ICON_LOD_THRESHOLD;
-        if (oldLod == newLod || treeModel == null) {
-            double lx = (anchorX - treePanX) / treeZoom;
-            double ly = (anchorY - treePanY) / treeZoom;
-            treeZoom = clamped;
-            treePanX = anchorX - lx * treeZoom;
-            treePanY = anchorY - ly * treeZoom;
-            return;
+        if (treeLayout.isIconLod() == newLod || treeModel == null) {
+            double lx = (ax - treePanX) / treeZoom, ly = (ay - treePanY) / treeZoom;
+            treeZoom = clamped; treePanX = ax - lx * treeZoom; treePanY = ay - ly * treeZoom; return;
         }
         treeLayout.ensureLayout(treeModel.root);
-        double ratioX = ((anchorX - treePanX) / treeZoom) / Math.max(1.0, treeLayout.totalWidth());
-        double ratioY = ((anchorY - treePanY) / treeZoom) / Math.max(1.0, treeLayout.totalHeight());
-        treeLayout.setIconLod(newLod);
-        treeLayout.ensureLayout(treeModel.root);
-        treeZoom = clamped;
-        treePanX = anchorX - ratioX * treeLayout.totalWidth() * treeZoom;
-        treePanY = anchorY - ratioY * treeLayout.totalHeight() * treeZoom;
+        double rx = ((ax - treePanX) / treeZoom) / Math.max(1.0, treeLayout.totalWidth());
+        double ry = ((ay - treePanY) / treeZoom) / Math.max(1.0, treeLayout.totalHeight());
+        treeLayout.setIconLod(newLod); treeLayout.ensureLayout(treeModel.root);
+        treeZoom = clamped; treePanX = ax - rx * treeLayout.totalWidth() * treeZoom; treePanY = ay - ry * treeLayout.totalHeight() * treeZoom;
     }
 
     private void centerMiniMap(double x, double y) {
@@ -1714,515 +1156,187 @@ public final class CraftingPlanScreen extends Screen {
         treePanY = (treeContentTop + treeViewBottom) / 2.0 - y * treeZoom;
     }
 
-    private void renderEmbersSheet(GuiGraphics g) {
-        Rect r = workspace.content();
-        PlanUiDraw.well(g, r.x(), r.y(), r.width(), r.height());
-        if (plan.embersCode() != null && plan.embersCode().length > 0) {
-            int cardsPerRow = Math.max(1, Math.min(plan.embersCode().length, (r.width() - 28) / 68));
-            embersCardsH = font.lineHeight + 18 + 48 * ((plan.embersCode().length + cardsPerRow - 1) / cardsPerRow);
-            embersPedestalH = embersCardsH + (showEmbersModeToggle ? 28 : 0);
-        }
-        int maxScroll = Math.max(0, embersPedestalH + 12 - r.height());
-        embersScroll = Math.max(0, Math.min(embersScroll, maxScroll));
-        embersPedestalY = r.y() + 6 - embersScroll;
-        embersModeY = embersPedestalY + embersCardsH;
-        g.enableScissor(r.x() + 1, r.y() + 1, r.right() - 1, r.bottom() - 1);
-        try { renderEmbersPedestalArea(g, font, r.x() + 6, r.width() - 12); }
-        finally { g.disableScissor(); }
-    }
-
-    private static Component workspaceText(String key, Object... args) {
-        return Component.translatable("rsi.plan.workspace." + key, args);
-    }
-
-    private static Component storageTargetLabel(StorageNetworkDescriptor descriptor) {
-        String displayName = descriptor.displayName();
-        String backend = descriptor.reference().backendId().value();
-        String networkId = descriptor.reference().networkId();
-        if ("refinedstorage".equals(backend)
-                && (displayName.startsWith("v1|") || displayName.equals(networkId))) {
-            return Component.translatable("rsi.plan.output.rs_target");
-        }
-        if ("beyonddimensions".equals(backend) && displayName.equals(networkId)) {
-            return Component.translatable("rsi.plan.output.bd_target", networkId);
-        }
-        return Component.literal(displayName);
-    }
-
-    private static boolean hasStorageBackend() {
-        return ModList.get().isLoaded("refinedstorage")
-                || ModList.get().isLoaded("beyonddimensions");
-    }
-
-    // ── 余烬基座 ─────────────────────────────────────────────────
-
-    private void renderEmbersPedestalArea(GuiGraphics gfx, Font font, int left, int contentW) {
-        int top = embersPedestalY;
-
-        PlanUiDraw.roundedGradient(gfx, left, top, contentW, embersPedestalH, 6f,
-                Color.SURFACE.value(), Color.SURFACE.value());
-        gfx.fill(left + 1, top + 2, left + 4, top + embersPedestalH - 2, Color.ACCENT.value());
-
-        int[] code = plan.embersCode();
-        Component[] aspects = plan.embersAspectNames();
-        Component[] inputs = plan.embersInputNames();
-        boolean hasCards = code != null && aspects != null && inputs != null;
-
-        int y = top + 4;
-        if (hasCards) {
-            String hdr = Component.translatable("rsi.embers.pedestal_layout").getString();
-            if (!CraftingUiTheme.current().isGlass()) {
-                PlanUiDraw.textBackdrop(gfx, font, left + 10, y, hdr, Color.TEXT_BACKDROP.value());
-            }
-            gfx.drawString(font, hdr, left + 10, y, Color.ACCENT.value());
-            if (plan.embersCodeFromCache()) {
-                String cachedNote = Component.translatable("rsi.embers.code_from_cache").getString();
-                int noteW = font.width(cachedNote);
-                gfx.drawString(font, cachedNote, left + contentW - noteW - 12, y, Color.ACCENT.value());
-            }
-            y += font.lineHeight + 6;
-        }
-
-        if (hasCards) {
-            int cardW = 64;
-            int cardH = 44;
-            int cardGap = 4;
-            int cardsPerRow = Math.max(1, Math.min(code.length, (contentW - 16) / (cardW + cardGap)));
-            int cx = left + 8 + (contentW - 16 - cardsPerRow * (cardW + cardGap) + cardGap) / 2;
-
-            for (int i = 0; i < code.length; i++) {
-                int col = i % cardsPerRow;
-                int row = i / cardsPerRow;
-                int px = cx + col * (cardW + cardGap);
-                int py = y + row * (cardH + cardGap);
-
-                PlanUiDraw.rounded(gfx, px, py, cardW, cardH, 4f, Color.SURFACE.value());
-
-                String inputName = i < inputs.length ? inputs[i].getString() : "?";
-                int maxNameW = cardW - 8;
-                if (font.width(inputName) > maxNameW) {
-                    inputName = font.plainSubstrByWidth(inputName, maxNameW - font.width("...")) + "...";
-                }
-                int nameX = px + cardW / 2 - font.width(inputName) / 2;
-                gfx.drawString(font, inputName, nameX, py + 2, Color.TEXT.value());
-
-                String aspectName = i < aspects.length ? aspects[i].getString() : "?";
-                if (font.width(aspectName) > maxNameW) {
-                    aspectName = font.plainSubstrByWidth(aspectName, maxNameW - font.width("...")) + "...";
-                }
-                int aspX = px + cardW / 2 - font.width(aspectName) / 2;
-                gfx.drawString(font, aspectName, aspX, py + cardH - font.lineHeight - 2, Color.ACCENT.value());
-
-                int sepY = py + cardH / 2;
-                gfx.fill(px + 6, sepY - 1, px + cardW - 6, sepY, Color.HOVER_OVERLAY.value());
-
-                String num = String.valueOf(i + 1);
-                gfx.drawString(font, num, px + cardW - font.width(num) - 3, py + cardH - font.lineHeight - 1, Color.READY.value());
-            }
-        }
-
-        // 没有基座卡片时不显示种子，避免和模式切换按钮重叠。
-        if (hasCards && plan.embersSeed() != 0) {
-            String seedStr = Component.translatable("rsi.embers.seed_label", plan.embersSeed()).getString();
-            int seedW = font.width(seedStr);
-            int seedX = left + contentW - seedW - 12;
-            int seedY = top + embersCardsH - font.lineHeight - 4;
-            gfx.drawString(font, seedStr, seedX, seedY, Color.DISABLED.value());
-        }
-
-        if (showEmbersModeToggle) {
-            String modeLabel = Component.translatable("rsi.embers.mode_label").getString();
-            String calcLabel = Component.translatable("rsi.embers.mode_calc").getString();
-            String inferLabel = Component.translatable("rsi.embers.mode_infer").getString();
-            int labelW = font.width(modeLabel);
-            int rowCenterX = left + contentW / 2;
-            int btnW = Math.max(52, Math.max(font.width(calcLabel), font.width(inferLabel)) + 12);
-            int btnH = 16;
-            int gap = 6;
-            int totalW = labelW + 6 + btnW * 2 + gap;
-            int rowStartX = rowCenterX - totalW / 2;
-            int btnTop = embersModeY + 6;
-
-            gfx.drawString(font, modeLabel, rowStartX, btnTop + (btnH - font.lineHeight) / 2, Color.ACCENT.value());
-
-            int calcX = rowStartX + labelW + 6;
-            embersModeCalcX = calcX; embersModeCalcY = btnTop;
-            embersModeCalcW = btnW; embersModeCalcH = btnH;
-            boolean hoverCalc = mouseX >= calcX && mouseX <= calcX + btnW
-                    && mouseY >= btnTop && mouseY <= btnTop + btnH;
-            boolean isCalc = !embersInferMode;
-            int calcBg = isCalc || hoverCalc ? Color.HOVER.value() : Color.SURFACE.value();
-            int calcFg = isCalc ? Color.TEXT.value() : Color.READY.value();
-            PlanUiDraw.rounded(gfx, calcX, btnTop, btnW, btnH, 4f, calcBg);
-            PlanUiDraw.rounded(gfx, calcX + 1, btnTop + 1, btnW - 2, btnH - 2, 3f, Color.SURFACE.value());
-            gfx.drawString(font, calcLabel,
-                    calcX + btnW / 2 - font.width(calcLabel) / 2,
-                    btnTop + (btnH - font.lineHeight) / 2, calcFg);
-            if (hoverCalc) {
-                hoveredStepWarnings = PlanTooltips.action("rsi.plan.tooltip.embers_calc_title",
-                        "rsi.plan.tooltip.embers_calc_body");
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-            }
-
-            int inferX = calcX + btnW + gap;
-            embersModeInferX = inferX; embersModeInferY = btnTop;
-            embersModeInferW = btnW; embersModeInferH = btnH;
-            boolean hoverInfer = mouseX >= inferX && mouseX <= inferX + btnW
-                    && mouseY >= btnTop && mouseY <= btnTop + btnH;
-            boolean isInfer = embersInferMode;
-            int inferBg = isInfer || hoverInfer ? Color.HOVER.value() : Color.SURFACE.value();
-            int inferFg = isInfer ? Color.TEXT.value() : Color.READY.value();
-            PlanUiDraw.rounded(gfx, inferX, btnTop, btnW, btnH, 4f, inferBg);
-            PlanUiDraw.rounded(gfx, inferX + 1, btnTop + 1, btnW - 2, btnH - 2, 3f, Color.SURFACE.value());
-            gfx.drawString(font, inferLabel,
-                    inferX + btnW / 2 - font.width(inferLabel) / 2,
-                    btnTop + (btnH - font.lineHeight) / 2, inferFg);
-            if (hoverInfer) {
-                hoveredStepWarnings = PlanTooltips.action("rsi.plan.tooltip.embers_infer_title",
-                        "rsi.plan.tooltip.embers_infer_body");
-                hoveredTooltipX = mouseX; hoveredTooltipY = mouseY;
-            }
-        }
-    }
-
-
-    private static List<Component> displayWarnings(PlanResponse plan) {
-        LinkedHashSet<Component> warnings = new LinkedHashSet<>();
-        if (plan.modWarnings() != null) warnings.addAll(plan.modWarnings());
-        for (IntegrationDiagnostic diagnostic : plan.diagnostics()) {
-            if (diagnostic.severity() == IntegrationDiagnostic.Severity.INFO) continue;
-            warnings.add(diagnostic.clientMessage());
-        }
-        return List.copyOf(warnings);
-    }
-
-    // ── 递归树与相机（全铺画布 + 悬浮搜索/LOD 徽标 + 底部居中悬浮控制条） ────────
-
-    private void renderTreeArea(GuiGraphics gfx, int left, int areaTop, int contentW,
-                                int areaBottom, int mouseX, int mouseY, float partialTick) {
-        if (areaBottom <= areaTop) return;
-        if (popovers.isOpen() || (detailsPanel != null && detailsPanel.contains(mouseX, mouseY))) {
-            mouseX = mouseY = Integer.MIN_VALUE;
-        }
-        // 内凹蓝图底板 + 点阵
-        PlanUiDraw.well(gfx, left, areaTop, contentW, areaBottom - areaTop);
-        gfx.drawManaged(() -> CraftingThemeDecoration.sigil(gfx, left, areaTop, contentW, areaBottom - areaTop,
-                CraftingUiTheme.current(CraftingUiTheme.Scope.TREE)));
-        int gridColor = Color.GRID.value();
-        gfx.drawManaged(() -> {
-            for (int gx = left + 11; gx < left + contentW - 5; gx += 14) {
-                for (int gy = areaTop + 12; gy < areaBottom - 5; gy += 14) gfx.fill(gx, gy, gx + 1, gy + 1, gridColor);
-            }
+    private void renderTreeArea(GuiGraphics g, int left, int top, int cw, int bottom, int mx, int my, float pt) {
+        if (bottom <= top) return;
+        if (popovers.isOpen() || (detailsPanel != null && detailsPanel.contains(mx, my))) mx = my = Integer.MIN_VALUE;
+        PlanUiDraw.well(g, left, top, cw, bottom - top);
+        g.drawManaged(() -> CraftingThemeDecoration.sigil(g, left, top, cw, bottom - top, CraftingUiTheme.current(CraftingUiTheme.Scope.TREE)));
+        int gc = Color.GRID.value();
+        g.drawManaged(() -> {
+            for (int gx = left + 11; gx < left + cw - 5; gx += 14)
+                for (int gy = top + 12; gy < bottom - 5; gy += 14) g.fill(gx, gy, gx + 1, gy + 1, gc);
         });
 
-        treeViewLeft = left;
-        treeViewTop = areaTop;
-        treeViewRight = left + contentW;
-        treeViewBottom = areaBottom;
-        treeContentTop = areaTop + 2;
+        treeViewLeft = left; treeViewTop = top; treeViewRight = left + cw; treeViewBottom = bottom; treeContentTop = top + 2;
         if (!treeCameraInit) centerCamera();
         treeLayout.setIconLod(treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD);
         treeLayout.ensureLayout(treeModel.root);
 
         PlanTreeNode inspected = detailsPanel.selectedNode();
-        Set<PlanTreeNode> missingChain = collectMissingChain(treeModel.root);
-        if (onlyMissingTree && missingChain.isEmpty()) onlyMissingTree = false;
-        treeRenderer.setInspectedNode(inspected);
-        treeRenderer.setZoom(treeZoom);
-        treeRenderer.setOnlyMissing(onlyMissingTree, missingChain);
+        Set<PlanTreeNode> missChain = collectMissingChain(treeModel.root);
+        if (onlyMissingTree && missChain.isEmpty()) onlyMissingTree = false;
+        treeRenderer.setInspectedNode(inspected); treeRenderer.setZoom(treeZoom); treeRenderer.setOnlyMissing(onlyMissingTree, missChain);
 
-        // 悬浮在顶部搜索区或底部控制条上方时不触发底层树节点悬停
-        Rect searchRect = new Rect(left + 6, areaTop + 6, Math.min(176, Math.max(80, contentW / 3)), 20);
-        boolean expandedTree = treeAllExpanded(treeModel.root);
-        String fitLabel = workspaceText("fit").getString();
-        String foldLabel = I18n.get(expandedTree ? "rsi.plan.collapse_all" : "rsi.plan.expand_all");
-        String missLabel = workspaceText("only_missing_tree").getString();
-        int fitW = Math.max(36, font.width(fitLabel) + 10);
-        int foldW = Math.max(44, font.width(foldLabel) + 10);
-        int missW = Math.max(44, font.width(missLabel) + 10);
-        int zoomW = 30;
-        int sqBtn = 18;
-        int neededBarW = 4 + fitW + 3 + foldW + 3 + missW + 5 + sqBtn + 2 + zoomW + 2 + sqBtn + 4 + sqBtn + 4;
-        Rect controlsBar = treeFloatingControlsBounds(left, contentW, areaBottom, neededBarW);
-        boolean overOverlay = searchRect.contains(mouseX, mouseY)
-                || controlsBar.contains(mouseX, mouseY)
-                || miniMap.contains(mouseX, mouseY);
-        PlanTreeNode hovered = overOverlay ? null : nodeAt(mouseX, mouseY);
-        // 「仅看缺料」模式下未悬停节点时，不被旧选中态覆盖，完整突出缺料主链；选中根节点时也不把整树连线洗成青色
-        PlanTreeNode focusNode = hovered != null ? hovered : (onlyMissingTree ? null : inspected);
-        boolean highlightBranch = focusNode != null && focusNode != treeModel.root;
-        treeRenderer.setActivePathNodes(highlightBranch ? collectPathHighlight(treeModel.root, focusNode) : null);
+        Rect searchR = new Rect(left + 6, top + 6, Math.min(176, Math.max(80, cw / 3)), 20);
+        boolean expanded = treeAllExpanded(treeModel.root);
+        String fitL = workspaceText("fit").getString(), foldL = I18n.get(expanded ? "rsi.plan.collapse_all" : "rsi.plan.expand_all"), missL = workspaceText("only_missing_tree").getString();
+        int fitW = Math.max(36, font.width(fitL) + 10), foldW = Math.max(44, font.width(foldL) + 10), missW = Math.max(44, font.width(missL) + 10);
+        int barW = Math.min(Math.max(60, cw - 12), 15 + fitW + foldW + missW + 18 * 3 + 30 + 12);
+        Rect bar = new Rect(left + (cw - barW) / 2, bottom - 30, barW, 24);
+        boolean overOv = searchR.contains(mx, my) || bar.contains(mx, my) || miniMap.contains(mx, my);
+        PlanTreeNode hovered = overOv ? null : nodeAt(mx, my);
+        PlanTreeNode focus = hovered != null ? hovered : (onlyMissingTree ? null : inspected);
+        treeRenderer.setActivePathNodes(focus != null && focus != treeModel.root ? collectPathHighlight(treeModel.root, focus) : null);
 
-        if (hovered != null && hovered.prerequisiteBlocked) {
-            List<Component> tooltip = new ArrayList<>();
-            if (!hovered.displayStack.isEmpty()) {
-                tooltip.add(hovered.displayStack.getHoverName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
-            }
-            if (hovered.warnings.isEmpty()) {
-                tooltip.add(Component.translatable("rsi.plan.details.blocked_reason_generic")
-                        .withStyle(ChatFormatting.RED));
-            } else {
-                for (Component w : hovered.warnings) {
-                    String plain = ChatFormatting.stripFormatting(w.getString());
-                    if (plain != null && !plain.isBlank()) {
-                        tooltip.add(Component.literal(plain.replaceFirst("^[⚠✔]\\s*", ""))
-                                .withStyle(ChatFormatting.RED));
-                    }
-                }
-            }
-            tooltip.add(PlanTooltips.hint("rsi.plan.tooltip.tree_click_details"));
-            hoveredStepWarnings = tooltip;
-            hoveredTooltipX = mouseX;
-            hoveredTooltipY = mouseY;
-        } else if (hovered != null && hovered.step != null) {
-            // 合成步骤节点始终展示配方预览（非阻断提示在右侧步骤详情查看，不遮挡合成表预览）
-            hoveredRecipePreviewId = hovered.step.recipeId();
-            hoveredRecipePreviewNode = hovered;
-            hoveredTooltipX = mouseX;
-            hoveredTooltipY = mouseY;
-        } else if (hovered != null && !hovered.displayStack.isEmpty()) {
-            hoveredItemForTooltip = hovered.lockedMaterial != null
-                    ? hovered.lockedMaterial : hovered.displayStack;
-            hoveredTooltipX = mouseX;
-            hoveredTooltipY = mouseY;
-            hoveredTooltipAvail = hovered.available;
-            hoveredTooltipNeeded = hovered.needed > 0 ? hovered.needed : hovered.amount;
-            hoveredTooltipReference = hovered.referenceOnly;
-            hoveredTooltipIsRoot = (hovered == treeModel.root);
-        }
+        captureHoveredNodeTip(hovered, mx, my);
 
-        gfx.enableScissor(left + 1, treeContentTop, left + contentW - 1, areaBottom - 1);
+        g.enableScissor(left + 1, treeContentTop, left + cw - 1, bottom - 1);
         try {
-            int logicalLeft = (int) Math.floor((treeViewLeft - treePanX) / treeZoom);
-            int logicalTop = (int) Math.floor((treeContentTop - treePanY) / treeZoom);
-            int logicalRight = (int) Math.ceil((treeViewRight - treePanX) / treeZoom);
-            int logicalBottom = (int) Math.ceil((treeViewBottom - treePanY) / treeZoom);
-            gfx.pose().pushPose();
-            gfx.pose().translate(treePanX, treePanY, 0);
-            gfx.pose().scale((float) treeZoom, (float) treeZoom, 1f);
-            treeRenderer.render(gfx, treeLayout, selectedPath, hovered,
-                    logicalLeft, logicalTop, logicalRight, logicalBottom);
-            gfx.pose().popPose();
-        } finally {
-            gfx.disableScissor();
-        }
+            g.pose().pushPose(); g.pose().translate(treePanX, treePanY, 0); g.pose().scale((float) treeZoom, (float) treeZoom, 1f);
+            treeRenderer.render(g, treeLayout, selectedPath, hovered,
+                    (int) Math.floor((treeViewLeft - treePanX) / treeZoom), (int) Math.floor((treeContentTop - treePanY) / treeZoom),
+                    (int) Math.ceil((treeViewRight - treePanX) / treeZoom), (int) Math.ceil((treeViewBottom - treePanY) / treeZoom));
+            g.pose().popPose();
+        } finally { g.disableScissor(); }
 
-        // 悬浮层：左上搜索框 + LOD / 缺料模式微标 + 底部居中悬浮控制条 + 右下小地图
-        gfx.flush();
-        gfx.pose().pushPose();
-        gfx.pose().translate(0, 0, 320);
-        try {
-            workspaceSearchBounds = searchRect;
-            // 左上悬浮搜索栏采用与「物料总览」一致的清爽内凹输入槽，避免阴影重叠和纯白刺眼
-            PlanUiDraw.well(gfx, searchRect.x(), searchRect.y(), searchRect.width(), searchRect.height());
-            if (workspaceSearch != null) {
-                workspaceSearch.setPosition(searchRect.x() + 6, PlanUiDraw.textCenterY(font, searchRect.y(), searchRect.height()));
-                workspaceSearch.setWidth(Math.max(10, searchRect.width() - 12));
-                workspaceSearch.setTextColor(Color.TEXT.value());
-                workspaceSearch.setHint(workspaceText("search_tree"));
-                workspaceSearch.render(gfx, this.mouseX, this.mouseY, partialTick);
-            }
-
-            // 右侧简洁直边状态标签（无重叠阴影，与搜索栏严格齐平）
-            int pct = (int) Math.round(treeZoom * 100);
-            String lodText = workspaceText(treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD
-                    ? "lod_icon" : "lod_standard", pct).getString();
-            int lodW = font.width(lodText) + 12;
-            int tagX = searchRect.right() + 6;
-            if (tagX + lodW < left + contentW - 6) {
-                Rect lodRect = new Rect(tagX, searchRect.y(), lodW, searchRect.height());
-                PlanUiDraw.framed(gfx, lodRect.x(), lodRect.y(), lodRect.width(), lodRect.height(), 0,
-                        Color.SURFACE.value(), Color.BORDER.value());
-                chrome.label(gfx, lodText, lodRect.x() + 6,
-                        PlanUiDraw.textCenterY(font, lodRect.y(), lodRect.height()), lodW - 10, Color.MUTED);
-                if (lodRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.titleText(ChatFormatting.AQUA, lodText),
-                            PlanTooltips.body("rsi.plan.tooltip.tree_lod"),
-                            PlanTooltips.hint("rsi.plan.tooltip.tree_lod_hint"));
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                tagX += lodW + 5;
-            }
-            if (onlyMissingTree && tagX + 54 < left + contentW - 6) {
-                String mTag = workspaceText("only_missing_tree").getString();
-                int mw = font.width(mTag) + 12;
-                Rect mr = new Rect(tagX, searchRect.y(), mw, searchRect.height());
-                PlanUiDraw.framed(gfx, mr.x(), mr.y(), mr.width(), mr.height(), 0,
-                        Color.ERROR_SURFACE.value(), Color.ERROR.value());
-                chrome.label(gfx, mTag, mr.x() + 6,
-                        PlanUiDraw.textCenterY(font, mr.y(), mr.height()), mw - 10, Color.ERROR);
-                if (mr.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.title(ChatFormatting.RED, "rsi.plan.tooltip.tree_only_missing_title"),
-                            PlanTooltips.body("rsi.plan.tooltip.pill_missing_desc_tree"),
-                            PlanTooltips.hint("rsi.plan.tooltip.tree_only_missing_hint"));
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-            }
-
-            // 底部居中悬浮控制条（宽度动态匹配按钮总宽，永不溢出底板）
-            PlanUiDraw.dropShadow(gfx, controlsBar.x(), controlsBar.y(), controlsBar.width(), controlsBar.height(), 2);
-            PlanWorkspaceChrome.panel(gfx, controlsBar, Color.PANEL, Color.BORDER);
-            int cx = controlsBar.x() + 4;
-            int cy = controlsBar.y() + 3;
-            int barBtnH = controlsBar.height() - 6;
-            int maxRight = controlsBar.right() - 4;
-            if (cx + fitW <= maxRight) {
-                Rect fitRect = new Rect(cx, cy, fitW, barBtnH);
-                chrome.button(gfx, fitRect, fitLabel, false, true,
-                        this.mouseX, this.mouseY, this::fitTree);
-                if (fitRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.action("rsi.plan.workspace.fit",
-                            "rsi.plan.tooltip.tree_fit", "rsi.plan.tooltip.shortcut_fit");
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                cx += fitW + 3;
-            }
-            if (cx + foldW <= maxRight) {
-                Rect foldRect = new Rect(cx, cy, foldW, barBtnH);
-                chrome.button(gfx, foldRect, foldLabel, false, true,
-                        this.mouseX, this.mouseY, () -> { setAllExpanded(treeModel.root, !expandedTree); treeLayout.markDirty(); });
-                if (foldRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.action(
-                            expandedTree ? "rsi.plan.collapse_all" : "rsi.plan.expand_all",
-                            expandedTree ? "rsi.plan.tooltip.tree_collapse" : "rsi.plan.tooltip.tree_expand");
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                cx += foldW + 3;
-            }
-            if (cx + missW <= maxRight) {
-                Rect missBtnRect = new Rect(cx, cy, missW, barBtnH);
-                chrome.button(gfx, missBtnRect, missLabel,
-                        onlyMissingTree, true, this.mouseX, this.mouseY, this::toggleOnlyMissingTree);
-                if (missBtnRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.title(onlyMissingTree ? ChatFormatting.RED : ChatFormatting.AQUA,
-                                    "rsi.plan.workspace.only_missing_tree"),
-                            PlanTooltips.body("rsi.plan.tooltip.pill_missing_desc_tree"),
-                            PlanTooltips.hint(onlyMissingTree
-                                    ? "rsi.plan.tooltip.pill_missing_tree_off"
-                                    : "rsi.plan.tooltip.pill_missing_tree_on"));
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                cx += missW + 5;
-            }
-            if (cx + sqBtn * 2 + zoomW + 4 <= maxRight) {
-                Rect zoomOutRect = new Rect(cx, cy, sqBtn, barBtnH);
-                chrome.button(gfx, zoomOutRect, "−", false, true, this.mouseX, this.mouseY, () -> zoomTree(1 / 1.15));
-                if (zoomOutRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.title("rsi.plan.tooltip.tree_zoom_out"),
-                            PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct),
-                            PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint"));
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                cx += sqBtn + 2;
-                String zoomLbl = pct + "%";
-                chrome.label(gfx, zoomLbl, cx + (zoomW - font.width(zoomLbl)) / 2,
-                        PlanUiDraw.textCenterY(font, cy, barBtnH), zoomW, Color.TEXT);
-                cx += zoomW + 2;
-                Rect zoomInRect = new Rect(cx, cy, sqBtn, barBtnH);
-                chrome.button(gfx, zoomInRect, "+", false, true, this.mouseX, this.mouseY, () -> zoomTree(1.15));
-                if (zoomInRect.contains(this.mouseX, this.mouseY)) {
-                    hoveredStepWarnings = PlanTooltips.of(
-                            PlanTooltips.title("rsi.plan.tooltip.tree_zoom_in"),
-                            PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct),
-                            PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint"));
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-                cx += sqBtn + 4;
-            }
-            if (cx + sqBtn <= maxRight) {
-                Rect helpRect = new Rect(cx, cy, sqBtn, barBtnH);
-                chrome.button(gfx, helpRect, "?", false, true, this.mouseX, this.mouseY, () -> {});
-                if (helpRect.contains(this.mouseX, this.mouseY)) {
-                    List<Component> helpLines = new ArrayList<>();
-                    helpLines.add(PlanTooltips.title("rsi.plan.tree_help_title"));
-                    for (String line : Component.translatable("rsi.plan.tree_help").getString().split("\n")) {
-                        helpLines.add(PlanTooltips.bodyText(line));
-                    }
-                    hoveredStepWarnings = helpLines;
-                    hoveredTooltipX = this.mouseX; hoveredTooltipY = this.mouseY;
-                }
-            }
-        } finally {
-            gfx.flush();
-            gfx.pose().popPose();
-        }
-
-        // 右下角缩略导航（避开底部居中控制条）
-        miniMap.render(gfx, font, treeLayout,
-                new Rect(treeViewLeft, treeContentTop, treeViewRight - treeViewLeft,
-                        Math.max(1, controlsBar.y() - treeContentTop - 2)),
-                treePanX, treePanY, treeZoom, inspected);
+        renderTreeOverlays(g, left, cw, searchR, bar, expanded, fitL, foldL, missL, fitW, foldW, missW, pt);
+        miniMap.render(g, font, treeLayout, new Rect(treeViewLeft, treeContentTop, cw, Math.max(1, bar.y() - treeContentTop - 2)), treePanX, treePanY, treeZoom, inspected);
     }
 
-    private Rect treeFloatingControlsBounds(int left, int contentW, int areaBottom, int preferredW) {
-        int barW = Math.min(Math.max(60, contentW - 12), preferredW);
-        int barH = 24;
-        return new Rect(left + (contentW - barW) / 2, areaBottom - barH - 6, barW, barH);
+    private void captureHoveredNodeTip(@Nullable PlanTreeNode h, int mx, int my) {
+        if (h == null) return;
+        if (h.prerequisiteBlocked) {
+            List<Component> tip = new ArrayList<>();
+            if (!h.displayStack.isEmpty()) tip.add(h.displayStack.getHoverName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
+            if (h.warnings.isEmpty()) tip.add(Component.translatable("rsi.plan.details.blocked_reason_generic").withStyle(ChatFormatting.RED));
+            else for (Component w : h.warnings) {
+                String p = ChatFormatting.stripFormatting(w.getString());
+                if (p != null && !p.isBlank()) tip.add(Component.literal(p.replaceFirst("^[⚠✔]\\s*", "")).withStyle(ChatFormatting.RED));
+            }
+            tip.add(PlanTooltips.hint("rsi.plan.tooltip.tree_click_details"));
+            hoveredStepWarnings = tip; hoveredTooltipX = mx; hoveredTooltipY = my;
+        } else if (h.step != null) {
+            hoveredRecipePreviewId = h.step.recipeId(); hoveredRecipePreviewNode = h; hoveredTooltipX = mx; hoveredTooltipY = my;
+        } else if (!h.displayStack.isEmpty()) {
+            hoveredItemForTooltip = h.lockedMaterial != null ? h.lockedMaterial : h.displayStack;
+            hoveredTooltipX = mx; hoveredTooltipY = my; hoveredTooltipAvail = h.available;
+            hoveredTooltipNeeded = h.needed > 0 ? h.needed : h.amount;
+            hoveredTooltipReference = h.referenceOnly; hoveredTooltipIsRoot = h == treeModel.root;
+        }
+    }
+
+    private void renderTreeOverlays(GuiGraphics g, int left, int cw, Rect searchR, Rect bar, boolean expanded,
+                                    String fitL, String foldL, String missL, int fitW, int foldW, int missW, float pt) {
+        g.flush(); g.pose().pushPose(); g.pose().translate(0, 0, 320);
+        try {
+            workspaceSearchBounds = searchR;
+            PlanUiDraw.well(g, searchR.x(), searchR.y(), searchR.width(), searchR.height());
+            if (workspaceSearch != null) {
+                workspaceSearch.setPosition(searchR.x() + 6, PlanUiDraw.textCenterY(font, searchR.y(), searchR.height()));
+                workspaceSearch.setWidth(Math.max(10, searchR.width() - 12)); workspaceSearch.setTextColor(Color.TEXT.value());
+                workspaceSearch.setHint(workspaceText("search_tree"));
+                workspaceSearch.render(g, mouseX, mouseY, pt);
+            }
+            int pct = (int) Math.round(treeZoom * 100), tagX = searchR.right() + 6;
+            String lodT = workspaceText(treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD ? "lod_icon" : "lod_standard", pct).getString();
+            int lodW = font.width(lodT) + 12;
+            if (tagX + lodW < left + cw - 6) {
+                Rect lr = new Rect(tagX, searchR.y(), lodW, searchR.height());
+                PlanUiDraw.framed(g, lr.x(), lr.y(), lr.width(), lr.height(), 0, Color.SURFACE.value(), Color.BORDER.value());
+                chrome.label(g, lodT, lr.x() + 6, PlanUiDraw.textCenterY(font, lr.y(), lr.height()), lodW - 10, Color.MUTED);
+                if (lr.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.titleText(ChatFormatting.AQUA, lodT), PlanTooltips.body("rsi.plan.tooltip.tree_lod"), PlanTooltips.hint("rsi.plan.tooltip.tree_lod_hint")));
+                tagX += lodW + 5;
+            }
+            if (onlyMissingTree && tagX + 54 < left + cw - 6) {
+                String mt = workspaceText("only_missing_tree").getString();
+                int mw = font.width(mt) + 12;
+                Rect mr = new Rect(tagX, searchR.y(), mw, searchR.height());
+                PlanUiDraw.framed(g, mr.x(), mr.y(), mr.width(), mr.height(), 0, Color.ERROR_SURFACE.value(), Color.ERROR.value());
+                chrome.label(g, mt, mr.x() + 6, PlanUiDraw.textCenterY(font, mr.y(), mr.height()), mw - 10, Color.ERROR);
+                if (mr.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title(ChatFormatting.RED, "rsi.plan.tooltip.tree_only_missing_title"), PlanTooltips.body("rsi.plan.tooltip.pill_missing_desc_tree"), PlanTooltips.hint("rsi.plan.tooltip.tree_only_missing_hint")));
+            }
+
+            PlanUiDraw.dropShadow(g, bar.x(), bar.y(), bar.width(), bar.height(), 2);
+            PlanWorkspaceChrome.panel(g, bar, Color.PANEL, Color.BORDER);
+            int cx = bar.x() + 4, cy = bar.y() + 3, bh = bar.height() - 6, maxR = bar.right() - 4;
+            if (cx + fitW <= maxR) {
+                Rect r = new Rect(cx, cy, fitW, bh);
+                chrome.button(g, r, fitL, false, true, mouseX, mouseY, this::fitTree);
+                if (r.contains(mouseX, mouseY)) setTip(PlanTooltips.action("rsi.plan.workspace.fit", "rsi.plan.tooltip.tree_fit", "rsi.plan.tooltip.shortcut_fit"));
+                cx += fitW + 3;
+            }
+            if (cx + foldW <= maxR) {
+                Rect r = new Rect(cx, cy, foldW, bh);
+                chrome.button(g, r, foldL, false, true, mouseX, mouseY, () -> { setAllExpanded(treeModel.root, !expanded); treeLayout.markDirty(); });
+                if (r.contains(mouseX, mouseY)) setTip(PlanTooltips.action(expanded ? "rsi.plan.collapse_all" : "rsi.plan.expand_all", expanded ? "rsi.plan.tooltip.tree_collapse" : "rsi.plan.tooltip.tree_expand"));
+                cx += foldW + 3;
+            }
+            if (cx + missW <= maxR) {
+                Rect r = new Rect(cx, cy, missW, bh);
+                chrome.button(g, r, missL, onlyMissingTree, true, mouseX, mouseY, this::toggleOnlyMissingTree);
+                if (r.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title(onlyMissingTree ? ChatFormatting.RED : ChatFormatting.AQUA, "rsi.plan.workspace.only_missing_tree"),
+                        PlanTooltips.body("rsi.plan.tooltip.pill_missing_desc_tree"), PlanTooltips.hint(onlyMissingTree ? "rsi.plan.tooltip.pill_missing_tree_off" : "rsi.plan.tooltip.pill_missing_tree_on")));
+                cx += missW + 5;
+            }
+            if (cx + 70 <= maxR) {
+                Rect zo = new Rect(cx, cy, 18, bh);
+                chrome.button(g, zo, "−", false, true, mouseX, mouseY, () -> zoomTree(1 / 1.15));
+                if (zo.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title("rsi.plan.tooltip.tree_zoom_out"), PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct), PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint")));
+                cx += 20;
+                String zl = pct + "%";
+                chrome.label(g, zl, cx + (30 - font.width(zl)) / 2, PlanUiDraw.textCenterY(font, cy, bh), 30, Color.TEXT);
+                cx += 32;
+                Rect zi = new Rect(cx, cy, 18, bh);
+                chrome.button(g, zi, "+", false, true, mouseX, mouseY, () -> zoomTree(1.15));
+                if (zi.contains(mouseX, mouseY)) setTip(PlanTooltips.of(PlanTooltips.title("rsi.plan.tooltip.tree_zoom_in"), PlanTooltips.body("rsi.plan.tooltip.tree_zoom_current", pct), PlanTooltips.hint("rsi.plan.tooltip.tree_zoom_hint")));
+                cx += 22;
+            }
+            if (cx + 18 <= maxR) {
+                Rect hr = new Rect(cx, cy, 18, bh);
+                chrome.button(g, hr, "?", false, true, mouseX, mouseY, () -> {});
+                if (hr.contains(mouseX, mouseY)) {
+                    List<Component> ls = new ArrayList<>(); ls.add(PlanTooltips.title("rsi.plan.tree_help_title"));
+                    for (String l : Component.translatable("rsi.plan.tree_help").getString().split("\n")) ls.add(PlanTooltips.bodyText(l));
+                    setTip(ls);
+                }
+            }
+        } finally { g.flush(); g.pose().popPose(); }
     }
 
     private void toggleOnlyMissingTree() {
-        if (onlyMissingTree) {
-            onlyMissingTree = false;
-            return;
-        }
-        Set<PlanTreeNode> missingChain = treeModel == null ? Set.of() : collectMissingChain(treeModel.root);
-        if (missingChain.isEmpty()) {
-            showToast(workspaceText("only_missing_none"), Color.READY);
-            return;
-        }
+        if (onlyMissingTree) { onlyMissingTree = false; return; }
+        if (treeModel == null || collectMissingChain(treeModel.root).isEmpty()) { showToast(workspaceText("only_missing_none"), Color.READY); return; }
         onlyMissingTree = true;
     }
 
     private String resolveTreeWorkstationName(PlanStep step) {
         if (step == null) return "";
-        if (step.modType() != null) {
-            String bound = PlanRenderEngine.findBoundMachineLabel(step.modType().id(), step.recipeId());
-            if (bound != null && !bound.isBlank()) return bound;
-        }
-        var station = recipePreview.workstationName(step.recipeId());
-        if (station.isPresent() && !station.get().getString().isBlank()) {
-            return station.get().getString();
-        }
-        return step.modType() != null
-                ? PlanRenderEngine.formatMachineLabel(step)
-                : workspaceText("recursive_crafting").getString();
+        if (step.modType() != null) { String b = PlanRenderEngine.findBoundMachineLabel(step.modType().id(), step.recipeId()); if (b != null && !b.isBlank()) return b; }
+        var st = recipePreview.workstationName(step.recipeId());
+        if (st.isPresent() && !st.get().getString().isBlank()) return st.get().getString();
+        return step.modType() != null ? PlanRenderEngine.formatMachineLabel(step) : workspaceText("recursive_crafting").getString();
     }
 
     private static Set<PlanTreeNode> collectMissingChain(PlanTreeNode root) {
-        Set<PlanTreeNode> result = Collections.newSetFromMap(new IdentityHashMap<>());
-        markMissingChain(root, result);
-        return result;
+        Set<PlanTreeNode> res = Collections.newSetFromMap(new IdentityHashMap<>());
+        markMissingChain(root, res); return res;
     }
-
-    private static boolean markMissingChain(PlanTreeNode node, Set<PlanTreeNode> out) {
-        boolean bad = node.missingCount > 0 || node.prerequisiteBlocked;
-        for (PlanTreeNode child : node.children) {
-            if (markMissingChain(child, out)) bad = true;
-        }
-        if (bad) out.add(node);
+    private static boolean markMissingChain(PlanTreeNode n, Set<PlanTreeNode> out) {
+        boolean bad = n.missingCount > 0 || n.prerequisiteBlocked;
+        for (PlanTreeNode c : n.children) if (markMissingChain(c, out)) bad = true;
+        if (bad) out.add(n);
         return bad;
     }
 
     private Set<PlanTreeNode> collectPathHighlight(PlanTreeNode root, PlanTreeNode focus) {
         Set<PlanTreeNode> set = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<PlanTreeNode> ancestors = new ArrayList<>();
-        if (findNodePath(root, focus, ancestors)) {
-            set.addAll(ancestors);
-        }
+        List<PlanTreeNode> anc = new ArrayList<>();
+        if (findNodePath(root, focus, anc)) set.addAll(anc);
         collectDescendants(focus, set);
         return set;
     }
+    private static void collectDescendants(PlanTreeNode n, Set<PlanTreeNode> out) { out.add(n); for (PlanTreeNode c : n.children) collectDescendants(c, out); }
 
-    private static void collectDescendants(PlanTreeNode node, Set<PlanTreeNode> out) {
-        out.add(node);
-        for (PlanTreeNode child : node.children) collectDescendants(child, out);
-    }
-
-    /** 在不破坏当前视图或右侧子页状态的前提下，将合成树相机展开并定位到指定节点。 */
     private void focusNodeInTree(@Nullable PlanTreeNode target) {
         if (target == null || treeModel == null) return;
         updateTreeViewport();
@@ -2231,659 +1345,404 @@ public final class CraftingPlanScreen extends Screen {
         treeLayout.ensureLayout(treeModel.root);
         PlanTreeLayout.Box b = treeLayout.boxFor(target);
         if (b == null) return;
-        double viewCx = (treeViewLeft + treeViewRight) / 2.0;
-        double viewCy = (treeContentTop + treeViewBottom - 20) / 2.0;
-        treePanX = viewCx - b.connectorX() * treeZoom;
-        treePanY = viewCy - (b.y() + b.h() / 2.0) * treeZoom;
+        treePanX = (treeViewLeft + treeViewRight) / 2.0 - b.connectorX() * treeZoom;
+        treePanY = (treeContentTop + treeViewBottom - 20) / 2.0 - (b.y() + b.h() / 2.0) * treeZoom;
         treeCameraInit = true;
     }
 
-    private void centerOnKey(IngredientKey key) {
-        PlanTreeNode node = treeModel.findByKey(key);
-        if (node != null) navigateToNode(node);
-    }
-
-    /** 定位时展开祖先；不改变玩家选择的配方和材料。 */
-    private void navigateToNode(PlanTreeNode node) {
-        navigateToNode(node, false);
-    }
+    private void centerOnKey(IngredientKey key) { PlanTreeNode n = treeModel.findByKey(key); if (n != null) navigateToNode(n, false); }
 
     private void navigateToNode(PlanTreeNode node, boolean magnify) {
         if (node == null) return;
-        switchView(false, false);
-        detailsPanel.locate(node);
-        layoutWorkspace();
-        updateTreeViewport();
+        switchView(false, false); detailsPanel.locate(node); layoutWorkspace(); updateTreeViewport();
         if (revealNode(treeModel.root, node)) treeLayout.markDirty();
-        if (magnify && treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD) {
-            treeZoom = 0.85;
-        }
+        if (magnify && treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD) treeZoom = 0.85;
         treeLayout.setIconLod(treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD);
         treeLayout.ensureLayout(treeModel.root);
         PlanTreeLayout.Box b = treeLayout.boxFor(node);
         if (b == null) return;
-        int visualHeight = b.h() + (treeLayout.isIconLod() || PlanTreeLayout.showsLabel(node) ? 0 : font.lineHeight + 3
-                + (node.step != null && node.step.modType() != null ? font.lineHeight + 6 : 0));
+        int vh = b.h() + (treeLayout.isIconLod() || PlanTreeLayout.showsLabel(node) ? 0 : font.lineHeight + 3 + (node.step != null && node.step.modType() != null ? font.lineHeight + 6 : 0));
         if (magnify) {
-            double fit = Math.min(Math.max(1, treeViewRight - treeViewLeft - 16) / (double) b.w(),
-                    Math.max(1, treeViewBottom - treeContentTop - 36) / (double) visualHeight);
+            double fit = Math.min(Math.max(1, treeViewRight - treeViewLeft - 16) / (double) b.w(), Math.max(1, treeViewBottom - treeContentTop - 36) / (double) vh);
             treeZoom = Math.max(treeZoom, Math.min(1.35, fit));
         }
-        double viewCx = (treeViewLeft + treeViewRight) / 2.0;
-        double viewCy = (treeContentTop + treeViewBottom - 20) / 2.0;
-        treePanX = viewCx - (magnify ? b.centerX() : b.connectorX()) * treeZoom;
-        treePanY = viewCy - (b.y() + (magnify ? visualHeight : b.h()) / 2.0) * treeZoom;
+        treePanX = (treeViewLeft + treeViewRight) / 2.0 - (magnify ? b.centerX() : b.connectorX()) * treeZoom;
+        treePanY = (treeContentTop + treeViewBottom - 20) / 2.0 - (b.y() + (magnify ? vh : b.h()) / 2.0) * treeZoom;
         treeCameraInit = true;
     }
 
     private boolean revealNode(PlanTreeNode parent, PlanTreeNode target) {
         List<PlanTreeNode> path = new ArrayList<>();
         if (!findNodePath(parent, target, path)) return false;
-        boolean changed = false;
-        for (PlanTreeNode ancestor : path) {
-            if (ancestor != target && !ancestor.expanded) { ancestor.expanded = true; changed = true; }
-        }
-        return changed;
+        boolean ch = false;
+        for (PlanTreeNode a : path) if (a != target && !a.expanded) { a.expanded = true; ch = true; }
+        return ch;
     }
-
-    private boolean findNodePath(PlanTreeNode current, PlanTreeNode target, List<PlanTreeNode> path) {
-        path.add(current);
-        if (current == target) return true;
-        for (PlanTreeNode child : current.children) if (findNodePath(child, target, path)) return true;
+    private boolean findNodePath(PlanTreeNode cur, PlanTreeNode target, List<PlanTreeNode> path) {
+        path.add(cur);
+        if (cur == target) return true;
+        for (PlanTreeNode c : cur.children) if (findNodePath(c, target, path)) return true;
         path.remove(path.size() - 1);
         return false;
     }
 
+    private double computeFitZoom(double availW, double availH, int padH, double minLodZoom) {
+        treeLayout.setIconLod(false); treeLayout.ensureLayout(treeModel.root);
+        double std = Math.min(1.0, Math.min(availW / Math.max(1, treeLayout.totalWidth()), availH / Math.max(1, treeLayout.totalHeight() + padH)));
+        if (std >= PlanTreeRenderer.ICON_LOD_THRESHOLD) return std;
+        treeLayout.setIconLod(true); treeLayout.ensureLayout(treeModel.root);
+        double lod = Math.min(PlanTreeRenderer.ICON_LOD_THRESHOLD - 0.01, Math.min(availW / Math.max(1, treeLayout.totalWidth()), availH / Math.max(1, treeLayout.totalHeight() + padH)));
+        return Math.max(minLodZoom, lod);
+    }
+
     private void fitTree() {
-        double availableWidth = Math.max(1, treeViewRight - treeViewLeft - 28);
-        double availableHeight = Math.max(1, treeViewBottom - treeContentTop - 52);
-        treeLayout.setIconLod(false);
-        treeLayout.ensureLayout(treeModel.root);
-        double stdZoom = Math.min(1.0, Math.min(
-                availableWidth / Math.max(1, treeLayout.totalWidth()),
-                availableHeight / Math.max(1, treeLayout.totalHeight() + 16)));
-        if (stdZoom >= PlanTreeRenderer.ICON_LOD_THRESHOLD) {
-            treeZoom = stdZoom;
-        } else {
-            treeLayout.setIconLod(true);
-            treeLayout.ensureLayout(treeModel.root);
-            double lodZoom = Math.min(PlanTreeRenderer.ICON_LOD_THRESHOLD - 0.01, Math.min(
-                    availableWidth / Math.max(1, treeLayout.totalWidth()),
-                    availableHeight / Math.max(1, treeLayout.totalHeight() + 16)));
-            treeZoom = Math.max(0.25, lodZoom);
-        }
+        double aw = Math.max(1, treeViewRight - treeViewLeft - 28), ah = Math.max(1, treeViewBottom - treeContentTop - 52);
+        treeZoom = computeFitZoom(aw, ah, 16, 0.25);
         treePanX = (treeViewLeft + treeViewRight - treeLayout.totalWidth() * treeZoom) / 2.0;
-        treePanY = treeContentTop + Math.max(12.0, (availableHeight - treeLayout.totalHeight() * treeZoom) / 2.0);
+        treePanY = treeContentTop + Math.max(12.0, (ah - treeLayout.totalHeight() * treeZoom) / 2.0);
         treeCameraInit = true;
     }
 
-    /** 切换根节点时替换目标配方；切换中间节点时按材料更新偏好，再由服务端重算预览。 */
-    private void selectTreeBranch(PlanTreeNode node, @Nullable ResourceLocation recipeId) {
-        if (node == null || !RecipeCandidateRules.canSelect(node, recipeId)) return;
-
-        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
-        boolean isTarget = node.depth == 0;
-        pendingCandidateSwitch = new PendingCandidateSwitch(
-                node.key, selectedPath.snapshotBranch(node.key), recipeCandidatePanel.draftPreferences());
-        if (recipeId == null || isTarget) {
-            // 根配方由请求 recipeId 表达，不能再作为中间材料约束带到确认包。
-            selectedPath.clearBranch(node.key);
-        } else {
-            int idx = node.step == null ? 0
-                    : Math.max(0, node.step.alternatives().indexOf(recipeId));
-            selectedPath.selectBranch(node.key, idx, recipeId);
-        }
-
-        Map<String, String> forced = exportForcedSelections();
-        ResourceLocation rootRid = ResourceLocation.tryParse(plan.recipeId());
-        if (isTarget && recipeId != null) {
-            rootRid = recipeId;
-            if (preferenceKey != null) forced.remove(preferenceKey.toString());
-        } else if (recipeId == null && preferenceKey != null) {
-            forced.remove(preferenceKey.toString());
-        }
-
-        sendCraftPacket(rootRid, true, forced, currentRepeat);
-    }
-
-    private void cancelStockOnly(PlanTreeNode node, ResourceLocation fallbackRecipe) {
-        selectTreeBranch(node, fallbackRecipe);
-    }
-
-    private void recipeExclusionChanged(PlanTreeNode node) {
-        if (node == null) return;
-        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
-        ResourceLocation currentRecipe = node.step == null ? null : node.step.recipeId();
-        pendingCandidateSwitch = new PendingCandidateSwitch(
-                node.key, selectedPath.snapshotBranch(node.key),
-                recipeCandidatePanel.draftPreferences());
-        Set<String> excluded = pendingCandidateSwitch.preferences().excludedRecipes();
-        if (currentRecipe != null && excluded.contains(currentRecipe.toString())) {
-            selectedPath.clearBranch(node.key);
-        }
-        Map<String, String> forced = exportForcedSelections();
-        if (preferenceKey != null && currentRecipe != null && excluded.contains(currentRecipe.toString())) {
-            forced.remove(preferenceKey.toString());
-        }
-        sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced,
-                currentRepeat);
-    }
-
-    /** 配方切换响应重建树后，重新打开原节点的候选卡片，便于继续切换。 */
-    private void reopenPendingCandidates(List<Component> failure) {
-        embersInferMode = plan.embersInferenceSelected();
-        previewFeedback = failure.stream().filter(message -> !message.getString().isBlank()).findFirst()
-                .orElse(workspaceText("recalculate_failed"));
-        previewFeedbackColor = Color.ERROR;
-        showToast(previewFeedback, Color.ERROR);
-        pendingCandidateSwitch = null;
-        pendingMaterialChoice = null;
-        if (detailsPanel != null) {
-            detailsPanel.update(plan, executionPreview, treeModel.root, displayWarnings(plan));
-            detailsPanel.showPreviewFailure(failure);
-        }
-    }
-
-    private void commitPendingCandidateSwitch() {
-        if (pendingMaterialChoice != null) pendingMaterialChoice.commit(PLAN_PREFS_PATH);
-        PendingCandidateSwitch pending = pendingCandidateSwitch;
-        if (pending == null) return;
-        CraftingPlanPreferences.Snapshot stored = CraftingPlanPreferences.load(PLAN_PREFS_PATH);
-        CraftingPlanPreferences.Snapshot draft = pending.preferences();
-        if (CraftingPlanPreferences.save(PLAN_PREFS_PATH, new CraftingPlanPreferences.Snapshot(
-                stored.outputDestination(), draft.recipeChoices(), stored.ingredientChoices(), draft.excludedRecipes(), stored.materialSources()))
-                && !stored.excludedRecipes().equals(draft.excludedRecipes())) {
-            ClientRecipeExclusions.invalidate();
-        }
-    }
-
-    private void rollbackPendingCandidateSwitch() {
-        if (pendingMaterialChoice != null) pendingMaterialChoice.rollback(materialLocks);
-        PendingCandidateSwitch pending = pendingCandidateSwitch;
-        if (pending == null) return;
-        selectedPath.restoreBranch(pending.key(), pending.previous());
-    }
-
-    private void forgetRecipePreference(PlanTreeNode node) {
-        if (node == null) return;
-        ResourceLocation preferenceKey = PlanningPreferences.preferenceKey(node.key.stack(1));
-        pendingCandidateSwitch = new PendingCandidateSwitch(
-                node.key, selectedPath.snapshotBranch(node.key),
-                recipeCandidatePanel.draftPreferences());
-        selectedPath.clearBranch(node.key);
-        Map<String, String> forced = exportForcedSelections();
-        if (preferenceKey != null) forced.remove(preferenceKey.toString());
-        sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced,
-                currentRepeat);
-    }
-
-    private static boolean embersCalcEnabled() {
-        return ClientSyncedConfig.isSynced()
-                ? ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE
-                : RSIntegrationConfig.enabled(
-                        RSIntegrationConfig.COMMON_SPEC,
-                        RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE);
-    }
-
-    private void openRecipeCandidates(PlanTreeNode node) {
-        if (workspaceSearch != null) workspaceSearch.setFocused(false);
-        if (node == null) return;
-        popovers.close();
-        unfocusRepeatCountInput();
-        setFocused(null);
-        detailsPanel.open(node);
-    }
-
-    @Nullable
-    private PlanTreeNode candidateNodeFor(PlanTreeNode node) {
-        if (node == null) return null;
-        if (node.step != null) {
-            candidateStepHistory.put(node.key, node.step);
-            return node;
-        }
-        PlanStep retained = candidateStepHistory.get(node.key);
-        if (retained == null) {
-            return canConfigureRecipeBranch(node) ? node : null;
-        }
-        PlanTreeNode candidateNode = new PlanTreeNode(
-                node.key, node.displayStack, node.amount, node.depth,
-                retained, node.graphNodeId, node.demandRole);
-        candidateNode.productionAmount = node.productionAmount;
-        candidateNode.available = node.available;
-        candidateNode.needed = node.needed;
-        candidateNode.missingCount = node.missingCount;
-        candidateNode.cycle = node.cycle;
-        candidateNode.limited = node.limited;
-        candidateNode.lockedMaterial = node.lockedMaterial;
-        candidateNode.materialLockKey = node.materialLockKey;
-        candidateNode.materialOptions = node.materialOptions;
-        candidateNode.recipeOptions = node.recipeOptions;
-        candidateNode.ingredient = node.ingredient;
-        return candidateNode;
-    }
-
-    private boolean canConfigureRecipeBranch(PlanTreeNode node) {
-        if (node == null || node.containsCycle()) return false;
-        if (node.step != null) return true;
-        return node.depth > 0
-                && PlanningPreferences.preferenceKey(node.key.stack(1)) != null;
-    }
-
-    private void selectMaterial(PlanTreeNode node, ItemStack option) {
-        if (node.materialLockKey == null || responseRequests.calculating()) return;
-        ResourceLocation rootRecipe = ResourceLocation.tryParse(plan.recipeId());
-        if (rootRecipe == null) return;
-        pendingMaterialChoice = new PendingMaterialChoice(materialLocks, node.materialLockKey, option);
-        detailsPanel.expectMaterial(option);
-        sendCraftPacket(rootRecipe, true, exportForcedSelections(), currentRepeat);
-    }
-
-    private void loadStoredMaterialChoices() {
-        preferredMaterials.clear();
-        preferredMaterials.putAll(
-                CraftingPlanPreferences.load(PLAN_PREFS_PATH).ingredientChoices());
-    }
-
-    private Map<String, ItemStack> materialDisplayLocks() {
-        if (preferredMaterials.isEmpty()) return materialLocks;
-        Map<String, ItemStack> merged = new LinkedHashMap<>(preferredMaterials);
-        merged.putAll(materialLocks);
-        return merged;
-    }
-
-    /** 侧栏开关或视图变化时，按主内容实际宽度重新排材料和缺料提示。 */
-
-    /** Center the root near the top-center of the viewport (leaving room for the strip) and reset zoom. */
     private void centerCamera() {
-        double viewW = Math.max(1, treeViewRight - treeViewLeft);
-        double viewH = Math.max(1, treeViewBottom - treeContentTop - 44);
-        treeLayout.setIconLod(false);
-        treeLayout.ensureLayout(treeModel.root);
-        double stdFit = Math.min(1.0, Math.min(
-                (viewW - 24) / Math.max(1, treeLayout.totalWidth()),
-                (viewH - 16) / Math.max(1, treeLayout.totalHeight() + 14)));
-        if (stdFit >= PlanTreeRenderer.ICON_LOD_THRESHOLD) {
-            treeZoom = stdFit;
-        } else {
-            treeLayout.setIconLod(true);
-            treeLayout.ensureLayout(treeModel.root);
-            double lodFit = Math.min(PlanTreeRenderer.ICON_LOD_THRESHOLD - 0.01, Math.min(
-                    (viewW - 24) / Math.max(1, treeLayout.totalWidth()),
-                    (viewH - 16) / Math.max(1, treeLayout.totalHeight() + 14)));
-            treeZoom = Math.max(0.45, lodFit);
-        }
-        PlanTreeLayout.Box rootBox = treeLayout.boxFor(treeModel.root);
-        int rootCenter = rootBox != null ? rootBox.connectorX() : treeLayout.totalWidth() / 2;
-        treePanX = treeViewLeft + viewW / 2 - rootCenter * treeZoom;
+        double vw = Math.max(1, treeViewRight - treeViewLeft), vh = Math.max(1, treeViewBottom - treeContentTop - 44);
+        treeZoom = computeFitZoom(vw - 24, vh - 16, 14, 0.45);
+        PlanTreeLayout.Box rb = treeLayout.boxFor(treeModel.root);
+        treePanX = treeViewLeft + vw / 2.0 - (rb != null ? rb.connectorX() : treeLayout.totalWidth() / 2) * treeZoom;
         treePanY = treeContentTop + 14;
         treeCameraInit = true;
     }
 
+    // ── Branch / Material / Preference Updates ──────────────────
+
+    private void selectTreeBranch(PlanTreeNode node, @Nullable ResourceLocation rid) {
+        if (node == null || !RecipeCandidateRules.canSelect(node, rid)) return;
+        ResourceLocation pk = PlanningPreferences.preferenceKey(node.key.stack(1));
+        boolean isRoot = node.depth == 0;
+        pendingCandidateSwitch = new PendingCandidateSwitch(node.key, selectedPath.snapshotBranch(node.key), recipeCandidatePanel.draftPreferences());
+        if (rid == null || isRoot) selectedPath.clearBranch(node.key);
+        else selectedPath.selectBranch(node.key, node.step == null ? 0 : Math.max(0, node.step.alternatives().indexOf(rid)), rid);
+        Map<String, String> forced = exportForcedSelections();
+        ResourceLocation rootRid = ResourceLocation.tryParse(plan.recipeId());
+        if (isRoot && rid != null) { rootRid = rid; if (pk != null) forced.remove(pk.toString()); }
+        else if (rid == null && pk != null) forced.remove(pk.toString());
+        sendCraftPacket(rootRid, true, forced, currentRepeat);
+    }
+
+    private void cancelStockOnly(PlanTreeNode n, ResourceLocation fb) { selectTreeBranch(n, fb); }
+
+    private void recipeExclusionChanged(PlanTreeNode n) {
+        if (n == null) return;
+        ResourceLocation pk = PlanningPreferences.preferenceKey(n.key.stack(1)), cur = n.step == null ? null : n.step.recipeId();
+        pendingCandidateSwitch = new PendingCandidateSwitch(n.key, selectedPath.snapshotBranch(n.key), recipeCandidatePanel.draftPreferences());
+        boolean cleared = cur != null && pendingCandidateSwitch.preferences().excludedRecipes().contains(cur.toString());
+        if (cleared) selectedPath.clearBranch(n.key);
+        Map<String, String> forced = exportForcedSelections();
+        if (cleared && pk != null) forced.remove(pk.toString());
+        sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced, currentRepeat);
+    }
+
+    private void forgetRecipePreference(PlanTreeNode n) {
+        if (n == null) return;
+        ResourceLocation pk = PlanningPreferences.preferenceKey(n.key.stack(1));
+        pendingCandidateSwitch = new PendingCandidateSwitch(n.key, selectedPath.snapshotBranch(n.key), recipeCandidatePanel.draftPreferences());
+        selectedPath.clearBranch(n.key);
+        Map<String, String> forced = exportForcedSelections();
+        if (pk != null) forced.remove(pk.toString());
+        sendCraftPacket(ResourceLocation.tryParse(plan.recipeId()), true, forced, currentRepeat);
+    }
+
+    private void reopenPendingCandidates(List<Component> fail) {
+        embersInferMode = plan.embersInferenceSelected();
+        previewFeedback = fail.stream().filter(m -> !m.getString().isBlank()).findFirst().orElse(workspaceText("recalculate_failed"));
+        showToast(previewFeedback, Color.ERROR);
+        pendingCandidateSwitch = null; pendingMaterialChoice = null;
+        if (detailsPanel != null) { detailsPanel.update(plan, executionPreview, treeModel.root, displayWarnings(plan)); detailsPanel.showPreviewFailure(fail); }
+    }
+
+    private void commitPendingCandidateSwitch() {
+        if (pendingMaterialChoice != null) pendingMaterialChoice.commit(PLAN_PREFS_PATH);
+        if (pendingCandidateSwitch == null) return;
+        var st = CraftingPlanPreferences.load(PLAN_PREFS_PATH);
+        var dr = pendingCandidateSwitch.preferences();
+        if (CraftingPlanPreferences.save(PLAN_PREFS_PATH, new CraftingPlanPreferences.Snapshot(st.outputDestination(), dr.recipeChoices(), st.ingredientChoices(), dr.excludedRecipes(), st.materialSources()))
+                && !st.excludedRecipes().equals(dr.excludedRecipes())) ClientRecipeExclusions.invalidate();
+    }
+
+    private void rollbackPendingCandidateSwitch() {
+        if (pendingMaterialChoice != null) pendingMaterialChoice.rollback(materialLocks);
+        if (pendingCandidateSwitch != null) selectedPath.restoreBranch(pendingCandidateSwitch.key(), pendingCandidateSwitch.previous());
+    }
+
+    @Nullable private PlanTreeNode candidateNodeFor(PlanTreeNode n) {
+        if (n == null) return null;
+        if (n.step != null) { candidateStepHistory.put(n.key, n.step); return n; }
+        PlanStep ret = candidateStepHistory.get(n.key);
+        if (ret == null) return !n.containsCycle() && n.depth > 0 && PlanningPreferences.preferenceKey(n.key.stack(1)) != null ? n : null;
+        PlanTreeNode cn = new PlanTreeNode(n.key, n.displayStack, n.amount, n.depth, ret, n.graphNodeId, n.demandRole);
+        cn.productionAmount = n.productionAmount; cn.available = n.available; cn.needed = n.needed; cn.missingCount = n.missingCount;
+        cn.cycle = n.cycle; cn.limited = n.limited; cn.lockedMaterial = n.lockedMaterial; cn.materialLockKey = n.materialLockKey;
+        cn.materialOptions = n.materialOptions; cn.recipeOptions = n.recipeOptions; cn.ingredient = n.ingredient;
+        return cn;
+    }
+
+    private void selectMaterial(PlanTreeNode n, ItemStack opt) {
+        if (n.materialLockKey == null || responseRequests.calculating()) return;
+        ResourceLocation rootR = ResourceLocation.tryParse(plan.recipeId());
+        if (rootR == null) return;
+        pendingMaterialChoice = new PendingMaterialChoice(materialLocks, n.materialLockKey, opt);
+        detailsPanel.expectMaterial(opt);
+        sendCraftPacket(rootR, true, exportForcedSelections(), currentRepeat);
+    }
+
+    private void loadStoredMaterialChoices() { preferredMaterials.clear(); preferredMaterials.putAll(CraftingPlanPreferences.load(PLAN_PREFS_PATH).ingredientChoices()); }
+
+    private Map<String, ItemStack> materialDisplayLocks() {
+        if (preferredMaterials.isEmpty()) return materialLocks;
+        Map<String, ItemStack> m = new LinkedHashMap<>(preferredMaterials); m.putAll(materialLocks); return m;
+    }
+
+    // ── Tree Hit Testing & Input ────────────────────────────────
+
     private boolean inTreeViewport(double sx, double sy) {
-        return !materialView && !embersDetailsOpen && sx >= treeViewLeft && sx < treeViewRight
-                && sy >= treeViewTop && sy < treeViewBottom;
+        return !materialView && !embersDetailsOpen && sx >= treeViewLeft && sx < treeViewRight && sy >= treeViewTop && sy < treeViewBottom;
     }
 
-    /** Node under a screen point via the single screenToTree inverse transform, or null. */
-    private PlanTreeNode nodeAt(double sx, double sy) {
+    @Nullable private PlanTreeNode nodeAt(double sx, double sy) {
         if (!inTreeViewport(sx, sy) || sy < treeContentTop) return null;
-        int lx = (int) Math.round((sx - treePanX) / treeZoom);
-        int ly = (int) Math.round((sy - treePanY) / treeZoom);
-        PlanTreeLayout.Box box = treeLayout.hitTest(lx, ly);
-        if (box == null) return null;
+        int lx = (int) Math.round((sx - treePanX) / treeZoom), ly = (int) Math.round((sy - treePanY) / treeZoom);
+        PlanTreeLayout.Box b = treeLayout.hitTest(lx, ly);
+        if (b == null) return null;
         if (treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD) {
-            int size = 34;
-            int iconLeft = box.connectorX() - size / 2;
-            int iconTop = box.y() + (box.h() - size) / 2;
-            if (lx < iconLeft || lx >= iconLeft + size || ly < iconTop || ly >= iconTop + size) return null;
+            int il = b.connectorX() - 17, it = b.y() + (b.h() - 34) / 2;
+            if (lx < il || lx >= il + 34 || ly < it || ly >= it + 34) return null;
         }
-        return box.node();
+        return b.node();
     }
 
-    /** Collapse/expand every node sharing the target's key (same-key sync, §3.6). */
-    private void toggleCollapseSameKey(PlanTreeNode target) {
-        if (target == treeModel.root || target.isLeaf()) return;
-        boolean expand = !target.expanded;
-        setExpandedForKey(treeModel.root, target.key, expand);
+    private void toggleCollapseSameKey(PlanTreeNode t) {
+        if (t == treeModel.root || t.isLeaf()) return;
+        setExpandedForKey(treeModel.root, t.key, !t.expanded);
         treeLayout.markDirty();
     }
-
-    private void setExpandedForKey(PlanTreeNode node, IngredientKey key, boolean expand) {
-        if (node.key.equals(key) && !node.isLeaf()) node.expanded = expand;
-        for (PlanTreeNode child : node.children) setExpandedForKey(child, key, expand);
+    private static void setExpandedForKey(PlanTreeNode n, IngredientKey k, boolean exp) {
+        if (n.key.equals(k) && !n.isLeaf()) n.expanded = exp;
+        for (PlanTreeNode c : n.children) setExpandedForKey(c, k, exp);
     }
-
-    private boolean treeAllExpanded(PlanTreeNode node) {
-        if (!node.isLeaf() && node.depth != 0 && !node.expanded) return false;
-        for (PlanTreeNode child : node.children) {
-            if (!treeAllExpanded(child)) return false;
-        }
+    private static boolean treeAllExpanded(PlanTreeNode n) {
+        if (!n.isLeaf() && n.depth != 0 && !n.expanded) return false;
+        for (PlanTreeNode c : n.children) if (!treeAllExpanded(c)) return false;
         return true;
     }
-
-    private void setAllExpanded(PlanTreeNode node, boolean expand) {
-        boolean keepOpen = !expand && node.depth == 0;
-        if (!node.isLeaf() && !keepOpen) node.expanded = expand;
-        for (PlanTreeNode child : node.children) setAllExpanded(child, expand);
+    private static void setAllExpanded(PlanTreeNode n, boolean exp) {
+        if (!n.isLeaf() && (exp || n.depth != 0)) n.expanded = exp;
+        for (PlanTreeNode c : n.children) setAllExpanded(c, exp);
     }
 
-    /** 仅命中节点下沿的折叠按钮，不将整张卡片视为折叠热区。 */
-    private PlanTreeNode foldIndicatorAt(double sx, double sy) {
+    @Nullable private PlanTreeNode foldIndicatorAt(double sx, double sy) {
         if (!inTreeViewport(sx, sy) || sy < treeContentTop) return null;
-        int lx = (int) Math.round((sx - treePanX) / treeZoom);
-        int ly = (int) Math.round((sy - treePanY) / treeZoom);
-        boolean iconLod = treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD;
+        int lx = (int) Math.round((sx - treePanX) / treeZoom), ly = (int) Math.round((sy - treePanY) / treeZoom);
+        boolean lod = treeZoom < PlanTreeRenderer.ICON_LOD_THRESHOLD;
         for (PlanTreeLayout.Box b : treeLayout.boxes()) {
             PlanTreeNode n = b.node();
             if (n.isLeaf() || n.depth == 0 || n.children.isEmpty()) continue;
-            int cx = b.connectorX();
-            int cy = iconLod ? b.y() + (b.h() + 34) / 2 + 1 : b.bottom() + 1;
+            int cx = b.connectorX(), cy = lod ? b.y() + (b.h() + 34) / 2 + 1 : b.bottom() + 1;
             if (lx >= cx - 6 && lx <= cx + 6 && ly >= cy - 6 && ly <= cy + 6) return n;
         }
         return null;
     }
 
-    @Nullable
-    private PlanTreeNode gestureNodeAt(double mouseX, double mouseY) {
-        if (detailsPanel != null && detailsPanel.contains(mouseX, mouseY)
-) return null;
-        return nodeAt(mouseX, mouseY);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+    @Override public boolean mouseScrolled(double mx, double my, double delta) {
         if (themeButton != null && themeButton.wheelScrolled(delta)) return true;
-        if (popovers.isOpen(Kind.MACHINES) && popovers.scroll(popoverView(), mouseX, mouseY, delta)) return true;
-        Rect qtyArea = detailsPanel == null ? null : detailsPanel.qtyControlArea();
-        if (externalRequest == null && qtyArea != null && qtyArea.contains(mouseX, mouseY)) {
+        if (popovers.isOpen(Kind.MACHINES) && popovers.scroll(popoverView(), mx, my, delta)) return true;
+        Rect qa = detailsPanel == null ? null : detailsPanel.qtyControlArea();
+        if (externalRequest == null && qa != null && qa.contains(mx, my)) {
             unfocusRepeatCountInput();
-            int step = hasControlDown() ? 64 : (hasShiftDown() ? 10 : 1);
-            applyRepeatCountOffset(delta > 0 ? step : -step);
-            return true;
+            int step = hasControlDown() ? 64 : hasShiftDown() ? 10 : 1;
+            applyRepeatCountOffset(delta > 0 ? step : -step); return true;
         }
-        if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()
-                && treeSearch.scroll(mouseX, mouseY, delta)) return true;
-        if (detailsPanel != null && detailsPanel.mouseScrolled(mouseX, mouseY, delta)) return true;
-        if (workspace != null && workspace.content().contains(mouseX, mouseY)) {
+        if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused() && treeSearch.scroll(mx, my, delta)) return true;
+        if (detailsPanel != null && detailsPanel.mouseScrolled(mx, my, delta)) return true;
+        if (workspace != null && workspace.content().contains(mx, my)) {
             if (materialView) { materialTable.scroll(delta); return true; }
-            if (embersDetailsOpen) { embersScroll -= (int) (delta * 24); return true; }
+            if (embersDetailsOpen) { embersScroll.wheel(delta, 24); return true; }
         }
-
-        if (inTreeViewport(mouseX, mouseY)) {
-            double factor = delta > 0 ? 1.12 : 1 / 1.12;
-            applyTreeZoom(treeZoom * factor, mouseX, mouseY);
-            return true;
-        }
+        if (inTreeViewport(mx, my)) { applyTreeZoom(treeZoom * (delta > 0 ? 1.12 : 1 / 1.12), mx, my); return true; }
         return true;
     }
 
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (themeButton != null && themeButton.isWheelOpen()) {
-            return themeButton.wheelMouseDragged(mx, my, button);
-        }
+    @Override public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
+        if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseDragged(mx, my, btn);
         if (!materialView && !embersDetailsOpen && miniMap.drag(mx, my, this::centerMiniMap)) return true;
-        if (treeMouseGesture.captures(button)) {
-            PlanTreeMouseGesture.PanDelta movement = treeMouseGesture.drag(mx, my, button);
-            treePanX += movement.deltaX();
-            treePanY += movement.deltaY();
-            return true;
+        if (treeMouseGesture.captures(btn)) {
+            var mv = treeMouseGesture.drag(mx, my, btn); treePanX += mv.deltaX(); treePanY += mv.deltaY(); return true;
         }
-        if (detailsPanel != null && (detailsPanel.contains(mx, my)
-                || detailsPanel.contains(mx - dx, my - dy))) return true;
         return true;
     }
 
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (themeButton != null && themeButton.mouseClicked(mx, my, button)) return true;
-        if (popovers.isOpen() && popovers.click(popoverView(), font, mx, my, button)) return true;
+    @Override public boolean mouseClicked(double mx, double my, int btn) {
+        if (themeButton != null && themeButton.mouseClicked(mx, my, btn)) return true;
+        if (popovers.isOpen() && popovers.click(popoverView(), font, mx, my, btn)) return true;
         treeMouseGesture.cancel();
         if (treeSearch != null) {
-            if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused()
-                    && treeSearch.click(mx, my, button)) return true;
+            if (!materialView && !embersDetailsOpen && workspaceSearch != null && workspaceSearch.isFocused() && treeSearch.click(mx, my, btn)) return true;
             treeSearch.close();
         }
-        if (button == 0 && workspaceSearchBounds != null && workspaceSearchBounds.contains(mx, my)) {
-            workspaceSearch.mouseClicked(mx, my, button);
-            workspaceSearch.setFocused(true);
-            popovers.close();
-            unfocusRepeatCountInput();
-            detailsPanel.releaseFocus();
+        if (btn == 0 && workspaceSearchBounds != null && workspaceSearchBounds.contains(mx, my)) {
+            workspaceSearch.mouseClicked(mx, my, btn); workspaceSearch.setFocused(true);
+            popovers.close(); unfocusRepeatCountInput(); detailsPanel.releaseFocus();
             if (!materialView && !embersDetailsOpen) treeSearch.show();
             return true;
         }
         if (workspaceSearch != null) workspaceSearch.setFocused(false);
 
-        Rect repeatInput = detailsPanel == null ? null : detailsPanel.repeatInputArea();
-        boolean overRepeatInput = button == 0 && repeatInput != null && repeatInput.contains(mx, my);
-        if (!overRepeatInput) unfocusRepeatCountInput();
-        if (overRepeatInput) {
-            if (repeatCountBox != null && repeatCountBox.isFocused()) {
-                repeatCountBox.mouseClicked(mx, my, button);
-            } else {
-                focusRepeatCountInput();
-            }
+        Rect ri = detailsPanel == null ? null : detailsPanel.repeatInputArea();
+        boolean overIn = btn == 0 && ri != null && ri.contains(mx, my);
+        if (!overIn) unfocusRepeatCountInput();
+        else {
+            if (repeatCountBox != null && repeatCountBox.isFocused()) repeatCountBox.mouseClicked(mx, my, btn);
+            else focusRepeatCountInput();
             return true;
         }
 
-        if (detailsPanel != null && !detailsPanel.contains(mx, my)) {
-            detailsPanel.releaseFocus();
-        }
-        if (chrome != null && chrome.click(mx, my, button)) return true;
-
-        if (detailsPanel != null && detailsPanel.contains(mx, my)) {
-            detailsPanel.mouseClicked(mx, my, button);
-            return true;
-        }
-
-        if (materialView && materialTable.click(mx, my, button)) return true;
-        if (!materialView && !embersDetailsOpen && miniMap.click(mx, my, button, this::centerMiniMap)) return true;
+        if (detailsPanel != null && !detailsPanel.contains(mx, my)) detailsPanel.releaseFocus();
+        if (chrome != null && chrome.click(mx, my, btn)) return true;
+        if (detailsPanel != null && detailsPanel.contains(mx, my)) { detailsPanel.mouseClicked(mx, my, btn); return true; }
+        if (materialView && materialTable.click(mx, my, btn)) return true;
+        if (!materialView && !embersDetailsOpen && miniMap.click(mx, my, btn, this::centerMiniMap)) return true;
 
         if (!materialView && !embersDetailsOpen && treeModel != null) {
             PlanTreeNode fold = foldIndicatorAt(mx, my);
-            if (fold != null) {
-                if (button == 0) toggleCollapseSameKey(fold);
-                return true;
-            }
+            if (fold != null) { if (btn == 0) toggleCollapseSameKey(fold); return true; }
             if (inTreeViewport(mx, my)) {
-                if (treeMouseGesture.begin(mx, my, button, nodeAt(mx, my))) return true;
-                if (button == 0) {
-                    PlanTreeNode node = nodeAt(mx, my);
-                    if (node != null) openRecipeCandidates(node);
+                if (treeMouseGesture.begin(mx, my, btn, nodeAt(mx, my))) return true;
+                if (btn == 0) {
+                    PlanTreeNode n = nodeAt(mx, my);
+                    if (n != null) { if (workspaceSearch != null) workspaceSearch.setFocused(false); popovers.close(); unfocusRepeatCountInput(); setFocused(null); detailsPanel.open(n); }
                 }
                 return true;
             }
         }
-
-        if (button == 0 && embersDetailsOpen && showEmbersModeToggle
-                && workspace.content().contains(mx, my)) {
-            if (mx >= embersModeCalcX && mx <= embersModeCalcX + embersModeCalcW
-                    && my >= embersModeCalcY && my <= embersModeCalcY + embersModeCalcH) {
-                selectEmbersMode(false);
-                return true;
-            }
-            if (mx >= embersModeInferX && mx <= embersModeInferX + embersModeInferW
-                    && my >= embersModeInferY && my <= embersModeInferY + embersModeInferH) {
-                selectEmbersMode(true);
-                return true;
-            }
+        if (btn == 0 && embersDetailsOpen && showEmbersModeToggle && workspace.content().contains(mx, my)) {
+            if (embersCalcBtn.contains(mx, my)) { if (embersInferMode) { embersInferMode = false; schedulePlanRefresh(); } return true; }
+            if (embersInferBtn.contains(mx, my)) { if (!embersInferMode) { embersInferMode = true; schedulePlanRefresh(); } return true; }
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(mx, my, btn);
     }
 
-    private void selectEmbersMode(boolean inferMode) {
-        if (embersInferMode == inferMode) return;
-        embersInferMode = inferMode;
-        schedulePlanRefresh();
-    }
-
-    @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        if (themeButton != null && themeButton.isWheelOpen()) {
-            return themeButton.wheelMouseReleased(button);
-        }
+    @Override public boolean mouseReleased(double mx, double my, int btn) {
+        if (themeButton != null && themeButton.isWheelOpen()) return themeButton.wheelMouseReleased(btn);
         miniMap.release();
-        if (treeMouseGesture.captures(button)) {
-            PlanTreeNode selected = treeMouseGesture.release(mx, my, button, gestureNodeAt(mx, my));
-            if (selected != null && selected.step != null) {
-                openRecipeInJei(selected.step.recipeId());
-            }
+        if (treeMouseGesture.captures(btn)) {
+            PlanTreeNode sel = treeMouseGesture.release(mx, my, btn, detailsPanel != null && detailsPanel.contains(mx, my) ? null : nodeAt(mx, my));
+            if (sel != null && sel.step != null) openRecipeInJei(sel.step.recipeId());
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(mx, my, btn);
     }
 
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        boolean enter = keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER;
-        boolean confirmWithSpace = keyCode == GLFW.GLFW_KEY_SPACE && confirmButton != null && confirmButton.isFocused();
-        if (heldConfirmationKeys.contains(keyCode)) return true;
-        if (enter || confirmWithSpace) heldConfirmationKeys.add(keyCode);
-        if (themeButton != null && themeButton.wheelKeyPressed(keyCode, scanCode, modifiers)) return true;
-        if (popovers.keyPressed(keyCode)) return true;
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        boolean spaceConfirm = key == GLFW.GLFW_KEY_SPACE && confirmButton != null && confirmButton.isFocused();
+        if (heldConfirmationKeys.contains(key)) return true;
+        if (enter || spaceConfirm) heldConfirmationKeys.add(key);
+        if (themeButton != null && themeButton.wheelKeyPressed(key, scan, mods)) return true;
+        if (popovers.keyPressed(key)) return true;
         if (workspaceSearch != null && workspaceSearch.isFocused()) {
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                treeSearch.close(); workspaceSearch.setFocused(false); return true;
-            }
-            if (!materialView && !embersDetailsOpen && treeSearch.keyPressed(keyCode)) return true;
-            if (enter) return true;
-            workspaceSearch.keyPressed(keyCode, scanCode, modifiers);
+            if (key == GLFW.GLFW_KEY_ESCAPE) { treeSearch.close(); workspaceSearch.setFocused(false); return true; }
+            if (!materialView && !embersDetailsOpen && treeSearch.keyPressed(key)) return true;
+            if (!enter) workspaceSearch.keyPressed(key, scan, mods);
             return true;
         }
         if (repeatCountBox != null && repeatCountBox.isFocused()) {
-            if (enter) {
-                unfocusRepeatCountInput(true);
-                return true;
-            }
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                unfocusRepeatCountInput(false);
-                return true;
-            }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+            if (enter) { unfocusRepeatCountInput(true); return true; }
+            if (key == GLFW.GLFW_KEY_ESCAPE) { unfocusRepeatCountInput(false); return true; }
+            return super.keyPressed(key, scan, mods);
         }
-        boolean ctrl = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
-        if (ctrl && keyCode == GLFW.GLFW_KEY_0 && !materialView && !embersDetailsOpen) {
-            if (treeModel != null) fitTree();
-            return true;
+        if ((mods & GLFW.GLFW_MOD_CONTROL) != 0 && key == GLFW.GLFW_KEY_0 && !materialView && !embersDetailsOpen) {
+            if (treeModel != null) fitTree(); return true;
         }
-        if (detailsPanel != null && detailsPanel.keyPressed(keyCode, scanCode, modifiers)) {
-            return true;
-        }
-        if (enter || confirmWithSpace) {
-            onConfirm();
-            return true;
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        if (detailsPanel != null && detailsPanel.keyPressed(key, scan, mods)) return true;
+        if (enter || spaceConfirm) { onConfirm(); return true; }
+        return super.keyPressed(key, scan, mods);
     }
 
-    @Override
-    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
-        heldConfirmationKeys.remove(keyCode);
-        return super.keyReleased(keyCode, scanCode, modifiers);
+    @Override public boolean keyReleased(int key, int scan, int mods) { heldConfirmationKeys.remove(key); return super.keyReleased(key, scan, mods); }
+
+    @Override public boolean charTyped(char ch, int mods) {
+        if (themeButton != null && themeButton.wheelCharTyped(ch, mods)) return true;
+        if (workspaceSearch != null && workspaceSearch.isFocused()) return workspaceSearch.charTyped(ch, mods);
+        if (detailsPanel != null && detailsPanel.charTyped(ch, mods)) return true;
+        return super.charTyped(ch, mods);
     }
 
-    @Override
-    public boolean charTyped(char character, int modifiers) {
-        if (themeButton != null && themeButton.wheelCharTyped(character, modifiers)) return true;
-        if (workspaceSearch != null && workspaceSearch.isFocused()) return workspaceSearch.charTyped(character, modifiers);
-        if (detailsPanel != null && detailsPanel.charTyped(character, modifiers)) return true;
-        return super.charTyped(character, modifiers);
-    }
+    @Override public void onFilesDrop(List<Path> paths) { if (themeButton == null || !themeButton.wheelFilesDrop(paths)) super.onFilesDrop(paths); }
 
-    @Override
-    public void onFilesDrop(List<Path> paths) {
-        if (themeButton != null && themeButton.wheelFilesDrop(paths)) return;
-        super.onFilesDrop(paths);
-    }
+    // ── Deferred Tooltip & Utilities ────────────────────────────
 
-    private static int repeatCountLimit() {
-        return ClientSyncedConfig.repeatCountMax();
-    }
-
-    private static int clampRepeatCount(long requested) {
-        return (int) Math.max(1L, Math.min(requested, repeatCountLimit()));
-    }
-
-    private void renderDeferredTooltip(GuiGraphics gfx, Font font) {
+    private void renderDeferredTooltip(GuiGraphics g, Font font) {
         if (!hoveredStepWarnings.isEmpty()) {
-            gfx.renderComponentTooltip(font, hoveredStepWarnings, hoveredTooltipX, hoveredTooltipY);
-            hoveredStepWarnings = List.of();
-            return;
+            g.renderComponentTooltip(font, hoveredStepWarnings, hoveredTooltipX, hoveredTooltipY);
+            hoveredStepWarnings = List.of(); return;
         }
         if (hoveredRecipePreviewId != null) {
-            ResourceLocation rid = hoveredRecipePreviewId;
-            PlanTreeNode previewNode = hoveredRecipePreviewNode;
-            hoveredRecipePreviewId = null;
-            hoveredRecipePreviewNode = null;
-            if (recipePreview.renderRecipeTooltip(gfx, font, rid,
-                    hoveredTooltipX, hoveredTooltipY, width, height, mouseX, mouseY)) {
-                return;
-            }
-            if (previewNode != null && !previewNode.displayStack.isEmpty()) {
-                hoveredItemForTooltip = previewNode.lockedMaterial != null
-                        ? previewNode.lockedMaterial : previewNode.displayStack;
-                hoveredTooltipAvail = previewNode.available;
-                hoveredTooltipNeeded = previewNode.needed > 0 ? previewNode.needed : previewNode.amount;
-                hoveredTooltipReference = previewNode.referenceOnly;
+            ResourceLocation rid = hoveredRecipePreviewId; PlanTreeNode pn = hoveredRecipePreviewNode;
+            hoveredRecipePreviewId = null; hoveredRecipePreviewNode = null;
+            if (recipePreview.renderRecipeTooltip(g, font, rid, hoveredTooltipX, hoveredTooltipY, width, height, mouseX, mouseY)) return;
+            if (pn != null && !pn.displayStack.isEmpty()) {
+                hoveredItemForTooltip = pn.lockedMaterial != null ? pn.lockedMaterial : pn.displayStack;
+                hoveredTooltipAvail = pn.available; hoveredTooltipNeeded = pn.needed > 0 ? pn.needed : pn.amount;
+                hoveredTooltipReference = pn.referenceOnly;
             }
         }
         if (hoveredItemForTooltip.isEmpty()) return;
-
-        List<Component> lines = new ArrayList<>(
-                hoveredItemForTooltip.getTooltipLines(
-                        minecraft.player,
-                        minecraft.options.advancedItemTooltips
-                                ? TooltipFlag.Default.ADVANCED
-                                : TooltipFlag.Default.NORMAL));
-
+        List<Component> lines = new ArrayList<>(hoveredItemForTooltip.getTooltipLines(minecraft.player,
+                minecraft.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL));
         String unit = FluidTokenItem.isToken(hoveredItemForTooltip) ? " mB" : "";
-        PlanResponse.Availability availability = plan.availability(hoveredItemForTooltip);
+        PlanResponse.Availability av = plan.availability(hoveredItemForTooltip);
         if (hoveredTooltipIsRoot) {
-            lines.add(Component.translatable("rsi.plan.tooltip.target_summary",
-                    PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit)
-                    .withStyle(ChatFormatting.AQUA));
+            lines.add(Component.translatable("rsi.plan.tooltip.target_summary", PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit,
+                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.AQUA));
             lines.add(PlanTooltips.hint("rsi.plan.tooltip.target_click"));
             hoveredTooltipIsRoot = false;
-        } else if (availability != null && availability.missingCount() > 0) {
-            lines.add(Component.translatable("rsi.plan.workspace.tt_missing",
-                    PlanRenderEngine.formatCompact(availability.missingCount()) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit)
-                    .withStyle(ChatFormatting.RED));
+        } else if (av != null && av.missingCount() > 0) {
+            lines.add(Component.translatable("rsi.plan.workspace.tt_missing", PlanRenderEngine.formatCompact(av.missingCount()) + unit,
+                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit).withStyle(ChatFormatting.RED));
         } else {
-            int statusColor = hoveredTooltipAvail >= hoveredTooltipNeeded
-                    ? Color.READY.value()
-                    : (hoveredTooltipAvail > 0 ? Color.WARNING.value() : Color.ERROR.value());
-            lines.add(Component.translatable("rsi.plan.tooltip.stock_vs_need",
-                    PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit,
-                    PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit)
-                    .withStyle(style -> style.withColor(statusColor)));
+            int col = (hoveredTooltipAvail >= hoveredTooltipNeeded ? Color.READY : hoveredTooltipAvail > 0 ? Color.WARNING : Color.ERROR).value();
+            lines.add(Component.translatable("rsi.plan.tooltip.stock_vs_need", PlanRenderEngine.formatCompact(hoveredTooltipAvail) + unit,
+                    PlanRenderEngine.formatCompact(hoveredTooltipNeeded) + unit).withStyle(s -> s.withColor(col)));
         }
-
-        // 引用节点：这里不是另一批生产，只是同一批产出在另一个消耗分支上的引用。
-        if (hoveredTooltipReference) {
-            lines.add(Component.translatable("rsi.plan.tooltip.reference_only")
-                    .withStyle(ChatFormatting.GRAY));
-            hoveredTooltipReference = false;
-        }
-
-        if (availability != null && !availability.isEnough() && availability.missingCount() == 0) {
-            lines.add(Component.translatable("rsi.plan.workspace.unconfirmed_source")
-                    .withStyle(ChatFormatting.GOLD));
-        }
-        if (availability != null) {
-            planExtensions.notes(hoveredItemForTooltip).forEach(note -> {
-                if (!note.note().isBlank()) lines.add(Component.literal(note.note()));
-                note.tooltipLines().forEach(line -> lines.add(Component.literal(line)));
-            });
-        }
-
-        gfx.renderComponentTooltip(font, lines, hoveredTooltipX, hoveredTooltipY);
-
+        if (hoveredTooltipReference) { lines.add(Component.translatable("rsi.plan.tooltip.reference_only").withStyle(ChatFormatting.GRAY)); hoveredTooltipReference = false; }
+        if (av != null && !av.isEnough() && av.missingCount() == 0) lines.add(Component.translatable("rsi.plan.workspace.unconfirmed_source").withStyle(ChatFormatting.GOLD));
+        if (av != null) planExtensions.notes(hoveredItemForTooltip).forEach(n -> {
+            if (!n.note().isBlank()) lines.add(Component.literal(n.note()));
+            n.tooltipLines().forEach(l -> lines.add(Component.literal(l)));
+        });
+        g.renderComponentTooltip(font, lines, hoveredTooltipX, hoveredTooltipY);
         hoveredItemForTooltip = ItemStack.EMPTY;
     }
 
-    @Override
-    public boolean isPauseScreen() { return false; }
+    private static List<Component> displayWarnings(PlanResponse p) {
+        LinkedHashSet<Component> w = new LinkedHashSet<>();
+        if (p.modWarnings() != null) w.addAll(p.modWarnings());
+        for (var d : p.diagnostics()) if (d.severity() != IntegrationDiagnostic.Severity.INFO) w.add(d.clientMessage());
+        return List.copyOf(w);
+    }
+
+    private static Component storageTargetLabel(StorageNetworkDescriptor d) {
+        String name = d.displayName(), be = d.reference().backendId().value(), nid = d.reference().networkId();
+        if ("refinedstorage".equals(be) && (name.startsWith("v1|") || name.equals(nid))) return Component.translatable("rsi.plan.output.rs_target");
+        if ("beyonddimensions".equals(be) && name.equals(nid)) return Component.translatable("rsi.plan.output.bd_target", nid);
+        return Component.literal(name);
+    }
+
+    private static boolean hasStorageBackend() { return ModList.get().isLoaded("refinedstorage") || ModList.get().isLoaded("beyonddimensions"); }
+    private static boolean embersCalcEnabled() {
+        return ClientSyncedConfig.isSynced() ? ClientSyncedConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE
+                : RSIntegrationConfig.enabled(RSIntegrationConfig.COMMON_SPEC, RSIntegrationConfig.ENABLE_EMBERS_ALCHEMY_SEED_MODE);
+    }
+    private static int repeatCountLimit() { return ClientSyncedConfig.repeatCountMax(); }
+    private static int clampRepeatCount(long req) { return (int) Math.max(1L, Math.min(req, repeatCountLimit())); }
+    private static Component workspaceText(String key, Object... args) { return Component.translatable("rsi.plan.workspace." + key, args); }
+    @Override public boolean isPauseScreen() { return false; }
 }
